@@ -24,6 +24,12 @@ struct NotebookView: View {
                         }
                     }
                 }
+                .overlay(alignment: .top) {
+                    // Slides are added in the middle of the notebook only after the ink is written.
+                    ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
+                        .padding(.top, 12)
+                        .animation(.default, value: store.imports[notebook.id]?.state)
+                }
                 .navigationTitle(notebook.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar(notebook, pages: pages, index: index) }

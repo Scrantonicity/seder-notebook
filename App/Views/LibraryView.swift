@@ -1,5 +1,6 @@
 import PencilKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
@@ -7,6 +8,8 @@ struct LibraryView: View {
     @State private var renaming: Notebook?
     @State private var newTitle = ""
     @State private var deleting: Notebook?
+    @State private var pickingFile = false
+    @State private var picked: PickedPDF?
 
     private var sorted: [Notebook] {
         store.liveNotebooks.sorted { $0.modified > $1.modified }
@@ -42,9 +45,28 @@ struct LibraryView: View {
             }
             .navigationTitle("המחברות שלי")
             .toolbar {
-                Button("מחברת חדשה", systemImage: "plus") {
-                    path.append(store.create(title: Self.defaultTitle()).id)
+                Menu("חדש", systemImage: "plus") {
+                    Button { pickingFile = true } label: {
+                        Text("ייבוא PDF או מצגת")
+                        Text("מהקבצים באייפד")
+                        Image(systemName: "arrow.down.doc")
+                    }
+                    Button("מחברת ריקה", systemImage: "square.and.pencil") {
+                        path.append(store.create(title: Self.defaultTitle()).id)
+                    }
                 }
+            }
+            .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.pdf]) { result in
+                do {
+                    picked = try PickedPDF(try result.get())
+                } catch {
+                    store.lastError = ImportError.unreadable.localizedDescription
+                }
+            }
+            .sheet(item: $picked) { file in
+                // The notebook opens on its first slide while the others arrive.
+                ImportSheet(file: file) { path.append($0) }
+                    .environment(\.layoutDirection, .rightToLeft)
             }
             .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0) }
             .alert("שם המחברת", isPresented: isPresent($renaming)) {

@@ -57,7 +57,8 @@ enum Trashed: Equatable {
 ///     <directory>/notebooks.v1.json         the index build 0.1 wrote, kept when it was migrated
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page
 ///     <directory>/<notebook>/<page>.drawing.corrupt-<time>  a page file that could not be read, set aside
-///     <directory>/<notebook>/sources/       the PDFs its slide pages show
+///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
+///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
 ///     <directory>/<notebook>/thumbs/<page>-<revision>.png   small pictures of pages; a cache, safe to delete
 ///     <directory>/.trash/                   notebooks deleted in build 0.1; left as they are
 ///
@@ -81,6 +82,8 @@ final class NotebookStore {
     private(set) var lastSaved: Date
     /// What last went to the trash. The line that offers the undo clears it when it goes away.
     var lastTrashed: Trashed?
+    /// Imports under way, and those that ended with something to tell the student, by notebook.
+    var imports: [UUID: PDFImportJob] = [:]
     /// Ink that did not reach disk, in the order it was saved, which is the order it is written
     /// in. Kept here and not by the screen that drew it, so that it outlives that screen.
     /// ponytail: grows by one drawing each time the student moves to another page while saves
@@ -93,7 +96,7 @@ final class NotebookStore {
     /// any other page is checked before it is written over.
     @ObservationIgnored private var readable: Set<UUID> = []
 
-    static let noSpace = "אין מספיק מקום פנוי באייפד."
+    nonisolated static let noSpace = "אין מספיק מקום פנוי באייפד."
 
     let directory: URL
     /// The clock, injected so tests can move it.
@@ -164,6 +167,13 @@ final class NotebookStore {
         notebooks.append(notebook)
         persistIndex()
         return notebook
+    }
+
+    /// A notebook that starts without pages, under an id the caller chose: an import copies
+    /// its file into the notebook's folder first, and then adds the pages.
+    func createEmpty(id: UUID, title: String, isSample: Bool) {
+        notebooks.append(Notebook(id: id, title: title, created: now(), modified: now(), pages: [], isSample: isSample))
+        persistIndex()
     }
 
     /// Replaces the whole record. Pass a copy read from the store just now: an older copy
@@ -471,7 +481,7 @@ final class NotebookStore {
         unsaved.contains { $0.notebook == notebook }
     }
 
-    private static func isOutOfSpace(_ error: Error) -> Bool {
+    static func isOutOfSpace(_ error: Error) -> Bool {
         let error = error as NSError
         let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
         return error.code == NSFileWriteOutOfSpaceError && error.domain == NSCocoaErrorDomain
@@ -489,7 +499,7 @@ final class NotebookStore {
         persistIndex()
     }
 
-    private func folder(_ notebook: UUID) -> URL {
+    func folder(_ notebook: UUID) -> URL {
         directory.appending(path: notebook.uuidString, directoryHint: .isDirectory)
     }
 

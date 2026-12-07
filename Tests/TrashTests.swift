@@ -104,7 +104,7 @@ struct TrashTests {
         let store = NotebookStore(directory: dir, now: { start })
         let (id, ids) = notebook(store, title: "מבוא לכלכלה", pages: 3)
         let (gone, _) = notebook(store, title: "טיוטה", pages: 1)
-        // Two slide pages from one PDF (Task 6 writes it; here a stand-in file), and a plain page.
+        // Two slide pages from one PDF (an import writes it; here a stand-in file), and a plain page.
         let source = dir.appending(path: "\(id.uuidString)/sources/ab12.pdf")
         try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("%PDF".utf8).write(to: source)
