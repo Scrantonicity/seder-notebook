@@ -10,11 +10,17 @@ struct PageStrip: View {
     let current: UUID?
     let canvas: CanvasHandle
     @Binding var jump: JumpBack
+    /// Opens the page manager.
+    let manage: () -> Void
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 8) {
+                    Button("בחירה", action: manage)
+                        .buttonStyle(KeyStyle(wide: true))
+                        .padding(.bottom, 4)
+                        .accessibilityIdentifier("strip.choose")
                     ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                         cell(page, number: index + 1)
                         if page.id == current {
@@ -63,10 +69,11 @@ struct PageStrip: View {
             VStack(spacing: 5) {
                 PageThumbnail(notebook: notebookID, page: page)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(isCurrent ? Color.primary : Color.primary.opacity(0.13), lineWidth: isCurrent ? 2.5 : 1)
-                    }
+                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.13)) }
+                    // The frame of the page on screen stands clear of the paper, so it shows
+                    // on any paper, light or dark.
+                    .padding(4)
+                    .overlay { if isCurrent { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary, lineWidth: 2.5) } }
                     // An upright page is kept low, so that several are in view at once.
                     .frame(maxHeight: 116)
                 Text("\(number)")

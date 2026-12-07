@@ -2,12 +2,15 @@ import SwiftUI
 
 struct NotebookView: View {
     @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
     let notebookID: UUID
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
     @State private var export: ExportFile?
     @State private var stripOpen = false
+    @State private var managing = false
+    @State private var paperOpen = false
     /// The way back after a jump through the page strip.
     @State private var jump = JumpBack()
 
@@ -19,7 +22,7 @@ struct NotebookView: View {
             HStack(spacing: 0) {
                 if stripOpen {
                     PageStrip(notebookID: notebook.id, pages: pages, current: pages.isEmpty ? nil : pages[index].id,
-                              canvas: canvas, jump: $jump)
+                              canvas: canvas, jump: $jump) { managing = true }
                         .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
                     Divider().ignoresSafeArea(edges: .bottom)
                 }
@@ -50,11 +53,21 @@ struct NotebookView: View {
                     .padding(.top, 12)
                 }
             }
-                .task { await showSampleScreen(pages) }
-                .navigationTitle(notebook.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { toolbar(notebook, pages: pages, index: index) }
-                .sheet(item: $export) { ShareSheet(url: $0.url) }
+            .task { await showSampleScreen(pages) }
+            .navigationTitle(notebook.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar(notebook, pages: pages, index: index) }
+            // The pen tools belong to the canvas: back to it when what covered it is closed.
+            .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ShareSheet(url: $0.url) }
+            .fullScreenCover(isPresented: $managing, onDismiss: { canvas.view?.showTools() }) {
+                // The screenshot script shows it with two pages chosen.
+                PageManager(notebookID: notebook.id, canvas: canvas,
+                            chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
+                    .presented(with: store, thumbnails)
+            }
+            .onChange(of: paperOpen) { _, open in
+                if !open { canvas.view?.showTools() }
+            }
         } else {
             ContentUnavailableView("המחברת לא נמצאה", systemImage: "questionmark.folder")
         }
@@ -91,7 +104,14 @@ struct NotebookView: View {
                 addPage(to: notebook, after: pages.isEmpty ? nil : pages[index].id)
             }
             .accessibilityIdentifier("notebook.addPage")
-            if !pages.isEmpty { paperMenu(notebook, page: pages[index]) }
+            if !pages.isEmpty {
+                Button("נייר", systemImage: "doc.plaintext") { paperOpen = true }
+                    .popover(isPresented: $paperOpen) {
+                        PaperPopover(notebookID: notebook.id, pages: [pages[index].id])
+                            .presented(with: store, thumbnails)
+                    }
+                    .accessibilityIdentifier("notebook.paper")
+            }
             Button("ייצוא ל־PDF", systemImage: "square.and.arrow.up") {
                 canvas.view?.flush() // the export reads the ink from disk
                 do {
@@ -116,11 +136,17 @@ struct NotebookView: View {
     private func showSampleScreen(_ pages: [Page]) async {
         guard let screen = Launch.sample, screen != "notebook" else { return }
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
-        stripOpen = true
-        // As after a tap on the first page in the strip: a way back to the page left.
-        if screen == "strip", let first = pages.first?.id {
-            jump.jump(from: currentPage ?? store.notebook(notebookID)?.lastPage, to: first)
-            canvas.view?.scroll(to: first, animated: false)
+        switch screen {
+        case "strip":
+            stripOpen = true
+            // As after a tap on the first page in the strip: a way back to the page left.
+            if let first = pages.first?.id {
+                jump.jump(from: currentPage ?? store.notebook(notebookID)?.lastPage, to: first)
+                canvas.view?.scroll(to: first, animated: false)
+            }
+        case "manager": managing = true
+        case "paper": paperOpen = true
+        default: break
         }
     }
 
@@ -142,23 +168,6 @@ struct NotebookView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("notebook.wayBack")
-        }
-    }
-
-    /// The paper of the page on screen; a choice applies to every page, as in build 0.1,
-    /// until the paper popover (per page) replaces this menu.
-    private func paperMenu(_ notebook: Notebook, page: Page) -> some View {
-        Menu("נייר", systemImage: "doc.plaintext") {
-            Picker("סוג", selection: Binding(get: { page.paper }, set: {
-                store.setPaper($0, color: page.paperColor, pages: nil, in: notebook.id)
-            })) {
-                ForEach(Paper.allCases) { Text($0.title).tag($0) }
-            }
-            Picker("צבע", selection: Binding(get: { page.paperColor }, set: {
-                store.setPaper(page.paper, color: $0, pages: nil, in: notebook.id)
-            })) {
-                ForEach(PaperColor.allCases) { Text($0.title).tag($0) }
-            }
         }
     }
 }

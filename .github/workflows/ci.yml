@@ -1,7 +1,7 @@
 name: CI
 
 # Every pull request and every push to main: generate the project, run the tests on an
-# iPad simulator, and attach two screenshots of the running app to the run.
+# iPad simulator, and attach pictures of the running app's screens to the run.
 on:
   pull_request:
   push:

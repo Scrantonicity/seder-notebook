@@ -53,6 +53,18 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook.tests
+  # Drives the app on a simulator: `xcodebuild test -scheme SederNotebookUITests`.
+  SederNotebookUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SederNotebook
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook.uitests
+        TEST_TARGET_NAME: SederNotebook
 schemes:
   SederNotebook:
     build:
@@ -60,3 +72,11 @@ schemes:
         SederNotebook: all
     test:
       targets: [SederNotebookTests]
+  # The UI tests have a scheme of their own, so a pull request's test run does not wait on them.
+  SederNotebookUITests:
+    build:
+      targets:
+        SederNotebook: all
+        SederNotebookUITests: [test]
+    test:
+      targets: [SederNotebookUITests]

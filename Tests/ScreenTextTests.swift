@@ -209,5 +209,12 @@ struct ScreenTextTests {
         let onward = try #require(PageLayout.drop([ids[0]], on: ids[1], in: [ids[0], ids[4], ids[5], ids[1], ids[2], ids[3]]))
         store.movePages([ids[0]], in: notebook.id, toLiveIndex: onward.index)
         #expect(store.notebook(notebook.id)?.livePages.map(\.id) == [ids[4], ids[5], ids[1], ids[0], ids[2], ids[3]])
+
+        // Undoing a move: each page back to the place it had, one after the other, also
+        // around a page that went to the trash meanwhile.
+        store.trashPages([ids[2]], in: notebook.id)
+        let before = [ids[0], ids[1], ids[3], ids[4], ids[5]]
+        for (index, id) in before.enumerated() { store.movePages([id], in: notebook.id, toLiveIndex: index) }
+        #expect(store.notebook(notebook.id)?.livePages.map(\.id) == before)
     }
 }

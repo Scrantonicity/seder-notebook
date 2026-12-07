@@ -1,0 +1,138 @@
+import XCTest
+
+/// The ways through the library and a notebook's pages, driven as a student would.
+/// The app starts on a new, empty folder (`-uiTestDir`), lets a finger draw, and tells the
+/// number of strokes on its canvas.
+@MainActor
+final class LibraryFlowTests: XCTestCase {
+    private func launch() -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDir"]
+        app.launch()
+        return app
+    }
+
+    private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    private func tap(_ id: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let target = element(id, in: app)
+        XCTAssertTrue(target.waitForExistence(timeout: 5), "\(id) is not on screen", file: file, line: line)
+        target.tap()
+    }
+
+    private func waitFor(_ id: String, value: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let target = element(id, in: app)
+        XCTAssertTrue(target.waitForExistence(timeout: 5), "\(id) is not on screen", file: file, line: line)
+        let reached = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: target)
+        XCTAssertEqual(XCTWaiter.wait(for: [reached], timeout: 5), .completed,
+                       "\(id) says \(String(describing: target.value)), not \(value)", file: file, line: line)
+    }
+
+    /// From the empty library: "חדש", "מחברת ריקה", "צור". Ends in the new notebook.
+    private func createNotebook(in app: XCUIApplication) {
+        tap("library.new", in: app)
+        app.buttons["מחברת ריקה"].firstMatch.tap()
+        tap("newNotebook.create", in: app)
+        XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 5))
+    }
+
+    /// The page strip, then "בחירה": every page with its number and its paper.
+    private func openManager(in app: XCUIApplication) {
+        if !element("strip.choose", in: app).exists { tap("notebook.pages", in: app) }
+        tap("strip.choose", in: app)
+    }
+
+    /// A row of the side bar; in a narrow window the side bar is opened first.
+    private func openSideBar(_ row: String, in app: XCUIApplication) {
+        if !element("sideBar.\(row)", in: app).exists { tap("library.sideBar", in: app) }
+        tap("sideBar.\(row)", in: app)
+    }
+
+    func testCreateWriteAddPageTrashRestore() {
+        let app = launch()
+        createNotebook(in: app)
+
+        // One line with a finger is one stroke.
+        let canvas = element("canvas", in: app)
+        waitFor("canvas", value: "strokes: 0", in: app)
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+            .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.45)))
+        waitFor("canvas", value: "strokes: 1", in: app)
+
+        // A second page, seen in the strip.
+        tap("notebook.addPage", in: app)
+        tap("notebook.pages", in: app)
+        XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5))
+
+        // To the trash through the page manager.
+        openManager(in: app)
+        tap("manager.page.2", in: app)
+        tap("manager.trash", in: app)
+        tap("manager.done", in: app)
+        XCTAssertFalse(element("strip.page.2", in: app).waitForExistence(timeout: 2))
+
+        // Back in the library the trash holds it; "שחזור" puts it back.
+        app.navigationBars.buttons.element(boundBy: 0).tap() // the bar's own way back
+        openSideBar("trash", in: app)
+        tap("trash.restore", in: app)
+        XCTAssertFalse(element("trash.restore", in: app).waitForExistence(timeout: 2))
+        openSideBar("all", in: app)
+        tap("library.notebook", in: app)
+        tap("notebook.pages", in: app)
+        XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5))
+        waitFor("canvas", value: "strokes: 1", in: app)
+    }
+
+    func testReorderInPageManager() {
+        let app = launch()
+        createNotebook(in: app)
+        tap("notebook.addPage", in: app)
+        tap("notebook.addPage", in: app)
+
+        // The third page, which is the one on screen, gets squared paper to tell it by.
+        tap("notebook.paper", in: app)
+        tap("paper.grid", in: app)
+        app.otherElements["PopoverDismissRegion"].firstMatch.tap()
+
+        openManager(in: app)
+        waitFor("manager.page.3", value: "משבצות", in: app)
+        waitFor("manager.page.1", value: "שורות", in: app)
+
+        // Dragged onto the first page, it takes its place and the others move on.
+        element("manager.page.3", in: app).press(forDuration: 1, thenDragTo: element("manager.page.1", in: app),
+                                               withVelocity: .slow, thenHoldForDuration: 0.5)
+        waitFor("manager.page.1", value: "משבצות", in: app)
+        waitFor("manager.page.2", value: "שורות", in: app)
+        waitFor("manager.page.3", value: "שורות", in: app)
+
+        // One step back.
+        tap("manager.undo", in: app)
+        waitFor("manager.page.3", value: "משבצות", in: app)
+        waitFor("manager.page.1", value: "שורות", in: app)
+    }
+
+    func testPaperForThisPageOnly() {
+        let app = launch()
+        createNotebook(in: app)
+        tap("notebook.addPage", in: app) // the new page is the one on screen
+
+        tap("notebook.paper", in: app)
+        tap("paper.dotted", in: app)
+        app.otherElements["PopoverDismissRegion"].firstMatch.tap()
+
+        openManager(in: app)
+        waitFor("manager.page.2", value: "נקודות", in: app)
+        waitFor("manager.page.1", value: "שורות", in: app) // the other page stays as it was
+        tap("manager.done", in: app)
+
+        // "החל על כל הדפים" is the way to change them all.
+        tap("notebook.paper", in: app)
+        tap("paper.allPages", in: app)
+        app.otherElements["PopoverDismissRegion"].firstMatch.tap()
+        openManager(in: app)
+        waitFor("manager.page.1", value: "נקודות", in: app)
+    }
+}

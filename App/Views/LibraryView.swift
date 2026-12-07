@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// everything is saved. A notebook opens over all of it.
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
     @State private var path: [UUID] = []
     @State private var section = Section.all
     /// In a window too narrow to keep the side bar open, whether it is drawn over the notebooks.
@@ -56,11 +57,11 @@ struct LibraryView: View {
             .sheet(item: $picked) { file in
                 // The notebook opens on its first slide while the others arrive.
                 ImportSheet(file: file) { path.append($0) }
-                    .environment(\.layoutDirection, .rightToLeft)
+                    .presented(with: store, thumbnails)
             }
             .sheet(isPresented: $creating) {
                 NewNotebookSheet { path.append($0) }
-                    .environment(\.layoutDirection, .rightToLeft)
+                    .presented(with: store, thumbnails)
             }
             .alert("שם המחברת", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("שם", text: $newTitle)

@@ -78,7 +78,7 @@ struct HoldToDelete<Label: View>: View {
                         .background(Color.ink, in: RoundedRectangle(cornerRadius: 6))
                         .fixedSize()
                         .offset(y: hintBelow ? 44 : -44)
-                        .transition(.opacity)
+                        .transition(.identity) // there at once, not faded in at the pace the key fills
                 }
             }
             .onLongPressGesture(minimumDuration: seconds) {

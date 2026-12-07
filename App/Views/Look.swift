@@ -46,6 +46,15 @@ struct KeyStyle: ButtonStyle {
 }
 
 extension View {
+    /// For a screen shown over another (a sheet, a popover, a cover): what the screens under
+    /// it were given by the app is handed on, and not left to the system to carry over.
+    func presented(with store: NotebookStore, _ thumbnails: Thumbnails) -> some View {
+        environment(store)
+            .environment(thumbnails)
+            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.locale, Locale(identifier: "he"))
+    }
+
     /// The chosen one of several wears a highlighter stroke behind its word.
     func marked(_ on: Bool) -> some View {
         fontWeight(on ? .semibold : .regular)

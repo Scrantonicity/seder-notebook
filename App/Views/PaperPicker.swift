@@ -38,10 +38,10 @@ struct PaperPicker: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 5))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 5)
-                            .strokeBorder(chosen ? Color.primary : Color.primary.opacity(0.13), lineWidth: chosen ? 2.5 : 1)
-                    }
+                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.13)) }
+                    // The frame of the chosen paper stands clear of it, so it shows on any colour.
+                    .padding(4)
+                    .overlay { if chosen { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary, lineWidth: 2.5) } }
                 Text(option.title)
                     .font(.subheadline)
                     .lineLimit(1)

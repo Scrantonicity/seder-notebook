@@ -71,6 +71,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.drawingPolicy = .default // the tool picker offers "draw with finger"
+        if Launch.isUITest {
+            // A UI test has no pencil, and reads the number of strokes from outside.
+            canvas.drawingPolicy = .anyInput
+            canvas.isAccessibilityElement = true
+            canvas.accessibilityIdentifier = "canvas"
+        }
         canvas.alwaysBounceVertical = true
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.delegate = self
@@ -135,6 +141,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         syncUnderlay()
         updateCurrentPage()
         applyStyle()
+        reportStrokes()
+    }
+
+    private func reportStrokes() {
+        if Launch.isUITest { canvas.accessibilityValue = "strokes: \(canvas.drawing.strokes.count)" }
+    }
+
+    /// Brings the pen tools back after a screen that covered the canvas took them away.
+    func showTools() {
+        canvas.becomeFirstResponder()
     }
 
     /// Gives the store the pages whose ink changed since it last had them. The store writes
@@ -260,6 +276,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         dirty = true
+        reportStrokes()
         store.inkChanged()
         save(after: .milliseconds(400))
     }
