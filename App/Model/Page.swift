@@ -4,13 +4,15 @@ import Foundation
 /// The logical page, in canvas points. Ink is stored in this space, so a page looks the same
 /// on every screen size and zoom. Every page is 768 wide; `size` is the A4 page, and a slide
 /// page takes its height from its slide.
-enum PageGeometry {
+nonisolated enum PageGeometry {
     static let size = CGSize(width: 768, height: 1086)
 }
 
 /// One page of a notebook: its own paper, an optional slide behind the ink, and the fields
 /// sync will need later (soft delete, revision). Its ink is `<notebook>/<id>.drawing`.
-struct Page: Codable, Identifiable, Hashable {
+/// A plain value with no actor of its own, as the paper types are: pages are also drawn off
+/// the main actor.
+nonisolated struct Page: Codable, Identifiable, Hashable {
     let id: UUID
     /// Logical points; the width is always 768.
     var size = PageGeometry.size
@@ -32,7 +34,7 @@ struct Page: Codable, Identifiable, Hashable {
 }
 
 /// The slide a page was imported from.
-struct PageBackground: Codable, Hashable {
+nonisolated struct PageBackground: Codable, Hashable {
     /// `<sha256>.pdf` in `<notebook>/sources/`.
     var source: String
     /// 0-based page in that PDF.

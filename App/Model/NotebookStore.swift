@@ -58,6 +58,7 @@ enum Trashed: Equatable {
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page
 ///     <directory>/<notebook>/<page>.drawing.corrupt-<time>  a page file that could not be read, set aside
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show
+///     <directory>/<notebook>/thumbs/<page>-<revision>.png   small pictures of pages; a cache, safe to delete
 ///     <directory>/.trash/                   notebooks deleted in build 0.1; left as they are
 ///
 /// The rule this type keeps: a stroke the student wrote is never lost by the app.
@@ -301,10 +302,12 @@ final class NotebookStore {
             notebook.pages.removeAll { $0.id == page }
             if notebook.lastPage == page { notebook.lastPage = nil }
         }
+        // A picture of the page is the page: it goes too.
+        Self.removeThumbnails(in: folder(id).appending(path: "thumbs"), page: page, except: nil)
         // After the record, so a failure here leaves a spare file and never a page without its slide.
         if let source = record.background?.source,
            !notebook.pages.contains(where: { $0.id != page && $0.background?.source == source }) {
-            try? remove(folder(id).appending(path: "sources").appending(path: source))
+            try? remove(sourceURL(notebook: id, source: source))
         }
     }
 
@@ -437,8 +440,29 @@ final class NotebookStore {
         directory.appending(path: notebook.uuidString, directoryHint: .isDirectory)
     }
 
-    private func pageURL(notebook: UUID, page: UUID) -> URL {
+    /// The file of a page's ink. Read it through `drawing` and write it through `save`; the
+    /// path itself is for a reader off the main actor (thumbnails).
+    func pageURL(notebook: UUID, page: UUID) -> URL {
         folder(notebook).appending(path: "\(page.uuidString).drawing")
+    }
+
+    /// The PDF a slide page shows: `<sha256>.pdf` in the notebook's `sources`.
+    func sourceURL(notebook: UUID, source: String) -> URL {
+        folder(notebook).appending(path: "sources").appending(path: source)
+    }
+
+    /// Where the small picture of a page at one revision is kept.
+    func thumbnailURL(notebook: UUID, page: UUID, revision: Int) -> URL {
+        folder(notebook).appending(path: "thumbs").appending(path: "\(page.uuidString)-\(revision).png")
+    }
+
+    /// Deletes the small pictures of a page, all but the file named `except`.
+    nonisolated static func removeThumbnails(in folder: URL, page: UUID, except: String?) {
+        let fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        where name.hasPrefix("\(page.uuidString)-") && name != except {
+            try? fm.removeItem(at: folder.appending(path: name))
+        }
     }
 
     private func remove(_ url: URL) throws {

@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 #endif
 
-enum Paper: String, Codable, CaseIterable, Identifiable {
+nonisolated enum Paper: String, Codable, CaseIterable, Identifiable {
     case blank, lined, grid, dotted
     var id: Self { self }
 
@@ -17,7 +17,7 @@ enum Paper: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum PaperColor: String, Codable, CaseIterable, Identifiable {
+nonisolated enum PaperColor: String, Codable, CaseIterable, Identifiable {
     case white, cream, yellow, gray, dark
     var id: Self { self }
 
@@ -52,9 +52,9 @@ enum PaperColor: String, Codable, CaseIterable, Identifiable {
 }
 
 #if canImport(UIKit)
-/// Draws a page's paper in page coordinates. Used on screen and in PDF export,
-/// so both always match.
-enum PaperRenderer {
+/// Draws a page's paper in page coordinates. Used on screen, in thumbnails and in PDF export
+/// (through `PageImage`), so they always match.
+nonisolated enum PaperRenderer {
     static let lineSpacing: CGFloat = 32
     static let gridSpacing: CGFloat = 24
     static let topMargin: CGFloat = 96

@@ -76,28 +76,21 @@ struct NotebookView: View {
         ToolbarItem(placement: .topBarTrailing) { SaveChip(notebookID: notebook.id) }
     }
 
+    /// The paper of the page on screen; a choice applies to every page, as in build 0.1,
+    /// until the paper popover (per page) replaces this menu.
     private func paperMenu(_ notebook: Notebook, page: Page) -> some View {
         Menu("נייר", systemImage: "doc.plaintext") {
-            Picker("סוג", selection: binding(notebook, page, \.paper)) {
+            Picker("סוג", selection: Binding(get: { page.paper }, set: {
+                store.setPaper($0, color: page.paperColor, pages: nil, in: notebook.id)
+            })) {
                 ForEach(Paper.allCases) { Text($0.title).tag($0) }
             }
-            Picker("צבע", selection: binding(notebook, page, \.paperColor)) {
+            Picker("צבע", selection: Binding(get: { page.paperColor }, set: {
+                store.setPaper(page.paper, color: $0, pages: nil, in: notebook.id)
+            })) {
                 ForEach(PaperColor.allCases) { Text($0.title).tag($0) }
             }
         }
-    }
-
-    /// The paper of the page on screen; a choice applies to every page, as in build 0.1,
-    /// until the paper popover (per page) replaces this menu.
-    private func binding<T>(_ notebook: Notebook, _ page: Page, _ key: WritableKeyPath<Page, T>) -> Binding<T> {
-        Binding(
-            get: { (store.notebook(notebook.id)?.pages.first { $0.id == page.id } ?? page)[keyPath: key] },
-            set: { value in
-                guard var current = store.notebook(notebook.id) else { return }
-                for i in current.pages.indices { current.pages[i][keyPath: key] = value }
-                store.update(current)
-            }
-        )
     }
 }
 

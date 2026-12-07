@@ -65,6 +65,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         self.store = store
         self.notebookID = notebookID
         super.init(frame: .zero)
+        underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         addSubview(underlay)
         addSubview(canvas)
         canvas.backgroundColor = .clear

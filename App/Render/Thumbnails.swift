@@ -1,0 +1,83 @@
+import Observation
+import PDFKit
+import PencilKit
+import UIKit
+
+/// Small pictures of pages, for wherever a page is shown small. A picture is asked for by page
+/// and width; until it is drawn the answer is nil, and the view that asked is redrawn when it
+/// arrives. A save or a change of paper gives the page a new revision, and with it a new picture.
+///
+/// Pictures are kept in memory by page, revision and width, and on disk in
+/// `<notebook>/thumbs/<page>-<revision>.png`, where a newer revision replaces the older.
+/// They are drawn from the page's file, so a canvas that shows the page saves first.
+/// ponytail: the pictures in memory are never dropped; bound them if a library of many long
+/// notebooks shows up in memory.
+@Observable
+final class Thumbnails {
+    private let store: NotebookStore
+    private var images: [Key: UIImage] = [:]
+    @ObservationIgnored private var asked: Set<Key> = []
+    @ObservationIgnored private let renderer = Renderer()
+    /// Pixels per point: every iPad screen is 2x.
+    private static let scale: CGFloat = 2
+
+    private struct Key: Hashable {
+        let page: UUID
+        let revision: Int
+        let width: CGFloat
+    }
+
+    init(store: NotebookStore) {
+        self.store = store
+    }
+
+    /// The picture of the page as it is now, `width` points wide, or nil while it is being drawn.
+    func image(notebook: UUID, page id: UUID, width: CGFloat) -> UIImage? {
+        guard let page = store.notebook(notebook)?.pages.first(where: { $0.id == id }) else { return nil }
+        let key = Key(page: id, revision: page.revision, width: width)
+        if let image = images[key] { return image }
+        guard asked.insert(key).inserted else { return nil }
+        let job = Renderer.Job(page: page, width: width, scale: Self.scale,
+                               ink: store.pageURL(notebook: notebook, page: id),
+                               source: page.background.map { store.sourceURL(notebook: notebook, source: $0.source) },
+                               file: store.thumbnailURL(notebook: notebook, page: id, revision: page.revision))
+        Task {
+            let image = await renderer.picture(job)
+            asked.remove(key)
+            // Pictures of the page as it was are of no more use.
+            images = images.filter { $0.key.page != id || $0.key.revision >= page.revision }
+            images[key] = image
+        }
+        return nil
+    }
+}
+
+/// Draws one picture at a time, off the main actor, from the files alone.
+private actor Renderer {
+    struct Job: Sendable {
+        let page: Page
+        let width: CGFloat
+        let scale: CGFloat
+        let ink: URL
+        let source: URL?
+        let file: URL
+    }
+
+    func picture(_ job: Job) -> UIImage {
+        // The picture on disk serves if it is at least as large as the one asked for.
+        if let data = try? Data(contentsOf: job.file), let kept = UIImage(data: data, scale: job.scale),
+           kept.size.width >= job.width - 0.5 {
+            return kept
+        }
+        let ink = (try? Data(contentsOf: job.ink)).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
+        let image = PageImage.image(job.page, ink: ink, source: job.source.flatMap { PDFDocument(url: $0) },
+                                    width: job.width, scale: job.scale)
+        let folder = job.file.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if let png = image.pngData(),
+           (try? png.write(to: job.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil {
+            NotebookStore.removeThumbnails(in: folder, page: job.page.id, except: job.file.lastPathComponent)
+        }
+        return image
+    }
+}
