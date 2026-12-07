@@ -149,6 +149,75 @@ struct SplitterTests {
         #expect(ledger.split(canvas).values.map(\.strokes.count).reduce(0, +) == 2)
     }
 
+    /// One lasso drag carries strokes down a page from pages 1 and 2 together, so page 2 both
+    /// gains and loses. Whichever write fails, every stroke is in the file of at least one page:
+    /// twice maybe, never nowhere. And the next try finishes the job.
+    @Test func strokesMovedAcrossThreePagesAreInSomeFileWhicheverWriteFails() throws {
+        let xs: [CGFloat] = [100, 300, 400, 500] // one stroke on page 1, three on page 2
+        var second = testInk(at: CGPoint(x: 300, y: 100))
+        second.append(testInk(at: CGPoint(x: 400, y: 300)))
+        second.append(testInk(at: CGPoint(x: 500, y: 500)))
+        func holds(_ files: [UUID: PKDrawing], _ x: CGFloat) -> Int {
+            files.values.flatMap(\.strokes).filter { abs($0.renderBounds.minX - x) < 3 }.count
+        }
+
+        var failAt = 0
+        while true {
+            var (ids, canvas, ledger) = try opened([testInk(), second, PKDrawing()])
+            var files = ledger.split(canvas) // what is on disk
+            for i in canvas.strokes.indices { canvas.strokes[i].transform = canvas.strokes[i].transform.translatedBy(x: 0, y: 1110) }
+
+            let writes = ledger.changed(in: canvas)
+            for write in writes.prefix(failAt) {
+                files[write.page] = write.drawing
+                ledger.didSave(write)
+            }
+            for x in xs { #expect(holds(files, x) >= 1, "the write at \(failAt) of \(writes.count) failed, stroke at x \(x)") }
+
+            // The next save writes what is left, and every stroke is then on its page, once.
+            for write in ledger.changed(in: canvas) {
+                files[write.page] = write.drawing
+                ledger.didSave(write)
+            }
+            #expect(ids.map { files[$0]?.strokes.count } == [0, 1, 3])
+            for x in xs { #expect(holds(files, x) == 1) }
+            #expect(ledger.changed(in: canvas).isEmpty)
+            if failAt == writes.count { break }
+            failAt += 1
+        }
+    }
+
+    /// Two pages trade a stroke before either is saved. No order of two writes keeps both strokes
+    /// on disk, so the first write keeps what the page held, and only the last takes it out.
+    @Test func twoPagesThatTradeStrokesLoseNeitherWhenAWriteFails() throws {
+        func holds(_ files: [UUID: PKDrawing], _ x: CGFloat) -> Int {
+            files.values.flatMap(\.strokes).filter { abs($0.renderBounds.minX - x) < 3 }.count
+        }
+        var failAt = 0
+        while true {
+            var (ids, canvas, ledger) = try opened([testInk(at: CGPoint(x: 100, y: 100)), testInk(at: CGPoint(x: 400, y: 100))])
+            var files = ledger.split(canvas)
+            canvas.strokes[0].transform = canvas.strokes[0].transform.translatedBy(x: 0, y: 1110)
+            canvas.strokes[1].transform = canvas.strokes[1].transform.translatedBy(x: 0, y: -1110)
+
+            let writes = ledger.changed(in: canvas)
+            for write in writes.prefix(failAt) {
+                files[write.page] = write.drawing
+                ledger.didSave(write)
+            }
+            #expect(holds(files, 100) >= 1 && holds(files, 400) >= 1, "the write at \(failAt) of \(writes.count) failed")
+
+            for write in ledger.changed(in: canvas) {
+                files[write.page] = write.drawing
+                ledger.didSave(write)
+            }
+            #expect(ids.map { files[$0]?.strokes.count } == [1, 1])
+            #expect(holds(files, 100) == 1 && holds(files, 400) == 1)
+            if failAt == writes.count { break }
+            failAt += 1
+        }
+    }
+
     /// A stroke that was saved on a page stays on it while nothing touches it, even when its
     /// centre is nearer to a neighbour: a stroke does not change files behind the student's back.
     @Test func aStrokeNothingTouchedStaysOnItsPage() throws {

@@ -54,6 +54,9 @@ struct InkLedger {
     private var home: [Int: UUID] = [:]
     /// Per page, its strokes' fingerprints in order, as they are on disk.
     private var saved: [UUID: [Int]] = [:]
+    /// Per page, the ink that is on disk, stroke for stroke with `saved`. Kept so that a write
+    /// can go on holding a stroke that left the page (it shares its points with the canvas).
+    private var onDisk: [UUID: PKDrawing] = [:]
     /// False when what is on disk is not known: then every page that holds ink counts as changed.
     private var known = false
 
@@ -82,24 +85,49 @@ struct InkLedger {
         guard next == strokes.count else { return }
         self.home = home
         self.saved = saved
+        onDisk = drawings
         known = true
     }
 
-    /// The pages whose ink is not what is on disk, in the order to write them: the page that
-    /// gained most strokes first. A stroke that moved from one page to another is then on disk
-    /// in its new page before it leaves the old one, so a write that fails midway leaves it
-    /// twice and never nowhere. Call `didSave` for each page that was written.
+    /// The writes that bring the disk up to date, in order. Only pages whose ink is not what
+    /// is on disk are written. A stroke that moved to another page must be on disk there before
+    /// it leaves the file of its old page, so that a write that fails midway leaves it twice and
+    /// never nowhere. So the writes come in two rounds: first every page that gained strokes,
+    /// then every page that only lost some. A page that both gained and lost while another page
+    /// gained too (a drag across three pages, two pages that trade strokes) is written twice:
+    /// in the first round still holding what left it, in the second without. Call `didSave`
+    /// for each write that went through.
     mutating func changed(in drawing: PKDrawing) -> [Change] {
         let sorted = sort(drawing)
         home = sorted.home
-        return sorted.pages
-            .filter { $0.value.prints != (saved[$0.key] ?? []) }
+        let pages = sorted.pages.filter { $0.value.prints != (saved[$0.key] ?? []) }
             .sorted { growth($0.key, $0.value.prints) > growth($1.key, $1.value.prints) }
-            .map { Change(page: $0.key, drawing: pageDrawing($0.value.strokes, of: $0.key), prints: $0.value.prints) }
+        let gainers = pages.filter { !Set($0.value.prints).isSubset(of: saved[$0.key] ?? []) }.map(\.key)
+        var first: [Change] = [], second: [Change] = []
+        for (page, now) in pages {
+            let whole = Change(page: page, drawing: pageDrawing(now.strokes, of: page), prints: now.prints)
+            guard gainers.contains(page) else {
+                second.append(whole)
+                continue
+            }
+            // What the page's file holds that the page no longer does.
+            let current = Set(now.prints)
+            let left = zip(onDisk[page]?.strokes ?? [], saved[page] ?? []).filter { !current.contains($0.1) }
+            if left.isEmpty || gainers == [page] {
+                first.append(whole) // nothing left it, or nothing can have gone to another page
+            } else {
+                var holding = whole.drawing
+                holding.append(PKDrawing(strokes: left.map(\.0)))
+                first.append(Change(page: page, drawing: holding, prints: now.prints + left.map(\.1)))
+                second.append(whole)
+            }
+        }
+        return first + second
     }
 
     mutating func didSave(_ change: Change) {
         saved[change.page] = change.prints
+        onDisk[change.page] = change.drawing
     }
 
     /// The canvas' drawing per page, each in its page's own space. Every page has a key.
