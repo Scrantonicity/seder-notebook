@@ -64,7 +64,8 @@ enum Trashed: Equatable {
 /// The rule this type keeps: a stroke the student wrote is never lost by the app.
 /// A corrupt index is set aside, not overwritten, and so is a page file that cannot be read:
 /// it stays in place until something is written on that page, and is then kept beside the new
-/// ink. A save that fails is shown (`saveState`) and tried again; the ink stays with the caller.
+/// ink. A save that fails is shown (`saveState`), and the store keeps the ink and tries again
+/// every few seconds until it is written, whether or not the notebook is still open.
 /// Deleting only marks the record (`deletedAt`):
 /// the page or notebook stays where it is with its ink, and a restore returns it to its place.
 /// The one permitted loss is purge: 30 days after something went to the trash, or when the
@@ -80,8 +81,14 @@ final class NotebookStore {
     private(set) var lastSaved: Date
     /// What last went to the trash. The line that offers the undo clears it when it goes away.
     var lastTrashed: Trashed?
-    /// Writes again the ink that did not reach disk. Set by the canvas that holds it.
-    @ObservationIgnored var failedSave: (() -> Void)?
+    /// Ink that did not reach disk, in the order it was saved, which is the order it is written
+    /// in. Kept here and not by the screen that drew it, so that it outlives that screen.
+    /// ponytail: grows by one drawing each time the student moves to another page while saves
+    /// fail (strokes are shared, not copied); fold older entries if a long outage shows in memory.
+    @ObservationIgnored private var unsaved: [Unsaved] = []
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    /// How often ink that waits is tried again.
+    private let retryEvery: Duration
     /// Pages whose file is known to hold ink this build can read (or to be absent). The file of
     /// any other page is checked before it is written over.
     @ObservationIgnored private var readable: Set<UUID> = []
@@ -100,9 +107,10 @@ final class NotebookStore {
         URL.applicationSupportDirectory.appending(path: "Notebooks", directoryHint: .isDirectory)
     }
 
-    init(directory: URL, now: @escaping () -> Date = Date.init) {
+    init(directory: URL, now: @escaping () -> Date = Date.init, retryEvery: Duration = .seconds(5)) {
         self.directory = directory
         self.now = now
+        self.retryEvery = retryEvery
         let opened = now()
         lastSaved = opened
         saveState = .saved(opened)
@@ -292,6 +300,7 @@ final class NotebookStore {
     func deleteForever(page: UUID, in id: UUID) {
         guard let notebook = notebook(id), let record = notebook.pages.first(where: { $0.id == page }),
               record.deletedAt != nil else { return }
+        unsaved.removeAll { $0.page == page } // deleted for good, with whatever was still to be written
         do {
             try remove(pageURL(notebook: id, page: page))
         } catch {
@@ -314,6 +323,7 @@ final class NotebookStore {
     /// Removes a notebook that is in the trash, with its folder. Does nothing to a live notebook.
     func deleteForever(notebook id: UUID) {
         guard notebook(id)?.deletedAt != nil else { return }
+        unsaved.removeAll { $0.notebook == id }
         do {
             try remove(folder(id))
         } catch {
@@ -346,9 +356,11 @@ final class NotebookStore {
 
     // MARK: Ink
 
-    /// The page's ink. A file that cannot be read gives an empty page and stays where it is:
-    /// `save` sets it aside before anything is written in its place.
+    /// The page's ink: what waits to be written if a save failed, else the file. A file that
+    /// cannot be read gives an empty page and stays where it is: `save` sets it aside before
+    /// anything is written in its place.
     func drawing(notebook: UUID, page: UUID) -> PKDrawing {
+        if let waiting = unsaved.last(where: { $0.page == page }) { return waiting.drawing }
         let url = pageURL(notebook: notebook, page: page)
         if let drawing = Self.ink(at: url) {
             readable.insert(page)
@@ -372,32 +384,67 @@ final class NotebookStore {
         return drawing.strokes.isEmpty && data.count > 128 ? nil : drawing
     }
 
-    /// Writes the page atomically. False when the write failed: the ink is then only in memory,
-    /// and the caller keeps it and tries again. A file there that this build cannot read is first
-    /// moved aside; if it cannot be moved, nothing is written. ponytail: one synchronous write per
-    /// save on the main thread (a page is tens of KB); move to a background writer if saves show
-    /// up in traces.
+    /// Takes the page's ink and writes it atomically. False when it is not on disk yet: the
+    /// store then keeps it, shows it to whoever asks for the page, and tries again every few
+    /// seconds and in `retryFailedSaves`. A notebook's pages are written in the order they were
+    /// saved, and a page waits behind one that failed: the canvas saves the page a stroke moved
+    /// to before the page it left, so a failure leaves the stroke on disk twice and never nowhere.
+    /// ponytail: one synchronous write per save on the main thread (a page is tens of KB); move
+    /// to a background writer if saves show up in traces.
     @discardableResult
     func save(_ drawing: PKDrawing, notebook: UUID, page: UUID) -> Bool {
-        let url = pageURL(notebook: notebook, page: page)
+        // Two saves of one page in a row are one: nothing was to be written between them.
+        if unsaved.last?.page == page { unsaved.removeLast() }
+        unsaved.append(Unsaved(notebook: notebook, page: page, drawing: drawing))
+        writeUnsaved()
+        return !unsaved.contains { $0.page == page }
+    }
+
+    /// Writes what waits, oldest first. After a failure the rest of that notebook's ink stays
+    /// waiting behind it; other notebooks go on.
+    private func writeUnsaved() {
+        var stuck: Set<UUID> = [], waiting: [Unsaved] = [], wrote = false
+        for item in unsaved {
+            if !stuck.contains(item.notebook), write(item) {
+                wrote = true
+            } else {
+                stuck.insert(item.notebook)
+                waiting.append(item)
+            }
+        }
+        unsaved = waiting
+        if unsaved.isEmpty {
+            if wrote { saveState = .saved(lastSaved) }
+            retry?.cancel()
+            retry = nil
+        } else if retry == nil {
+            retry = Task { [weak self, retryEvery] in
+                while (try? await Task.sleep(for: retryEvery)) != nil, let self { self.writeUnsaved() }
+            }
+        }
+    }
+
+    /// One page to disk. A file there that this build cannot read is first moved aside; if it
+    /// cannot be moved, nothing is written.
+    private func write(_ item: Unsaved) -> Bool {
+        let url = pageURL(notebook: item.notebook, page: item.page)
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !readable.contains(page), fm.fileExists(atPath: url.path()), Self.ink(at: url) == nil {
+            if !readable.contains(item.page), fm.fileExists(atPath: url.path()), Self.ink(at: url) == nil {
                 try fm.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
             }
-            try drawing.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try item.drawing.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             // Said once, with the system's reason, when it starts; after that the top bar keeps saying it.
             if case .failed = saveState {} else { lastError = "הדף לא נשמר: \(error.localizedDescription)" }
             saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
             return false
         }
-        readable.insert(page)
+        readable.insert(item.page)
         lastSaved = now()
-        saveState = .saved(lastSaved)
-        mutate(notebook) { notebook in
-            if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].revision += 1 }
+        mutate(item.notebook) { notebook in
+            if let i = notebook.pages.firstIndex(where: { $0.id == item.page }) { notebook.pages[i].revision += 1 }
         }
         return true
     }
@@ -407,15 +454,21 @@ final class NotebookStore {
         if case .saved = saveState { saveState = .saving }
     }
 
-    /// The canvas has nothing left to write. When nothing was written (a stroke drawn and
-    /// undone), the time shown is still that of the last write.
+    /// The canvas has nothing left to hand over. When nothing was written (a stroke drawn and
+    /// undone), the time shown is still that of the last write. While ink waits to be written,
+    /// in this notebook or another, the failure stays shown.
     func inkSettled() {
-        if saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
+        if unsaved.isEmpty, saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
     }
 
     /// Tries now, instead of in a few seconds, to write the ink that did not reach disk.
     func retryFailedSaves() {
-        failedSave?()
+        writeUnsaved()
+    }
+
+    /// True while ink of this notebook waits to be written.
+    func hasUnsaved(in notebook: UUID) -> Bool {
+        unsaved.contains { $0.notebook == notebook }
     }
 
     private static func isOutOfSpace(_ error: Error) -> Bool {
@@ -490,6 +543,13 @@ final class NotebookStore {
         d.dateDecodingStrategy = .iso8601
         return d
     }()
+}
+
+/// A page's ink on its way to disk.
+private struct Unsaved {
+    let notebook: UUID
+    let page: UUID
+    let drawing: PKDrawing
 }
 
 /// The index file. A bare array instead of this wrapper is build 0.1's index.

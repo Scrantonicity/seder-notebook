@@ -30,8 +30,9 @@ enum StrokeSplitter {
 }
 
 /// What the canvas remembers between saves: the page each stroke is on, and what every page
-/// held when it was last read or written. From that a save finds the pages that changed
-/// without writing, or even serialising, the rest.
+/// held when it was last read from the store or given to it. From that a save finds the pages
+/// that changed without writing, or even serialising, the rest. "On disk" below is the store's
+/// side: the page's file, or ink the store holds until it can write it, in the order it was given.
 ///
 /// Strokes are compared by a fingerprint of what PencilKit shows of them, not by the bytes of
 /// `dataRepresentation()`: those carry an id of the drawing itself, so two drawings with the
@@ -96,7 +97,7 @@ struct InkLedger {
     /// then every page that only lost some. A page that both gained and lost while another page
     /// gained too (a drag across three pages, two pages that trade strokes) is written twice:
     /// in the first round still holding what left it, in the second without. Call `didSave`
-    /// for each write that went through.
+    /// for each change the store took, in this order.
     mutating func changed(in drawing: PKDrawing) -> [Change] {
         let sorted = sort(drawing)
         home = sorted.home

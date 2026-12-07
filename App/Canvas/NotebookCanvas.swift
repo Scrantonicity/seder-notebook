@@ -97,10 +97,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
             flush()
-            // A page did not save: its ink is only here. Keep the canvas as it is; the next
-            // save that goes through changes the notebook, and that brings us back here.
-            guard !dirty else { return }
             let old = ledger.layout
+            // Ink of this notebook is not on disk yet. Keep the canvas as it is; the save that
+            // goes through changes the notebook, and that brings us back here.
+            guard old.slots.isEmpty || !store.hasUnsaved(in: notebookID) else { return }
             var added: [UUID: PKDrawing] = [:]
             for id in layout.ids where old.frame(of: id) == nil {
                 added[id] = store.drawing(notebook: notebookID, page: id)
@@ -137,22 +137,19 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         applyStyle()
     }
 
-    /// Writes the pages whose ink changed since they were last read or written. A page that
-    /// fails to write stays unsaved, here on screen, and is tried again every few seconds
-    /// and whenever the student asks.
+    /// Gives the store the pages whose ink changed since it last had them. The store writes
+    /// them; a page it cannot write it keeps, shows as not saved, and tries again every few
+    /// seconds, also after this view is gone.
     func flush() {
         saveTask?.cancel()
-        guard dirty else { return }
+        let changes = dirty ? ledger.changed(in: canvas.drawing) : []
         dirty = false
-        for change in ledger.changed(in: canvas.drawing) {
-            guard store.save(change.drawing, notebook: notebookID, page: change.page) else {
-                dirty = true
-                store.failedSave = { [weak self] in self?.flush() }
-                save(after: .seconds(5))
-                return
-            }
-            ledger.didSave(change)
+        for change in changes {
+            store.save(change.drawing, notebook: notebookID, page: change.page)
+            ledger.didSave(change) // the store has it from here, on disk or on its way
         }
+        // Nothing new, but the student is leaving or asked: one more try for what still waits.
+        if changes.isEmpty { store.retryFailedSaves() }
         store.inkSettled()
     }
 
