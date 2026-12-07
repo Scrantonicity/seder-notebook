@@ -52,6 +52,7 @@ struct NotebookStoreTests {
         #expect(trashed.contains { $0.hasPrefix(notebook.id.uuidString) })
     }
 
+    #if canImport(UIKit)
     @Test func pdfExportHasOnePagePerNotebookPage() throws {
         let store = NotebookStore(directory: dir)
         let notebook = store.create(title: "ייצוא", paper: .grid, paperColor: .dark)
@@ -62,8 +63,10 @@ struct NotebookStoreTests {
         let pdf = try #require(CGPDFDocument(url as CFURL))
         #expect(pdf.numberOfPages == 2)
     }
+    #endif
 
     private static func drawing() -> PKDrawing {
+        _ = macTestHostHasBundleID
         let points = [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 140)].enumerated().map { i, p in
             PKStrokePoint(location: p, timeOffset: Double(i) / 10, size: CGSize(width: 3, height: 3),
                           opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)

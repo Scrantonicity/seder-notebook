@@ -1,4 +1,7 @@
+import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 enum Paper: String, Codable, CaseIterable, Identifiable {
     case blank, lined, grid, dotted
@@ -30,6 +33,7 @@ enum PaperColor: String, Codable, CaseIterable, Identifiable {
 
     var isDark: Bool { self == .dark }
 
+    #if canImport(UIKit)
     var fill: UIColor {
         switch self {
         case .white: UIColor(white: 1, alpha: 1)
@@ -44,8 +48,10 @@ enum PaperColor: String, Codable, CaseIterable, Identifiable {
     var rule: UIColor {
         isDark ? UIColor(white: 1, alpha: 0.14) : UIColor(red: 0.42, green: 0.55, blue: 0.75, alpha: 0.30)
     }
+    #endif
 }
 
+#if canImport(UIKit)
 /// Draws a page's paper in page coordinates. Used on screen and in PDF export,
 /// so both always match.
 enum PaperRenderer {
@@ -127,3 +133,4 @@ final class PaperView: UIView {
         PaperRenderer.draw(paper, color: color, in: ctx)
     }
 }
+#endif

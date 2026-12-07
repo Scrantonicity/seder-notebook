@@ -4,6 +4,7 @@ App/Info.plist
 
 # Build outputs
 build/
+.build/
 DerivedData/
 screenshots/
 *.xcarchive
