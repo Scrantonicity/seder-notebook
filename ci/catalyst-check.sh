@@ -1,0 +1,56 @@
+#!/bin/sh
+# Local check of the UIKit side without Xcode.
+#
+# The Command Line Tools SDK carries Mac Catalyst (UIKit, SwiftUI, PencilKit and Swift Testing built
+# for ios-macabi). So every file of the app type-checks here as an iPadOS 17 build does, and the whole
+# test suite, the `#if canImport(UIKit)` tests too, runs in seconds as one Catalyst executable.
+# CI on an iPad simulator stays the gate: Catalyst is not iPadOS (found so far: none that mattered).
+#
+#   catalyst-check.sh typecheck          every App/*.swift, target arm64-apple-ios17.0-macabi, Swift 6
+#   catalyst-check.sh test [filter]      App + Tests as one executable, run with Swift Testing
+set -eu
+cd "$(dirname "$0")/.."
+SDK=$(xcrun --show-sdk-path); IOS=$SDK/System/iOSSupport
+DEV=/Library/Developer/CommandLineTools/Library/Developer
+OUT=${TMPDIR:-/tmp}/seder-notebook-catalyst; mkdir -p "$OUT"
+FLAGS="-parse-as-library -target arm64-apple-ios17.0-macabi -sdk $SDK -Fsystem $IOS/System/Library/Frameworks
+  -I $IOS/usr/lib/swift -L $IOS/usr/lib/swift -swift-version 6 -default-isolation MainActor
+  -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances
+  -enable-upcoming-feature MemberImportVisibility -module-name SederNotebook"
+case "${1:-typecheck}" in
+typecheck)
+  # shellcheck disable=SC2046,SC2086
+  swiftc -typecheck $FLAGS $(find App -name '*.swift')
+  echo "typecheck: ok" ;;
+test)
+  cat > "$OUT/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>study.seder.notebook.tests</string>
+<key>CFBundleName</key><string>SederNotebookTests</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSUIElement</key><true/>
+</dict></plist>
+PLIST
+  cat > "$OUT/Runner.swift" <<'SWIFT'
+import Foundation
+import Testing
+
+@main struct Runner {
+    static func main() async {
+        let code: CInt = await Testing.__swiftPMEntryPoint()
+        exit(code)
+    }
+}
+SWIFT
+  # shellcheck disable=SC2046,SC2086
+  swiftc -Onone $FLAGS -F "$DEV/Frameworks" -L "$DEV/usr/lib" \
+    -plugin-path /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing \
+    -Xlinker -rpath -Xlinker "$DEV/Frameworks" -Xlinker -rpath -Xlinker "$DEV/usr/lib" \
+    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$OUT/Info.plist" \
+    $(find App -name '*.swift' ! -name SederNotebookApp.swift) $(find Tests -name '*.swift') "$OUT/Runner.swift" \
+    -o "$OUT/tests" 2>&1 | grep -v "is part of module 'SederNotebook'; ignoring import" | grep -v "@testable import SederNotebook" | grep -v '^ *| *`- warning' | grep -v '^ *[0-9]* |' | grep -v '^$' || true
+  shift
+  "$OUT/tests" --testing-library swift-testing ${1:+--filter "$1"} ;;
+esac

@@ -17,6 +17,8 @@ Native iPadOS notebook (SwiftUI + PencilKit). Hebrew, right to left.
 | | |
 |---|---|
 | `xcodegen generate` | regenerate the project after adding files or changing `project.yml` |
+| `ci/test-local.sh` | the tests of the UIKit-free files (`Package.swift`) on a Mac without Xcode, in seconds |
+| `ci/catalyst-check.sh typecheck` / `test` | every app file type-checked, and every test run, as a Mac Catalyst build (Command Line Tools only). CI on an iPad simulator stays the gate |
 | `gh workflow run CI --ref <branch>` | build + test + screenshots on GitHub |
 | `gh run download <run-id> -n screenshots` | the screenshots of the running app |
 | `git tag vX.Y.Z && git push origin vX.Y.Z` | a TestFlight build |
