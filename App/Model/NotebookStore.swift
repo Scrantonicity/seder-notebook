@@ -19,16 +19,52 @@ struct Notebook: Codable, Identifiable, Hashable {
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
 }
 
+/// What the student is told about their writing: on disk and since when, on its way, or not
+/// saved, with the reason in Hebrew.
+enum SaveState: Equatable {
+    case saved(Date), saving, failed(String)
+
+    /// The words in the top bar. The time is on a 24-hour clock.
+    var label: String {
+        switch self {
+        case .saved(let date): "נשמר · \(Self.time(date))"
+        case .saving: "שומר…"
+        case .failed: "לא נשמר · ננסה שוב"
+        }
+    }
+
+    static func time(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+}
+
+/// What just went to the trash, for the line that offers to put it back.
+enum Trashed: Equatable {
+    case pages([UUID], in: UUID), notebook(UUID)
+
+    var message: String {
+        switch self {
+        case .pages(let ids, _): ids.count == 1 ? "הדף הועבר לסל" : "\(ids.count) דפים הועברו לסל"
+        case .notebook: "המחברת הועברה לסל"
+        }
+    }
+}
+
 /// Local-first storage. Everything lives on the device:
 ///
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/notebooks.v1.json         the index build 0.1 wrote, kept when it was migrated
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page
+///     <directory>/<notebook>/<page>.drawing.corrupt-<time>  a page file that could not be read, set aside
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show
 ///     <directory>/.trash/                   notebooks deleted in build 0.1; left as they are
 ///
 /// The rule this type keeps: a stroke the student wrote is never lost by the app.
-/// A corrupt index is set aside, not overwritten. Deleting only marks the record (`deletedAt`):
+/// A corrupt index is set aside, not overwritten, and so is a page file that cannot be read:
+/// it stays in place until something is written on that page, and is then kept beside the new
+/// ink. A save that fails is shown (`saveState`) and tried again; the ink stays with the caller.
+/// Deleting only marks the record (`deletedAt`):
 /// the page or notebook stays where it is with its ink, and a restore returns it to its place.
 /// The one permitted loss is purge: 30 days after something went to the trash, or when the
 /// student deletes it for good ("מחיקה לצמיתות", "ריקון הסל"), which the UI asks to hold for.
@@ -37,6 +73,19 @@ final class NotebookStore {
     private(set) var notebooks: [Notebook] = []
     /// The last storage failure, in Hebrew, for the UI to show. Nil when all is well.
     var lastError: String?
+    /// Whether the ink is on disk. The canvas reports a change (`inkChanged`), a save settles it.
+    private(set) var saveState: SaveState
+    /// When ink last reached disk; before the first save of this run, when the app opened.
+    private(set) var lastSaved: Date
+    /// What last went to the trash. The line that offers the undo clears it when it goes away.
+    var lastTrashed: Trashed?
+    /// Writes again the ink that did not reach disk. Set by the canvas that holds it.
+    @ObservationIgnored var failedSave: (() -> Void)?
+    /// Pages whose file is known to hold ink this build can read (or to be absent). The file of
+    /// any other page is checked before it is written over.
+    @ObservationIgnored private var readable: Set<UUID> = []
+
+    static let noSpace = "אין מספיק מקום פנוי באייפד."
 
     let directory: URL
     /// The clock, injected so tests can move it.
@@ -53,6 +102,9 @@ final class NotebookStore {
     init(directory: URL, now: @escaping () -> Date = Date.init) {
         self.directory = directory
         self.now = now
+        let opened = now()
+        lastSaved = opened
+        saveState = .saved(opened)
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -194,11 +246,14 @@ final class NotebookStore {
     /// already in the trash keeps its date, so its 30 days do not start again.
     func trashPages(_ ids: [UUID], in id: UUID) {
         let date = now()
+        var trashed: [UUID] = []
         mutate(id) { notebook in
             for i in notebook.pages.indices where ids.contains(notebook.pages[i].id) && notebook.pages[i].deletedAt == nil {
                 notebook.pages[i].deletedAt = date
+                trashed.append(notebook.pages[i].id)
             }
         }
+        if !trashed.isEmpty { lastTrashed = .pages(trashed, in: id) }
     }
 
     func restorePage(_ page: UUID, in id: UUID) {
@@ -211,6 +266,20 @@ final class NotebookStore {
     func trashNotebook(_ id: UUID) {
         guard notebook(id)?.deletedAt == nil else { return }
         mutate(id, touch: false) { $0.deletedAt = now() }
+        lastTrashed = .notebook(id)
+    }
+
+    /// Puts back what last went to the trash, each page in its place.
+    func undoTrash() {
+        switch lastTrashed {
+        case .pages(let ids, let id):
+            mutate(id) { notebook in
+                for i in notebook.pages.indices where ids.contains(notebook.pages[i].id) { notebook.pages[i].deletedAt = nil }
+            }
+        case .notebook(let id): restoreNotebook(id)
+        case nil: break
+        }
+        lastTrashed = nil
     }
 
     func restoreNotebook(_ id: UUID) {
@@ -274,34 +343,83 @@ final class NotebookStore {
 
     // MARK: Ink
 
+    /// The page's ink. A file that cannot be read gives an empty page and stays where it is:
+    /// `save` sets it aside before anything is written in its place.
     func drawing(notebook: UUID, page: UUID) -> PKDrawing {
         let url = pageURL(notebook: notebook, page: page)
-        guard let data = try? Data(contentsOf: url) else { return PKDrawing() }
-        do {
-            return try PKDrawing(data: data)
-        } catch {
-            lastError = "דף אחד לא נקרא. הקובץ שלו נשאר במקומו."
+        if let drawing = Self.ink(at: url) {
+            readable.insert(page)
+            return drawing
+        }
+        guard FileManager.default.fileExists(atPath: url.path()) else {
+            readable.insert(page) // never written on
             return PKDrawing()
         }
+        readable.remove(page)
+        lastError = "דף אחד לא נקרא. הקובץ שלו נשאר במקומו."
+        return PKDrawing()
+    }
+
+    /// The ink in a page file, or nil when it is not ink this build can read. PencilKit does not
+    /// always say so: bytes that are no drawing at all come back as an empty drawing, with no
+    /// error. An empty drawing is 42 bytes and a single dot 286, so a larger file that gives no
+    /// stroke is one it did not understand.
+    private static func ink(at url: URL) -> PKDrawing? {
+        guard let data = try? Data(contentsOf: url), let drawing = try? PKDrawing(data: data) else { return nil }
+        return drawing.strokes.isEmpty && data.count > 128 ? nil : drawing
     }
 
     /// Writes the page atomically. False when the write failed: the ink is then only in memory,
-    /// and the caller keeps it and tries again. ponytail: one synchronous write per save on the main
-    /// thread (a page is tens of KB); move to a background writer if saves show up in traces.
+    /// and the caller keeps it and tries again. A file there that this build cannot read is first
+    /// moved aside; if it cannot be moved, nothing is written. ponytail: one synchronous write per
+    /// save on the main thread (a page is tens of KB); move to a background writer if saves show
+    /// up in traces.
     @discardableResult
     func save(_ drawing: PKDrawing, notebook: UUID, page: UUID) -> Bool {
         let url = pageURL(notebook: notebook, page: page)
+        let fm = FileManager.default
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !readable.contains(page), fm.fileExists(atPath: url.path()), Self.ink(at: url) == nil {
+                try fm.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+            }
             try drawing.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
-            lastError = "הדף לא נשמר: \(error.localizedDescription)"
+            // Said once, with the system's reason, when it starts; after that the top bar keeps saying it.
+            if case .failed = saveState {} else { lastError = "הדף לא נשמר: \(error.localizedDescription)" }
+            saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
             return false
         }
+        readable.insert(page)
+        lastSaved = now()
+        saveState = .saved(lastSaved)
         mutate(notebook) { notebook in
             if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].revision += 1 }
         }
         return true
+    }
+
+    /// The canvas holds ink that is not on disk yet. A failure stays shown until a save goes through.
+    func inkChanged() {
+        if case .saved = saveState { saveState = .saving }
+    }
+
+    /// The canvas has nothing left to write. When nothing was written (a stroke drawn and
+    /// undone), the time shown is still that of the last write.
+    func inkSettled() {
+        if saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
+    }
+
+    /// Tries now, instead of in a few seconds, to write the ink that did not reach disk.
+    func retryFailedSaves() {
+        failedSave?()
+    }
+
+    private static func isOutOfSpace(_ error: Error) -> Bool {
+        let error = error as NSError
+        let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        return error.code == NSFileWriteOutOfSpaceError && error.domain == NSCocoaErrorDomain
+            || [error, underlying].contains { $0?.domain == NSPOSIXErrorDomain && $0?.code == Int(ENOSPC) }
     }
 
     /// Every change to a notebook's record goes through here: the record in memory, then the

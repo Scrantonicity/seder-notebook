@@ -70,6 +70,9 @@ struct LibraryView: View {
                 Text(store.lastError ?? "")
             }
         }
+        // Above the pen tools in a notebook, near the bottom edge in the library.
+        .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? 24 : 136) }
+        .animation(.default, value: store.lastTrashed)
         .task { openSampleForScreenshots() }
     }
 

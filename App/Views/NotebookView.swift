@@ -72,6 +72,8 @@ struct NotebookView: View {
                 }
             }
         }
+        // Last, so it sits at the far end of the bar.
+        ToolbarItem(placement: .topBarTrailing) { SaveChip(notebookID: notebook.id) }
     }
 
     private func paperMenu(_ notebook: Notebook, page: Page) -> some View {

@@ -137,7 +137,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     /// Writes the pages whose ink changed since they were last read or written. A page that
-    /// fails to write stays unsaved, and the next flush tries it again.
+    /// fails to write stays unsaved, here on screen, and is tried again every few seconds
+    /// and whenever the student asks.
     func flush() {
         saveTask?.cancel()
         guard dirty else { return }
@@ -145,9 +146,21 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         for change in ledger.changed(in: canvas.drawing) {
             guard store.save(change.drawing, notebook: notebookID, page: change.page) else {
                 dirty = true
+                store.failedSave = { [weak self] in self?.flush() }
+                save(after: .seconds(5))
                 return
             }
             ledger.didSave(change)
+        }
+        store.inkSettled()
+    }
+
+    private func save(after delay: Duration) {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.flush()
         }
     }
 
@@ -249,12 +262,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         dirty = true
-        saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled else { return }
-            self?.flush()
-        }
+        store.inkChanged()
+        save(after: .milliseconds(400))
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
