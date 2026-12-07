@@ -1,0 +1,284 @@
+import PencilKit
+import SwiftUI
+
+/// The whole notebook as one sheet to scroll: Apple's PencilKit canvas over the pages' paper,
+/// with the system tool picker (pen, pencil, marker, eraser, lasso, ruler, colours, undo and redo).
+struct NotebookCanvas: UIViewRepresentable {
+    let store: NotebookStore
+    let notebookID: UUID
+    /// The notebook's live pages. The canvas reads them from the store; they are here so that
+    /// a change to them is what makes SwiftUI call `updateUIView`.
+    let pages: [Page]
+    let handle: CanvasHandle
+    let onCurrentPageChange: (UUID) -> Void
+
+    func makeUIView(context: Context) -> NotebookCanvasView {
+        let view = NotebookCanvasView(store: store, notebookID: notebookID)
+        view.onCurrentPageChange = onCurrentPageChange
+        handle.view = view
+        return view
+    }
+
+    func updateUIView(_ view: NotebookCanvasView, context: Context) {
+        view.onCurrentPageChange = onCurrentPageChange
+        view.reload()
+    }
+
+    static func dismantleUIView(_ view: NotebookCanvasView, coordinator: ()) {
+        view.leave()
+    }
+}
+
+/// How the screen around the canvas reaches it: `flush()` before a store call that reads ink
+/// from disk or changes the pages, `scroll(to:animated:)` for a jump.
+final class CanvasHandle {
+    weak var view: NotebookCanvasView?
+}
+
+/// Owns the one canvas of a notebook, the pages behind it and the save cycle.
+/// In the canvas the pages are stacked in one space (`NotebookLayout`); on disk each page
+/// keeps its own ink (`StrokeSplitter`, `InkLedger`).
+/// ponytail: opening reads the ink of every page, a file each, on the main thread; if a long
+/// notebook is slow to open, read the pages around `lastPage` first and the rest after.
+final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
+    /// Called with the page the student is on, each time it changes.
+    var onCurrentPageChange: ((UUID) -> Void)?
+
+    private let store: NotebookStore
+    private let notebookID: UUID
+    private let canvas = PKCanvasView()
+    private let underlay = PageUnderlay()
+    private let toolPicker = PKToolPicker()
+    private var pages: [Page] = []
+    private var ledger = InkLedger(layout: NotebookLayout(pages: []))
+    private var current: UUID?
+    /// The page to show once the view has a size.
+    private var openAt: UUID?
+    private var fitScale: CGFloat = 0
+    /// True while a change of width sets the zoom and then the scroll offset: the positions
+    /// in between are not where the student is.
+    private var settling = false
+    private var dirty = false
+    private var saveTask: Task<Void, Never>?
+
+    init(store: NotebookStore, notebookID: UUID) {
+        self.store = store
+        self.notebookID = notebookID
+        super.init(frame: .zero)
+        addSubview(underlay)
+        addSubview(canvas)
+        canvas.backgroundColor = .clear
+        canvas.isOpaque = false
+        canvas.drawingPolicy = .default // the tool picker offers "draw with finger"
+        canvas.alwaysBounceVertical = true
+        canvas.contentInsetAdjustmentBehavior = .never
+        canvas.delegate = self
+        toolPicker.addObserver(canvas)
+        NotificationCenter.default.addObserver(self, selector: #selector(leave),
+                                               name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(leave),
+                                               name: UIScene.didEnterBackgroundNotification, object: nil)
+        // Opens on the page the student left.
+        let live = store.notebook(notebookID)?.livePages ?? []
+        let last = store.notebook(notebookID)?.lastPage
+        current = live.first { $0.id == last }?.id ?? live.first?.id
+        openAt = current
+        reload()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used from storyboards") }
+
+    /// Brings the canvas up to date with the notebook's live pages. When their order, number
+    /// or sizes changed, the ink is first written with the layout it was drawn in, then laid
+    /// out again in the new one.
+    func reload() {
+        let pages = store.notebook(notebookID)?.livePages ?? []
+        let layout = NotebookLayout(pages: pages)
+        if layout != ledger.layout {
+            flush()
+            // A page did not save: its ink is only here. Keep the canvas as it is; the next
+            // save that goes through changes the notebook, and that brings us back here.
+            guard !dirty else { return }
+            let old = ledger.layout
+            var added: [UUID: PKDrawing] = [:]
+            for id in layout.ids where old.frame(of: id) == nil {
+                added[id] = store.drawing(notebook: notebookID, page: id)
+            }
+            // Where the student is, measured from the top of the page they are on.
+            let zoom = canvas.zoomScale
+            let top = canvas.contentOffset.y / zoom
+            let pageTop = current.flatMap { old.frame(of: $0) }?.minY
+            if ledger.fits(layout), added.values.allSatisfy({ $0.strokes.isEmpty }) {
+                // No page with ink moved (pages added at the end, say): the drawing stays,
+                // and with it the undo history and a stroke in mid-air.
+                ledger.move(to: layout)
+            } else {
+                let drawings = ledger.split(canvas.drawing).merging(added) { _, fromDisk in fromDisk }
+                canvas.drawing = StrokeSplitter.merge(drawings, layout: layout)
+                ledger = InkLedger(drawings, layout: layout, canvas: canvas.drawing)
+                // Undo would put strokes back where their pages no longer are.
+                canvas.undoManager?.removeAllActions()
+            }
+            updateContentSize()
+            if fitScale > 0 {
+                var newTop = top
+                if let pageTop, let frame = current.flatMap({ layout.frame(of: $0) }) {
+                    newTop = frame.minY + top - pageTop
+                }
+                canvas.contentOffset.y = layout.clampedY(newTop, zoom: zoom, viewportHeight: canvas.bounds.height)
+            }
+        }
+        self.pages = pages
+        canvas.isUserInteractionEnabled = !pages.isEmpty // no page, nothing to write on
+        underlay.show(pages, layout: layout)
+        syncUnderlay()
+        updateCurrentPage()
+        applyStyle()
+    }
+
+    /// Writes the pages whose ink changed since they were last read or written. A page that
+    /// fails to write stays unsaved, and the next flush tries it again.
+    func flush() {
+        saveTask?.cancel()
+        guard dirty else { return }
+        dirty = false
+        for change in ledger.changed(in: canvas.drawing) {
+            guard store.save(change.drawing, notebook: notebookID, page: change.page) else {
+                dirty = true
+                return
+            }
+            ledger.didSave(change)
+        }
+    }
+
+    /// Scrolls to `page`, so that it becomes the current page.
+    func scroll(to page: UUID, animated: Bool) {
+        reload()
+        guard fitScale > 0 else {
+            openAt = page
+            return
+        }
+        guard let y = ledger.layout.scrollY(for: page, zoom: canvas.zoomScale, viewportHeight: canvas.bounds.height) else { return }
+        canvas.setContentOffset(CGPoint(x: canvas.contentOffset.x, y: y), animated: animated)
+    }
+
+    /// The student is going away (another app, the home screen, back to the library):
+    /// everything is written now, with the page to open on next time.
+    @objc func leave() {
+        flush()
+        rememberPage()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else {
+            toolPicker.setVisible(false, forFirstResponder: canvas)
+            return
+        }
+        toolPicker.setVisible(true, forFirstResponder: canvas)
+        canvas.becomeFirstResponder()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        canvas.frame = bounds
+        underlay.frame = bounds
+        guard bounds.width > 0 else { return }
+        // A page fills the width at the smallest zoom; zoom in up to 8x for small writing.
+        let layout = ledger.layout
+        let scale = bounds.width / layout.contentSize.width
+        if scale != fitScale {
+            let top = canvas.contentOffset.y / canvas.zoomScale
+            fitScale = scale
+            settling = true
+            canvas.minimumZoomScale = scale
+            canvas.maximumZoomScale = scale * 8
+            canvas.zoomScale = scale
+            updateContentSize()
+            if let page = openAt {
+                openAt = nil
+                scroll(to: page, animated: false)
+            } else {
+                // The screen turned or the window changed width: stay at the same place in the notebook.
+                canvas.contentOffset = CGPoint(x: 0, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
+            }
+            settling = false
+        }
+        syncUnderlay()
+        updateCurrentPage()
+    }
+
+    private func updateContentSize() {
+        let size = ledger.layout.contentSize
+        canvas.contentSize = CGSize(width: size.width * canvas.zoomScale, height: size.height * canvas.zoomScale)
+    }
+
+    private func syncUnderlay() {
+        underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
+    }
+
+    private func updateCurrentPage() {
+        let zoom = canvas.zoomScale
+        guard fitScale > 0, zoom > 0, !settling else { return }
+        let visible = CGRect(x: canvas.contentOffset.x / zoom, y: canvas.contentOffset.y / zoom,
+                             width: canvas.bounds.width / zoom, height: canvas.bounds.height / zoom)
+        guard let page = ledger.layout.currentPage(visible: visible), page != current else { return }
+        current = page
+        applyStyle()
+        // Not from inside a layout pass: the listener changes SwiftUI state.
+        Task { [weak self] in
+            self?.onCurrentPageChange?(page)
+        }
+    }
+
+    /// PencilKit has one appearance for the whole canvas, so it follows the page the student
+    /// is on: on dark paper black ink reads as white.
+    private func applyStyle() {
+        let dark = pages.first { $0.id == current }?.paperColor.isDark ?? false
+        let style: UIUserInterfaceStyle = dark ? .dark : .light
+        guard canvas.overrideUserInterfaceStyle != style else { return }
+        canvas.overrideUserInterfaceStyle = style
+        toolPicker.colorUserInterfaceStyle = style
+    }
+
+    private func rememberPage() {
+        if let current { store.setLastPage(current, in: notebookID) }
+    }
+
+    // MARK: PKCanvasViewDelegate
+
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        dirty = true
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        updateContentSize()
+        syncUnderlay()
+        updateCurrentPage()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        syncUnderlay()
+        updateCurrentPage()
+    }
+
+    // The page to open on next time is written when scrolling comes to rest, not on every
+    // page that passes by: each write is the whole index.
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        rememberPage()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { rememberPage() }
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        rememberPage()
+    }
+}

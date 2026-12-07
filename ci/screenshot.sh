@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the simulator build on an iPad simulator and saves two screenshots to screenshots/:
-# the library on first launch, and a sample notebook page (SEDER_SAMPLE=1, see LibraryView).
+# the library on first launch, and a sample notebook opened on its second page (SEDER_SAMPLE=1, see LibraryView).
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1

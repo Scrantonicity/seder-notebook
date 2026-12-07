@@ -1,0 +1,187 @@
+import CoreGraphics
+import Foundation
+import PencilKit
+
+/// The canvas holds the whole notebook as one drawing; on disk every page keeps its own.
+/// A stroke belongs to the page under the centre of its bounds (in a gap, the nearest page),
+/// and is stored in that page's own space, so it follows its page when pages move.
+enum StrokeSplitter {
+    /// The pages' drawings as one, each moved to its page's place in `layout`.
+    /// Drawings of pages that are not in the layout are left out.
+    static func merge(_ drawings: [UUID: PKDrawing], layout: NotebookLayout) -> PKDrawing {
+        PKDrawing(strokes: layout.slots.flatMap { slot in
+            moved(drawings[slot.id]?.strokes ?? [], by: slot.frame.origin)
+        })
+    }
+
+    /// The canvas' drawing per page. Every page of the layout has a key, with an empty drawing
+    /// when it holds no ink. Every stroke lands on exactly one page.
+    static func split(_ drawing: PKDrawing, layout: NotebookLayout) -> [UUID: PKDrawing] {
+        InkLedger(layout: layout).split(drawing)
+    }
+
+    fileprivate static func moved(_ strokes: [PKStroke], by offset: CGPoint) -> [PKStroke] {
+        strokes.map { stroke in
+            var stroke = stroke
+            stroke.transform = stroke.transform.concatenating(CGAffineTransform(translationX: offset.x, y: offset.y))
+            return stroke
+        }
+    }
+}
+
+/// What the canvas remembers between saves: the page each stroke is on, and what every page
+/// held when it was last read or written. From that a save finds the pages that changed
+/// without writing, or even serialising, the rest.
+///
+/// Strokes are compared by a fingerprint of what PencilKit shows of them, not by the bytes of
+/// `dataRepresentation()`: those carry an id of the drawing itself, so two drawings with the
+/// same strokes never give the same bytes, and serialising every page costs about 13 ms per
+/// 1000 strokes (measured, 8.12.2026).
+/// ponytail: every stroke is fingerprinted on every save, about 1 ms per 1000 strokes on the
+/// main thread; if a long notebook stutters after pen-up, do it off the main actor
+/// (PKDrawing is Sendable).
+struct InkLedger {
+    /// One page to write.
+    struct Change {
+        let page: UUID
+        /// The page's ink, in the page's own space.
+        let drawing: PKDrawing
+        fileprivate let prints: [Int]
+    }
+
+    private(set) var layout: NotebookLayout
+    /// Fingerprint → page. A stroke nothing has touched stays on its page.
+    private var home: [Int: UUID] = [:]
+    /// Per page, its strokes' fingerprints in order, as they are on disk.
+    private var saved: [UUID: [Int]] = [:]
+    /// False when what is on disk is not known: then every page that holds ink counts as changed.
+    private var known = false
+
+    /// A ledger that remembers nothing: strokes go to the page under their centre.
+    init(layout: NotebookLayout) {
+        self.layout = layout
+    }
+
+    /// The ledger of a notebook that was just put on the canvas. `drawings` are the pages as
+    /// read from disk, and `canvas` is what the canvas holds after it was given their merge:
+    /// the same strokes in the same order, so each is matched to its page by its position.
+    init(_ drawings: [UUID: PKDrawing], layout: NotebookLayout, canvas: PKDrawing) {
+        self.layout = layout
+        let strokes = canvas.strokes
+        var home: [Int: UUID] = [:]
+        var saved: [UUID: [Int]] = [:]
+        var next = 0
+        for slot in layout.slots {
+            let end = next + (drawings[slot.id]?.strokes.count ?? 0)
+            guard end <= strokes.count else { return } // not the merge: nothing is known
+            let prints = strokes[next..<end].map(Self.fingerprint)
+            for print in prints { home[print] = slot.id }
+            saved[slot.id] = prints
+            next = end
+        }
+        guard next == strokes.count else { return }
+        self.home = home
+        self.saved = saved
+        known = true
+    }
+
+    /// The pages whose ink is not what is on disk, in the order to write them: the page that
+    /// gained most strokes first. A stroke that moved from one page to another is then on disk
+    /// in its new page before it leaves the old one, so a write that fails midway leaves it
+    /// twice and never nowhere. Call `didSave` for each page that was written.
+    mutating func changed(in drawing: PKDrawing) -> [Change] {
+        let sorted = sort(drawing)
+        home = sorted.home
+        return sorted.pages
+            .filter { $0.value.prints != (saved[$0.key] ?? []) }
+            .sorted { growth($0.key, $0.value.prints) > growth($1.key, $1.value.prints) }
+            .map { Change(page: $0.key, drawing: pageDrawing($0.value.strokes, of: $0.key), prints: $0.value.prints) }
+    }
+
+    mutating func didSave(_ change: Change) {
+        saved[change.page] = change.prints
+    }
+
+    /// The canvas' drawing per page, each in its page's own space. Every page has a key.
+    func split(_ drawing: PKDrawing) -> [UUID: PKDrawing] {
+        Dictionary(uniqueKeysWithValues: sort(drawing).pages.map { ($0.key, pageDrawing($0.value.strokes, of: $0.key)) })
+    }
+
+    /// True when the drawing on the canvas is right for `layout` as it stands: every page that
+    /// holds ink is still there, in the same place (pages were added at the end, say).
+    /// Ask only when nothing is unsaved.
+    func fits(_ layout: NotebookLayout) -> Bool {
+        known && saved.allSatisfy { page, prints in
+            prints.isEmpty || layout.frame(of: page) == self.layout.frame(of: page)
+        }
+    }
+
+    /// Takes the new layout without touching the ink. Only when `fits(layout)`, and when the
+    /// pages it adds hold no ink.
+    mutating func move(to layout: NotebookLayout) {
+        self.layout = layout
+        saved = Dictionary(uniqueKeysWithValues: layout.ids.map { ($0, saved[$0] ?? []) })
+    }
+
+    private func growth(_ page: UUID, _ prints: [Int]) -> Int {
+        prints.count - (saved[page]?.count ?? 0)
+    }
+
+    private func pageDrawing(_ strokes: [PKStroke], of page: UUID) -> PKDrawing {
+        let origin = layout.frame(of: page)?.origin ?? .zero
+        return PKDrawing(strokes: StrokeSplitter.moved(strokes, by: CGPoint(x: -origin.x, y: -origin.y)))
+    }
+
+    /// Every stroke with its page: the page it was on if nothing touched it since, else the
+    /// page under its centre. Asking a stroke for its bounds is the costly part (11 µs,
+    /// measured), so it is asked only of strokes that are new or changed.
+    private func sort(_ drawing: PKDrawing) -> (pages: [UUID: (prints: [Int], strokes: [PKStroke])], home: [Int: UUID]) {
+        var pages: [UUID: (prints: [Int], strokes: [PKStroke])] = [:]
+        for slot in layout.slots { pages[slot.id] = ([], []) }
+        var seen: [Int: UUID] = [:]
+        for stroke in drawing.strokes {
+            let print = Self.fingerprint(stroke)
+            guard let page = home[print] ?? layout.nearestPage(to: stroke.renderBounds.midY) else { continue } // no pages
+            seen[print] = page
+            pages[page, default: ([], [])].prints.append(print)
+            pages[page, default: ([], [])].strokes.append(stroke)
+        }
+        return (pages, seen)
+    }
+
+    /// Everything PencilKit tells about a stroke, hashed: its ink, its place, when and how it
+    /// was drawn, what the eraser left of it. A stroke the student moved, recoloured or partly
+    /// erased gets a new fingerprint. The path itself is taken by its length and its two ends.
+    private static func fingerprint(_ stroke: PKStroke) -> Int {
+        var hasher = Hasher()
+        hasher.combine(stroke.randomSeed)
+        hasher.combine(stroke.ink.inkType)
+        hasher.combine(stroke.ink.color)
+        let transform = stroke.transform
+        hasher.combine(transform.a)
+        hasher.combine(transform.b)
+        hasher.combine(transform.c)
+        hasher.combine(transform.d)
+        hasher.combine(transform.tx)
+        hasher.combine(transform.ty)
+        let path = stroke.path
+        hasher.combine(path.creationDate)
+        hasher.combine(path.count)
+        let (first, last) = (path.first?.location, path.last?.location)
+        hasher.combine(first?.x)
+        hasher.combine(first?.y)
+        hasher.combine(last?.x)
+        hasher.combine(last?.y)
+        for range in stroke.maskedPathRanges {
+            hasher.combine(range.lowerBound)
+            hasher.combine(range.upperBound)
+        }
+        if let mask = stroke.mask?.bounds {
+            hasher.combine(mask.minX)
+            hasher.combine(mask.minY)
+            hasher.combine(mask.width)
+            hasher.combine(mask.height)
+        }
+        return hasher.finalize()
+    }
+}

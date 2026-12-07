@@ -9,13 +9,13 @@ struct LibraryView: View {
     @State private var deleting: Notebook?
 
     private var sorted: [Notebook] {
-        store.notebooks.sorted { $0.modified > $1.modified }
+        store.liveNotebooks.sorted { $0.modified > $1.modified }
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if store.notebooks.isEmpty {
+                if sorted.isEmpty {
                     ContentUnavailableView {
                         Label("עוד אין כאן מחברות", systemImage: "pencil.and.scribble")
                     } description: {
@@ -60,7 +60,7 @@ struct LibraryView: View {
             .confirmationDialog("למחוק את \(deleting?.title ?? "")?", isPresented: isPresent($deleting),
                                 titleVisibility: .visible) {
                 Button("מחיקה", role: .destructive) {
-                    if let deleting { store.delete(deleting.id) }
+                    if let deleting { store.trashNotebook(deleting.id) }
                 }
             }
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
@@ -81,17 +81,23 @@ struct LibraryView: View {
         Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
     }
 
-    /// CI only (ci/screenshot.sh launches with SEDER_SAMPLE=1): a notebook with a few strokes, opened.
+    /// CI only (ci/screenshot.sh launches with SEDER_SAMPLE=1): a notebook of three pages with a
+    /// stroke on the first two, opened on the second, so the screenshot shows the gap above it.
     private func openSampleForScreenshots() {
         guard ProcessInfo.processInfo.environment["SEDER_SAMPLE"] == "1", store.notebooks.isEmpty else { return }
         let notebook = store.create(title: "מחברת לדוגמה")
+        let second = store.addPage(to: notebook.id)
+        store.addPage(to: notebook.id)
         let points = (0...60).map { i in
             let x = 700 - CGFloat(i) * 10
             return PKStrokePoint(location: CGPoint(x: x, y: 140 + sin(CGFloat(i) / 4) * 12), timeOffset: Double(i) / 60,
                                  size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
         }
         let stroke = PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))
-        store.save(PKDrawing(strokes: [stroke]), notebook: notebook.id, page: notebook.pages[0])
+        for page in [notebook.pages[0].id, second].compactMap({ $0 }) {
+            store.save(PKDrawing(strokes: [stroke]), notebook: notebook.id, page: page)
+        }
+        if let second { store.setLastPage(second, in: notebook.id) }
         path = [notebook.id]
     }
 }
@@ -102,14 +108,14 @@ private struct NotebookCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color(notebook.paperColor.fill))
+                .fill(Color((notebook.livePages.first?.paperColor ?? .white).fill))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
                 .aspectRatio(PageGeometry.size.width / PageGeometry.size.height, contentMode: .fit)
                 .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
             Text(notebook.title)
                 .font(.headline)
                 .lineLimit(2)
-            Text("\(notebook.pages.count == 1 ? "עמוד אחד" : "\(notebook.pages.count) עמודים") · \(notebook.modified.formatted(.relative(presentation: .named)))")
+            Text("\(notebook.livePages.count == 1 ? "עמוד אחד" : "\(notebook.livePages.count) עמודים") · \(notebook.modified.formatted(.relative(presentation: .named)))")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

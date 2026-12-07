@@ -3,17 +3,30 @@ import SwiftUI
 struct NotebookView: View {
     @Environment(NotebookStore.self) private var store
     let notebookID: UUID
-    @State private var pageIndex = 0
+    /// The page the student is on, as the canvas reports it. Nil until it first does.
+    @State private var currentPage: UUID?
+    @State private var canvas = CanvasHandle()
     @State private var export: ExportFile?
 
     var body: some View {
         if let notebook = store.notebook(notebookID) {
-            let index = min(pageIndex, notebook.pages.count - 1)
-            PageCanvas(notebook: notebook, pageID: notebook.pages[index], store: store)
+            let pages = notebook.livePages
+            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.lastPage) } ?? 0
+            NotebookCanvas(store: store, notebookID: notebook.id, pages: pages, handle: canvas) { currentPage = $0 }
+                .id(notebook.id)
                 .ignoresSafeArea(edges: .bottom)
+                .overlay {
+                    if pages.isEmpty {
+                        ContentUnavailableView {
+                            Label("אין כאן דפים", systemImage: "doc")
+                        } description: {
+                            Text("דף חדש נפתח בכפתור למעלה.")
+                        }
+                    }
+                }
                 .navigationTitle(notebook.title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { toolbar(notebook, index: index) }
+                .toolbar { toolbar(notebook, pages: pages, index: index) }
                 .sheet(item: $export) { ShareSheet(url: $0.url) }
         } else {
             ContentUnavailableView("המחברת לא נמצאה", systemImage: "questionmark.folder")
@@ -21,30 +34,37 @@ struct NotebookView: View {
     }
 
     @ToolbarContentBuilder
-    private func toolbar(_ notebook: Notebook, index: Int) -> some ToolbarContent {
+    private func toolbar(_ notebook: Notebook, pages: [Page], index: Int) -> some ToolbarContent {
         ToolbarItemGroup(placement: .principal) {
             HStack(spacing: 12) {
-                Button("עמוד קודם", systemImage: "chevron.backward") { pageIndex = index - 1 }
-                    .disabled(index == 0)
+                Button("עמוד קודם", systemImage: "chevron.backward") {
+                    canvas.view?.scroll(to: pages[index - 1].id, animated: true)
+                }
+                .disabled(index == 0)
                 VStack(spacing: 0) {
                     Text(notebook.title).font(.headline).lineLimit(1)
-                    Text("עמוד \(index + 1) מתוך \(notebook.pages.count)")
+                    Text(pages.isEmpty ? "אין דפים" : "עמוד \(index + 1) מתוך \(pages.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                Button("עמוד הבא", systemImage: "chevron.forward") { pageIndex = index + 1 }
-                    .disabled(index == notebook.pages.count - 1)
+                Button("עמוד הבא", systemImage: "chevron.forward") {
+                    canvas.view?.scroll(to: pages[index + 1].id, animated: true)
+                }
+                .disabled(index >= pages.count - 1)
             }
             .labelStyle(.iconOnly)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button("עמוד חדש", systemImage: "doc.badge.plus") {
-                store.addPage(to: notebook.id, after: notebook.pages[index])
-                pageIndex = index + 1
+                canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
+                if let page = store.addPage(to: notebook.id, after: pages.isEmpty ? nil : pages[index].id) {
+                    canvas.view?.scroll(to: page, animated: true)
+                }
             }
-            paperMenu(notebook)
+            if !pages.isEmpty { paperMenu(notebook, page: pages[index]) }
             Button("ייצוא ל־PDF", systemImage: "square.and.arrow.up") {
+                canvas.view?.flush() // the export reads the ink from disk
                 do {
                     export = ExportFile(url: try PDFExport.write(notebook, store: store))
                 } catch {
@@ -54,23 +74,25 @@ struct NotebookView: View {
         }
     }
 
-    private func paperMenu(_ notebook: Notebook) -> some View {
+    private func paperMenu(_ notebook: Notebook, page: Page) -> some View {
         Menu("נייר", systemImage: "doc.plaintext") {
-            Picker("סוג", selection: binding(notebook, \.paper)) {
+            Picker("סוג", selection: binding(notebook, page, \.paper)) {
                 ForEach(Paper.allCases) { Text($0.title).tag($0) }
             }
-            Picker("צבע", selection: binding(notebook, \.paperColor)) {
+            Picker("צבע", selection: binding(notebook, page, \.paperColor)) {
                 ForEach(PaperColor.allCases) { Text($0.title).tag($0) }
             }
         }
     }
 
-    private func binding<T>(_ notebook: Notebook, _ key: WritableKeyPath<Notebook, T>) -> Binding<T> {
+    /// The paper of the page on screen; a choice applies to every page, as in build 0.1,
+    /// until the paper popover (per page) replaces this menu.
+    private func binding<T>(_ notebook: Notebook, _ page: Page, _ key: WritableKeyPath<Page, T>) -> Binding<T> {
         Binding(
-            get: { store.notebook(notebook.id)?[keyPath: key] ?? notebook[keyPath: key] },
+            get: { (store.notebook(notebook.id)?.pages.first { $0.id == page.id } ?? page)[keyPath: key] },
             set: { value in
                 guard var current = store.notebook(notebook.id) else { return }
-                current[keyPath: key] = value
+                for i in current.pages.indices { current.pages[i][keyPath: key] = value }
                 store.update(current)
             }
         )
