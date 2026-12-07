@@ -20,6 +20,9 @@ nonisolated enum PageImage {
         format.opaque = true
         let size = CGSize(width: width, height: (page.size.height * zoom).rounded())
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            // The picture's height is rounded to whole points: paper under the last row too.
+            context.cgContext.setFillColor(page.paperColor.fill.cgColor)
+            context.cgContext.fill(CGRect(origin: .zero, size: size))
             context.cgContext.scaleBy(x: zoom, y: zoom)
             // The ink at the picture's own pixels: a thumbnail needs no more.
             draw(page, ink: ink, source: source, in: context.cgContext, inkScale: zoom * scale)

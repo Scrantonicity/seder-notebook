@@ -1,0 +1,75 @@
+import SwiftUI
+
+extension Color {
+    /// The dark blue of the lettering on a mark.
+    static let ink = Color(red: 0.102, green: 0.102, blue: 0.192)
+    /// The highlighter stroke behind the chosen one of several.
+    static let marker = Color(red: 0.851, green: 0.976, blue: 0.392)
+    /// The ground of a key that acts: dark blue, and white where the screen is dark.
+    static let keyFill = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) })
+    /// For what cannot be undone.
+    static let danger = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.69, green: 0.165, blue: 0.133, alpha: 1) })
+}
+
+/// The look of a key the app draws: filled for the one that acts, outlined for the others,
+/// 44 points high. A modifier, so that a menu's label can wear it too.
+struct KeyLook: ViewModifier {
+    var filled = false
+    var tint = Color.primary
+    /// As wide as there is room for.
+    var wide = false
+
+    func body(content: Content) -> some View {
+        content
+            .font(.body.weight(.semibold))
+            .foregroundStyle(filled ? Color(.systemBackground) : tint)
+            .padding(.horizontal, 18)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: 44)
+            .background(filled ? Color.keyFill : Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(filled ? 0 : 0.15)) }
+            .contentShape(Rectangle())
+    }
+}
+
+struct KeyStyle: ButtonStyle {
+    var filled = false
+    var tint = Color.primary
+    var wide = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .modifier(KeyLook(filled: filled, tint: tint, wide: wide))
+            .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.4)
+    }
+}
+
+extension View {
+    /// The chosen one of several wears a highlighter stroke behind its word.
+    func marked(_ on: Bool) -> some View {
+        fontWeight(on ? .semibold : .regular)
+            .foregroundStyle(on ? Color.ink : Color.primary)
+            .padding(.horizontal, 4)
+            .background(on ? Color.marker : .clear)
+    }
+}
+
+/// The round mark on something that can be chosen: empty, or filled with a tick.
+struct SelectionMark: View {
+    let on: Bool
+
+    var body: some View {
+        ZStack {
+            Circle().fill(on ? Color.keyFill : Color(.systemBackground))
+            Circle().strokeBorder(Color.primary.opacity(on ? 0 : 0.2), lineWidth: 1.5)
+            if on {
+                Image(systemName: "checkmark")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(Color(.systemBackground))
+            }
+        }
+        .frame(width: 28, height: 28)
+        .accessibilityHidden(true)
+    }
+}

@@ -1,0 +1,160 @@
+import PencilKit
+import UIKit
+
+/// What a launch by a UI test or by the screenshot script asks for. Neither can be reached
+/// from the app's own screens.
+enum Launch {
+    /// `-uiTestDir`: the notebooks live in a new, empty folder, a finger draws, and the canvas
+    /// tells its number of strokes to the test.
+    static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
+
+    /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
+    /// "library", "new", "trash", "notebook", "strip", "manager" or "paper".
+    static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
+
+    static var directory: URL {
+        isUITest ? FileManager.default.temporaryDirectory.appending(path: "ui-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+                 : NotebookStore.defaultDirectory
+    }
+
+    static let sampleTitle = "סטטיסטיקה א · הרצאה 3"
+
+    /// Three notebooks that look used: a lecture in handwriting, a deck of slides with notes
+    /// beside the first, and a summary on yellow dotted paper; a page and a draft in the trash.
+    /// Made once; returns the lecture, which opens on its second page.
+    static func seedSample(_ store: NotebookStore) -> UUID? {
+        if let made = store.liveNotebooks.first(where: { $0.title == sampleTitle }) { return made.id }
+        guard store.notebooks.isEmpty else { return nil }
+
+        let summary = store.create(title: "מאקרו · סיכום לבחינה", paper: .dotted, paperColor: .yellow)
+        store.addPage(to: summary.id)
+        store.save(PKDrawing(strokes: heading(at: 150) + lines(from: 230, count: 7) + highlight(row: 2, from: 230)),
+                   notebook: summary.id, page: summary.pages[0].id)
+
+        if let deck = try? slides(), let job = try? store.importPDF(
+            at: deck, options: ImportOptions(title: "מבוא לכלכלה · הרצאה 4", margin: .side, blankAfterEach: false)),
+           let first = store.notebook(job.notebookID)?.pages.first {
+            // Notes in the writing room, to the left of the slide.
+            let notes = [70, 110, 150].flatMap { scribble(from: CGPoint(x: 270, y: $0), length: 210, height: 9) }
+            store.save(PKDrawing(strokes: notes), notebook: job.notebookID, page: first.id)
+        }
+
+        let lecture = store.create(title: sampleTitle)
+        let pages = [lecture.pages[0].id] + (1...3).compactMap { _ in store.addPage(to: lecture.id) }
+        store.save(PKDrawing(strokes: heading(at: 320) + lines(from: 520, count: 4, length: 260)), notebook: lecture.id, page: pages[0])
+        store.save(PKDrawing(strokes: heading(at: 150) + lines(from: 250, count: 9) + highlight(row: 4, from: 250) + box(row: 7, from: 250)),
+                   notebook: lecture.id, page: pages[1])
+        store.save(PKDrawing(strokes: lines(from: 122, count: 5) + bell(at: CGPoint(x: 250, y: 620))), notebook: lecture.id, page: pages[2])
+        store.setLastPage(pages[1], in: lecture.id)
+
+        if let extra = store.addPage(to: lecture.id) { store.trashPages([extra], in: lecture.id) }
+        let draft = store.create(title: "שיטות מחקר · טיוטה", paperColor: .cream)
+        store.save(PKDrawing(strokes: lines(from: 122, count: 3)), notebook: draft.id, page: draft.pages[0].id)
+        store.trashNotebook(draft.id)
+        store.lastTrashed = nil // no line offering to undo what the sample did
+        return lecture.id
+    }
+
+    // MARK: Ink that stands in for handwriting
+
+    private static let blue = UIColor(red: 0.11, green: 0.2, blue: 0.55, alpha: 1)
+    private static let red = UIColor(red: 0.75, green: 0.2, blue: 0.15, alpha: 1)
+
+    private static func stroke(_ points: [CGPoint], _ ink: PKInk, width: CGFloat) -> PKStroke {
+        let path = points.enumerated().map { i, point in
+            PKStrokePoint(location: point, timeOffset: Double(i) / 60, size: CGSize(width: width, height: width),
+                          opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        return PKStroke(ink: ink, path: PKStrokePath(controlPoints: path, creationDate: .now))
+    }
+
+    /// Words of joined-up loops from `start` leftwards, as a right-to-left line is written.
+    private static func scribble(from start: CGPoint, length: CGFloat, height: CGFloat = 13,
+                                 color: UIColor = blue, width: CGFloat = 2.2) -> [PKStroke] {
+        var strokes: [PKStroke] = [], x = start.x, word = 0
+        while start.x - x < length {
+            // Word lengths that repeat only after a while, so the lines do not look ruled.
+            let letters = 4 + (word * 7 + Int(start.y)) % 6
+            let points = (0...(letters * 6)).map { i -> CGPoint in
+                let t = CGFloat(i) / 6
+                return CGPoint(x: x - t * height * 0.9 + sin(t * 5) * 2,
+                               y: start.y - abs(sin(t * .pi)) * height * (0.55 + 0.45 * abs(sin(t * 1.7 + CGFloat(word)))))
+            }
+            strokes.append(stroke(points, PKInk(.pen, color: color), width: width))
+            x -= CGFloat(letters) * height * 0.9 + height * 1.2
+            word += 1
+        }
+        return strokes
+    }
+
+    /// A title: larger writing with a line under it.
+    private static func heading(at y: CGFloat) -> [PKStroke] {
+        scribble(from: CGPoint(x: 560, y: y), length: 250, height: 30, width: 3.4)
+            + [stroke([CGPoint(x: 580, y: y + 18), CGPoint(x: 420, y: y + 22), CGPoint(x: 270, y: y + 17)], PKInk(.pen, color: blue), width: 3)]
+    }
+
+    /// Lines of writing on the ruling (a line every 32 points), of uneven length.
+    private static func lines(from y: CGFloat, count: Int, length: CGFloat = 420) -> [PKStroke] {
+        (0..<count).flatMap { row in
+            scribble(from: CGPoint(x: 700, y: y + CGFloat(row) * 32), length: length * (0.55 + 0.45 * abs(sin(CGFloat(row) * 2.3 + 1))))
+        }
+    }
+
+    private static func highlight(row: Int, from y: CGFloat) -> [PKStroke] {
+        let line = y + CGFloat(row) * 32 - 7
+        return [stroke([CGPoint(x: 705, y: line), CGPoint(x: 600, y: line + 1), CGPoint(x: 520, y: line)],
+                       PKInk(.marker, color: UIColor(red: 0.85, green: 0.98, blue: 0.3, alpha: 1)), width: 20)]
+    }
+
+    private static func box(row: Int, from y: CGFloat) -> [PKStroke] {
+        let line = y + CGFloat(row) * 32
+        let corners = [CGPoint(x: 712, y: line - 22), CGPoint(x: 470, y: line - 23), CGPoint(x: 468, y: line + 7),
+                       CGPoint(x: 713, y: line + 8), CGPoint(x: 712, y: line - 22)]
+        return corners.indices.dropLast().map { stroke([corners[$0], corners[$0 + 1]], PKInk(.pen, color: red), width: 2.2) }
+    }
+
+    /// A bell curve over its axis, as in a statistics lecture.
+    private static func bell(at centre: CGPoint) -> [PKStroke] {
+        let curve = stride(from: -180.0, through: 180.0, by: 6).map { x in
+            CGPoint(x: centre.x + x, y: centre.y - 150 * exp(-x * x / 6500))
+        }
+        return [stroke(curve, PKInk(.pen, color: blue), width: 2.4),
+                stroke([CGPoint(x: centre.x - 200, y: centre.y + 2), CGPoint(x: centre.x + 200, y: centre.y)], PKInk(.pen, color: blue), width: 2.4)]
+    }
+
+    /// Three slides, as a lecturer's deck: a title slide and two with a heading and points.
+    private static func slides() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "sample-slides.pdf")
+        let bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
+        let navy = UIColor(red: 0.06, green: 0.23, blue: 0.36, alpha: 1)
+        let right = NSMutableParagraphStyle()
+        right.alignment = .right
+        right.baseWritingDirection = .rightToLeft
+        func write(_ text: String, size: CGFloat, color: UIColor, y: CGFloat) {
+            (text as NSString).draw(in: CGRect(x: 60, y: y, width: 840, height: size * 1.6), withAttributes: [
+                .font: UIFont.systemFont(ofSize: size, weight: size > 40 ? .bold : .regular),
+                .foregroundColor: color, .paragraphStyle: right])
+        }
+        let decks: [(String, [String])] = [
+            ("שיווי משקל", ["המחיר שבו הכמות המבוקשת שווה לכמות המוצעת", "מחיר גבוה ממנו: עודף היצע", "מחיר נמוך ממנו: עודף ביקוש"]),
+            ("מחיר מקסימום", ["הממשלה קובעת מחיר שאסור לעבור", "מתחת לשיווי המשקל נוצר מחסור", "דוגמה: פיקוח על שכר דירה"]),
+        ]
+        try UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: url) { context in
+            context.beginPage()
+            navy.setFill()
+            context.fill(bounds)
+            write("מבוא לכלכלה", size: 64, color: .white, y: 190)
+            write("הרצאה 4: היצע וביקוש", size: 32, color: .white, y: 290)
+            for (title, points) in decks {
+                context.beginPage()
+                navy.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 960, height: 110))
+                write(title, size: 48, color: .white, y: 24)
+                for (i, point) in points.enumerated() {
+                    write("• " + point, size: 30, color: .darkText, y: 170 + CGFloat(i) * 70)
+                }
+            }
+        }
+        return url
+    }
+}

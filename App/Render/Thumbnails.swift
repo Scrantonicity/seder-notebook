@@ -1,6 +1,7 @@
 import Observation
 import PDFKit
 import PencilKit
+import SwiftUI
 import UIKit
 
 /// Small pictures of pages, for wherever a page is shown small. A picture is asked for by page
@@ -49,6 +50,34 @@ final class Thumbnails {
             images[key] = image
         }
         return nil
+    }
+
+    /// The newest picture there is of the page: the current one, or until that is drawn the
+    /// one from before the last change. For a view that would otherwise blink at every stroke.
+    func shown(notebook: UUID, page id: UUID, width: CGFloat) -> UIImage? {
+        image(notebook: notebook, page: id, width: width)
+            ?? images.first { $0.key.page == id && $0.key.width == width }?.value
+    }
+}
+
+/// A page's small picture at the page's own proportions; its paper's colour until it is drawn.
+struct PageThumbnail: View {
+    @Environment(Thumbnails.self) private var thumbnails
+    let notebook: UUID
+    let page: Page
+    /// One width wherever a page is shown small, so that one picture per page serves them all.
+    static let width: CGFloat = 200
+
+    var body: some View {
+        Group {
+            if let image = thumbnails.shown(notebook: notebook, page: page.id, width: Self.width) {
+                Image(uiImage: image).resizable()
+            } else {
+                Color(page.paperColor.fill)
+            }
+        }
+        .aspectRatio(page.size.width / page.size.height, contentMode: .fit)
+        .accessibilityHidden(true)
     }
 }
 

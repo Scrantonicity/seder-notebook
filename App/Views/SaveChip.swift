@@ -9,12 +9,12 @@ struct SaveChip: View {
     @State private var open = false
 
     // The neutral colours are the system's, so the chip also reads in dark mode.
-    fileprivate static let good = Color(red: 0.431, green: 0.541, blue: 0.071)
-    fileprivate static let goodGround = Color(red: 0.937, green: 1, blue: 0.851)
-    fileprivate static let goodInk = Color(red: 0.302, green: 0.369, blue: 0.031)
-    fileprivate static let warning = Color(red: 0.961, green: 0.620, blue: 0.043)
-    fileprivate static let warningGround = Color(red: 0.996, green: 0.953, blue: 0.863)
-    fileprivate static let warningInk = Color(red: 0.478, green: 0.306, blue: 0)
+    static let good = Color(red: 0.431, green: 0.541, blue: 0.071)
+    static let goodGround = Color(red: 0.937, green: 1, blue: 0.851)
+    static let goodInk = Color(red: 0.302, green: 0.369, blue: 0.031)
+    static let warning = Color(red: 0.961, green: 0.620, blue: 0.043)
+    static let warningGround = Color(red: 0.996, green: 0.953, blue: 0.863)
+    static let warningInk = Color(red: 0.478, green: 0.306, blue: 0)
 
     private var failed: Bool {
         if case .failed = store.saveState { true } else { false }

@@ -106,6 +106,30 @@ struct RenderTests {
         #expect(thumbFiles(notebook).allSatisfy { $0.hasPrefix(other.uuidString) })
     }
 
+    @Test func cornellPaperHasACueColumnAndASummaryBand() throws {
+        func page(_ paper: Paper) -> UIImage {
+            PageImage.image(Page(id: UUID(), paper: paper, paperColor: .white), ink: PKDrawing(), source: nil, width: 768, scale: 1)
+        }
+        func shade(_ image: UIImage, _ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
+            let c = try colour(of: image, at: CGPoint(x: x, y: y))
+            return (c.r + c.g + c.b) / 3
+        }
+        let cornell = page(.cornell), lined = page(.lined)
+        // Between two lines of the ruling (96, 128, ...): the cue column's edge, 200 points
+        // from the right, where a right-to-left page starts.
+        #expect(try shade(cornell, 568, 110) < 0.95)
+        #expect(try shade(lined, 568, 110) > 0.98)
+        #expect(try shade(cornell, 200, 110) > 0.98) // and none at the left
+        // The summary band's edge, 160 points above the foot, across the page.
+        #expect(try shade(cornell, 300, 926) < 0.95)
+        #expect(try shade(lined, 300, 926) > 0.98)
+        // The column ends where the band starts.
+        #expect(try shade(cornell, 568, 1005) > 0.98)
+        // The ruling is the lined paper's.
+        #expect(try shade(cornell, 300, 128) < 0.95)
+        #expect(try shade(cornell, 300, 128) == shade(lined, 300, 128))
+    }
+
     @Test func exportHasOnePagePerLivePageWithItsSize() throws {
         let store = NotebookStore(directory: dir)
         let notebook = store.create(title: "סטטיסטיקה א", paper: .grid, paperColor: .dark)

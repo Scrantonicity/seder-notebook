@@ -41,12 +41,13 @@ enum SaveState: Equatable {
 
 /// What just went to the trash, for the line that offers to put it back.
 enum Trashed: Equatable {
-    case pages([UUID], in: UUID), notebook(UUID)
+    case pages([UUID], in: UUID), notebook(UUID), notebooks([UUID])
 
     var message: String {
         switch self {
         case .pages(let ids, _): ids.count == 1 ? "הדף הועבר לסל" : "\(ids.count) דפים הועברו לסל"
         case .notebook: "המחברת הועברה לסל"
+        case .notebooks(let ids): "\(ids.count) מחברות הועברו לסל"
         }
     }
 }
@@ -288,6 +289,18 @@ final class NotebookStore {
         lastTrashed = .notebook(id)
     }
 
+    /// Several notebooks in one go, with one way back for all of them.
+    func trashNotebooks(_ ids: [UUID]) {
+        let live = ids.filter { notebook($0).map { $0.deletedAt == nil } ?? false }
+        guard live.count > 1 else {
+            if let id = live.first { trashNotebook(id) }
+            return
+        }
+        let date = now()
+        for id in live { mutate(id, touch: false) { $0.deletedAt = date } }
+        lastTrashed = .notebooks(live)
+    }
+
     /// Puts back what last went to the trash, each page in its place.
     func undoTrash() {
         switch lastTrashed {
@@ -296,6 +309,7 @@ final class NotebookStore {
                 for i in notebook.pages.indices where ids.contains(notebook.pages[i].id) { notebook.pages[i].deletedAt = nil }
             }
         case .notebook(let id): restoreNotebook(id)
+        case .notebooks(let ids): ids.forEach(restoreNotebook)
         case nil: break
         }
         lastTrashed = nil

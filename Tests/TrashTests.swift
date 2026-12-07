@@ -54,6 +54,34 @@ struct TrashTests {
         #expect(reopened.lastError == nil)
     }
 
+    @Test func severalNotebooksGoToTheTrashAndComeBackTogether() throws {
+        let store = NotebookStore(directory: dir, now: { start })
+        let (a, _) = notebook(store, title: "סטטיסטיקה א", pages: 1)
+        let (b, pages) = notebook(store, title: "מבוא לכלכלה", pages: 2)
+        let (c, _) = notebook(store, title: "הסתברות", pages: 1)
+
+        store.trashNotebooks([a, b])
+        #expect(store.liveNotebooks.map(\.id) == [c])
+        #expect(store.trashedNotebooks.map(\.deletedAt) == [start, start])
+        #expect(store.lastTrashed == .notebooks([a, b]))
+        #expect(store.lastTrashed?.message == "2 מחברות הועברו לסל")
+        #expect(folder(a) && inkFile(b, pages[1]))
+
+        // One way back for both.
+        store.undoTrash()
+        #expect(store.liveNotebooks.map(\.id) == [a, b, c])
+        #expect(store.lastTrashed == nil)
+
+        // One notebook chosen is the plain case; one already in the trash, or unknown, is not counted.
+        store.trashNotebook(a)
+        store.trashNotebooks([a, c, UUID()])
+        #expect(store.lastTrashed == .notebook(c))
+        #expect(store.liveNotebooks.map(\.id) == [b])
+        store.trashNotebooks([])
+        #expect(store.lastTrashed == .notebook(c))
+        #expect(store.lastError == nil)
+    }
+
     @Test func trashingAgainDoesNotRestartThe30Days() throws {
         var clock = start
         let store = NotebookStore(directory: dir, now: { clock })
