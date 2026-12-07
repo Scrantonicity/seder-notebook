@@ -3,15 +3,27 @@ import SwiftUI
 struct NotebookView: View {
     @Environment(NotebookStore.self) private var store
     let notebookID: UUID
-    @State private var pageIndex = 0
+    /// The page the student is on, as the canvas reports it. Nil until it first does.
+    @State private var currentPage: UUID?
+    @State private var canvas = CanvasHandle()
     @State private var export: ExportFile?
 
     var body: some View {
-        if let notebook = store.notebook(notebookID), !notebook.livePages.isEmpty {
+        if let notebook = store.notebook(notebookID) {
             let pages = notebook.livePages
-            let index = min(pageIndex, pages.count - 1)
-            PageCanvas(notebookID: notebook.id, page: pages[index], store: store)
+            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.lastPage) } ?? 0
+            NotebookCanvas(store: store, notebookID: notebook.id, pages: pages, handle: canvas) { currentPage = $0 }
+                .id(notebook.id)
                 .ignoresSafeArea(edges: .bottom)
+                .overlay {
+                    if pages.isEmpty {
+                        ContentUnavailableView {
+                            Label("אין כאן דפים", systemImage: "doc")
+                        } description: {
+                            Text("דף חדש נפתח בכפתור למעלה.")
+                        }
+                    }
+                }
                 .navigationTitle(notebook.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar(notebook, pages: pages, index: index) }
@@ -25,27 +37,34 @@ struct NotebookView: View {
     private func toolbar(_ notebook: Notebook, pages: [Page], index: Int) -> some ToolbarContent {
         ToolbarItemGroup(placement: .principal) {
             HStack(spacing: 12) {
-                Button("עמוד קודם", systemImage: "chevron.backward") { pageIndex = index - 1 }
-                    .disabled(index == 0)
+                Button("עמוד קודם", systemImage: "chevron.backward") {
+                    canvas.view?.scroll(to: pages[index - 1].id, animated: true)
+                }
+                .disabled(index == 0)
                 VStack(spacing: 0) {
                     Text(notebook.title).font(.headline).lineLimit(1)
-                    Text("עמוד \(index + 1) מתוך \(pages.count)")
+                    Text(pages.isEmpty ? "אין דפים" : "עמוד \(index + 1) מתוך \(pages.count)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                 }
-                Button("עמוד הבא", systemImage: "chevron.forward") { pageIndex = index + 1 }
-                    .disabled(index == pages.count - 1)
+                Button("עמוד הבא", systemImage: "chevron.forward") {
+                    canvas.view?.scroll(to: pages[index + 1].id, animated: true)
+                }
+                .disabled(index >= pages.count - 1)
             }
             .labelStyle(.iconOnly)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button("עמוד חדש", systemImage: "doc.badge.plus") {
-                store.addPage(to: notebook.id, after: pages[index].id)
-                pageIndex = index + 1
+                canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
+                if let page = store.addPage(to: notebook.id, after: pages.isEmpty ? nil : pages[index].id) {
+                    canvas.view?.scroll(to: page, animated: true)
+                }
             }
-            paperMenu(notebook, page: pages[index])
+            if !pages.isEmpty { paperMenu(notebook, page: pages[index]) }
             Button("ייצוא ל־PDF", systemImage: "square.and.arrow.up") {
+                canvas.view?.flush() // the export reads the ink from disk
                 do {
                     export = ExportFile(url: try PDFExport.write(notebook, store: store))
                 } catch {

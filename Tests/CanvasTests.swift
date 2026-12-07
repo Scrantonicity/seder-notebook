@@ -1,0 +1,163 @@
+#if canImport(UIKit)
+import PencilKit
+import Testing
+import UIKit
+@testable import SederNotebook
+
+/// The storage promise on the canvas itself: what the student draws reaches the file of the
+/// page it is on, whatever happens to the pages around it. These run where UIKit does (CI).
+@MainActor
+struct CanvasTests {
+    let dir = tempDirectory()
+    let store: NotebookStore
+    let notebook: UUID
+    /// Three A4 pages; in the canvas they start at y 0, 1110 and 2220.
+    let pages: [UUID]
+
+    init() {
+        let store = NotebookStore(directory: dir)
+        let created = store.create(title: "סטטיסטיקה א")
+        let pages = [created.pages[0].id] + (0..<2).compactMap { _ in store.addPage(to: created.id) }
+        store.save(testInk(), notebook: created.id, page: pages[0])
+        store.save(testInk(at: CGPoint(x: 400, y: 60)), notebook: created.id, page: pages[1])
+        (self.store, notebook, self.pages) = (store, created.id, pages)
+    }
+
+    /// The notebook on a canvas the size of an iPad held sideways.
+    private func open() throws -> (view: NotebookCanvasView, canvas: PKCanvasView) {
+        let view = NotebookCanvasView(store: store, notebookID: notebook)
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        return (view, try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first))
+    }
+
+    /// The student draws `ink` (canvas space) and lifts the pen.
+    private func draw(_ ink: PKDrawing, on canvas: PKCanvasView, of view: NotebookCanvasView) {
+        var drawing = canvas.drawing
+        drawing.append(ink)
+        canvas.drawing = drawing
+        view.canvasViewDrawingDidChange(canvas)
+    }
+
+    private func revisions() -> [Int] { pages.map { id in store.notebook(notebook)?.pages.first { $0.id == id }?.revision ?? -1 } }
+    private func strokesOnDisk(_ ids: [UUID]) -> [Int] {
+        let fresh = NotebookStore(directory: dir)
+        return ids.map { fresh.drawing(notebook: notebook, page: $0).strokes.count }
+    }
+
+    @Test func aStrokeReachesItsPagesFileAndNoOtherPageIsWritten() throws {
+        let before = revisions()
+        let (view, canvas) = try open()
+        #expect(canvas.drawing.strokes.count == 2)
+        #expect(abs(canvas.drawing.strokes[1].renderBounds.minY - (1110 + 60)) < 3) // page 2's ink, in page 2's place
+
+        // Opening a notebook writes nothing.
+        view.canvasViewDrawingDidChange(canvas)
+        view.flush()
+        #expect(revisions() == before)
+
+        draw(testInk(at: CGPoint(x: 100, y: 2220 + 300)), on: canvas, of: view)
+        view.flush()
+        #expect(store.lastError == nil)
+        #expect(revisions() == [before[0], before[1], before[2] + 1])
+        #expect(strokesOnDisk(pages) == [1, 1, 1])
+        let saved = try #require(store.drawing(notebook: notebook, page: pages[2]).strokes.first)
+        #expect(abs(saved.renderBounds.minY - 300) < 3) // stored in the page's own space
+
+        // A stroke from page 1 into page 2 is stored once, on the page under its centre.
+        draw(testInk(at: CGPoint(x: 300, y: 1000), to: CGPoint(x: 500, y: 1400)), on: canvas, of: view)
+        view.flush()
+        #expect(strokesOnDisk(pages) == [1, 2, 1])
+        #expect(revisions() == [before[0], before[1] + 1, before[2] + 1])
+    }
+
+    @Test func pagesAddedAndMovedKeepEveryStrokeOnItsPage() throws {
+        let (view, canvas) = try open()
+        draw(testInk(at: CGPoint(x: 100, y: 1110 + 500)), on: canvas, of: view) // on page 2, not saved yet
+
+        // A page is added above the ink: the ink is written as it was drawn, then moves down with its page.
+        let added = try #require(store.addPage(to: notebook, after: pages[0]))
+        view.reload()
+        #expect(strokesOnDisk([pages[0], added, pages[1], pages[2]]) == [1, 0, 2, 0])
+        #expect(canvas.drawing.strokes.count == 3)
+        #expect(abs(canvas.drawing.strokes[1].renderBounds.minY - (2220 + 60)) < 3)
+
+        // Page 2 becomes the first page. Nothing is drawn, so nothing is written.
+        let before = revisions()
+        store.movePages([pages[1]], in: notebook, toLiveIndex: 0)
+        view.reload()
+        view.canvasViewDrawingDidChange(canvas)
+        view.flush()
+        #expect(abs(canvas.drawing.strokes[0].renderBounds.minY - 60) < 3)
+        #expect(revisions() == before)
+
+        // Drawn on what is now the first page: it lands in page 2's file.
+        draw(testInk(at: CGPoint(x: 100, y: 800)), on: canvas, of: view)
+        view.flush()
+        #expect(strokesOnDisk([pages[0], added, pages[1], pages[2]]) == [1, 0, 3, 0])
+    }
+
+    @Test func aSaveThatFailsKeepsTheInkAndIsTriedAgain() throws {
+        let (view, canvas) = try open()
+        let folder = dir.appending(path: notebook.uuidString).path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder) }
+
+        draw(testInk(at: CGPoint(x: 100, y: 500)), on: canvas, of: view)
+        view.flush()
+        #expect(store.lastError != nil)
+        #expect(strokesOnDisk(pages) == [1, 1, 0])
+
+        // The pages change while the ink is unsaved: the canvas keeps it, in the layout it was drawn in.
+        // Laid out anew it would count as saved, and be gone when the app quits.
+        store.movePages([pages[1]], in: notebook, toLiveIndex: 0)
+        view.reload()
+        #expect(canvas.drawing.strokes.count == 3)
+        #expect(abs(canvas.drawing.strokes[1].renderBounds.minY - (1110 + 60)) < 3) // page 2 has not moved yet
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder)
+        view.flush()
+        #expect(strokesOnDisk(pages) == [2, 1, 0])
+        view.reload()
+        #expect(canvas.drawing.strokes.count == 3)
+        #expect(abs(canvas.drawing.strokes[0].renderBounds.minY - 60) < 3) // now page 2 is first
+    }
+
+    @Test func aNotebookWithEveryPageInTheTrashOpensEmptyAndComesBack() throws {
+        let (view, canvas) = try open()
+        draw(testInk(at: CGPoint(x: 100, y: 500)), on: canvas, of: view)
+
+        store.trashPages(pages, in: notebook)
+        view.reload()
+        view.layoutIfNeeded()
+        #expect(canvas.drawing.strokes.isEmpty)
+        #expect(canvas.contentSize.height == 0)
+        #expect(strokesOnDisk(pages) == [2, 1, 0]) // written before the pages left the canvas
+
+        let empty = NotebookCanvasView(store: store, notebookID: notebook)
+        empty.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        empty.layoutIfNeeded()
+        empty.leave()
+
+        store.restorePage(pages[0], in: notebook)
+        view.reload()
+        #expect(canvas.drawing.strokes.count == 2)
+    }
+
+    @Test func opensOnTheLastPageAndRemembersTheOneTheStudentLeftOn() async throws {
+        store.setLastPage(pages[1], in: notebook)
+        let (view, canvas) = try open()
+        var reported: [UUID] = []
+        view.onCurrentPageChange = { reported.append($0) }
+
+        // Page 2's top edge, with half the gap above it.
+        #expect(abs(canvas.contentOffset.y - (1110 - 12) * canvas.zoomScale) < 2)
+
+        view.scroll(to: pages[2], animated: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(reported == [pages[2]])
+        view.leave()
+        #expect(store.notebook(notebook)?.lastPage == pages[2])
+    }
+}
+#endif

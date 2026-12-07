@@ -81,17 +81,23 @@ struct LibraryView: View {
         Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
     }
 
-    /// CI only (ci/screenshot.sh launches with SEDER_SAMPLE=1): a notebook with a few strokes, opened.
+    /// CI only (ci/screenshot.sh launches with SEDER_SAMPLE=1): a notebook of three pages with a
+    /// stroke on the first two, opened on the second, so the screenshot shows the gap above it.
     private func openSampleForScreenshots() {
         guard ProcessInfo.processInfo.environment["SEDER_SAMPLE"] == "1", store.notebooks.isEmpty else { return }
         let notebook = store.create(title: "מחברת לדוגמה")
+        let second = store.addPage(to: notebook.id)
+        store.addPage(to: notebook.id)
         let points = (0...60).map { i in
             let x = 700 - CGFloat(i) * 10
             return PKStrokePoint(location: CGPoint(x: x, y: 140 + sin(CGFloat(i) / 4) * 12), timeOffset: Double(i) / 60,
                                  size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
         }
         let stroke = PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))
-        store.save(PKDrawing(strokes: [stroke]), notebook: notebook.id, page: notebook.pages[0].id)
+        for page in [notebook.pages[0].id, second].compactMap({ $0 }) {
+            store.save(PKDrawing(strokes: [stroke]), notebook: notebook.id, page: page)
+        }
+        if let second { store.setLastPage(second, in: notebook.id) }
         path = [notebook.id]
     }
 }

@@ -285,20 +285,23 @@ final class NotebookStore {
         }
     }
 
-    /// Writes the page atomically. ponytail: one synchronous write per save on the main
+    /// Writes the page atomically. False when the write failed: the ink is then only in memory,
+    /// and the caller keeps it and tries again. ponytail: one synchronous write per save on the main
     /// thread (a page is tens of KB); move to a background writer if saves show up in traces.
-    func save(_ drawing: PKDrawing, notebook: UUID, page: UUID) {
+    @discardableResult
+    func save(_ drawing: PKDrawing, notebook: UUID, page: UUID) -> Bool {
         let url = pageURL(notebook: notebook, page: page)
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try drawing.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             lastError = "הדף לא נשמר: \(error.localizedDescription)"
-            return
+            return false
         }
         mutate(notebook) { notebook in
             if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].revision += 1 }
         }
+        return true
     }
 
     /// Every change to a notebook's record goes through here: the record in memory, then the

@@ -11,7 +11,7 @@ let package = Package(
     targets: [
         // `sources`: add a folder or file once nothing in it needs UIKit or SwiftUI
         // (guard the rest with `#if canImport(UIKit)`).
-        .target(name: "SederNotebook", path: "App", sources: ["Model"], swiftSettings: settings),
+        .target(name: "SederNotebook", path: "App", sources: ["Model", "Canvas/NotebookLayout.swift", "Canvas/StrokeSplitter.swift"], swiftSettings: settings),
         .testTarget(name: "SederNotebookTests", dependencies: ["SederNotebook"], path: "Tests", swiftSettings: settings),
     ]
 )

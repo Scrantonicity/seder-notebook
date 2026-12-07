@@ -104,33 +104,4 @@ enum PaperRenderer {
         }
     }
 }
-
-/// The paper behind the transparent ink canvas. It covers the visible screen only and
-/// draws the part of the page the canvas shows, at the canvas' zoom and scroll.
-/// ponytail: redrawn on every scroll step; move to a CATiledLayer if scrolling drops frames.
-final class PaperView: UIView {
-    var paper: Paper = .lined { didSet { setNeedsDisplay() } }
-    var color: PaperColor = .white { didSet { setNeedsDisplay() } }
-    var contentOffset: CGPoint = .zero { didSet { setNeedsDisplay() } }
-    var zoomScale: CGFloat = 1 { didSet { setNeedsDisplay() } }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-        isOpaque = true
-        backgroundColor = .secondarySystemBackground
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used from storyboards") }
-
-    override func draw(_ rect: CGRect) {
-        guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        ctx.setFillColor(UIColor.secondarySystemBackground.cgColor)
-        ctx.fill(bounds)
-        ctx.translateBy(x: -contentOffset.x, y: -contentOffset.y)
-        ctx.scaleBy(x: zoomScale, y: zoomScale)
-        ctx.clip(to: CGRect(origin: .zero, size: PageGeometry.size))
-        PaperRenderer.draw(paper, color: color, in: ctx)
-    }
-}
 #endif
