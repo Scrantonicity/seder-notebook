@@ -60,7 +60,7 @@ struct LibraryView: View {
             .confirmationDialog("למחוק את \(deleting?.title ?? "")?", isPresented: isPresent($deleting),
                                 titleVisibility: .visible) {
                 Button("מחיקה", role: .destructive) {
-                    if let deleting { store.delete(deleting.id) }
+                    if let deleting { store.trashNotebook(deleting.id) }
                 }
             }
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },

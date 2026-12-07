@@ -41,15 +41,36 @@ struct NotebookStoreTests {
         #expect(files.contains { $0.hasPrefix("notebooks.json.corrupt") })
     }
 
-    @Test func deletingMovesTheInkToTrash() throws {
-        let store = NotebookStore(directory: dir)
+    @Test func aTrashedNotebookKeepsItsInkUntilPurge() throws {
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = NotebookStore(directory: dir, now: { clock })
         let notebook = store.create(title: "למחיקה")
-        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
-        store.delete(notebook.id)
+        let page = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: page)
+        let inkFile = dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing")
+        store.trashNotebook(notebook.id)
 
-        #expect(store.notebooks.isEmpty)
-        let trashed = try FileManager.default.contentsOfDirectory(atPath: dir.appending(path: ".trash").path())
-        #expect(trashed.contains { $0.hasPrefix(notebook.id.uuidString) })
+        // Out of the library, into the trash; the ink has not moved.
+        #expect(store.liveNotebooks.isEmpty)
+        #expect(store.trashedNotebooks.map(\.id) == [notebook.id])
+        #expect(FileManager.default.fileExists(atPath: inkFile.path()))
+        #expect(store.drawing(notebook: notebook.id, page: page).strokes.count == 1)
+
+        // Still there after 30 days less a minute and a relaunch, and a restore brings it back whole.
+        clock += 30 * 24 * 3600 - 60
+        let reopened = NotebookStore(directory: dir, now: { clock })
+        #expect(reopened.trashedNotebooks.map(\.id) == [notebook.id])
+        reopened.restoreNotebook(notebook.id)
+        #expect(reopened.liveNotebooks.map(\.title) == ["למחיקה"])
+        #expect(reopened.drawing(notebook: notebook.id, page: page).strokes.count == 1)
+
+        // Purge is the one permitted loss: 30 days after it went to the trash.
+        reopened.trashNotebook(notebook.id)
+        clock += 30 * 24 * 3600 + 60
+        reopened.purge()
+        #expect(reopened.notebooks.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: inkFile.path()))
+        #expect(reopened.lastError == nil)
     }
 
     #if canImport(UIKit)

@@ -9,7 +9,8 @@ struct SchemaTests {
     let dir = tempDirectory()
     var indexURL: URL { dir.appending(path: "notebooks.json") }
     /// A whole second: ISO dates in the index drop fractions, and the tests compare after a reload.
-    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    /// 9.12.2026 12:00 UTC, a day after the fixtures' trash dates, so the launch purge keeps them.
+    let now = Date(timeIntervalSince1970: 1_796_817_600)
 
     /// The index exactly as build 0.1.0 writes it (output of that build's `persistIndex`, taken 7.12):
     /// a bare array, sorted keys, ISO dates, the paper on the notebook and the pages as ids.
