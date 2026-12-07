@@ -1,0 +1,82 @@
+name: TestFlight
+
+# Archives the app, signs it with Apple's cloud-managed certificate and uploads it to
+# App Store Connect. Runs by hand (Actions → TestFlight → Run workflow) or on a v* tag.
+# Needs four repository secrets: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8
+# (an App Store Connect API team key with Admin access, for cloud signing).
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    name: Archive and upload
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the Apple setup
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=()
+          [ -n "$TEAM_ID" ] || missing+=("secret APPLE_TEAM_ID")
+          [ -n "$ASC_KEY_ID" ] || missing+=("secret ASC_KEY_ID")
+          [ -n "$ASC_ISSUER_ID" ] || missing+=("secret ASC_ISSUER_ID")
+          [ -n "$ASC_KEY_P8" ] || missing+=("secret ASC_KEY_P8")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing: ${missing[*]}."
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+
+      - name: Generate the Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+
+      # Unsigned: a signed archive needs a development profile, and Apple issues one only to a
+      # team with a registered device. The export step below signs for App Store Connect.
+      # When the app gains an entitlement (iCloud, app groups), check the exported build carries it.
+      - name: Archive
+        run: |
+          xcodebuild archive \
+            -project SederNotebook.xcodeproj -scheme SederNotebook \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/SederNotebook.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet
+
+      - name: Sign and upload to App Store Connect
+        run: |
+          sed "s/TEAM_ID/$TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/SederNotebook.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "Uploaded build ${{ github.run_number }} of $(git describe --tags --always). It appears in TestFlight after Apple's processing (usually 5–30 minutes)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc.p8"

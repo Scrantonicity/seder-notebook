@@ -1,0 +1,10 @@
+#!/bin/bash
+# main changes by pull request only; this hook refuses a direct push.
+# Enable once per clone: git config core.hooksPath .githooks
+# A deliberate exception (the owner's OK): git push --no-verify
+while read -r _ _ remote_ref _; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pre-push: main takes changes by pull request (CLAUDE.md, How work flows). Push a branch nb/<topic>." >&2
+    exit 1
+  fi
+done

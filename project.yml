@@ -1,0 +1,62 @@
+# The Xcode project is generated from this file: `xcodegen generate`.
+# SederNotebook.xcodeproj and App/Info.plist are build outputs and are not committed.
+name: SederNotebook
+options:
+  bundleIdPrefix: study.seder
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: he
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: 0.2.0
+    CURRENT_PROJECT_VERSION: 1 # CI sets the build number to the workflow run number
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    TARGETED_DEVICE_FAMILY: "2" # iPad only in v0.x
+    DEVELOPMENT_TEAM: "" # CI passes it from the APPLE_TEAM_ID variable
+    CODE_SIGN_STYLE: Automatic
+targets:
+  SederNotebook:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: מחברת סדר
+        CFBundleDevelopmentRegion: he
+        CFBundleLocalizations: [he]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  SederNotebookTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: SederNotebook
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook.tests
+schemes:
+  SederNotebook:
+    build:
+      targets:
+        SederNotebook: all
+    test:
+      targets: [SederNotebookTests]

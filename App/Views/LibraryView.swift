@@ -1,0 +1,117 @@
+import PencilKit
+import SwiftUI
+
+struct LibraryView: View {
+    @Environment(NotebookStore.self) private var store
+    @State private var path: [UUID] = []
+    @State private var renaming: Notebook?
+    @State private var newTitle = ""
+    @State private var deleting: Notebook?
+
+    private var sorted: [Notebook] {
+        store.notebooks.sorted { $0.modified > $1.modified }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            Group {
+                if store.notebooks.isEmpty {
+                    ContentUnavailableView {
+                        Label("עוד אין כאן מחברות", systemImage: "pencil.and.scribble")
+                    } description: {
+                        Text("מחברת חדשה נפתחת בכפתור למעלה.")
+                    }
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 28)], spacing: 32) {
+                            ForEach(sorted) { notebook in
+                                NavigationLink(value: notebook.id) { NotebookCard(notebook: notebook) }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button("שינוי שם", systemImage: "pencil") {
+                                            newTitle = notebook.title
+                                            renaming = notebook
+                                        }
+                                        Button("מחיקה", systemImage: "trash", role: .destructive) { deleting = notebook }
+                                    }
+                            }
+                        }
+                        .padding(32)
+                    }
+                }
+            }
+            .navigationTitle("המחברות שלי")
+            .toolbar {
+                Button("מחברת חדשה", systemImage: "plus") {
+                    path.append(store.create(title: Self.defaultTitle()).id)
+                }
+            }
+            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0) }
+            .alert("שם המחברת", isPresented: isPresent($renaming)) {
+                TextField("שם", text: $newTitle)
+                Button("שמירה") {
+                    if var notebook = renaming, !newTitle.trimmingCharacters(in: .whitespaces).isEmpty {
+                        notebook.title = newTitle
+                        store.update(notebook)
+                    }
+                }
+                Button("ביטול", role: .cancel) {}
+            }
+            .confirmationDialog("למחוק את \(deleting?.title ?? "")?", isPresented: isPresent($deleting),
+                                titleVisibility: .visible) {
+                Button("מחיקה", role: .destructive) {
+                    if let deleting { store.delete(deleting.id) }
+                }
+            }
+            .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
+                                                    set: { if !$0 { store.lastError = nil } })) {
+                Button("הבנתי", role: .cancel) {}
+            } message: {
+                Text(store.lastError ?? "")
+            }
+        }
+        .task { openSampleForScreenshots() }
+    }
+
+    private static func defaultTitle() -> String {
+        "מחברת " + Date.now.formatted(.dateTime.day().month(.defaultDigits).locale(Locale(identifier: "he")))
+    }
+
+    private func isPresent<T>(_ value: Binding<T?>) -> Binding<Bool> {
+        Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
+    }
+
+    /// CI only (ci/screenshot.sh launches with SEDER_SAMPLE=1): a notebook with a few strokes, opened.
+    private func openSampleForScreenshots() {
+        guard ProcessInfo.processInfo.environment["SEDER_SAMPLE"] == "1", store.notebooks.isEmpty else { return }
+        let notebook = store.create(title: "מחברת לדוגמה")
+        let points = (0...60).map { i in
+            let x = 700 - CGFloat(i) * 10
+            return PKStrokePoint(location: CGPoint(x: x, y: 140 + sin(CGFloat(i) / 4) * 12), timeOffset: Double(i) / 60,
+                                 size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        let stroke = PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))
+        store.save(PKDrawing(strokes: [stroke]), notebook: notebook.id, page: notebook.pages[0])
+        path = [notebook.id]
+    }
+}
+
+private struct NotebookCard: View {
+    let notebook: Notebook
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color(notebook.paperColor.fill))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
+                .aspectRatio(PageGeometry.size.width / PageGeometry.size.height, contentMode: .fit)
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
+            Text(notebook.title)
+                .font(.headline)
+                .lineLimit(2)
+            Text("\(notebook.pages.count == 1 ? "עמוד אחד" : "\(notebook.pages.count) עמודים") · \(notebook.modified.formatted(.relative(presentation: .named)))")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
