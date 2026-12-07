@@ -4,18 +4,18 @@ import SwiftUI
 /// One page: Apple's PencilKit canvas over our paper, with the system tool picker
 /// (pen, pencil, marker, eraser, lasso, ruler, colours, undo and redo).
 struct PageCanvas: UIViewRepresentable {
-    let notebook: Notebook
-    let pageID: UUID
+    let notebookID: UUID
+    let page: Page
     let store: NotebookStore
 
     func makeUIView(context: Context) -> PageHostView {
         let host = PageHostView(store: store)
-        host.show(notebook: notebook, page: pageID)
+        host.show(notebook: notebookID, page: page)
         return host
     }
 
     func updateUIView(_ host: PageHostView, context: Context) {
-        host.show(notebook: notebook, page: pageID)
+        host.show(notebook: notebookID, page: page)
     }
 
     static func dismantleUIView(_ host: PageHostView, coordinator: ()) {
@@ -54,17 +54,17 @@ final class PageHostView: UIView, PKCanvasViewDelegate {
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
     /// Shows `page`; saves the page that was on screen first.
-    func show(notebook: Notebook, page: UUID) {
-        paperView.paper = notebook.paper
-        paperView.color = notebook.paperColor
-        let style: UIUserInterfaceStyle = notebook.paperColor.isDark ? .dark : .light
+    func show(notebook: UUID, page: Page) {
+        paperView.paper = page.paper
+        paperView.color = page.paperColor
+        let style: UIUserInterfaceStyle = page.paperColor.isDark ? .dark : .light
         canvas.overrideUserInterfaceStyle = style // black ink reads as white on dark paper
         toolPicker.colorUserInterfaceStyle = style
-        guard notebook.id != notebookID || page != pageID else { return }
+        guard notebook != notebookID || page.id != pageID else { return }
         flush()
-        notebookID = notebook.id
-        pageID = page
-        canvas.drawing = store.drawing(notebook: notebook.id, page: page)
+        notebookID = notebook
+        pageID = page.id
+        canvas.drawing = store.drawing(notebook: notebook, page: page.id)
         dirty = false
         canvas.contentOffset = .zero
     }

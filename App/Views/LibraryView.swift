@@ -9,13 +9,13 @@ struct LibraryView: View {
     @State private var deleting: Notebook?
 
     private var sorted: [Notebook] {
-        store.notebooks.sorted { $0.modified > $1.modified }
+        store.liveNotebooks.sorted { $0.modified > $1.modified }
     }
 
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                if store.notebooks.isEmpty {
+                if sorted.isEmpty {
                     ContentUnavailableView {
                         Label("עוד אין כאן מחברות", systemImage: "pencil.and.scribble")
                     } description: {
@@ -91,7 +91,7 @@ struct LibraryView: View {
                                  size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
         }
         let stroke = PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))
-        store.save(PKDrawing(strokes: [stroke]), notebook: notebook.id, page: notebook.pages[0])
+        store.save(PKDrawing(strokes: [stroke]), notebook: notebook.id, page: notebook.pages[0].id)
         path = [notebook.id]
     }
 }
@@ -102,14 +102,14 @@ private struct NotebookCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             RoundedRectangle(cornerRadius: 10)
-                .fill(Color(notebook.paperColor.fill))
+                .fill(Color((notebook.livePages.first?.paperColor ?? .white).fill))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.quaternary))
                 .aspectRatio(PageGeometry.size.width / PageGeometry.size.height, contentMode: .fit)
                 .shadow(color: .black.opacity(0.06), radius: 6, y: 3)
             Text(notebook.title)
                 .font(.headline)
                 .lineLimit(2)
-            Text("\(notebook.pages.count == 1 ? "עמוד אחד" : "\(notebook.pages.count) עמודים") · \(notebook.modified.formatted(.relative(presentation: .named)))")
+            Text("\(notebook.livePages.count == 1 ? "עמוד אחד" : "\(notebook.livePages.count) עמודים") · \(notebook.modified.formatted(.relative(presentation: .named)))")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

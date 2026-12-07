@@ -12,22 +12,22 @@ struct NotebookStoreTests {
         let store = NotebookStore(directory: dir)
         let notebook = store.create(title: "מבוא לכלכלה")
         let second = try #require(store.addPage(to: notebook.id))
-        store.save(Self.drawing(), notebook: notebook.id, page: second)
+        store.save(testInk(), notebook: notebook.id, page: second)
 
         let reopened = NotebookStore(directory: dir)
         #expect(reopened.lastError == nil)
         #expect(reopened.notebooks.map(\.title) == ["מבוא לכלכלה"])
-        #expect(reopened.notebooks.first?.pages == [notebook.pages[0], second])
+        #expect(reopened.notebooks.first?.pages.map(\.id) == [notebook.pages[0].id, second])
         #expect(reopened.drawing(notebook: notebook.id, page: second).strokes.count == 1)
-        #expect(reopened.drawing(notebook: notebook.id, page: notebook.pages[0]).strokes.isEmpty)
+        #expect(reopened.drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes.isEmpty)
     }
 
     @Test func aPageIsInsertedAfterTheCurrentOne() throws {
         let store = NotebookStore(directory: dir)
         let notebook = store.create(title: "א")
         let last = try #require(store.addPage(to: notebook.id))
-        let middle = try #require(store.addPage(to: notebook.id, after: notebook.pages[0]))
-        #expect(store.notebook(notebook.id)?.pages == [notebook.pages[0], middle, last])
+        let middle = try #require(store.addPage(to: notebook.id, after: notebook.pages[0].id))
+        #expect(store.notebook(notebook.id)?.pages.map(\.id) == [notebook.pages[0].id, middle, last])
     }
 
     @Test func aCorruptIndexIsSetAsideNotOverwritten() throws {
@@ -44,7 +44,7 @@ struct NotebookStoreTests {
     @Test func deletingMovesTheInkToTrash() throws {
         let store = NotebookStore(directory: dir)
         let notebook = store.create(title: "למחיקה")
-        store.save(Self.drawing(), notebook: notebook.id, page: notebook.pages[0])
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
         store.delete(notebook.id)
 
         #expect(store.notebooks.isEmpty)
@@ -57,21 +57,11 @@ struct NotebookStoreTests {
         let store = NotebookStore(directory: dir)
         let notebook = store.create(title: "ייצוא", paper: .grid, paperColor: .dark)
         store.addPage(to: notebook.id)
-        store.save(Self.drawing(), notebook: notebook.id, page: notebook.pages[0])
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
 
         let url = try PDFExport.write(try #require(store.notebook(notebook.id)), store: store)
         let pdf = try #require(CGPDFDocument(url as CFURL))
         #expect(pdf.numberOfPages == 2)
     }
     #endif
-
-    private static func drawing() -> PKDrawing {
-        _ = macTestHostHasBundleID
-        let points = [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 140)].enumerated().map { i, p in
-            PKStrokePoint(location: p, timeOffset: Double(i) / 10, size: CGSize(width: 3, height: 3),
-                          opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
-        }
-        return PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black),
-                                            path: PKStrokePath(controlPoints: points, creationDate: .now))])
-    }
 }

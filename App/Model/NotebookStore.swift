@@ -2,26 +2,27 @@ import Foundation
 import Observation
 import PencilKit
 
-/// A notebook: an ordered list of pages that share one paper.
+/// A notebook: an ordered list of pages, each with its own paper.
 struct Notebook: Codable, Identifiable, Hashable {
     let id: UUID
     var title: String
     var created: Date
     var modified: Date
-    var paper: Paper
-    var paperColor: PaperColor
-    var pages: [UUID]
-}
+    /// Every page, in order. Pages in the trash stay here, in place.
+    var pages: [Page]
+    /// Set while the notebook is in the trash.
+    var deletedAt: Date?
+    var isSample = false
+    /// The page the student was on, to open there next time.
+    var lastPage: UUID?
 
-/// The logical page, in canvas points (A4 proportions). Ink is stored in this space,
-/// so a page looks the same on every screen size and zoom.
-enum PageGeometry {
-    static let size = CGSize(width: 768, height: 1086)
+    var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
 }
 
 /// Local-first storage. Everything lives on the device:
 ///
-///     <directory>/notebooks.json            the index
+///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
+///     <directory>/notebooks.v1.json         the index build 0.1 wrote, kept when it was migrated
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page
 ///     <directory>/.trash/<notebook>/        deleted notebooks, never removed by the app
 ///
@@ -34,14 +35,17 @@ final class NotebookStore {
     var lastError: String?
 
     let directory: URL
+    /// The clock, injected so tests can move it.
+    private let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
 
     static var defaultDirectory: URL {
         URL.applicationSupportDirectory.appending(path: "Notebooks", directoryHint: .isDirectory)
     }
 
-    init(directory: URL) {
+    init(directory: URL, now: @escaping () -> Date = Date.init) {
         self.directory = directory
+        self.now = now
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -51,14 +55,27 @@ final class NotebookStore {
         }
         guard fm.fileExists(atPath: indexURL.path()) else { return }
         do {
-            notebooks = try Self.decoder.decode([Notebook].self, from: Data(contentsOf: indexURL))
+            let data = try Data(contentsOf: indexURL)
+            if let index = try? Self.decoder.decode(Index.self, from: data), index.schemaVersion == Index.current {
+                notebooks = index.notebooks
+            } else {
+                // Build 0.1's index. Nothing is written here: the first change writes schema v2,
+                // and what 0.1 wrote stays beside it.
+                notebooks = try Self.decoder.decode([NotebookV1].self, from: data).map(\.migrated)
+                let kept = directory.appending(path: "notebooks.v1.json")
+                if !fm.fileExists(atPath: kept.path()) { try? fm.copyItem(at: indexURL, to: kept) }
+            }
         } catch {
             // Keep the unreadable index for recovery; the drawings next to it stay untouched.
-            let aside = directory.appending(path: "notebooks.json.corrupt-\(Int(Date.now.timeIntervalSince1970))")
+            // An index from a newer schema lands here too, so this build never rewrites it.
+            let aside = directory.appending(path: "notebooks.json.corrupt-\(Int(now().timeIntervalSince1970))")
             try? fm.moveItem(at: indexURL, to: aside)
             lastError = "רשימת המחברות לא נקראה ונשמרה בצד. הדפים עצמם לא נמחקו."
         }
     }
+
+    /// The notebooks that are not in the trash.
+    var liveNotebooks: [Notebook] { notebooks.filter { $0.deletedAt == nil } }
 
     func notebook(_ id: UUID) -> Notebook? {
         notebooks.first { $0.id == id }
@@ -66,29 +83,28 @@ final class NotebookStore {
 
     @discardableResult
     func create(title: String, paper: Paper = .lined, paperColor: PaperColor = .white) -> Notebook {
-        let notebook = Notebook(id: UUID(), title: title, created: .now, modified: .now,
-                                paper: paper, paperColor: paperColor, pages: [UUID()])
+        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(),
+                                pages: [Page(id: UUID(), paper: paper, paperColor: paperColor)])
         notebooks.append(notebook)
         persistIndex()
         return notebook
     }
 
+    /// Replaces the whole record. Pass a copy read from the store just now: an older copy
+    /// would put back its older page list.
     func update(_ notebook: Notebook) {
-        guard let i = notebooks.firstIndex(where: { $0.id == notebook.id }) else { return }
-        notebooks[i] = notebook
-        notebooks[i].modified = .now
-        persistIndex()
+        mutate(notebook.id) { $0 = notebook }
     }
 
     /// Appends a blank page after `page` (or at the end) and returns its id.
     @discardableResult
     func addPage(to id: UUID, after page: UUID? = nil) -> UUID? {
-        guard var notebook = notebook(id) else { return nil }
-        let newPage = UUID()
-        let at = page.flatMap { notebook.pages.firstIndex(of: $0) }.map { $0 + 1 } ?? notebook.pages.endIndex
-        notebook.pages.insert(newPage, at: at)
-        update(notebook)
-        return newPage
+        guard let notebook = notebook(id) else { return nil }
+        let newPage = Page(id: UUID(), paper: notebook.pages.last?.paper ?? .lined,
+                           paperColor: notebook.pages.last?.paperColor ?? .white)
+        let at = page.flatMap { id in notebook.pages.firstIndex { $0.id == id } }.map { $0 + 1 } ?? notebook.pages.endIndex
+        mutate(id) { $0.pages.insert(newPage, at: at) }
+        return newPage.id
     }
 
     /// Moves the notebook's folder to `.trash` and drops it from the index.
@@ -99,7 +115,7 @@ final class NotebookStore {
             let trash = directory.appending(path: ".trash", directoryHint: .isDirectory)
             do {
                 try fm.createDirectory(at: trash, withIntermediateDirectories: true)
-                try fm.moveItem(at: folder, to: trash.appending(path: "\(id.uuidString)-\(Int(Date.now.timeIntervalSince1970))"))
+                try fm.moveItem(at: folder, to: trash.appending(path: "\(id.uuidString)-\(Int(now().timeIntervalSince1970))"))
             } catch {
                 lastError = "המחברת לא נמחקה: \(error.localizedDescription)"
                 return
@@ -131,10 +147,20 @@ final class NotebookStore {
             lastError = "הדף לא נשמר: \(error.localizedDescription)"
             return
         }
-        if let i = notebooks.firstIndex(where: { $0.id == notebook }) {
-            notebooks[i].modified = .now
-            persistIndex()
+        mutate(notebook) { notebook in
+            if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].revision += 1 }
         }
+    }
+
+    /// Every change to a notebook's record goes through here: the record in memory, then the
+    /// index on disk. `touch` marks it as changed now, which is what the library sorts by.
+    private func mutate(_ id: UUID, touch: Bool = true, _ change: (inout Notebook) -> Void) {
+        guard let i = notebooks.firstIndex(where: { $0.id == id }) else { return }
+        var notebook = notebooks[i]
+        change(&notebook)
+        if touch { notebook.modified = now() }
+        notebooks[i] = notebook
+        persistIndex()
     }
 
     private func pageURL(notebook: UUID, page: UUID) -> URL {
@@ -144,7 +170,8 @@ final class NotebookStore {
 
     private func persistIndex() {
         do {
-            try Self.encoder.encode(notebooks).write(to: indexURL, options: .atomic)
+            try Self.encoder.encode(Index(notebooks: notebooks))
+                .write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)"
         }
@@ -162,4 +189,27 @@ final class NotebookStore {
         d.dateDecodingStrategy = .iso8601
         return d
     }()
+}
+
+/// The index file. A bare array instead of this wrapper is build 0.1's index.
+private struct Index: Codable {
+    static let current = 2
+    var schemaVersion = Index.current
+    var notebooks: [Notebook]
+}
+
+/// A notebook as build 0.1 stored it: one paper for the notebook, pages as ids.
+private struct NotebookV1: Decodable {
+    let id: UUID
+    let title: String
+    let created: Date
+    let modified: Date
+    let paper: Paper
+    let paperColor: PaperColor
+    let pages: [UUID]
+
+    var migrated: Notebook {
+        Notebook(id: id, title: title, created: created, modified: modified,
+                 pages: pages.map { Page(id: $0, paper: paper, paperColor: paperColor) })
+    }
 }
