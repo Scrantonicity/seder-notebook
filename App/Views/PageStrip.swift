@@ -16,10 +16,9 @@ struct PageStrip: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 8) {
-                    Button("בחירה", action: manage)
-                        .buttonStyle(KeyStyle(wide: true))
-                        .padding(.bottom, 4)
+                LazyVStack(spacing: 14) {
+                    Button(action: manage) { Text("בחירה").modifier(LinkLook()) }
+                        .padding(.bottom, -10)
                         .accessibilityIdentifier("strip.choose")
                     ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                         cell(page, number: index + 1)
@@ -27,27 +26,29 @@ struct PageStrip: View {
                             Button { addBlank(after: page.id) } label: {
                                 Label("דף ריק אחרי עמוד \(index + 1)", systemImage: "plus")
                                     .labelStyle(.iconOnly)
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(Color.primary)
-                                    .frame(width: 28, height: 28)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Color.text3)
+                                    .frame(width: 24, height: 24)
                                     .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 5))
-                                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.2)) }
+                                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.text.opacity(0.22)) }
                                     // The small box is the picture; the whole row under the page answers.
                                     .frame(maxWidth: .infinity, minHeight: 44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            // The row is taller than the room the design leaves between two pages.
+                            .padding(.vertical, -14)
                             .accessibilityIdentifier("strip.addAfterCurrent")
                         }
                     }
                     Button { addBlank(after: pages.last?.id) } label: {
                         Image(systemName: "plus")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 96)
+                            .font(.icon(22))
+                            .foregroundStyle(Color.text3)
+                            .frame(width: 80, height: 113)
                             .overlay {
-                                RoundedRectangle(cornerRadius: 4)
-                                    .strokeBorder(Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                                RoundedRectangle(cornerRadius: 5)
+                                    .strokeBorder(Color.text.opacity(0.22), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                             }
                             .contentShape(Rectangle())
                     }
@@ -55,14 +56,14 @@ struct PageStrip: View {
                     .accessibilityLabel("דף חדש בסוף")
                     .accessibilityIdentifier("strip.addAtEnd")
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 16)
             }
             .onChange(of: current, initial: true) { _, page in
                 if let page { withAnimation { proxy.scrollTo(page, anchor: .center) } }
             }
         }
-        .background(Color(.secondarySystemBackground).ignoresSafeArea(edges: .bottom))
+        .background(Color.side.ignoresSafeArea(edges: .bottom))
         // The pictures are drawn from the pages' files.
         .onAppear { canvas.view?.flush() }
     }
@@ -70,21 +71,21 @@ struct PageStrip: View {
     private func cell(_ page: Page, number: Int) -> some View {
         let isCurrent = page.id == current
         return Button { open(page.id) } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 7) {
                 PageThumbnail(notebook: notebookID, page: page)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.primary.opacity(0.13)) }
-                    // The frame of the page on screen stands clear of the paper, so it shows
-                    // on any paper, light or dark.
-                    .padding(4)
-                    .overlay { if isCurrent { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.primary, lineWidth: 2.5) } }
-                    // An upright page is kept low, so that several are in view at once.
-                    .frame(maxHeight: 116)
+                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color(UIColor.pageEdge)) }
+                    // The frame of the page on screen lies around the paper, not on it, so it
+                    // shows on any paper, light or dark.
+                    .overlay { if isCurrent { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.keyFill, lineWidth: 2.5).padding(-2.5) } }
+                    // An upright page is 80 points wide; a slide may take the strip's width.
+                    .frame(maxWidth: 136, maxHeight: 113)
                 Text("\(number)")
-                    .font(.footnote.weight(isCurrent ? .bold : .medium))
-                    .foregroundStyle(isCurrent ? .primary : .secondary)
+                    .font(.app(13, isCurrent ? .semibold : .medium))
+                    .foregroundStyle(isCurrent ? Color.text : Color.text3)
                     .monospacedDigit()
             }
+            .padding(.top, 3) // room for the frame of the page on screen
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

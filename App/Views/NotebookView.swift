@@ -38,7 +38,7 @@ struct NotebookView: View {
                         PageStrip(notebookID: notebook.id, pages: pages, current: pages.isEmpty ? nil : pages[index].id,
                                   canvas: canvas, jump: $jump) { managing = true }
                             .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
-                        Divider().ignoresSafeArea(edges: .bottom)
+                        Color.hair.frame(width: 1).ignoresSafeArea(edges: .bottom)
                     }
                     NotebookCanvas(store: store, notebookID: notebook.id, pages: pages, handle: canvas,
                                    focused: focused, onFocusTap: { focused.toggle() }) {
@@ -67,6 +67,15 @@ struct NotebookView: View {
                         }
                         .padding(.top, 4)
                     }
+                }
+            }
+            // The strip's ground runs to the top of the screen, behind the bar.
+            .background(alignment: .topLeading) {
+                if stripOpen {
+                    Color.side
+                        .overlay(alignment: .trailing) { Color.hair.frame(width: 1) }
+                        .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) + 1 }
+                        .ignoresSafeArea()
                 }
             }
             // The ground the page lies on, under the bar too.
