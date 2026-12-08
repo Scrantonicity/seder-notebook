@@ -114,6 +114,10 @@ struct LibraryView: View {
             case "settings":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
+            case "import":
+                // As after choosing a deck of slides in the files.
+                try? await Task.sleep(for: .seconds(1))
+                picked = try? PickedPDF(Launch.slides())
             default: path = [lecture]
             }
         }

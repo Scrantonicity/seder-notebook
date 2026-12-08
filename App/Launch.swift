@@ -11,7 +11,7 @@ enum Launch {
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
-    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings" or "saved".
+    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import".
     /// "start" makes nothing: it opens the notebook the first launch made.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
@@ -164,7 +164,7 @@ enum Launch {
     }
 
     /// Three slides, as a lecturer's deck: a title slide and two with a heading and points.
-    private static func slides() throws -> URL {
+    static func slides() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "sample-slides.pdf")
         let bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
         let navy = UIColor(red: 0.06, green: 0.23, blue: 0.36, alpha: 1)

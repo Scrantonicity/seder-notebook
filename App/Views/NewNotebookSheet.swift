@@ -55,6 +55,7 @@ struct NewNotebookSheet: View {
                 TextField("שם", text: $title)
                     .font(.app(16.5))
                     .foregroundStyle(Color.text)
+                    .multilineTextAlignment(.leading)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 48)
                     .background(Color.field, in: RoundedRectangle(cornerRadius: 5))

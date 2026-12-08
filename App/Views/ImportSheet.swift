@@ -63,8 +63,6 @@ struct ImportSheet: View {
     @State private var failure: String?
 
     private static let names: [Margin: String] = [.none: "בלי", .side: "בצד", .bottom: "למטה"]
-    private static let ink = Color(red: 0.102, green: 0.102, blue: 0.192)
-    private static let mark = Color(red: 0.851, green: 0.976, blue: 0.392)
 
     init(file: PickedPDF, onImport: @escaping (UUID) -> Void) {
         self.file = file
@@ -73,21 +71,18 @@ struct ImportSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView { form }
-            .navigationTitle("ייבוא מצגת")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("ביטול") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("ייבוא") { start() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Self.ink)
-                }
+        VStack(spacing: 0) {
+            SheetBar(title: "ייבוא מצגת") {
+                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
+                    .padding(.leading, -8)
+            } trailing: {
+                Button("ייבוא") { start() }
+                    .buttonStyle(KeyStyle(filled: true))
             }
+            ScrollView { form }
         }
+        .frame(idealWidth: 620)
+        .fittedSheet(vertical: false)
         .onDisappear { file.release() }
         .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { dismiss() } })) {
             Button("הבנתי", role: .cancel) {}
@@ -96,75 +91,77 @@ struct ImportSheet: View {
 
     /// The file, the notebook's name, and the two choices.
     var form: some View {
-        VStack(alignment: .leading, spacing: 28) {
+        VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 14) {
                 Image(systemName: "doc.text")
-                    .font(.title)
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(file.name).font(.headline).lineLimit(1)
-                    Text(file.details).font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    .font(.icon(30))
+                    .foregroundStyle(Color.text2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.name).font(.app(16, .medium)).foregroundStyle(Color.text).lineLimit(1)
+                    Text(file.details).font(.app(14)).foregroundStyle(Color.text3).monospacedDigit()
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
-
+            .background(Color.field, in: RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 10) {
-                Text("שם המחברת").font(.subheadline).foregroundStyle(.secondary)
+                Text("שם המחברת").font(.app(14, .medium)).foregroundStyle(Color.text2)
                 TextField("שם המחברת", text: $title)
-                    .font(.title3)
+                    .font(.app(16.5))
+                    .foregroundStyle(Color.text)
+                    .multilineTextAlignment(.leading)
                     .padding(.horizontal, 16)
                     .frame(minHeight: 48)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.field, in: RoundedRectangle(cornerRadius: 5))
             }
-
             VStack(alignment: .leading, spacing: 10) {
-                Text("מקום לכתוב ליד כל שקף · כך ייראה השקף הראשון").font(.subheadline).foregroundStyle(.secondary)
-                HStack(spacing: 14) {
+                Text("מקום לכתוב ליד כל שקף · כך ייראה השקף הראשון").font(.app(14, .medium)).foregroundStyle(Color.text2)
+                HStack(spacing: 16) {
                     ForEach(Margin.allCases, id: \.self) { card($0) }
                 }
             }
-
             Toggle(isOn: $blankAfterEach) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("דף ריק אחרי כל שקף").font(.headline)
-                    Text("אפשר גם אחר כך, רק אחרי שקפים מסוימים").font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("דף ריק אחרי כל שקף").font(.app(16, .medium)).foregroundStyle(Color.text)
+                    Text("אפשר גם אחר כך, רק אחרי שקפים מסוימים").font(.app(14)).foregroundStyle(Color.text3)
                 }
             }
+            .tint(Color.keyFill)
             .frame(minHeight: 44)
         }
-        .padding(24)
+        .padding(.horizontal, 28)
+        .padding(.top, 22)
+        .padding(.bottom, 26)
     }
 
     /// One place for the writing room, shown on the file's own first slide.
     private func card(_ option: Margin) -> some View {
         let chosen = margin == option
         return Button { margin = option } label: {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 Group {
                     if let preview = file.previews[option] {
                         Image(uiImage: preview)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
-                            .border(Color.primary.opacity(0.12))
+                            .border(Color(UIColor.pageEdge))
                     } else {
                         Color.clear
                     }
                 }
-                .frame(height: 84)
+                .frame(height: 86)
                 Text(Self.names[option] ?? "")
-                    .font(.callout.weight(chosen ? .semibold : .regular))
-                    .foregroundStyle(chosen ? Self.ink : Color.primary)
-                    .padding(.horizontal, 4)
-                    .background(chosen ? Self.mark : .clear)
+                    .marked(chosen, size: 15)
+                    .foregroundStyle(chosen ? Color.text : Color.text2)
             }
-            .padding(14)
+            .padding(.horizontal, 10)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6))
             .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(chosen ? Color.primary : Color.primary.opacity(0.13), lineWidth: chosen ? 1.5 : 1)
+                RoundedRectangle(cornerRadius: 6).strokeBorder(chosen ? Color.text2 : Color.text.opacity(0.12))
             }
             .contentShape(Rectangle())
         }
@@ -197,17 +194,26 @@ struct ImportBanner: View {
         if let job = store.imports[notebookID] {
             switch job.state {
             case .running(let done, let total):
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 9) {
                         ProgressView().controlSize(.small)
-                        Text(job.progress).font(.subheadline.weight(.semibold)).monospacedDigit()
+                        Text(job.progress).font(.app(15, .medium)).foregroundStyle(Color.text).monospacedDigit()
                     }
-                    ProgressView(value: Double(done), total: Double(max(total, 1))).tint(.primary)
-                    Text("אפשר כבר לכתוב בשקפים שהגיעו").font(.footnote).foregroundStyle(.secondary)
+                    // The share of the slides that are in, as a line that fills from the side the line starts.
+                    Color.field.frame(height: 5)
+                        .overlay(alignment: .leading) {
+                            GeometryReader { bar in
+                                Color.keyFill.frame(width: bar.size.width * CGFloat(done) / CGFloat(max(total, 1)))
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                    Text("אפשר כבר לכתוב בשקפים שהגיעו").font(.app(13)).foregroundStyle(Color.text3)
                 }
-                .frame(width: 252, alignment: .leading)
-                .padding(.vertical, 14)
-                .modifier(BannerCard())
+                .frame(width: 260, alignment: .leading)
+                .padding(.top, 12)
+                .padding(.bottom, 13)
+                .padding(.horizontal, 2)
+                .modifier(BannerCard(lifted: true))
                 .allowsHitTesting(false) // nothing to tap, and the pen goes through
             case .finished(let skipped) where skipped > 0:
                 line(job.summary, action: "לנסות שוב", close: true) {
@@ -225,16 +231,19 @@ struct ImportBanner: View {
     }
 
     private func line(_ text: String, action: String?, close: Bool, perform: @escaping () -> Void) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             Image(systemName: "exclamationmark.circle")
-                .foregroundStyle(Color(red: 0.478, green: 0.306, blue: 0))
+                .font(.icon(18))
+                .foregroundStyle(SaveChip.warningInk)
             Text(text)
+                .foregroundStyle(Color.text2)
                 .monospacedDigit()
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 12)
             if let action {
                 Button(action: perform) {
                     Text(action)
-                        .fontWeight(.semibold)
+                        .font(.app(14.5, .medium))
+                        .foregroundStyle(Color.link)
                         .fixedSize() // in a narrow window the sentence wraps, not the button
                         .padding(.horizontal, 12)
                         .modifier(TapTarget())
@@ -245,23 +254,28 @@ struct ImportBanner: View {
                 Button { store.imports[notebookID] = nil } label: {
                     Label("סגירה", systemImage: "xmark")
                         .labelStyle(.iconOnly)
-                        .foregroundStyle(Color.secondary)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color.text3)
                         .modifier(TapTarget())
                 }
             }
         }
-        .font(.subheadline)
-        .frame(minHeight: 50)
+        .font(.app(14.5))
+        .frame(minHeight: 52)
+        .padding(.trailing, -12)
         .modifier(BannerCard())
     }
 }
 
 private struct BannerCard: ViewModifier {
+    /// What passes (slides coming in) floats over the page; what waits for an answer lies flat.
+    var lifted = false
+
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 18)
             .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.13)) }
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
+            .shadow(color: Color.ink.opacity(lifted ? 0.2 : 0), radius: 14, y: 10)
     }
 }
