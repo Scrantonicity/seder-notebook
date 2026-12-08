@@ -15,10 +15,13 @@ enum PDFExport {
 
         try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: PageGeometry.size)).writePDF(to: url) { context in
             for page in chosen {
-                context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
-                PageImage.draw(page, ink: store.drawing(notebook: notebook.id, page: page.id),
-                               source: page.background.flatMap { store.sourceDocument(notebook: notebook.id, source: $0.source) },
-                               in: context.cgContext)
+                // A page's ink is drawn as a picture of some megabytes: let go of it before the next page.
+                autoreleasepool {
+                    context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
+                    PageImage.draw(page, ink: store.drawing(notebook: notebook.id, page: page.id),
+                                   source: page.background.flatMap { store.sourceDocument(notebook: notebook.id, source: $0.source) },
+                                   in: context.cgContext)
+                }
             }
         }
         return url

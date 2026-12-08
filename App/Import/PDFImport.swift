@@ -301,11 +301,14 @@ func scanPDF(_ images: [UIImage]) throws -> URL {
     let url = FileManager.default.temporaryDirectory.appending(path: "scan-\(UUID().uuidString).pdf")
     try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: first.size)).writePDF(to: url) { context in
         for image in images {
-            let page = CGRect(origin: .zero, size: image.size)
-            context.beginPage(withBounds: page, pageInfo: [:])
-            // Packed as a photograph is: drawn as it comes from the camera, a picture is put
-            // into the file pixel by pixel, tens of megabytes a page.
-            (image.jpegData(compressionQuality: 0.8).flatMap { UIImage(data: $0) } ?? image).draw(in: page)
+            // The packed copy of a page is let go of before the next page is packed.
+            autoreleasepool {
+                let page = CGRect(origin: .zero, size: image.size)
+                context.beginPage(withBounds: page, pageInfo: [:])
+                // Packed as a photograph is: drawn as it comes from the camera, a picture is put
+                // into the file pixel by pixel, tens of megabytes a page.
+                (image.jpegData(compressionQuality: 0.8).flatMap { UIImage(data: $0) } ?? image).draw(in: page)
+            }
         }
     }
     return url
