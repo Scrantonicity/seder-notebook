@@ -22,6 +22,8 @@ struct NotebookView: View {
     @State private var tools: ToolState
     /// What stands open over the bar of tools.
     @State private var open = ToolBarOpen()
+    /// How high the bar of tools is now, for the room the canvas keeps for it.
+    @State private var barHeight = ToolBarLayout.height
     /// Where the student left the bar of tools.
     @AppStorage(ToolBarDock.key) private var dock = ToolBarDock.bottom
     /// Apple's tray of tools in the place of the app's bar.
@@ -57,7 +59,7 @@ struct NotebookView: View {
                     let barShown = !focused && !systemTools && !pages.isEmpty
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
-                                       focused: focused, bar: barShown ? dock : nil, onFocusTap: { focused.toggle() },
+                                       focused: focused, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
                                        onPencilOptions: {
                                            // In focus there is no bar to open them from.
                                            guard barShown else { return false }
@@ -88,13 +90,15 @@ struct NotebookView: View {
                                 wayBack(pages)
                             }
                             // Under the bar of tools, when it is docked over the page.
-                            .padding(.top, Space.s1 + (barShown && dock == .top ? ToolBarLayout.key + ToolBarLayout.margin : 0))
+                            .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
                         }
                         if barShown {
                             GeometryReader { area in
-                                ToolBar(tools: tools, canvas: canvas, layout: ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count),
+                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count)
+                                ToolBar(tools: tools, canvas: canvas, layout: layout,
                                         dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)
+                                    .onChange(of: layout.height(strip: tools.tool.hasStrip), initial: true) { _, height in barHeight = height }
                             }
                             .coordinateSpace(.named(ToolBar.area))
                             .transition(.opacity)
@@ -308,6 +312,8 @@ struct NotebookView: View {
                 tools.tap(kind)
                 open.options = kind
             }
+            // "hand-eraser": that tool in hand, and nothing open.
+            if screen.hasPrefix("hand-"), let kind = ToolKind(rawValue: String(screen.dropFirst(5))) { tools.tap(kind) }
         }
     }
 

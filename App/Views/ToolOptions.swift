@@ -75,15 +75,7 @@ struct ToolOptions: View {
         return section(ToolWords.colour) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0) {
                 ColourKeys(tools: tools)
-                Button { picking = true } label: {
-                    Image(systemName: "plus")
-                        .font(.iconSmall)
-                        .foregroundStyle(Color.text2)
-                        .frame(width: Size.swatch, height: Size.swatch)
-                        .overlay { Circle().strokeBorder(Color.outline) }
-                        .frame(width: Size.control, height: Size.control)
-                        .contentShape(Rectangle())
-                }
+                Button { picking = true } label: { PlusMark() }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel(ToolWords.otherColour)
                 .accessibilityIdentifier("tools.colour.other")
@@ -160,10 +152,12 @@ struct WidthDots: View {
 /// The row of colours of the tool in hand, a key each; the chosen one wears a ring.
 struct ColourKeys: View {
     let tools: ToolState
+    /// Only the first so many of the row; nil for all of it.
+    var first: Int?
 
     var body: some View {
         let (kind, style) = (tools.tool, tools.style)
-        ForEach(kind.colours.indices, id: \.self) { index in
+        ForEach(kind.colours.indices.prefix(first ?? kind.colours.count), id: \.self) { index in
             let chosen = style.customColour == nil && style.colour == index
             Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: kind.colours[index]), chosen: chosen) }
                 .buttonStyle(PressStyle())
@@ -209,15 +203,16 @@ private struct Heading: View {
 }
 
 /// One of a few, side by side, each said in a word: the chosen one stands on the surface.
-private struct Choice<Value: Hashable>: View {
-    let title: String
+struct Choice<Value: Hashable>: View {
+    /// Said over the choice; nil where the place it stands in says it.
+    var title: String?
     let values: [Value]
     let name: (Value) -> String
     @Binding var selection: Value
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s1) {
-            Heading(title: title)
+            if let title { Heading(title: title) }
             HStack(spacing: 0) {
                 ForEach(values, id: \.self) { value in
                     let chosen = value == selection

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The bar of writing tools that floats over the page: undo and redo, the six tools, the saved
-/// pens, and a key for what is used less. The tool in hand stands on a step of the surface; a
-/// second tap on it opens its choices. The student drags the bar to the top or the bottom of
-/// the page, and it stays there.
+/// The bar of writing tools that floats over the page: undo and redo, the six tools standing
+/// in it as the things they are, the quick strip of the tool in hand (its first colours and
+/// its widths, a tap each), the saved pens, and a key for what is used less. The tool in hand
+/// stands higher than the others, on a step of the surface; a second tap on it opens all its
+/// choices. The student drags the bar to the top or the bottom of the page, and it stays there.
 struct ToolBar: View {
     /// The name of the page area's coordinate space, in which the bar is dragged.
     static let area = "tools.area"
@@ -20,9 +21,31 @@ struct ToolBar: View {
     @GestureState private var dragged: CGFloat = 0
 
     var body: some View {
+        // Under 900 points the strip is a row of its own, at the bar's side towards the page.
+        let stripRow = layout.strip != .inRow && tools.tool.hasStrip
+        VStack(spacing: ToolBarLayout.gap) {
+            if stripRow, dock == .bottom { strip }
+            row
+            if stripRow, dock == .top { strip }
+        }
+        // The whole bar takes a touch: none falls through between its keys onto the page.
+        .contentShape(Rectangle())
+        .offset(y: dragged)
+        .simultaneousGesture(drag)
+        .padding(.vertical, ToolBarLayout.margin)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tools.bar")
+    }
+
+    private var row: some View {
         HStack(spacing: 0) {
             if layout.undo {
-                history
+                BigKey(title: ToolWords.undo, icon: "arrow.uturn.left") { canvas.view?.undo() }
+                    .disabled(!canvas.canUndo)
+                    .accessibilityIdentifier("tools.undo")
+                BigKey(title: ToolWords.redo, icon: "arrow.uturn.right") { canvas.view?.redo() }
+                    .disabled(!canvas.canRedo)
+                    .accessibilityIdentifier("tools.redo")
                 divider
             }
             ForEach(ToolKind.allCases, id: \.self) { kind in
@@ -36,12 +59,25 @@ struct ToolBar: View {
                         .environment(\.layoutDirection, .rightToLeft)
                 }
             }
-            if layout.pens > 0 {
+            if layout.strip == .inRow, tools.tool.hasStrip {
                 divider
-                ForEach(tools.savedPens, id: \.self) { PenKey(pen: $0, tools: tools) { open.close() } }
+                ToolStrip(tools: tools) { open.showOptions(in: tools) }
+                    .frame(width: ToolBarLayout.fullStrip, alignment: .leading)
+            }
+            if layout.saves {
+                divider
+                ForEach(tools.savedPens.prefix(layout.pens), id: \.self) { PenKey(pen: $0, tools: tools, tip: true) { open.close() } }
+                // The pen in hand joins the row.
+                let canSave = tools.saving == .open && tools.tool.options.contains(.save)
+                Button { tools.savePen() } label: { SaveMark(kind: tools.tool.options.contains(.save) ? tools.tool : .ballPen) }
+                    .buttonStyle(PressStyle())
+                    .disabled(!canSave)
+                    .opacity(canSave ? 1 : 0.35)
+                    .accessibilityLabel(ToolWords.savePen)
+                    .accessibilityIdentifier("tools.savePen.bar")
             }
             if layout.undo { divider }
-            BarKey(ToolWords.more, "ellipsis", on: open.more) {
+            BigKey(title: ToolWords.more, icon: "ellipsis", on: open.more) {
                 let wasOpen = open.more
                 open.close()
                 open.more = !wasOpen
@@ -53,10 +89,9 @@ struct ToolBar: View {
                     .environment(\.layoutDirection, .rightToLeft)
             }
         }
-        .padding(.horizontal, ToolBarLayout.padding)
-        .frame(height: ToolBarLayout.key)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .padding(.horizontal, layout.padding)
+        .frame(height: ToolBarLayout.height)
+        .modifier(BarSurface())
         // What the bar is held by.
         .overlay(alignment: .top) {
             Capsule().fill(Color.outline)
@@ -64,30 +99,19 @@ struct ToolBar: View {
                 .padding(.vertical, Space.nudge)
                 .accessibilityHidden(true)
         }
-        .modifier(Lifted())
-        // The whole bar takes a touch: none falls through between its keys onto the page.
-        .contentShape(Rectangle())
-        .offset(y: dragged)
-        .simultaneousGesture(drag)
-        .padding(.vertical, ToolBarLayout.margin)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tools.bar")
     }
 
-    private var history: some View {
-        Group {
-            BarKey(ToolWords.undo, "arrow.uturn.left") { canvas.view?.undo() }
-                .disabled(!canvas.canUndo)
-                .accessibilityIdentifier("tools.undo")
-            BarKey(ToolWords.redo, "arrow.uturn.right") { canvas.view?.redo() }
-                .disabled(!canvas.canRedo)
-                .accessibilityIdentifier("tools.redo")
-        }
+    /// The quick strip as a row of its own.
+    private var strip: some View {
+        ToolStrip(tools: tools, widths: layout.strip != .short) { open.showOptions(in: tools) }
+            .padding(.horizontal, layout.padding)
+            .frame(height: ToolBarLayout.stripHeight)
+            .modifier(BarSurface())
     }
 
     private var divider: some View {
         Color.hair
-            .frame(width: Size.hair, height: Space.s6)
+            .frame(width: Size.hair, height: Space.s8)
             .padding(.horizontal, (ToolBarLayout.divider - Size.hair) / 2)
     }
 
@@ -103,7 +127,80 @@ struct ToolBar: View {
     }
 }
 
-/// A writing tool in the bar. Under a tool that writes, a short line of the colour it writes in.
+/// What the bar and its strip are made of: the system's material, a line around it, and the
+/// one soft shadow of what floats over the page.
+private struct BarSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
+            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+            .modifier(Lifted())
+    }
+}
+
+/// A key of the bar that is no tool: a picture, a key wide and as high as the bar.
+private struct BigKey: View {
+    let title: String
+    let icon: String
+    var on = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .font(.iconTool)
+                .foregroundStyle(on ? Color.text : Color.text2)
+                .frame(width: ToolBarLayout.key, height: ToolBarLayout.height)
+                .background {
+                    if on { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(.vertical, Space.s2).padding(.horizontal, Space.nudge) }
+                }
+                .contentShape(Rectangle())
+                .opacity(isEnabled ? 1 : 0.35)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// The key that saves the pen in hand: the place of the next saved pen, still empty, under a "+".
+private struct SaveMark: View {
+    let kind: ToolKind
+
+    var body: some View {
+        ToolPicture(kind: kind, colour: Color.toolBody)
+            .opacity(0.45)
+            .offset(y: Size.tool.height - Size.penTip)
+            .frame(width: ToolBarLayout.key, height: ToolBarLayout.height, alignment: .bottom)
+            .clipped()
+            .overlay(alignment: .top) {
+                Image(systemName: "plus").font(.iconSmall).foregroundStyle(Color.text2).padding(.top, Space.s3)
+            }
+            .contentShape(Rectangle())
+    }
+}
+
+/// "+" in a ring: the way to one more of what stands before it.
+struct PlusMark: View {
+    var chosen = false
+
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.iconSmall)
+            .foregroundStyle(Color.text2)
+            .frame(width: Size.swatch, height: Size.swatch)
+            .overlay { Circle().strokeBorder(Color.outline) }
+            .padding(Space.s1)
+            .overlay { if chosen { Circle().strokeBorder(Color.text, lineWidth: Size.ring) } }
+            .frame(width: Size.control, height: Size.control)
+            .contentShape(Rectangle())
+    }
+}
+
+/// A writing tool in the bar, drawn as the thing it is, its tip in the colour it writes in.
+/// The tool in hand stands whole, on a step of the surface; the others stand a little lower,
+/// their feet under the bar's edge, and a little dimmed.
 struct ToolKey: View {
     let kind: ToolKind
     let inHand: Bool
@@ -113,16 +210,16 @@ struct ToolKey: View {
 
     var body: some View {
         Button(action: action) {
-            ToolIcon(kind: kind)
-                .modifier(BarKeyLook(on: inHand))
-                .overlay(alignment: .bottom) {
-                    if let colour {
-                        Capsule().fill(colour)
-                            .overlay { Capsule().strokeBorder(Color.edge) }
-                            .frame(width: Size.inkLine.width, height: Size.inkLine.height)
-                            .padding(.bottom, Space.s2)
-                    }
+            ToolPicture(kind: kind, colour: colour)
+                .opacity(inHand ? 1 : 0.7)
+                .offset(y: inHand ? 0 : Size.toolRise)
+                .frame(width: ToolBarLayout.key, height: ToolBarLayout.height, alignment: .bottom)
+                .background {
+                    if inHand { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(.top, Space.s1).padding(.horizontal, Space.nudge) }
                 }
+                .clipped()
+                .contentShape(Rectangle())
+                .animation(Motion.quick, value: inHand)
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel(kind.name)
@@ -131,44 +228,37 @@ struct ToolKey: View {
     }
 }
 
-/// The picture of a tool: the system's, and for the ball pen, which the system has none of, a
-/// pen drawn in the same weight.
-struct ToolIcon: View {
-    let kind: ToolKind
+/// The quick strip of the tool in hand: the first colours of its row with a key to all its
+/// choices, and its three widths. One tap each. For the eraser: what it takes, and its sizes.
+struct ToolStrip: View {
+    @Bindable var tools: ToolState
+    /// Without them where there is no room: they are in the tool's panel.
+    var widths = true
+    /// The key after the colours: opens the tool's panel, where the rest of them are.
+    let more: () -> Void
 
     var body: some View {
-        switch kind {
-        case .ballPen:
-            BallPen()
-                .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .frame(width: 20, height: 20)
-                // Leaning the way the system's pencil leans, whichever way the screen reads.
-                .environment(\.layoutDirection, .leftToRight)
-                .accessibilityHidden(true)
-        case .fountainPen: Image(systemName: "pencil.tip")
-        case .pencil: Image(systemName: "pencil")
-        case .highlighter: Image(systemName: "highlighter")
-        case .eraser: Image(systemName: "eraser")
-        case .lasso: Image(systemName: "lasso")
+        let kind = tools.tool
+        HStack(spacing: 0) {
+            if kind == .eraser {
+                Choice(values: EraserMode.allCases, name: \.name, selection: $tools.style.eraser)
+                    .frame(width: ToolBarLayout.shortStrip)
+            } else {
+                ColourKeys(tools: tools, first: kind.quickColours)
+                Button(action: more) { PlusMark(chosen: tools.style.usesOtherColour(of: kind)) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel(ToolWords.otherColour)
+                    .accessibilityIdentifier("tools.strip.more")
+            }
+            if widths {
+                Color.hair
+                    .frame(width: Size.hair, height: Space.s8)
+                    .padding(.horizontal, (ToolBarLayout.divider - Size.hair) / 2)
+                WidthDots(tools: tools)
+            }
         }
-    }
-}
-
-/// A ball pen leaning as the system's pencil does: a barrel with a round end and a clip, and
-/// a cone that ends in the ball.
-private struct BallPen: Shape {
-    func path(in rect: CGRect) -> Path {
-        // Drawn upright, its point down, in a box of 20 by 20 about the middle; then leant.
-        var pen = Path()
-        pen.addRoundedRect(in: CGRect(x: -2.6, y: -9.5, width: 5.2, height: 12.5), cornerSize: CGSize(width: 2.4, height: 2.4))
-        pen.move(to: CGPoint(x: -2.4, y: 3))
-        pen.addLine(to: CGPoint(x: 0, y: 9.5))
-        pen.addLine(to: CGPoint(x: 2.4, y: 3))
-        pen.move(to: CGPoint(x: 2.6, y: -6.5))
-        pen.addLine(to: CGPoint(x: 5, y: -6.5))
-        pen.addLine(to: CGPoint(x: 5, y: -1))
-        let scale = min(rect.width, rect.height) / 20
-        return pen.applying(CGAffineTransform(translationX: rect.midX, y: rect.midY).scaledBy(x: scale, y: scale).rotated(by: .pi / 4))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tools.strip")
     }
 }
 
@@ -188,27 +278,41 @@ struct Swatch: View {
     }
 }
 
-/// A saved pen: a tap takes it, a long press offers to remove it.
+/// A saved pen: a tap takes it, a long press offers to remove it. In the bar it shows as the
+/// tip of its kind of pen in its colour, a little higher when it is the pen in hand; in a
+/// panel, as a round patch of its colour.
 struct PenKey: View {
     let pen: FavouritePen
     let tools: ToolState
+    var tip = false
     /// Called once the pen is in hand.
     var taken: () -> Void = {}
 
     var body: some View {
         let kind = ToolKind(inkType: pen.inkType)
+        let inHand = tools.pen == pen
         Button {
             tools.take(pen)
             taken()
         } label: {
-            Swatch(colour: Color(ink: pen.colour), chosen: tools.pen == pen)
+            if tip {
+                ToolPicture(kind: kind, colour: Color(ink: pen.colour))
+                    .opacity(inHand ? 1 : 0.7)
+                    .offset(y: Size.tool.height - Size.penTip - (inHand ? Size.toolRise : 0))
+                    .frame(width: ToolBarLayout.key, height: ToolBarLayout.height, alignment: .bottom)
+                    .clipped()
+                    .contentShape(Rectangle())
+                    .animation(Motion.quick, value: inHand)
+            } else {
+                Swatch(colour: Color(ink: pen.colour), chosen: inHand)
+            }
         }
         .buttonStyle(PressStyle())
         .contextMenu {
             Button(ToolWords.remove, systemImage: "trash", role: .destructive) { tools.forget(pen) }
         }
         .accessibilityLabel("\(ToolWords.savedPen): \(kind.name)")
-        .accessibilityAddTraits(tools.pen == pen ? .isSelected : [])
+        .accessibilityAddTraits(inHand ? .isSelected : [])
         .accessibilityIdentifier("tools.savedPen")
     }
 }

@@ -14,8 +14,10 @@ struct NotebookCanvas: UIViewRepresentable {
     let handle: CanvasHandle
     /// Only the page: the pen tools are put away, as the bars around the canvas are.
     var focused = false
-    /// Where the app's bar of tools floats over the canvas; nil when it is not shown.
+    /// Where the app's bar of tools floats over the canvas, nil when it is not shown; and how
+    /// high it is with everything that belongs to it.
     var bar: ToolBarDock?
+    var barHeight = ToolBarLayout.height
     /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
     var onFocusTap: () -> Void = {}
     /// The pencil asked for the choices of the tool in hand; true when the bar opened them.
@@ -37,6 +39,7 @@ struct NotebookCanvas: UIViewRepresentable {
         view.onPencilOptions = onPencilOptions
         view.toolsAway = focused
         view.bar = bar
+        view.barHeight = barHeight
         view.reload()
     }
 
@@ -128,6 +131,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// keeps room for it, so that the page can be scrolled clear of the bar.
     var bar: ToolBarDock? {
         didSet { if bar != oldValue { setNeedsLayout() } }
+    }
+    /// How high the bar is with everything that belongs to it.
+    var barHeight = ToolBarLayout.height {
+        didSet { if barHeight != oldValue { setNeedsLayout() } }
     }
     /// The tools of the app's bar. The canvas draws with the one in hand, as it is set.
     var tools: ToolState? {
@@ -414,7 +421,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let palette = UIHostingController(rootView: PencilPalette(tools: tools))
         palette.modalPresentationStyle = .popover
         palette.sizingOptions = .preferredContentSize
-        let room = ToolBarLayout.room(dock: bar ?? .bottom, shown: true, safeBottom: safeAreaInsets.bottom)
+        let room = ToolBarLayout.room(dock: bar ?? .bottom, height: barHeight, safeBottom: safeAreaInsets.bottom)
         let overBar = CGPoint(x: bounds.midX, y: bar == .top ? room.top : bounds.maxY - room.bottom)
         palette.popoverPresentationController?.sourceView = self
         palette.popoverPresentationController?.sourceRect = CGRect(origin: point ?? overBar, size: .zero)
@@ -566,7 +573,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let side = PageLayout.margin(in: bounds.width)
         let scale = (bounds.width - 2 * side) / layout.contentSize.width
         // And room for the bar of tools, over the first page or under the last.
-        let room = ToolBarLayout.room(dock: bar ?? .bottom, shown: bar != nil, safeBottom: safeAreaInsets.bottom)
+        let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
         let inset = UIEdgeInsets(top: room.top, left: side, bottom: room.bottom, right: side)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)

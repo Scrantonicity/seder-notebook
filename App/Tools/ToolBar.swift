@@ -20,59 +20,124 @@ enum ToolBarDock: String, CaseIterable {
 }
 
 /// What stands in the bar of tools over a page area `width` points wide. The six tools always
-/// do; undo and redo, and the saved pens, where there is room. What has none is behind the key
-/// for more: the saved pens under 600 points and wherever they do not all fit, undo and redo
-/// in a sliver beside another app.
+/// do. Beside them, where there is room: undo and redo; the quick strip of the tool in hand
+/// (its first colours and its three widths), in the bar's own row from 900 points and as a row
+/// of its own under that; and from 600 points as many saved pens as fit, with a key that saves
+/// the pen in hand. What has no room is behind the last key.
 struct ToolBarLayout: Equatable {
-    /// A key of the bar, the least a control is to tap; the bar is one key high.
+    /// Where the quick strip of the tool in hand is.
+    enum Strip: Equatable {
+        /// In the bar's own row, after the tools.
+        case inRow
+        /// A row of its own, at the bar's side towards the page.
+        case row
+        /// A row of its own with the colours only: the widths are in the tool's panel.
+        case short
+    }
+
+    /// A key of the bar is this wide, the least a control is to tap.
     static let key: CGFloat = 44
+    /// The bar is this high, and so is every key in it.
+    static let height: CGFloat = 64
+    /// The quick strip as a row of its own, and the room between it and the bar.
+    static let stripHeight: CGFloat = 52
+    static let gap: CGFloat = 4
     /// Between the bar and the edge of the page area, and between the bar and the page.
     static let margin: CGFloat = 12
     /// A line between two groups of keys, with the room around it.
     static let divider: CGFloat = 9
-    /// The room inside the bar's ends.
-    static let padding: CGFloat = 4
-    /// Under this width the saved pens are behind the key for more.
+    /// From this width on the quick strip stands in the bar's own row.
+    static let wide: CGFloat = 900
+    /// Under this width the saved pens are behind the last key.
     static let folds: CGFloat = 600
+    /// How many colours the quick strip shows before its key to the rest.
+    static let stripColours = 5
+    /// The strip's colours with the key to the rest, and with the three widths after a line.
+    static let shortStrip = CGFloat(stripColours + 1) * key
+    static let fullStrip = shortStrip + divider + 3 * key
 
     /// Undo and redo stand in the bar.
     let undo: Bool
-    /// How many saved pens stand in the bar: all of them, or none.
+    let strip: Strip
+    /// How many saved pens stand in the bar, from the first one on.
     let pens: Int
-    /// The saved pens are behind the key for more.
+    /// The key that saves the pen in hand stands after them.
+    let saves: Bool
+    /// Some saved pens are not in the bar: all of them are behind the last key.
     let pensFolded: Bool
+    /// The room inside the bar's ends: less in a sliver.
+    let padding: CGFloat
 
-    init(undo: Bool, pens: Int, pensFolded: Bool) {
-        (self.undo, self.pens, self.pensFolded) = (undo, pens, pensFolded)
+    init(undo: Bool, strip: Strip, pens: Int, saves: Bool, pensFolded: Bool, padding: CGFloat = 8) {
+        (self.undo, self.strip, self.pens, self.saves, self.pensFolded, self.padding) = (undo, strip, pens, saves, pensFolded, padding)
     }
 
     init(width: CGFloat, savedPens: Int) {
         let room = width - 2 * Self.margin
-        let withUndo = ToolBarLayout(undo: true, pens: 0, pensFolded: false)
-        let withPens = ToolBarLayout(undo: true, pens: savedPens, pensFolded: false)
-        let undo = withUndo.width <= room
-        let pens = undo && savedPens > 0 && width >= Self.folds && withPens.width <= room
-        self.init(undo: undo, pens: pens ? savedPens : 0, pensFolded: savedPens > 0 && !pens)
+        let bare = ToolBarLayout(undo: false, strip: .row, pens: 0, saves: false, pensFolded: false)
+        let padding: CGFloat = bare.width(strip: true) <= room ? 8 : 4
+        let strip: Strip = width >= Self.wide ? .inRow : 2 * padding + Self.fullStrip <= room ? .row : .short
+        let base = ToolBarLayout(undo: true, strip: strip, pens: 0, saves: false, pensFolded: false, padding: padding).width(strip: true)
+        let undo = base <= room
+        // The saved pens and the key that saves one, after a line: as many pens as fit.
+        let left = room - base - Self.divider - Self.key
+        let saves = undo && width >= Self.folds && left >= 0
+        let pens = saves ? min(savedPens, Int(left / Self.key)) : 0
+        self.init(undo: undo, strip: strip, pens: pens, saves: saves, pensFolded: pens < savedPens, padding: padding)
     }
 
-    /// How wide the bar is: its keys, the lines between its groups and the room at its ends.
-    var width: CGFloat {
+    /// How wide the bar's own row is: its keys, the lines between its groups and the room at
+    /// its ends. `strip`: the tool in hand has a quick strip (the lasso has none, and it then
+    /// takes no room).
+    func width(strip shown: Bool) -> CGFloat {
         let tools = CGFloat(ToolKind.allCases.count)
-        // The six tools and the key for more always; in a sliver they stand with no line between them.
-        var width = 2 * Self.padding + (tools + 1) * Self.key
+        // The six tools and the last key always; in a sliver they stand with no line between them.
+        var width = 2 * padding + (tools + 1) * Self.key
         if undo { width += 2 * Self.key + 2 * Self.divider }
-        if pens > 0 { width += CGFloat(pens) * Self.key + Self.divider }
+        if strip == .inRow, shown { width += Self.divider + Self.fullStrip }
+        if saves { width += Self.divider + CGFloat(pens + 1) * Self.key }
         return width
     }
 
-    /// The room the canvas keeps free of pages for the bar, over the notebook's first page or
-    /// under its last, so that every line of a page can be scrolled clear of it: the bar, its
-    /// margin, and as much again between it and the page. Under the page the canvas reaches
-    /// below the screen's safe area (`safeBottom`) and the bar stands above it. No bar, no room.
-    static func room(dock: ToolBarDock, shown: Bool, safeBottom: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
-        guard shown else { return (0, 0) }
-        let room = key + 2 * margin
+    /// How wide the quick strip is: in the bar's row its keys, as a row of its own with the
+    /// room at its ends.
+    var stripWidth: CGFloat {
+        switch strip {
+        case .inRow: Self.fullStrip
+        case .row: 2 * padding + Self.fullStrip
+        case .short: 2 * padding + Self.shortStrip
+        }
+    }
+
+    /// How high the bar is with everything that belongs to it.
+    func height(strip shown: Bool) -> CGFloat {
+        strip == .inRow || !shown ? Self.height : Self.height + Self.gap + Self.stripHeight
+    }
+
+    /// The room the canvas keeps free of pages for a bar `height` high, over the notebook's
+    /// first page or under its last, so that every line of a page can be scrolled clear of it:
+    /// the bar, its margin, and as much again between it and the page. Under the page the
+    /// canvas reaches below the screen's safe area (`safeBottom`) and the bar stands above it.
+    /// No bar (`dock` nil), no room.
+    static func room(dock: ToolBarDock?, height: CGFloat, safeBottom: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        guard let dock else { return (0, 0) }
+        let room = height + 2 * margin
         return dock == .top ? (room, 0) : (0, room + safeBottom)
+    }
+}
+
+extension ToolKind {
+    /// The tool in hand shows its quick strip beside the bar. The lasso has nothing to show.
+    var hasStrip: Bool { self != .lasso }
+    /// How many of the tool's colours the quick strip shows.
+    var quickColours: Int { min(ToolBarLayout.stripColours, colours.count) }
+}
+
+extension ToolStyle {
+    /// The colour in hand is none of those the quick strip shows: one further along the
+    /// tool's row, or one from the colour picker.
+    func usesOtherColour(of kind: ToolKind) -> Bool {
+        customColour != nil || colour >= kind.quickColours
     }
 }
 

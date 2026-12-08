@@ -19,7 +19,8 @@ enum Launch {
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
     /// there with what is behind its last key; "tools-ballPen", "tools-fountainPen",
-    /// "tools-pencil", "tools-highlighter" and "tools-eraser" open that tool's choices, and
+    /// "tools-pencil", "tools-highlighter" and "tools-eraser" open that tool's choices
+    /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
     /// "tools-palette" the small palette a squeeze of the pencil asks for;
     /// "tray" shows the page with Apple's tray asked for in the settings.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
