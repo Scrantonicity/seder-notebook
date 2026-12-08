@@ -229,11 +229,13 @@ struct LibraryTests {
         #expect(store.elements(notebook: id, page: pages[0]) == elements)
         store.trashNotebook(id)
         store.deleteForever(notebook: id)
+        #expect(names(copyID, "sources") == ["ab12.pdf"] && names(copyID, "media") == [picture])
         let reopened = NotebookStore(directory: dir, now: { clock })
         #expect(reopened.lastError == nil)
         #expect(reopened.notebooks.map(\.id) == [copyID, other.id])
         #expect(reopened.drawing(notebook: copyID, page: copy.pages[1].id).strokes.count == 1)
-        #expect(names(copyID, "sources") == ["ab12.pdf"] && names(copyID, "media") == [picture])
+        // The copy's picture was taken off its only page above, so the new start let it go.
+        #expect(names(copyID, "sources") == ["ab12.pdf"] && names(copyID, "media").isEmpty)
     }
 
     @Test func whatCannotBeCopiedWholeIsNotCopied() throws {

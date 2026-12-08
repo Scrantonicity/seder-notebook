@@ -555,12 +555,89 @@ struct ElementsTests {
         try lock(folder(id))
         #expect(!store.save([picture(waiting)], notebook: id, page: pages[2]))
         unlock(folder(id))
-        // Deleted for good before the save went through: what it was to show goes too.
+        // Deleted for good before the save went through: what waited goes with the page. The
+        // picture it was to show stays while the app runs, and goes at the next start.
         store.trashPages([pages[2]], in: id)
         store.deleteForever(page: pages[2], in: id)
-        #expect(!names(id, "media").contains(waiting))
         #expect(!store.hasUnsaved(in: id))
+        #expect(names(id, "media").contains(waiting))
+        #expect(NotebookStore(directory: dir).lastError == nil)
+        #expect(!names(id, "media").contains(waiting))
         #expect(names(id, "media").count == 2)
+    }
+
+    /// The same picture on two pages is one file. Taken off one page it can come back there with
+    /// an undo, which the store cannot see coming: the file must outlive the other page too.
+    @Test func aPictureOutlivesThePagesThatShowedItUntilTheNextStart() throws {
+        let store = NotebookStore(directory: dir)
+        let (id, pages, shared, own) = try threePages(store)
+        let before = store.elements(notebook: id, page: pages[0])
+        #expect(store.save([text()], notebook: id, page: pages[0])) // the picture is taken off the first page
+        store.trashPages([pages[1]], in: id) // the only page that still shows it
+        store.emptyTrash()
+        #expect(store.lastError == nil)
+        #expect(store.notebook(id)?.pages.map(\.id) == [pages[0], pages[2]])
+        #expect(names(id, "media") == [shared, own].sorted())
+
+        // Undo on the first page: the picture is back, with its file.
+        #expect(store.save(before, notebook: id, page: pages[0]))
+        #expect(store.elements(notebook: id, page: pages[0]).compactMap(\.pictureFile) == [shared])
+        #expect(names(id, "media").contains(shared))
+
+        // At the next start no undo is left. The picture a page names stays; the other goes.
+        let next = NotebookStore(directory: dir)
+        #expect(next.lastError == nil)
+        #expect(names(id, "media") == [shared])
+        #expect(next.elements(notebook: id, page: pages[0]) == before)
+    }
+
+    @Test func aStartRemovesOnlyPicturesThatNoPageCanBeNaming() throws {
+        let store = NotebookStore(directory: dir)
+        let (id, pages, shared, own) = try threePages(store)
+        store.trashPages([pages[1]], in: id) // a page in the trash still names its pictures
+        // What else a notebook's folder holds, none of which names a picture.
+        for sub in ["thumbs", "sources"] { try fm.createDirectory(at: folder(id).appending(path: sub), withIntermediateDirectories: true) }
+        try Data("{}".utf8).write(to: folder(id).appending(path: "import.json"))
+        try Data(count: 4096).write(to: folder(id).appending(path: "\(pages[2].uuidString).drawing.corrupt-1796000000"))
+        func spare() throws -> String { try store.addPicture(testPicture(40, 20, red: 0.5), notebook: id) } // on no page
+        func start() -> [String] {
+            #expect(NotebookStore(directory: dir).lastError == nil)
+            return names(id, "media")
+        }
+        let whole = try fm.subpathsOfDirectory(atPath: dir.path(percentEncoded: false)).sorted()
+
+        let name = try spare()
+        #expect(start() == [shared, own].sorted())
+        // Nothing but that picture went, and the folder of pictures is there.
+        #expect(try fm.subpathsOfDirectory(atPath: dir.path(percentEncoded: false)).sorted() == whole)
+
+        // A page whose elements cannot be read may name any picture: nothing goes.
+        #expect(try spare() == name)
+        let third = file(id, pages[2])
+        try Data(count: 4096).write(to: third)
+        #expect(start().contains(name))
+        // So may its file once it was set aside,
+        let aside = third.appendingPathExtension("corrupt-1796000000")
+        try fm.moveItem(at: third, to: aside)
+        #expect(start().contains(name))
+        // a file that a later build keeps beside the pages,
+        try fm.removeItem(at: aside)
+        let unknown = folder(id).appending(path: "\(pages[2].uuidString).sound")
+        try Data(count: 16).write(to: unknown)
+        #expect(start().contains(name))
+        // and a page that the index does not list.
+        try fm.removeItem(at: unknown)
+        let unlisted = file(id, UUID())
+        try PageElements.encode([picture(name)]).write(to: unlisted)
+        #expect(start() == [shared, own, name].sorted())
+
+        try fm.removeItem(at: unlisted)
+        #expect(start() == [shared, own].sorted())
+        // An empty folder of pictures stays a folder.
+        try fm.removeItem(at: file(id, pages[0]))
+        try fm.removeItem(at: file(id, pages[1]))
+        #expect(start().isEmpty)
+        #expect(fm.fileExists(atPath: store.mediaFolder(id).path(percentEncoded: false)))
     }
 
     // MARK: A notebook the index lost

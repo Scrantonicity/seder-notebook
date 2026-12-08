@@ -82,7 +82,8 @@ enum Trashed: Equatable {
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page (the files of a page: `PageFiles`)
 ///     <directory>/<notebook>/<page>.elements.json  the page's typed text and pictures (`PageElement`)
 ///     <directory>/<notebook>/<page>.<…>.corrupt-<time>  a page file that could not be read, set aside
-///     <directory>/<notebook>/media/         the pictures on its pages, each named by its SHA-256
+///     <directory>/<notebook>/media/         the pictures on its pages, each named by its SHA-256; one
+///                                           that no page names goes when the store next opens
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
 ///     <directory>/<notebook>/thumbs/<page>-<revision>.png   small pictures of pages; a cache, safe to delete
@@ -103,6 +104,8 @@ enum Trashed: Equatable {
 /// Opening the store writes nothing, with one exception: a notebook's folder that holds ink and
 /// that the index does not list is put back in the list (`recoverUnlisted`), and the index is
 /// then written once. Build 0.1 could drop a notebook from its index and leave its ink on disk.
+/// It removes what went to the trash more than 30 days ago (`purge`), and the pictures that no
+/// page names any more (`removeUnusedPictures`).
 @Observable
 final class NotebookStore {
     private(set) var notebooks: [Notebook] = []
@@ -185,6 +188,7 @@ final class NotebookStore {
         }
         recoverUnlisted()
         purge() // a store is made once, at launch
+        removeUnusedPictures()
     }
 
     /// The title of a notebook that was found on disk and not in the index.
@@ -542,7 +546,6 @@ final class NotebookStore {
     func deleteForever(page: UUID, in id: UUID) {
         guard let notebook = notebook(id), let record = notebook.pages.first(where: { $0.id == page }),
               record.deletedAt != nil else { return }
-        let pictures = Set((storedElements(notebook: id, page: page) ?? []).compactMap(\.pictureFile))
         unsaved.removeAll { $0.page == page } // deleted for good, with whatever was still to be written
         do {
             try files(notebook: id, page: page).remove()
@@ -561,19 +564,49 @@ final class NotebookStore {
            !notebook.pages.contains(where: { $0.id != page && $0.background?.source == source }) {
             try? remove(sourceURL(notebook: id, source: source))
         }
-        // And its pictures that no other page shows, live or in the trash. When a page's
-        // elements cannot be read there is no knowing what it shows: then every picture stays.
-        // ponytail: reads every other page's elements file; keep a count per picture if
-        // emptying a large trash is slow.
-        guard !pictures.isEmpty else { return }
-        var shown: Set<String> = []
-        for other in notebook.pages where other.id != page {
-            guard let elements = storedElements(notebook: id, page: other.id) else { return }
-            shown.formUnion(elements.compactMap(\.pictureFile))
-        }
-        // Only a file in `media`: any other name would point at the folder itself or out of it.
-        for file in pictures.subtracting(shown) where PageElements.isFileName(file) {
-            try? remove(mediaURL(notebook: id, file: file))
+        // Its pictures stay: one that was on another page too can come back there with an
+        // undo. `removeUnusedPictures` takes them at the next start.
+    }
+
+    /// What a notebook's folder holds beside the files of its pages, by name.
+    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json"]
+
+    /// Removes the pictures that no page of their notebook names: taken off a page, left by a
+    /// page that was deleted for good, or added and never put on a page. Runs when the store
+    /// opens and at no other time. While the app runs, a picture that left a page can come
+    /// back with an undo or a paste, which the store does not see; at a start there is none.
+    ///
+    /// A notebook's pictures are touched only when it is known what every page shows. Every
+    /// file of elements in its folder is read, of pages in the trash and of pages the index
+    /// does not list too. If one cannot be read, or the folder holds a file this build does not
+    /// know (one that was set aside, one a later build keeps there: either may name a
+    /// picture), every picture of that notebook stays. What is removed is a file directly in
+    /// `media`, by the name the folder lists it under: never the folder, never a file elsewhere.
+    /// ponytail: reads every elements file of each notebook that has pictures, on the main
+    /// actor, at every start; keep the names per notebook in one file if a start gets slow.
+    private func removeUnusedPictures() {
+        let fm = FileManager.default
+        func names(in folder: URL) -> [String] { (try? fm.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [] }
+        each: for notebook in notebooks {
+            let pictures = names(in: mediaFolder(notebook.id))
+            guard !pictures.isEmpty else { continue }
+            var named: Set<String> = []
+            for name in names(in: folder(notebook.id)) {
+                switch PageFiles.part(named: name)?.part {
+                case .elements:
+                    guard let elements = (try? Data(contentsOf: folder(notebook.id).appending(path: name))).flatMap(PageElements.decode)
+                    else { continue each }
+                    named.formUnion(elements.compactMap(\.pictureFile))
+                case .ink:
+                    break
+                case nil:
+                    // Ink that was set aside names no picture.
+                    guard Self.besidePages.contains(name) || name.contains(".\(PageFiles.Part.ink.rawValue).corrupt-") else { continue each }
+                }
+            }
+            for name in pictures where !named.contains(name) {
+                try? fm.removeItem(at: mediaFolder(notebook.id).appending(path: name))
+            }
         }
     }
 
