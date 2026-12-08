@@ -42,7 +42,8 @@ import UIKit
 extension InputSettingsTests {
     @Test func fingerSettingMapsToDrawingPolicy() {
         // Off: the pencil writes, a finger scrolls and zooms. On: a finger writes too.
-        #expect(InputSettings.drawingPolicy(fingerDraws: false) == .default)
+        // Off must hold whatever the iPad's own finger-drawing preference says.
+        #expect(InputSettings.drawingPolicy(fingerDraws: false) == .pencilOnly)
         #expect(InputSettings.drawingPolicy(fingerDraws: true) == .anyInput)
     }
 
@@ -74,7 +75,7 @@ extension InputSettingsTests {
         // Changed in the settings while the notebook is open: taken up when the sheet closes.
         defaults.set(false, forKey: InputSettings.fingerDraws)
         view.showTools()
-        #expect(canvas.drawingPolicy == .default)
+        #expect(canvas.drawingPolicy == .pencilOnly)
 
         // Taps with two, three and four fingers, of fingers only: a resting pencil is no finger.
         let taps = (canvas.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }
