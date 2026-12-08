@@ -18,6 +18,9 @@ struct LibraryView: View {
     @State private var sideBarOpen = false
     /// The notebooks chosen while choosing; nil when not choosing.
     @State private var chosen: Set<UUID>?
+    /// What is typed in the field over the notebooks.
+    @State private var query = ""
+    @AppStorage(Library.sortKey) private var sort = Library.Sort.recent
     @State private var renaming = Renaming()
     @State private var naming = SubjectNaming()
     /// The subject the student asked to delete, while they are asked whether to.
@@ -36,7 +39,7 @@ struct LibraryView: View {
     }
 
     private var notebooks: [Notebook] {
-        Library.shown(store.notebooks, on: shelf, subjects: store.subjects)
+        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, sort: sort)
     }
 
     var body: some View {
@@ -123,6 +126,10 @@ struct LibraryView: View {
             case "subjects":
                 // One subject chosen: its notebooks, and the side bar with every subject.
                 if let subject = Launch.seedSubjects(store) { chosenShelf = .subject(subject) }
+            case "search":
+                // A search in progress, among notebooks of which one is pinned.
+                _ = Launch.seedSubjects(store)
+                query = "הרצאה"
             case "chosen":
                 // Two notebooks chosen, with what can be done to them.
                 _ = Launch.seedSubjects(store)
@@ -348,13 +355,16 @@ struct LibraryView: View {
             } else if store.liveNotebooks.isEmpty {
                 EmptyLibrary(create: createAtOnce) { pickingFile = true }
             } else if notebooks.isEmpty {
-                Text(Words.nothingHere(on: shelf))
+                // An empty subject has nothing to find or to order; a search that found nothing keeps its field.
+                if !query.isEmpty { finding }
+                Text(Words.nothingHere(on: shelf, query: query))
                     .font(.app(.heading))
                     .foregroundStyle(Color.text2)
                     .padding(.horizontal, Space.s9)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .accessibilityIdentifier("library.nothingHere")
             } else {
+                finding
                 let grid = LibraryGrid(width: width - 2 * Space.s9)
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(LibraryGrid.card), spacing: grid.gap, alignment: .top), count: grid.columns),
@@ -407,7 +417,7 @@ struct LibraryView: View {
             .disabled(chosen.isEmpty)
             .opacity(chosen.isEmpty ? 0.4 : 1)
             .accessibilityIdentifier("library.moveChosen")
-            Button("העבר לסל", systemImage: "trash") {
+            Button(Library.CardAction.trash.title, systemImage: "trash") {
                 store.trashNotebooks(notebooks.map(\.id).filter(chosen.contains))
                 self.chosen = nil
             }
@@ -461,17 +471,88 @@ struct LibraryView: View {
         }
         .buttonStyle(PressStyle())
         .contextMenu {
-            Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
-            Menu {
-                moveMenu([notebook.id])
-            } label: {
-                Label("העברה לנושא", systemImage: "folder")
+            ForEach(Library.cardMenu(for: notebook), id: \.self) { action in
+                switch action {
+                case .move:
+                    Menu {
+                        moveMenu([notebook.id])
+                    } label: {
+                        Label(action.title, systemImage: action.icon)
+                    }
+                // No question first: it goes to the trash, and a line offers the way back.
+                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { store.trashNotebook(notebook.id) }
+                default: Button(action.title, systemImage: action.icon) { act(action, on: notebook) }
+                }
             }
-            // No question first: it goes to the trash, and a line offers the way back.
-            Button("העבר לסל", systemImage: "trash", role: .destructive) { store.trashNotebook(notebook.id) }
         }
+        .accessibilityValue(notebook.isPinned ? "מוצמדת" : "")
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityIdentifier("library.notebook")
+    }
+
+    private func act(_ action: Library.CardAction, on notebook: Notebook) {
+        switch action {
+        case .rename: renaming = Renaming(notebook)
+        // When no copy could be made the store says why, and the library shows it.
+        case .duplicate: store.duplicateNotebook(notebook.id)
+        case .pin: store.setPinned(true, notebook: notebook.id)
+        case .unpin: store.setPinned(false, notebook: notebook.id)
+        case .move, .trash: break // a menu and a key of their own
+        }
+    }
+
+    // MARK: Finding a notebook
+
+    /// Over the notebooks: a field that finds by name among those on screen, and their order.
+    private var finding: some View {
+        HStack(spacing: Space.s3) {
+            HStack(spacing: Space.s2) {
+                Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
+                // The words that say what the field is for are drawn here: the system's own
+                // do not always start at the side the typing starts at.
+                TextField("", text: $query)
+                    .font(.app(.body))
+                    .foregroundStyle(Color.text)
+                    .multilineTextAlignment(.leading)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .background(alignment: .leading) {
+                        if query.isEmpty { Text("חיפוש לפי שם").font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
+                    }
+                    .accessibilityLabel("חיפוש לפי שם")
+                    .accessibilityIdentifier("library.search")
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Label("ניקוי החיפוש", systemImage: "xmark.circle.fill")
+                            .labelStyle(.iconOnly)
+                            .font(.iconRow)
+                            .foregroundStyle(Color.text3)
+                            .modifier(TapTarget())
+                    }
+                    .accessibilityIdentifier("library.clearSearch")
+                }
+            }
+            .padding(.leading, Space.s3)
+            .padding(.trailing, query.isEmpty ? Space.s3 : 0)
+            .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
+            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+            Spacer(minLength: 0)
+            Menu {
+                Picker("סדר", selection: $sort) {
+                    ForEach(Library.Sort.allCases) { Text($0.title).tag($0) }
+                }
+            } label: {
+                HStack(spacing: Space.s1) {
+                    Image(systemName: "arrow.up.arrow.down").font(.iconSmall).foregroundStyle(Color.text3)
+                    Text(sort.title).font(.app(.label, .medium)).foregroundStyle(Color.text2)
+                }
+                .modifier(TapTarget())
+            }
+            .accessibilityLabel("סדר: \(sort.title)")
+            .accessibilityIdentifier("library.sort")
+        }
+        .padding(.horizontal, Space.s9)
+        .padding(.bottom, Space.s5)
     }
 
     /// The pages a scan took become a notebook named for today, "סריקה 8.12", open on its
@@ -617,6 +698,19 @@ private struct NotebookCard: View {
                     SelectionMark(on: chosen).padding(Space.s2)
                 } else if notebook.isSample {
                     SampleTag().padding(Space.s2)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                // Kept at the head of the library: a small pin says why it is there.
+                if notebook.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.iconSmall)
+                        .foregroundStyle(Color.text2)
+                        .frame(width: Space.s6, height: Space.s6)
+                        .background(Color(.systemBackground), in: Circle())
+                        .overlay { Circle().strokeBorder(Color.edge) }
+                        .padding(Space.s2)
+                        .accessibilityHidden(true)
                 }
             }
             .overlay {

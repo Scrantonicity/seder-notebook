@@ -90,6 +90,41 @@ struct LibraryScreenTests {
     @Test func aShelfWithNothingOnItSaysSoInOneLine() {
         #expect(Words.nothingHere(on: .subject(UUID())) == "אין עדיין מחברות בנושא הזה")
         #expect(Words.nothingHere(on: .all) == "אין כאן מחברות")
+        // A search that found nothing says so, whatever the shelf; spaces alone are no search.
+        #expect(Words.nothingHere(on: .all, query: "סטט") == "אין מחברת בשם הזה")
+        #expect(Words.nothingHere(on: .subject(UUID()), query: " סטט ") == "אין מחברת בשם הזה")
+        #expect(Words.nothingHere(on: .subject(UUID()), query: "  ") == "אין עדיין מחברות בנושא הזה")
+    }
+
+    @Test func aLongPressOnANotebookOffersWhatFitsItsState() {
+        typealias Action = Library.CardAction
+        #expect(Library.cardMenu(for: notebook("הסתברות")) == [.rename, .duplicate, .pin, .move, .trash])
+        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: true)) == [.rename, .duplicate, .unpin, .move, .trash])
+        // A notebook that was pinned once and let go is offered the pin again.
+        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: false)).contains(.pin))
+        #expect([Action.rename, .duplicate, .pin, .unpin, .move, .trash].map(\.title)
+            == ["שינוי שם", "שכפול", "הצמדה", "ביטול הצמדה", "העברה לנושא", "העברה לסל"])
+        // Each has a picture of its own.
+        #expect(Set([Action.rename, .duplicate, .pin, .unpin, .move, .trash].map(\.icon)).count == 6)
+    }
+
+    /// The field over the notebooks finds among those on the shelf on screen, in the chosen
+    /// order, with the pinned ones first.
+    @Test func whatIsTypedFindsAmongTheNotebooksOnScreen() {
+        let maths = subject("מתמטיקה")
+        var (a, b, c) = (notebook("הסתברות · הרצאה 2", subject: maths.id), notebook("חדו״א · הרצאה 1", subject: maths.id, pinned: true),
+                         notebook("מבוא לכלכלה · הרצאה 4"))
+        (a.modified, b.modified, c.modified) = (start + 30, start + 10, start + 20)
+        func shown(_ shelf: Library.Shelf, _ query: String, _ sort: Library.Sort = .recent) -> [String] {
+            Library.shown([a, b, c], on: shelf, subjects: [maths], query: query, sort: sort).map(\.title)
+        }
+        #expect(shown(.all, "הרצאה") == [b.title, a.title, c.title])
+        #expect(shown(.all, "הרצאה", .name) == [b.title, a.title, c.title])
+        #expect(shown(.subject(maths.id), "הרצאה") == [b.title, a.title])
+        #expect(shown(.subject(maths.id), "חדוא") == [b.title])
+        #expect(shown(.subject(maths.id), "כלכלה").isEmpty)
+        // The order kept on the iPad is read back by its name there.
+        #expect(Library.Sort(rawValue: "name") == .name && Library.Sort(rawValue: "recent") == .recent)
     }
 
     @Test func everyColourOfThePaletteHasAName() {

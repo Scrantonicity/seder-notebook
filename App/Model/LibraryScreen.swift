@@ -22,6 +22,39 @@ extension Library {
         return Subject.palette.first { !taken.contains($0) } ?? Subject.palette[subjects.count % Subject.palette.count]
     }
 
+    /// What a long press on a notebook offers.
+    nonisolated enum CardAction: Hashable, Sendable {
+        case rename, duplicate, pin, unpin, move, trash
+
+        var title: String {
+            switch self {
+            case .rename: "שינוי שם"
+            case .duplicate: "שכפול"
+            case .pin: "הצמדה"
+            case .unpin: "ביטול הצמדה"
+            case .move: "העברה לנושא"
+            case .trash: "העברה לסל"
+            }
+        }
+
+        /// The name of the system's picture for it.
+        var icon: String {
+            switch self {
+            case .rename: "pencil"
+            case .duplicate: "plus.square.on.square"
+            case .pin: "pin"
+            case .unpin: "pin.slash"
+            case .move: "folder"
+            case .trash: "trash"
+            }
+        }
+    }
+
+    /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
+    static func cardMenu(for notebook: Notebook) -> [CardAction] {
+        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .trash]
+    }
+
     /// A place notebooks can be moved to: a subject, or none.
     nonisolated struct Target: Identifiable, Hashable, Sendable {
         /// Nil: under no subject.
@@ -63,9 +96,11 @@ extension Words {
         return Question(title: "למחוק את הנושא ״\(subject.name)״?", message: message)
     }
 
-    /// The one line on a shelf that holds no notebook.
-    nonisolated static func nothingHere(on shelf: Library.Shelf) -> String {
-        if case .subject = shelf { "אין עדיין מחברות בנושא הזה" } else { "אין כאן מחברות" }
+    /// The one line where no notebook is shown: nothing answers what was typed, or the shelf is empty.
+    nonisolated static func nothingHere(on shelf: Library.Shelf, query: String = "") -> String {
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty { return "אין מחברת בשם הזה" }
+        if case .subject = shelf { return "אין עדיין מחברות בנושא הזה" }
+        return "אין כאן מחברות"
     }
 
     /// A colour of `Subject.palette`, by its name there, as it is said.

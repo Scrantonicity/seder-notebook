@@ -12,8 +12,8 @@ enum Launch {
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
     /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import";
-    /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "chosen"
-    /// shows the library with two notebooks chosen.
+    /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "search"
+    /// shows a search in progress, and "chosen" the library with two notebooks chosen.
     /// "start" makes nothing: it opens the notebook the first launch made.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
@@ -99,7 +99,7 @@ enum Launch {
     }
 
     /// Three subjects over the sample notebooks, one of them still empty; the summary stays
-    /// under none. Made once; returns the first subject.
+    /// under none, and the deck of slides is pinned. Made once; returns the first subject.
     static func seedSubjects(_ store: NotebookStore) -> UUID? {
         if let made = store.subjects.first { return made.id }
         let subjects: [(name: String, colour: String, titles: [String])] = [
@@ -111,6 +111,7 @@ enum Launch {
             let made = store.createSubject(name: subject.name, colour: subject.colour)
             store.setSubject(made.id, notebooks: store.liveNotebooks.filter { subject.titles.contains($0.title) }.map(\.id))
         }
+        if let deck = store.liveNotebooks.first(where: { $0.title == subjects[1].titles[0] }) { store.setPinned(true, notebook: deck.id) }
         return store.subjects.first?.id
     }
 

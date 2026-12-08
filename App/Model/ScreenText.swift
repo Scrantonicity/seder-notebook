@@ -248,6 +248,8 @@ struct LibraryGrid: Equatable {
     /// The tile a notebook's first page lies in.
     static let tile: CGFloat = 228
     static let sideBar: CGFloat = 300
+    /// The most the field that finds a notebook is wide.
+    static let search: CGFloat = 320
     /// A pane narrower than this has no room for the words of the keys beside "N מחברות נבחרו".
     static let wordless: CGFloat = 640
     /// The least and the most between two cards, in whole steps of four points.

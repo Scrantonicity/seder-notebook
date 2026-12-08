@@ -10,7 +10,8 @@
 # its side: the app asks the system to turn the screen (SEDER_TURN), and the picture, which the
 # simulator saves as the upright screen holds it, is turned back here.
 # The last ones put the sample notebooks under subjects, so they come after every other: the
-# library on one subject, and two notebooks chosen with what can be done to them.
+# library on one subject, a search in progress with a pinned notebook first, and two notebooks
+# chosen with what can be done to them. A long press's menu cannot be asked for from outside.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -54,4 +55,5 @@ shoot 13-import 7 import
 shoot 14-notebook-page-turned 8 notebook turned
 shoot 15-library-turned 7 library turned
 shoot 16-subjects 5 subjects turned
-shoot 17-notebooks-chosen 5 chosen turned
+shoot 17-search 5 search turned
+shoot 18-notebooks-chosen 5 chosen turned
