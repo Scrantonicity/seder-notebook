@@ -237,6 +237,36 @@ struct ElementsTests {
         #expect(store.elements(notebook: notebook.id, page: page).count == 1)
     }
 
+    /// What a later build wrote on a page is not this build's to read, and never its to write
+    /// over. The first write on that page keeps it whole beside the new file, also when the
+    /// page was never opened here, and also when that write had to wait.
+    @Test func anElementsFileOfALaterVersionIsSetAsideWholeAtTheFirstWrite() throws {
+        let later = Data(Self.fileV1.replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 2").utf8)
+        let store = NotebookStore(directory: dir, now: { start })
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        try fm.createDirectory(at: folder(notebook.id), withIntermediateDirectories: true)
+        try later.write(to: file(notebook.id, page))
+        let aside = "\(page.uuidString).elements.json.corrupt-\(Int(start.timeIntervalSince1970))"
+
+        // Not read first, and not written at once: while it waits, the later build's file is as it was.
+        try lock(folder(notebook.id))
+        defer { unlock(folder(notebook.id)) }
+        #expect(!store.save([text()], notebook: notebook.id, page: page))
+        #expect(try Data(contentsOf: file(notebook.id, page)) == later)
+        #expect(names(notebook.id) == ["\(page.uuidString).elements.json"])
+
+        unlock(folder(notebook.id))
+        store.retryFailedSaves()
+        #expect(!store.hasUnsaved(in: notebook.id))
+        #expect(names(notebook.id) == ["\(page.uuidString).elements.json", aside])
+        #expect(try Data(contentsOf: folder(notebook.id).appending(path: aside)) == later)
+        #expect(NotebookStore(directory: dir).elements(notebook: notebook.id, page: page).count == 1)
+        // Ink on that page never touched it, before or after.
+        #expect(store.save(testInk(), notebook: notebook.id, page: page))
+        #expect(try Data(contentsOf: folder(notebook.id).appending(path: aside)) == later)
+    }
+
     // MARK: Elements that did not reach disk
 
     @Test func elementsThatFailedToSaveWaitInTheSameLineAsInk() throws {
