@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import Foundation
 import PDFKit
+import PencilKit
 import Testing
 @testable import SederNotebook
 
@@ -79,6 +80,24 @@ struct SampleTests {
         #expect(store.notebooks.isEmpty)
         #expect(SampleNotebook.firstLaunch(NotebookStore(directory: dir), defaults: defaults) == nil)
         #expect(NotebookStore(directory: dir).notebooks.isEmpty)
+    }
+
+    /// A tester whose notebooks no index lists: they are found on disk, and found notebooks are
+    /// notebooks someone made here.
+    @Test func aLibraryWhoseNotebooksWereRecoveredGetsNoSampleAndNoCard() throws {
+        let (lost, page) = (UUID(), UUID())
+        let folder = dir.appending(path: lost.uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try testInk().dataRepresentation().write(to: folder.appending(path: "\(page.uuidString).drawing"))
+
+        let store = NotebookStore(directory: dir)
+        #expect(store.notebooks.map(\.id) == [lost])
+        // Nil is also what keeps the card away: the library shows it for the notebook this returns.
+        #expect(SampleNotebook.firstLaunch(store, defaults: defaults) == nil)
+        #expect(store.notebooks.map(\.title) == [NotebookStore.recoveredTitle])
+        #expect(store.notebooks.map(\.isSample) == [false])
+        #expect(SampleNotebook.firstLaunch(NotebookStore(directory: dir), defaults: defaults) == nil)
+        #expect(NotebookStore(directory: dir).notebooks.map(\.id) == [lost])
     }
 
     /// Notebooks that are all in the trash are still notebooks someone made here.

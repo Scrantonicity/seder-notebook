@@ -3,9 +3,10 @@ import Testing
 
 /// The privacy manifest that ships in the app: it must read as a property list and say what
 /// the app does. The app tracks nobody and collects nothing; of the APIs that need a stated
-/// reason it calls one, the user defaults, for the student's own choices.
+/// reason it calls two: the user defaults, for the student's own choices, and the dates of
+/// files in its own folder, to put the pages of a notebook that no index lists in order.
 struct PrivacyManifestTests {
-    @Test func theManifestSaysNoTrackingNoCollectedDataAndTheOneReason() throws {
+    @Test func theManifestSaysNoTrackingNoCollectedDataAndTheTwoReasons() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "App/PrivacyInfo.xcprivacy")
         let manifest = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: Any])
@@ -13,8 +14,10 @@ struct PrivacyManifestTests {
         #expect((manifest["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true)
         #expect((manifest["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
         let apis = try #require(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
-        #expect(apis.count == 1)
+        #expect(apis.count == 2)
         #expect(apis.first?["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults")
         #expect(apis.first?["NSPrivacyAccessedAPITypeReasons"] as? [String] == ["CA92.1"])
+        #expect(apis.last?["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryFileTimestamp")
+        #expect(apis.last?["NSPrivacyAccessedAPITypeReasons"] as? [String] == ["C617.1"])
     }
 }

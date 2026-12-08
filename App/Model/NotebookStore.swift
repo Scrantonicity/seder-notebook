@@ -61,7 +61,7 @@ enum Trashed: Equatable {
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
 ///     <directory>/<notebook>/thumbs/<page>-<revision>.png   small pictures of pages; a cache, safe to delete
-///     <directory>/.trash/                   notebooks deleted in build 0.1; left as they are
+///     <directory>/.trash/                   notebooks deleted in build 0.1; left as they are, and never recovered
 ///
 /// The rule this type keeps: a stroke the student wrote is never lost by the app.
 /// A corrupt index is set aside, not overwritten, and so is a page file that cannot be read:
@@ -72,6 +72,10 @@ enum Trashed: Equatable {
 /// the page or notebook stays where it is with its ink, and a restore returns it to its place.
 /// The one permitted loss is purge: 30 days after something went to the trash, or when the
 /// student deletes it for good ("מחיקה לצמיתות", "ריקון הסל"), which the UI asks to hold for.
+///
+/// Opening the store writes nothing, with one exception: a notebook's folder that holds ink and
+/// that the index does not list is put back in the list (`recoverUnlisted`), and the index is
+/// then written once. Build 0.1 could drop a notebook from its index and leave its ink on disk.
 @Observable
 final class NotebookStore {
     private(set) var notebooks: [Notebook] = []
@@ -125,26 +129,70 @@ final class NotebookStore {
             lastError = "אין גישה לתיקיית המחברות: \(error.localizedDescription)"
             return
         }
-        guard fm.fileExists(atPath: indexURL.path(percentEncoded: false)) else { return }
-        do {
-            let data = try Data(contentsOf: indexURL)
-            if let index = try? Self.decoder.decode(Index.self, from: data), index.schemaVersion == Index.current {
-                notebooks = index.notebooks
-            } else {
-                // Build 0.1's index. Nothing is written here: the first change writes schema v2,
-                // and what 0.1 wrote stays beside it.
-                notebooks = try Self.decoder.decode([NotebookV1].self, from: data).map(\.migrated)
-                let kept = directory.appending(path: "notebooks.v1.json")
-                if !fm.fileExists(atPath: kept.path(percentEncoded: false)) { try? fm.copyItem(at: indexURL, to: kept) }
+        if fm.fileExists(atPath: indexURL.path(percentEncoded: false)) {
+            do {
+                let data = try Data(contentsOf: indexURL)
+                if let index = try? Self.decoder.decode(Index.self, from: data), index.schemaVersion == Index.current {
+                    notebooks = index.notebooks
+                } else {
+                    // Build 0.1's index. The index is not rewritten here: the first change writes
+                    // schema v2 (or `recoverUnlisted`, when it finds a notebook), and what 0.1
+                    // wrote stays beside it.
+                    notebooks = try Self.decoder.decode([NotebookV1].self, from: data).map(\.migrated)
+                    let kept = directory.appending(path: "notebooks.v1.json")
+                    if !fm.fileExists(atPath: kept.path(percentEncoded: false)) { try? fm.copyItem(at: indexURL, to: kept) }
+                }
+            } catch {
+                // Keep the unreadable index for recovery; the drawings next to it stay untouched.
+                // An index from a newer schema lands here too, so this build never rewrites it.
+                let aside = directory.appending(path: "notebooks.json.corrupt-\(Int(now().timeIntervalSince1970))")
+                try? fm.moveItem(at: indexURL, to: aside)
+                lastError = "רשימת המחברות לא נקראה ונשמרה בצד. הדפים עצמם לא נמחקו."
             }
-        } catch {
-            // Keep the unreadable index for recovery; the drawings next to it stay untouched.
-            // An index from a newer schema lands here too, so this build never rewrites it.
-            let aside = directory.appending(path: "notebooks.json.corrupt-\(Int(now().timeIntervalSince1970))")
-            try? fm.moveItem(at: indexURL, to: aside)
-            lastError = "רשימת המחברות לא נקראה ונשמרה בצד. הדפים עצמם לא נמחקו."
         }
+        recoverUnlisted()
         purge() // a store is made once, at launch
+    }
+
+    /// The title of a notebook that was found on disk and not in the index.
+    static let recoveredTitle = "מחברת ששוחזרה"
+
+    /// Puts back every notebook whose ink is on disk and that the index does not list, live or in
+    /// the trash: a folder named by a notebook's id that holds at least one `<page>.drawing`.
+    /// The index kept the title, the paper and the order of the pages, so those are gone: the
+    /// notebook comes back under `recoveredTitle`, with a lined white A4 page for each page file,
+    /// in the order the files were made. A file's date of making is that of its last save (a
+    /// save replaces the file), so the pages come in the order they were last written on.
+    /// No file is read, moved, renamed or deleted here: a page file that cannot be read is listed
+    /// like any other and meets `drawing` and `save` when it is opened. When something was found
+    /// the index is written, once. Run at every launch it adds nothing the second time, since
+    /// the notebook is then in the index; one deleted for good has no folder to be found.
+    private func recoverUnlisted() {
+        let fm = FileManager.default
+        let dates: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey]
+        func contents(_ folder: URL) -> [URL] {
+            (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(dates))) ?? []
+        }
+        /// The id a file or folder is named by, when its name is that id exactly as this store writes it.
+        func id(_ name: String) -> UUID? { UUID(uuidString: name).flatMap { $0.uuidString == name ? $0 : nil } }
+
+        var found: [Notebook] = []
+        for folder in contents(directory) {
+            guard let notebook = id(folder.lastPathComponent), self.notebook(notebook) == nil else { continue }
+            let pages = contents(folder).compactMap { file -> (id: UUID, made: Date, changed: Date)? in
+                guard file.pathExtension == "drawing", let page = id(file.deletingPathExtension().lastPathComponent) else { return nil }
+                let values = try? file.resourceValues(forKeys: dates)
+                let made = values?.creationDate ?? values?.contentModificationDate ?? now()
+                return (page, made, values?.contentModificationDate ?? made)
+            }.sorted { ($0.made, $0.id.uuidString) < ($1.made, $1.id.uuidString) }
+            guard let first = pages.first else { continue }
+            found.append(Notebook(id: notebook, title: Self.recoveredTitle, created: first.made,
+                                  modified: pages.map(\.changed).max() ?? first.made,
+                                  pages: pages.map { Page(id: $0.id, paper: .lined, paperColor: .white) }))
+        }
+        guard !found.isEmpty else { return }
+        notebooks += found.sorted { ($0.created, $0.id.uuidString) < ($1.created, $1.id.uuidString) }
+        persistIndex()
     }
 
     /// The notebooks that are not in the trash.
