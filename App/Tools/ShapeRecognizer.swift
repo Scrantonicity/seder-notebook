@@ -13,6 +13,19 @@ nonisolated enum RecognizedShape: Equatable, Sendable {
     /// The ellipse within the rectangle, turned the same way. Between -90° and 90°.
     case ellipse(CGRect, rotation: CGFloat)
     case triangle(CGPoint, CGPoint, CGPoint)
+
+    /// The same figure, `factor` times as large, measured from the origin.
+    func scaled(by factor: CGFloat) -> RecognizedShape {
+        func scaled(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * factor, y: p.y * factor) }
+        func scaled(_ r: CGRect) -> CGRect { CGRect(x: r.minX * factor, y: r.minY * factor, width: r.width * factor, height: r.height * factor) }
+        return switch self {
+        case .line(let a, let b): .line(scaled(a), scaled(b))
+        case .arrow(let a, let b): .arrow(scaled(a), scaled(b))
+        case .rectangle(let rect, let rotation): .rectangle(scaled(rect), rotation: rotation)
+        case .ellipse(let rect, let rotation): .ellipse(scaled(rect), rotation: rotation)
+        case .triangle(let a, let b, let c): .triangle(scaled(a), scaled(b), scaled(c))
+        }
+    }
 }
 
 /// Tells whether a stroke is a figure drawn by hand, and gives the clean figure. It looks at
@@ -23,12 +36,16 @@ nonisolated enum RecognizedShape: Equatable, Sendable {
 /// or a triangle does. A short stroke is writing, and so is a small closed one: the letters and
 /// digits that are one closed stroke (ס, ם, 0) are told from a drawn circle by their size alone.
 /// Everything else is left as it was drawn.
+///
+/// Size is the size under the hand: every length below is in the screen's points. The same
+/// movement of the hand covers more of the page when the page is shown small and less when it
+/// is shown large, so the caller says how large the page is shown (`zoom`).
 nonisolated enum ShapeRecognizer {
     // The numbers below were set on drawn examples, not on a device.
     // ponytail: one set for every hand; tune them with a real Pencil, or learn them per
     // student, if figures are missed or writing is taken for a figure.
 
-    /// A stroke shorter than this, in the page's points, is never a figure.
+    /// A stroke shorter than this is never a figure.
     static let shortest: CGFloat = 40
     /// A closed stroke shorter than this around is a letter or a digit: on ruled paper (32
     /// points to the line) a round letter up to 40 points high is about 125 around.
@@ -54,8 +71,13 @@ nonisolated enum ShapeRecognizer {
     /// An ellipse whose sides differ by less than this part is a circle.
     static let round: CGFloat = 0.1
 
-    /// The figure the points draw, or nil when they are not clearly one.
-    static func recognize(_ points: [CGPoint]) -> RecognizedShape? {
+    /// The figure the points draw, or nil when they are not clearly one. The points and the
+    /// figure are in the page's points; `zoom` is how many points of the screen one of them takes.
+    static func recognize(_ points: [CGPoint], zoom: CGFloat = 1) -> RecognizedShape? {
+        guard zoom > 0, zoom.isFinite else { return nil }
+        guard zoom == 1 else {
+            return recognize(points.map { CGPoint(x: $0.x * zoom, y: $0.y * zoom) })?.scaled(by: 1 / zoom)
+        }
         var path: [CGPoint] = []
         for point in points where point.x.isFinite && point.y.isFinite && point != path.last { path.append(point) }
         guard let first = path.first, let last = path.last, path.count >= 2 else { return nil }
@@ -196,9 +218,11 @@ nonisolated enum ShapeRecognizer {
         stroke.path.interpolatedPoints(by: .distance(2)).map { $0.location.applying(stroke.transform) }
     }
 
-    /// The figure a stroke draws. A stroke the eraser has cut is no longer one figure.
-    static func recognize(_ stroke: PKStroke) -> RecognizedShape? {
-        stroke.mask == nil ? recognize(points(of: stroke)) : nil
+    /// The figure a stroke draws, in the canvas' space. `zoom` is the canvas' own (`zoomScale`):
+    /// the points of the screen to one of the page. A stroke the eraser has cut is no longer
+    /// one figure.
+    static func recognize(_ stroke: PKStroke, zoom: CGFloat) -> RecognizedShape? {
+        stroke.mask == nil ? recognize(points(of: stroke), zoom: zoom) : nil
     }
 
     /// The stroke that draws `shape` cleanly, in the ink of `stroke` and as wide as it is at
