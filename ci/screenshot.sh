@@ -6,9 +6,11 @@
 # library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
 # the pen and finger settings, what a tap on the save state opens, and the first page of the
-# notebook the first launch made, and what is asked before a deck of slides comes in. The last two are the page and the library with the iPad on
+# notebook the first launch made, and what is asked before a deck of slides comes in. Two are the page and the library with the iPad on
 # its side: the app asks the system to turn the screen (SEDER_TURN), and the picture, which the
 # simulator saves as the upright screen holds it, is turned back here.
+# The last ones put the sample notebooks under subjects, so they come after every other: the
+# library on one subject, and two notebooks chosen with what can be done to them.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -51,3 +53,5 @@ shoot 12-sample-notebook 7 start
 shoot 13-import 7 import
 shoot 14-notebook-page-turned 8 notebook turned
 shoot 15-library-turned 7 library turned
+shoot 16-subjects 5 subjects turned
+shoot 17-notebooks-chosen 5 chosen turned

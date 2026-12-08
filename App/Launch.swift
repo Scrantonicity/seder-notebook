@@ -11,7 +11,9 @@ enum Launch {
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
-    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import".
+    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import";
+    /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "chosen"
+    /// shows the library with two notebooks chosen.
     /// "start" makes nothing: it opens the notebook the first launch made.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
@@ -94,6 +96,22 @@ enum Launch {
         store.trashNotebook(draft.id)
         store.lastTrashed = nil // no line offering to undo what the sample did
         return lecture.id
+    }
+
+    /// Three subjects over the sample notebooks, one of them still empty; the summary stays
+    /// under none. Made once; returns the first subject.
+    static func seedSubjects(_ store: NotebookStore) -> UUID? {
+        if let made = store.subjects.first { return made.id }
+        let subjects: [(name: String, colour: String, titles: [String])] = [
+            ("סטטיסטיקה", "blue", [sampleTitle]),
+            ("כלכלה", "green", ["מבוא לכלכלה · הרצאה 4"]),
+            ("שיטות מחקר", "orange", []),
+        ]
+        for subject in subjects {
+            let made = store.createSubject(name: subject.name, colour: subject.colour)
+            store.setSubject(made.id, notebooks: store.liveNotebooks.filter { subject.titles.contains($0.title) }.map(\.id))
+        }
+        return store.subjects.first?.id
     }
 
     // MARK: Ink that stands in for handwriting
