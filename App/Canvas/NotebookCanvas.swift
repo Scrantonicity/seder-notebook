@@ -87,6 +87,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     private var dirty = false
     /// The save that waits for a pause in the writing, when there is one.
     private(set) var saveTask: Task<Void, Never>?
+    /// When that save's wait is over. Nil when no save waits.
+    private var saveDue: ContinuousClock.Instant?
     /// How the canvas waits before it saves, and what time it is. Values, so that a test can
     /// let the time pass without waiting for it; the app leaves them as they are.
     var wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -253,6 +255,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// seconds, also after this view is gone.
     func flush() {
         saveTask?.cancel()
+        saveDue = nil
         unsavedSince = nil
         let changes = dirty ? ledger.changed(in: canvas.drawing) : []
         dirty = false
@@ -266,7 +269,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     private func save(after delay: Duration) {
+        // A save whose wait is over is on its way and takes this change with it. Put off for a
+        // new wait, it could be held back for as long as changes keep coming before its turn.
+        if let saveDue, saveDue <= now() { return }
         saveTask?.cancel()
+        saveDue = now() + delay
         saveTask = Task { [weak self, wait] in
             // A wait that was cut short is not over: the next change, or a save, came first.
             guard (try? await wait(delay)) != nil, !Task.isCancelled else { return }

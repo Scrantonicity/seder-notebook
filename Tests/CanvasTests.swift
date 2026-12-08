@@ -126,29 +126,53 @@ struct CanvasTests {
     /// The canvas's own clock, in the test's hands: what time it is, and each wait it asked for.
     /// No test here waits on the real one, which a loaded machine does not keep.
     private final class Time {
-        var now = ContinuousClock.now
-        var asked: [Duration] = []
+        private(set) var now = ContinuousClock.now
+        /// Each wait that began, in order. One that a newer change replaced before it began is not here.
+        private(set) var asked: [Duration] = []
+        private var waiting: [UUID: (until: ContinuousClock.Instant, go: CheckedContinuation<Void, any Error>)] = [:]
 
-        /// A wait the canvas asked for, noted unless a newer change already took its place.
-        func note(_ wait: Duration) throws {
+        /// The canvas's wait: over once `pass` has moved the time that far, cut short when the
+        /// canvas cancels it.
+        func wait(_ time: Duration) async throws {
             try Task.checkCancellation()
-            asked.append(wait)
+            asked.append(time)
+            guard time > .zero else { return }
+            let id = UUID(), until = now + time
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { waiting[id] = (until, $0) }
+            } onCancel: {
+                // The canvas cancels from the main actor, and this runs there and then.
+                MainActor.assumeIsolated { self.waiting.removeValue(forKey: id)?.go.resume(throwing: CancellationError()) }
+            }
+        }
+
+        /// Time passes. A wait that is over is free to go on, once the main actor is its.
+        func pass(_ time: Duration) {
+            now += time
+            for (id, waiter) in waiting where waiter.until <= now {
+                waiting[id] = nil
+                waiter.go.resume()
+            }
         }
     }
 
-    /// Lets the save that waits come to its end, and any that took its place meanwhile.
-    private func settle(_ view: NotebookCanvasView) async {
-        var ended: Task<Void, Never>?
-        while let task = view.saveTask, task != ended {
-            await task.value
-            ended = task
-        }
+    private func onCanvasClock(_ view: NotebookCanvasView) -> Time {
+        view.flush() // the notebook is open and at rest; from here nobody asks the canvas for anything
+        let time = Time()
+        view.now = { time.now }
+        view.wait = { try await time.wait($0) }
+        return time
+    }
+
+    /// The main actor goes to whatever was in line for it: the canvas's save gets as far as it
+    /// can, to its end or to a wait that is not over.
+    private func turn() async {
+        await Task {}.value
     }
 
     /// The app is killed a second after the pen lifts. Nobody asked the canvas to save: the
     /// student did not leave the notebook, and the app was not told that it is going away.
     @Test func inkIsOnDiskASecondAfterThePenLiftsWithNoOneAskingForIt() async throws {
-        let time = Time()
         do {
             // A store and a canvas of their own, to be dropped as a kill drops them.
             let running = NotebookStore(directory: dir)
@@ -156,16 +180,15 @@ struct CanvasTests {
             view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
             view.layoutIfNeeded()
             let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
-            view.flush() // the notebook is open and at rest; from here nobody asks the canvas for anything
-            view.now = { time.now }
-            view.wait = { try time.note($0) } // the wait it asks for is over at once
+            let time = onCanvasClock(view)
             draw(testInk(at: CGPoint(x: 100, y: 2220 + 300)), on: canvas, of: view)
+            await turn()
             #expect(strokesOnDisk(pages) == [1, 1, 0]) // not yet: the pen may still be writing
-            #expect(view.saveTask != nil)
-            await settle(view)
+            // It waits by itself, for a pause in the writing and no longer: well inside the second.
+            #expect(time.asked == [.milliseconds(400)])
+            time.pass(.milliseconds(400))
+            await turn()
         }
-        // It waited by itself, for a pause in the writing and no longer: well inside the second.
-        #expect(time.asked == [.milliseconds(400)])
         #expect(strokesOnDisk(pages) == [1, 1, 1])
         // The index went with it: the page's picture in the library is the one with the new ink.
         let page = NotebookStore(directory: dir).notebook(notebook)?.pages.first { $0.id == pages[2] }
@@ -176,30 +199,71 @@ struct CanvasTests {
     /// ends. The ink must still go to disk while they write, and a kill then costs a word, not a page.
     @Test func inkGoesToDiskWhileTheStudentWritesWithoutAPause() async throws {
         let (view, canvas) = try open()
-        view.flush() // the notebook is open and at rest
-        let time = Time()
-        let gap = Duration.milliseconds(300)
-        view.now = { time.now }
-        // A wait is over only when it ends before the next stroke. One that would end as the
-        // stroke comes is cut short by it: the harder case for the ink.
-        view.wait = { asked in
-            try time.note(asked)
-            if asked >= gap { throw CancellationError() }
-        }
+        let time = onCanvasClock(view)
         var onDisk: [Int] = []
         for stroke in 0..<10 {
+            // The stroke comes before a save that has just come due gets its turn.
             draw(testInk(at: CGPoint(x: 100, y: 2220 + 100 + 40 * CGFloat(stroke))), on: canvas, of: view)
             if stroke == 5 { #expect(strokesOnDisk([pages[2]])[0] >= 1) } // a second and a half in
-            await settle(view)
+            await turn()
             onDisk.append(strokesOnDisk([pages[2]])[0])
-            time.now += gap
+            time.pass(.milliseconds(300))
         }
-        // Nobody asked for a save and there was no pause of 400 ms. Each stroke waits for a
-        // pause, then for what is left of the 600 ms, and the third is written with the two
-        // before it: no stroke is off the disk for more than 600 ms.
-        #expect(time.asked == [400, 300, 0, 400, 300, 0, 400, 300, 0, 400].map { Duration.milliseconds($0) })
+        // Nobody asked for a save and there was no pause of 400 ms. A stroke waits for a pause;
+        // the next one leaves it what is left of the 600 ms; the third comes as that is over and
+        // is written with the two before it. No stroke is off the disk for more than 600 ms.
+        #expect(time.asked == [400, 300, 400, 300, 400, 300, 400].map { Duration.milliseconds($0) })
         #expect(onDisk == [0, 0, 3, 3, 3, 6, 6, 6, 9, 9])
         #expect(strokesOnDisk([pages[2]])[0] >= 6)
+        view.flush()
+        #expect(strokesOnDisk([pages[2]])[0] == 10)
+    }
+
+    /// A save whose wait is over is on its way. A stroke that comes before that save gets the
+    /// main actor does not put it off for a new wait: it is written with it. Otherwise strokes
+    /// that keep coming, on a busy main actor, could hold a save back for as long as they come.
+    @Test func aSaveThatIsDueIsNeverPutOffByALaterStroke() async throws {
+        let (view, canvas) = try open()
+        let time = onCanvasClock(view)
+        func line(_ n: Int) -> PKDrawing { testInk(at: CGPoint(x: 100, y: 2220 + 100 + 40 * CGFloat(n))) }
+        func written() -> Int { strokesOnDisk([pages[2]])[0] }
+
+        draw(line(0), on: canvas, of: view)
+        await turn()
+        #expect(time.asked == [.milliseconds(400)])
+        #expect(written() == 0)
+        // The pause is over. Before the save gets its turn, the next stroke is there.
+        time.pass(.milliseconds(400))
+        draw(line(1), on: canvas, of: view)
+        await turn()
+        #expect(time.asked == [.milliseconds(400)]) // no new wait began
+        #expect(written() == 2) // one save, with both
+
+        // The same at the far end of the wait: a stroke resets the pause while there is time left
+        // of the 600 ms, and one that comes when there is none goes with the save.
+        draw(line(2), on: canvas, of: view)
+        await turn()
+        time.pass(.milliseconds(250))
+        draw(line(3), on: canvas, of: view)
+        await turn()
+        #expect(time.asked == [400, 400, 350].map { Duration.milliseconds($0) })
+        #expect(written() == 2)
+        time.pass(.milliseconds(350))
+        for late in 4...8 { draw(line(late), on: canvas, of: view) } // they keep coming
+        await turn()
+        #expect(time.asked == [400, 400, 350].map { Duration.milliseconds($0) })
+        #expect(written() == 9)
+
+        // After a save the next stroke waits for its own pause, as the first did.
+        draw(line(9), on: canvas, of: view)
+        await turn()
+        #expect(time.asked == [400, 400, 350, 400].map { Duration.milliseconds($0) })
+        // A save that someone asks for (the student leaves) does not wait, and ends the wait.
+        view.leave()
+        #expect(written() == 10)
+        time.pass(.seconds(1))
+        await turn()
+        #expect(time.asked.count == 4)
     }
 
     /// The rule behind it: 400 ms after the last change, and never more than 600 ms after the first.
