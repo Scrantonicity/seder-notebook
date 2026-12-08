@@ -53,9 +53,8 @@ extension PKCanvasView {
         guard !manager.isUndoing, !manager.isRedoing else { return false }
         var swapped = drawn
         swapped.strokes.replaceSubrange(index...index, with: strokes)
-        let before = PKDrawing(strokes: drawn.strokes.enumerated().filter { $0.offset != index }.map(\.element))
         guard manager.groupingLevel > 0 else {
-            if joined { join(swapped, drawn: drawn, before: before, manager: manager) } else { put(swapped, inPlaceOf: drawn, manager: manager) }
+            if joined { join(swapped, drawn: drawn, without: index, manager: manager) } else { put(swapped, inPlaceOf: drawn, manager: manager) }
             return true
         }
         let asked = drawn.strokes.count
@@ -65,7 +64,7 @@ extension PKCanvasView {
                 guard let manager, manager.groupingLevel == 0 else { return } // a step within the step closed
                 if let waiting { NotificationCenter.default.removeObserver(waiting) }
                 guard let self, !manager.isUndoing, !manager.isRedoing, self.drawing.strokes.count == asked else { return }
-                if joined { self.join(swapped, drawn: drawn, before: before, manager: manager) } else { self.put(swapped, inPlaceOf: drawn, manager: manager) }
+                if joined { self.join(swapped, drawn: drawn, without: index, manager: manager) } else { self.put(swapped, inPlaceOf: drawn, manager: manager) }
             }
         }
         return true
@@ -77,7 +76,10 @@ extension PKCanvasView {
     /// swapped drawing. When it leaves anything else, the step was not the stroke's: it is put
     /// back, and the swap is a step of its own, as it is for a held stroke. Either way no
     /// stroke is lost and every step can be taken back.
-    private func join(_ swapped: PKDrawing, drawn: PKDrawing, before: PKDrawing, manager: UndoManager) {
+    private func join(_ swapped: PKDrawing, drawn: PKDrawing, without index: Int, manager: UndoManager) {
+        var strokes = drawn.strokes
+        strokes.remove(at: index)
+        let before = PKDrawing(strokes: strokes)
         let took = manager.canUndo
         if took { manager.undo() }
         if Self.same(drawing, before) {
@@ -89,11 +91,14 @@ extension PKCanvasView {
     }
 
     /// Whether two drawings hold the same strokes in the same order, by what tells one stroke
-    /// from another here: when it was drawn, how many points it has and where it lies.
+    /// from another here: when it was drawn and how many points it has, and for the last one
+    /// also where it lies.
+    // ponytail: a stroke's bounds cost twenty microseconds each, so only the last one's are
+    // read; this runs after every stroke of a pen that is steadied, over the whole notebook.
     private static func same(_ a: PKDrawing, _ b: PKDrawing) -> Bool {
-        a.strokes.count == b.strokes.count && zip(a.strokes, b.strokes).allSatisfy {
-            $0.path.creationDate == $1.path.creationDate && $0.path.count == $1.path.count && $0.renderBounds == $1.renderBounds
-        }
+        let (a, b) = (a.strokes, b.strokes)
+        return a.count == b.count && a.last?.renderBounds == b.last?.renderBounds
+            && zip(a, b).allSatisfy { $0.path.creationDate == $1.path.creationDate && $0.path.count == $1.path.count }
     }
 
     /// Sets the drawing, and registers the way back. Undoing registers the way forward again.
