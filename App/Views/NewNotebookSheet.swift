@@ -12,6 +12,10 @@ struct NewNotebookSheet: View {
     @State private var title = NewNotebookSheet.defaultTitle()
     @State private var paper = Paper.lined
     @State private var color = PaperColor.white
+    /// The form's height as laid out; until then, about what it comes to.
+    @State private var formHeight: CGFloat = 400
+    /// The room the sheet's own bar takes above the form, and whatever the system keeps under it.
+    @State private var bars: CGFloat = 56
 
     /// "מחברת 6 בדצמ׳"
     static func defaultTitle(_ date: Date = .now) -> String {
@@ -20,7 +24,10 @@ struct NewNotebookSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView { form }
+            ScrollView {
+                form.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { formHeight = $0 }
+            }
+                .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { bars = $0 }
                 .navigationTitle("מחברת חדשה")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -35,6 +42,9 @@ struct NewNotebookSheet: View {
                     }
                 }
         }
+        // What the sheet is sized by. In a window too low for it, the form scrolls.
+        .frame(idealHeight: formHeight + bars)
+        .fittedSheet()
     }
 
     /// The first page as it will look, beside the name and the paper.
@@ -67,5 +77,16 @@ struct NewNotebookSheet: View {
         let notebook = store.create(title: name.isEmpty ? Self.defaultTitle() : name, paper: paper, paperColor: color)
         dismiss()
         onCreate(notebook.id)
+    }
+}
+
+private extension View {
+    /// A sheet as tall as what it shows, and no taller.
+    @ViewBuilder func fittedSheet() -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        } else {
+            self
+        }
     }
 }
