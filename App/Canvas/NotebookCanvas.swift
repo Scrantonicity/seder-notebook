@@ -35,6 +35,19 @@ struct NotebookCanvas: UIViewRepresentable {
     }
 }
 
+/// When ink that changed is written. A pause in the writing is the moment for it, so a change
+/// waits `pause` for the next one. Someone who writes without a pause would then have nothing
+/// on disk, so no change waits more than `longest` from the first one not yet written.
+enum SaveTiming {
+    static let pause: Duration = .milliseconds(400)
+    static let longest: Duration = .milliseconds(600)
+
+    /// How long the save waits from now, when the oldest unwritten change was made `waited` ago.
+    static func wait(alreadyWaited waited: Duration) -> Duration {
+        max(.zero, min(pause, longest - waited))
+    }
+}
+
 /// How the screen around the canvas reaches it: `flush()` before a store call that reads ink
 /// from disk or changes the pages, `scroll(to:animated:)` for a jump.
 final class CanvasHandle {
@@ -73,6 +86,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     private var settling = false
     private var dirty = false
     private var saveTask: Task<Void, Never>?
+    /// When the oldest change that has not been handed to the store was made.
+    private var unsavedSince: ContinuousClock.Instant?
 
     init(store: NotebookStore, notebookID: UUID) {
         self.store = store
@@ -222,6 +237,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// seconds, also after this view is gone.
     func flush() {
         saveTask?.cancel()
+        unsavedSince = nil
         let changes = dirty ? ledger.changed(in: canvas.drawing) : []
         dirty = false
         for change in changes {
@@ -349,7 +365,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         dirty = true
         reportStrokes()
         store.inkChanged()
-        save(after: .milliseconds(400))
+        let now = ContinuousClock.now
+        let since = unsavedSince ?? now
+        unsavedSince = since
+        save(after: SaveTiming.wait(alreadyWaited: now - since))
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {

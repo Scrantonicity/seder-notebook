@@ -143,6 +143,35 @@ struct CanvasTests {
         #expect(page?.revision == 1)
     }
 
+    /// Someone who writes without a pause: a stroke every 300 ms, so the wait for a pause never
+    /// ends. The ink must still go to disk while they write, and a kill then costs a word, not a page.
+    @Test func inkGoesToDiskWhileTheStudentWritesWithoutAPause() async throws {
+        let (view, canvas) = try open()
+        for stroke in 0..<10 {
+            draw(testInk(at: CGPoint(x: 100, y: 2220 + 100 + 40 * CGFloat(stroke))), on: canvas, of: view)
+            if stroke == 5 { #expect(strokesOnDisk([pages[2]])[0] >= 1) } // a second and a half in
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        // Nobody asked for a save and there was no pause of 400 ms. Most of it is written;
+        // the bounds are loose because the clock of a loaded machine is.
+        #expect(strokesOnDisk([pages[2]])[0] >= 6)
+    }
+
+    /// The rule behind it: 400 ms after the last change, and never more than 600 ms after the first.
+    @Test func aChangeWaitsForAPauseButNeverMoreThan600Milliseconds() {
+        #expect(SaveTiming.wait(alreadyWaited: .zero) == .milliseconds(400))
+        #expect(SaveTiming.wait(alreadyWaited: .milliseconds(100)) == .milliseconds(400))
+        #expect(SaveTiming.wait(alreadyWaited: .milliseconds(200)) == .milliseconds(400))
+        #expect(SaveTiming.wait(alreadyWaited: .milliseconds(300)) == .milliseconds(300))
+        #expect(SaveTiming.wait(alreadyWaited: .milliseconds(550)) == .milliseconds(50))
+        #expect(SaveTiming.wait(alreadyWaited: .milliseconds(600)) == .zero)
+        #expect(SaveTiming.wait(alreadyWaited: .seconds(5)) == .zero)
+        // Whatever the first change has waited, the whole wait ends within 600 ms of it.
+        for waited in stride(from: 0, through: 700, by: 50).map({ Duration.milliseconds($0) }) {
+            #expect(waited + SaveTiming.wait(alreadyWaited: waited) <= max(waited, .milliseconds(600)))
+        }
+    }
+
     @Test func aNotebookWithEveryPageInTheTrashOpensEmptyAndComesBack() throws {
         let (view, canvas) = try open()
         draw(testInk(at: CGPoint(x: 100, y: 500)), on: canvas, of: view)
