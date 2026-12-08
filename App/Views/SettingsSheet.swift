@@ -20,6 +20,7 @@ struct SettingsSheet: View {
                             ? "פועל: גם האצבע כותבת. גוללים ומגדילים בשתי אצבעות."
                             : "כבוי: רק העט כותב, והאצבע גוללת ומגדילה. כך היד שנחה על המסך לא משאירה סימנים.")
                     }
+                    .tint(switchTint)
                     .accessibilityIdentifier("settings.fingerDraws")
 
                     heading("Apple Pencil")
@@ -34,11 +35,13 @@ struct SettingsSheet: View {
                         SettingRow(icon: "arrow.uturn.left", title: "הקשה בשתי אצבעות: ביטול",
                                    text: "הדרך המהירה לבטל קו, בלי להזיז את היד אל הכפתור.")
                     }
+                    .tint(switchTint)
                     .accessibilityIdentifier("settings.twoFingerUndo")
                     Divider()
                     Toggle(isOn: $threeFingerRedo) {
                         SettingRow(icon: "arrow.uturn.right", title: "הקשה בשלוש אצבעות: חזרה", text: "מחזירה את מה שביטלת.")
                     }
+                    .tint(switchTint)
                     .accessibilityIdentifier("settings.threeFingerRedo")
 
                     heading("עזרה")
@@ -51,8 +54,6 @@ struct SettingsSheet: View {
                     .disabled(showTips) // they are already on their way
                     .accessibilityIdentifier("settings.showTips")
                 }
-                // The switch that is on is dark blue; on a dark screen the system's own colour reads better.
-                .tint(colorScheme == .dark ? nil : Color.ink)
                 .padding(.horizontal, 28)
                 .padding(.bottom, 28)
             }
@@ -66,6 +67,9 @@ struct SettingsSheet: View {
             }
         }
     }
+
+    /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
+    private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
 
     private func heading(_ words: String) -> some View {
         Text(words)
