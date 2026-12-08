@@ -44,13 +44,21 @@ import Testing
     }
 }
 SWIFT
+  # A build that fails must not leave the last build's tests to run and pass in its place.
+  rm -f "$OUT/tests"
+  built=0
   # shellcheck disable=SC2046,SC2086
   swiftc -Onone $FLAGS -F "$DEV/Frameworks" -L "$DEV/usr/lib" \
     -plugin-path /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing \
     -Xlinker -rpath -Xlinker "$DEV/Frameworks" -Xlinker -rpath -Xlinker "$DEV/usr/lib" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$OUT/Info.plist" \
     $(find App -name '*.swift' ! -name SederNotebookApp.swift) $(find Tests -name '*.swift') "$OUT/Runner.swift" \
-    -o "$OUT/tests" 2>&1 | grep -v "is part of module 'SederNotebook'; ignoring import" | grep -v "@testable import SederNotebook" | grep -v '^ *| *`- warning' | grep -v '^ *[0-9]* |' | grep -v '^$' || true
+    -o "$OUT/tests" > "$OUT/build.log" 2>&1 || built=$?
+  grep -v "is part of module 'SederNotebook'; ignoring import" "$OUT/build.log" | grep -v "@testable import SederNotebook" | grep -v '^ *| *`- warning' | grep -v '^ *[0-9]* |' | grep -v '^$' || true
+  if [ "$built" -ne 0 ]; then
+    echo "test: the build failed, no test was run" >&2
+    exit "$built"
+  fi
   shift
   "$OUT/tests" --testing-library swift-testing ${1:+--filter "$1"} ;;
 esac

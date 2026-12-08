@@ -1,0 +1,392 @@
+import Foundation
+import PencilKit
+import Testing
+@testable import SederNotebook
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// What the student is told about saving: saved and when, saving, or not saved. And the two
+/// things behind it: a page file that cannot be read is never written over, and what went to
+/// the trash a moment ago can be put back.
+@MainActor
+struct SaveStateTests {
+    let dir = tempDirectory()
+
+    private func folder(_ notebook: UUID) -> String { dir.appending(path: notebook.uuidString).path(percentEncoded: false) }
+    private func lock(_ path: String) throws { try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path) }
+    private func unlock(_ path: String) { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+    private func isFailed(_ state: SaveState) -> Bool { if case .failed = state { true } else { false } }
+
+    @Test func aSaveSetsSavedWithItsTime() {
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = NotebookStore(directory: dir, now: { clock })
+        let notebook = store.create(title: "סטטיסטיקה א")
+        #expect(store.saveState == .saved(clock)) // at launch everything is on disk
+
+        clock += 90
+        store.inkChanged()
+        #expect(store.saveState == .saving)
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
+        #expect(store.saveState == .saved(clock))
+
+        // A change that left nothing to write (a stroke drawn and undone) is not a save:
+        // the time stays that of the last write.
+        let written = clock
+        clock += 90
+        store.inkChanged()
+        store.inkSettled()
+        #expect(store.saveState == .saved(written))
+    }
+
+    @Test func aFailedSaveIsShownAndClearsOnTheNextSuccess() throws {
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = NotebookStore(directory: dir, now: { clock })
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: page)
+        let saved = clock
+
+        try lock(folder(notebook.id))
+        defer { unlock(folder(notebook.id)) }
+        var twoStrokes = testInk()
+        twoStrokes.append(testInk(at: CGPoint(x: 100, y: 400)))
+        clock += 60
+        #expect(!store.save(twoStrokes, notebook: notebook.id, page: page))
+        #expect(isFailed(store.saveState))
+        #expect(store.saveState.label == "לא נשמר · ננסה שוב")
+        #expect(store.lastSaved == saved) // what the student is told: the changes since then are not saved
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 1)
+
+        // More writing does not hide the failure.
+        store.inkChanged()
+        #expect(isFailed(store.saveState))
+
+        unlock(folder(notebook.id))
+        clock += 60
+        #expect(store.save(twoStrokes, notebook: notebook.id, page: page))
+        #expect(store.saveState == .saved(clock))
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 2)
+    }
+
+    @Test func theChipSaysItInWordsWithTheTime() throws {
+        let time = try #require(Calendar.current.date(bySettingHour: 9, minute: 5, second: 30, of: .now))
+        #expect(SaveState.saved(time).label == "נשמר · 09:05")
+        #expect(SaveState.saved(time.addingTimeInterval(12 * 3600)).label == "נשמר · 21:05") // 24 hours
+        #expect(SaveState.saving.label == "שומר…")
+        #expect(SaveState.failed(NotebookStore.noSpace).label == "לא נשמר · ננסה שוב")
+    }
+
+    // MARK: A page file that cannot be read
+
+    @Test func anUnreadablePageFileIsSetAsideBeforeAnythingIsWrittenInItsPlace() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: page)
+        let file = dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing")
+        let damaged = Data(count: 4096) // what a bad shutdown can leave: the file's length, all zeros
+        try damaged.write(to: file)
+
+        // A relaunch: the page opens empty, the student is told, and the file has not moved.
+        let reopened = NotebookStore(directory: dir)
+        #expect(reopened.drawing(notebook: notebook.id, page: page).strokes.isEmpty)
+        #expect(reopened.lastError != nil)
+        #expect(try Data(contentsOf: file) == damaged)
+
+        // The student writes on that page. What was there is kept beside the new ink.
+        #expect(reopened.save(testInk(), notebook: notebook.id, page: page))
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder(notebook.id))
+        let aside = try #require(names.first { $0.hasPrefix("\(page.uuidString).drawing.corrupt-") })
+        #expect(try Data(contentsOf: dir.appending(path: "\(notebook.id.uuidString)/\(aside)")) == damaged)
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 1)
+
+        // Once only: the next save of the page sets nothing aside.
+        #expect(reopened.save(testInk(), notebook: notebook.id, page: page))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder(notebook.id)).count == names.count)
+    }
+
+    @Test func aSaveChecksAFileItHasNotReadBeforeWritingOverIt() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        try FileManager.default.createDirectory(atPath: folder(notebook.id), withIntermediateDirectories: true)
+        let file = dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing")
+        let damaged = Data(count: 4096) // what a bad shutdown can leave: the file's length, all zeros
+        try damaged.write(to: file)
+
+        // No one read the page first: the save itself finds the file unreadable.
+        #expect(store.save(testInk(), notebook: notebook.id, page: page))
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder(notebook.id))
+        let aside = try #require(names.first { $0.contains(".drawing.corrupt-") })
+        #expect(try Data(contentsOf: dir.appending(path: "\(notebook.id.uuidString)/\(aside)")) == damaged)
+    }
+
+    @Test func whenAnUnreadableFileCannotBeSetAsideNothingIsWrittenAndTheStudentSeesIt() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: page)
+        let file = dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing")
+        let damaged = Data(count: 4096) // what a bad shutdown can leave: the file's length, all zeros
+        try damaged.write(to: file)
+        let reopened = NotebookStore(directory: dir)
+        _ = reopened.drawing(notebook: notebook.id, page: page)
+
+        try lock(folder(notebook.id))
+        defer { unlock(folder(notebook.id)) }
+        #expect(!reopened.save(testInk(), notebook: notebook.id, page: page))
+        #expect(isFailed(reopened.saveState))
+        #expect(try Data(contentsOf: file) == damaged)
+
+        unlock(folder(notebook.id))
+        #expect(reopened.save(testInk(), notebook: notebook.id, page: page))
+        #expect(!isFailed(reopened.saveState))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder(notebook.id)).contains { $0.contains(".drawing.corrupt-") })
+    }
+
+    @Test func aPageThatWasWrittenOnAndThenEmptiedIsAnEmptyPage() throws {
+        // Every way there is to take all the ink off a drawing.
+        var removed = PKDrawing(strokes: (0..<200).flatMap { testInk(at: CGPoint(x: 10, y: CGFloat($0) * 5)).strokes })
+        removed.strokes.removeAll()
+        var assigned = testInk()
+        assigned.strokes = []
+        var reread = try PKDrawing(data: testInk().dataRepresentation())
+        reread.strokes.removeLast()
+        var appended = PKDrawing()
+        appended.append(testInk())
+        appended.strokes.removeAll()
+
+        for emptied in [removed, assigned, reread, appended] {
+            // What is left is as small as a drawing that never held ink.
+            #expect(emptied.dataRepresentation().count == PKDrawing().dataRepresentation().count)
+
+            let dir = tempDirectory()
+            let store = NotebookStore(directory: dir)
+            let notebook = store.create(title: "סטטיסטיקה א")
+            let page = notebook.pages[0].id
+            #expect(store.save(testInk(), notebook: notebook.id, page: page))
+            #expect(store.save(emptied, notebook: notebook.id, page: page))
+
+            // A relaunch: an empty page, nothing to tell the student, and nothing set aside
+            // when they write on it again.
+            let reopened = NotebookStore(directory: dir)
+            #expect(reopened.drawing(notebook: notebook.id, page: page).strokes.isEmpty)
+            #expect(reopened.lastError == nil)
+            #expect(reopened.save(testInk(), notebook: notebook.id, page: page))
+            let names = try FileManager.default.contentsOfDirectory(atPath: dir.appending(path: notebook.id.uuidString).path(percentEncoded: false))
+            #expect(!names.contains { $0.contains(".corrupt-") })
+        }
+    }
+
+    @Test func aFileThatReadsAsADrawingWithNoInkIsNotCalledUnreadableAndIsStillNeverWrittenOver() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        try FileManager.default.createDirectory(atPath: folder(notebook.id), withIntermediateDirectories: true)
+        let file = dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing")
+        // A drawing by its first bytes, which reads without an error and shows no ink, yet is
+        // larger than an empty drawing: a page that was emptied, or one read only in part.
+        let odd = PKDrawing().dataRepresentation() + Data(count: 200)
+        #expect(try PKDrawing(data: odd).strokes.isEmpty)
+        try odd.write(to: file)
+
+        // The page opens empty and the student is not told that a page could not be read.
+        #expect(store.drawing(notebook: notebook.id, page: page).strokes.isEmpty)
+        #expect(store.lastError == nil)
+        #expect(try Data(contentsOf: file) == odd)
+
+        // But whatever those bytes held is kept when the student writes there.
+        #expect(store.save(testInk(), notebook: notebook.id, page: page))
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder(notebook.id))
+        let aside = try #require(names.first { $0.hasPrefix("\(page.uuidString).drawing.corrupt-") })
+        #expect(try Data(contentsOf: dir.appending(path: "\(notebook.id.uuidString)/\(aside)")) == odd)
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 1)
+        #expect(store.lastError == nil)
+    }
+
+    // MARK: Ink that did not reach disk
+
+    private func until(_ done: () -> Bool) async throws {
+        for _ in 0..<400 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(done())
+    }
+
+    @Test func inkThatFailedToSaveIsKeptAndWrittenAsSoonAsItCanBe() async throws {
+        let store = NotebookStore(directory: dir, retryEvery: .milliseconds(20))
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: page)
+
+        try lock(folder(notebook.id))
+        defer { unlock(folder(notebook.id)) }
+        var twoStrokes = testInk()
+        twoStrokes.append(testInk(at: CGPoint(x: 100, y: 400)))
+        #expect(!store.save(twoStrokes, notebook: notebook.id, page: page))
+        // No canvas holds this ink. The store does: whoever opens the page gets what the
+        // student wrote, not the older file.
+        #expect(store.drawing(notebook: notebook.id, page: page).strokes.count == 2)
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 1)
+        // Nothing a canvas reports, here or in another notebook, makes it read as saved.
+        try await Task.sleep(for: .milliseconds(60)) // tried again meanwhile, and failed again
+        store.inkChanged()
+        store.inkSettled()
+        #expect(store.saveState.label == "לא נשמר · ננסה שוב")
+
+        // The folder can be written again. No one asks: the store tries by itself.
+        unlock(folder(notebook.id))
+        try await until { store.saveState == .saved(store.lastSaved) }
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 2)
+    }
+
+    @Test func whatWaitsIsWrittenInTheOrderItWasSaved() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let first = notebook.pages[0].id
+        let second = try #require(store.addPage(to: notebook.id))
+        let other = store.create(title: "מאקרו")
+        let fm = FileManager.default
+        func file(_ page: UUID) -> URL { dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing") }
+
+        // The first page cannot be written: a folder sits where its file goes.
+        _ = store.drawing(notebook: notebook.id, page: first)
+        try fm.createDirectory(at: file(first), withIntermediateDirectories: true)
+        try Data().write(to: file(first).appending(path: "in the way"))
+        #expect(!store.save(testInk(), notebook: notebook.id, page: first))
+
+        // A stroke that moved from the second page to the first is on disk in the first before
+        // it leaves the second. So the second page waits behind the first, though it could be written.
+        #expect(!store.save(testInk(), notebook: notebook.id, page: second))
+        #expect(!fm.fileExists(atPath: file(second).path(percentEncoded: false)))
+        #expect(store.drawing(notebook: notebook.id, page: second).strokes.count == 1)
+        // Another notebook is not held up, and its save does not hide what still waits.
+        #expect(store.save(testInk(), notebook: other.id, page: other.pages[0].id))
+        #expect(isFailed(store.saveState))
+
+        try fm.removeItem(at: file(first))
+        store.retryFailedSaves()
+        #expect(store.saveState == .saved(store.lastSaved))
+        let fresh = NotebookStore(directory: dir)
+        #expect([first, second].map { fresh.drawing(notebook: notebook.id, page: $0).strokes.count } == [1, 1])
+    }
+
+    // MARK: Undo after trash
+
+    @Test func whatJustWentToTheTrashCanBePutBack() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let second = try #require(store.addPage(to: notebook.id))
+        let third = try #require(store.addPage(to: notebook.id))
+        #expect(store.lastTrashed == nil)
+
+        store.trashPages([second], in: notebook.id)
+        #expect(store.lastTrashed?.message == "הדף הועבר לסל")
+        // The undo is for the pages this call sent to the trash, not for one already there.
+        store.trashPages([second, third], in: notebook.id)
+        #expect(store.lastTrashed == .pages([third], in: notebook.id))
+        store.undoTrash()
+        #expect(store.notebook(notebook.id)?.livePages.map(\.id) == [notebook.pages[0].id, third])
+        #expect(store.lastTrashed == nil)
+
+        store.trashNotebook(notebook.id)
+        #expect(store.lastTrashed?.message == "המחברת הועברה לסל")
+        store.undoTrash()
+        #expect(store.liveNotebooks.map(\.id) == [notebook.id])
+        #expect(store.lastTrashed == nil)
+
+        // Trashing what is already in the trash offers nothing.
+        store.trashPages([second], in: notebook.id)
+        #expect(store.lastTrashed == nil)
+    }
+
+    #if canImport(UIKit)
+    // MARK: The canvas
+
+    /// A notebook of one page on a canvas the size of an iPad held sideways.
+    private func open(retryEvery: Duration = .seconds(5)) throws -> (store: NotebookStore, notebook: UUID, page: UUID, view: NotebookCanvasView, canvas: PKCanvasView) {
+        let store = NotebookStore(directory: dir, retryEvery: retryEvery)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
+        let view = NotebookCanvasView(store: store, notebookID: notebook.id)
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        return (store, notebook.id, notebook.pages[0].id, view, try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first))
+    }
+
+    private func draw(_ ink: PKDrawing, on canvas: PKCanvasView, of view: NotebookCanvasView) {
+        var drawing = canvas.drawing
+        drawing.append(ink)
+        canvas.drawing = drawing
+        view.canvasViewDrawingDidChange(canvas)
+    }
+
+    @Test func writingShowsSavingUntilItIsOnDisk() throws {
+        let (store, _, _, view, canvas) = try open()
+        view.flush()
+        #expect(store.saveState == .saved(store.lastSaved)) // opening a notebook leaves nothing to save
+
+        draw(testInk(at: CGPoint(x: 100, y: 500)), on: canvas, of: view)
+        #expect(store.saveState == .saving)
+        view.flush()
+        #expect(store.saveState == .saved(store.lastSaved))
+
+        // The canvas reports a change that changed no stroke: nothing is written, and the
+        // chip goes back to the time of the last write.
+        let written = store.saveState
+        view.canvasViewDrawingDidChange(canvas)
+        #expect(store.saveState == .saving)
+        view.flush()
+        #expect(store.saveState == written)
+    }
+
+    @Test func tryingAgainWritesWhatTheCanvasStillHolds() throws {
+        let (store, notebook, page, view, canvas) = try open()
+        try lock(folder(notebook))
+        defer { unlock(folder(notebook)) }
+
+        draw(testInk(at: CGPoint(x: 100, y: 500)), on: canvas, of: view)
+        view.flush()
+        #expect(isFailed(store.saveState))
+        #expect(canvas.drawing.strokes.count == 2) // the ink stays on screen
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook, page: page).strokes.count == 1)
+
+        // Still no room: trying again changes nothing.
+        store.retryFailedSaves()
+        #expect(isFailed(store.saveState))
+
+        unlock(folder(notebook))
+        store.retryFailedSaves()
+        #expect(store.saveState == .saved(store.lastSaved))
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook, page: page).strokes.count == 2)
+    }
+    
+
+    @Test func inkThatDidNotSaveSurvivesLeavingTheNotebook() async throws {
+        var (store, notebook, page, view, canvas): (NotebookStore, UUID, UUID, NotebookCanvasView?, PKCanvasView?) = try open(retryEvery: .milliseconds(20))
+        try lock(folder(notebook))
+        defer { unlock(folder(notebook)) }
+        draw(testInk(at: CGPoint(x: 100, y: 500)), on: try #require(canvas), of: try #require(view))
+
+        // Back to the library while the save is failing: the canvas goes away.
+        view?.leave()
+        weak let gone = view
+        (view, canvas) = (nil, nil)
+        #expect(gone == nil)
+        #expect(store.saveState.label == "לא נשמר · ננסה שוב") // said in the library too
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook, page: page).strokes.count == 1)
+
+        // Opened again before the ink is on disk: the student sees what they wrote.
+        do {
+            let again = NotebookCanvasView(store: store, notebookID: notebook)
+            #expect(again.subviews.compactMap { $0 as? PKCanvasView }.first?.drawing.strokes.count == 2)
+            again.leave()
+        }
+        #expect(store.saveState.label == "לא נשמר · ננסה שוב")
+
+        // With no canvas left, the store goes on trying until the ink is written.
+        unlock(folder(notebook))
+        try await until { store.saveState == .saved(store.lastSaved) }
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook, page: page).strokes.count == 2)
+    }
+    #endif
+}

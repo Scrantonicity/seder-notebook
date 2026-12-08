@@ -1,0 +1,203 @@
+import Foundation
+import PencilKit
+import Testing
+@testable import SederNotebook
+
+/// A notebook whose ink is on disk and that no index lists comes back when the store opens.
+/// Build 0.1 could leave such folders: on a device it did not find its own index at launch, and
+/// the next change wrote a new one that listed only the notebooks made since.
+@MainActor
+struct RecoveryTests {
+    let dir = tempDirectory()
+    let fm = FileManager.default
+    /// A whole second: the dates in the index drop fractions.
+    let start = Date(timeIntervalSince1970: 1_796_000_000)
+    var indexURL: URL { dir.appending(path: "notebooks.json") }
+
+    /// The index as build 0.1 writes it, with one notebook of one page.
+    static let listed = (notebook: UUID(uuidString: "8FE840AB-64E4-42DD-AC1F-487D3A49C879")!,
+                         page: UUID(uuidString: "02DFBBAD-7CE1-42F6-932F-359491AFFF41")!)
+    static let v1Index = """
+    [
+      {
+        "created" : "2026-12-07T21:41:03Z",
+        "id" : "8FE840AB-64E4-42DD-AC1F-487D3A49C879",
+        "modified" : "2026-12-07T21:41:03Z",
+        "pages" : [
+          "02DFBBAD-7CE1-42F6-932F-359491AFFF41"
+        ],
+        "paper" : "grid",
+        "paperColor" : "cream",
+        "title" : "סטטיסטיקה א"
+      }
+    ]
+    """
+
+    /// A page file with `strokes` strokes where a save puts it, made `made` seconds after `start`
+    /// and changed half a minute later.
+    @discardableResult
+    private func inkFile(_ notebook: UUID, _ page: UUID = UUID(), strokes: Int = 1, made: TimeInterval = 0) throws -> UUID {
+        let ink = PKDrawing(strokes: (0..<strokes).flatMap { testInk(at: CGPoint(x: 100, y: 100 + 60 * CGFloat($0))).strokes })
+        try file(ink.dataRepresentation(), in: dir.appending(path: notebook.uuidString), named: "\(page.uuidString).drawing", made: made)
+        return page
+    }
+
+    private func file(_ data: Data, in folder: URL, named name: String, made: TimeInterval = 0) throws {
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: name)
+        try data.write(to: url, options: .atomic)
+        let date = start.addingTimeInterval(made)
+        try fm.setAttributes([.creationDate: date, .modificationDate: date.addingTimeInterval(30)],
+                             ofItemAtPath: url.path(percentEncoded: false))
+    }
+
+    /// Every file and folder under the store's folder, with what the files hold.
+    private func disk() throws -> [String: Data?] {
+        let root = dir.path(percentEncoded: false)
+        return Dictionary(uniqueKeysWithValues: try fm.subpathsOfDirectory(atPath: root).map { ($0, fm.contents(atPath: root + $0)) })
+    }
+
+    /// What is on an iPad that ran build 0.1: its index lists the one notebook made since it was
+    /// last started, and an older notebook is a folder of two page files that no index lists.
+    @Test func aNotebookBuild01DroppedFromItsIndexComesBackWithItsInk() throws {
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(Self.v1Index.utf8).write(to: indexURL)
+        try inkFile(Self.listed.notebook, Self.listed.page)
+        // The page written first has the later name: the order is by date, not by name.
+        let lost = UUID()
+        let first = try inkFile(lost, #require(UUID(uuidString: "FFFFFFFF-0000-4000-8000-000000000001")), strokes: 2, made: 100)
+        let second = try inkFile(lost, #require(UUID(uuidString: "00000000-0000-4000-8000-000000000002")), strokes: 3, made: 200)
+        let before = try disk()
+
+        let store = NotebookStore(directory: dir, now: { start.addingTimeInterval(1000) })
+        #expect(store.lastError == nil)
+        #expect(store.notebooks.map(\.id) == [Self.listed.notebook, lost])
+        #expect(store.liveNotebooks.map(\.title) == ["סטטיסטיקה א", "מחברת ששוחזרה"])
+        let kept = try #require(store.notebook(Self.listed.notebook))
+        #expect(kept.pages.map(\.id) == [Self.listed.page])
+        #expect(kept.pages.map(\.paper) == [.grid])
+        #expect(kept.pages.map(\.paperColor) == [.cream])
+        #expect(store.drawing(notebook: kept.id, page: Self.listed.page).strokes.count == 1)
+
+        let recovered = try #require(store.notebook(lost))
+        #expect(recovered.deletedAt == nil)
+        #expect(!recovered.isSample)
+        #expect(recovered.created == start.addingTimeInterval(100))
+        #expect(recovered.modified == start.addingTimeInterval(230))
+        #expect(recovered.pages.map(\.id) == [first, second])
+        for page in recovered.pages {
+            #expect(page.size == CGSize(width: 768, height: 1086))
+            #expect(page.paper == .lined)
+            #expect(page.paperColor == .white)
+            #expect(page.background == nil)
+            #expect(page.deletedAt == nil)
+        }
+        #expect(recovered.pages.map { store.drawing(notebook: lost, page: $0.id).strokes.count } == [2, 3])
+        #expect(store.lastError == nil)
+
+        // On disk: every file as it was, the index written in this build's form, and what 0.1 wrote beside it.
+        var after = try disk()
+        #expect(after.removeValue(forKey: "notebooks.v1.json") == Data(Self.v1Index.utf8))
+        #expect(after.removeValue(forKey: "notebooks.json") != before["notebooks.json"])
+        #expect(after == before.filter { $0.key != "notebooks.json" })
+
+        // The next launch reads it from the index, as any notebook.
+        let relaunched = NotebookStore(directory: dir, now: { start.addingTimeInterval(2000) })
+        #expect(relaunched.notebooks == store.notebooks)
+        #expect(relaunched.notebook(lost)?.pages.map { relaunched.drawing(notebook: lost, page: $0.id).strokes.count } == [2, 3])
+    }
+
+    @Test func withNoIndexAtAllEveryFolderOfInkIsANotebookAgain() throws {
+        let (older, newer) = (UUID(), UUID())
+        let page = try inkFile(newer, strokes: 2, made: 500)
+        let pages = [try inkFile(older, made: 10), try inkFile(older, made: 20)]
+
+        let store = NotebookStore(directory: dir)
+        #expect(store.lastError == nil)
+        #expect(store.notebooks.map(\.id) == [older, newer])
+        #expect(store.liveNotebooks.map(\.title) == ["מחברת ששוחזרה", "מחברת ששוחזרה"])
+        #expect(store.notebook(older)?.pages.map(\.id) == pages)
+        #expect(store.drawing(notebook: newer, page: page).strokes.count == 2)
+        #expect(NotebookStore(directory: dir).notebooks == store.notebooks)
+    }
+
+    /// The sweep runs at every launch. The second time the notebook is in the index.
+    @Test func openingAgainAndAgainAddsNothing() throws {
+        let lost = UUID()
+        try inkFile(lost)
+        let first = NotebookStore(directory: dir)
+        #expect(first.notebooks.map(\.id) == [lost])
+        let written = try Data(contentsOf: indexURL)
+
+        for _ in 1...2 {
+            let again = NotebookStore(directory: dir)
+            #expect(again.notebooks == first.notebooks)
+            #expect(try Data(contentsOf: indexURL) == written) // and a launch that finds nothing writes nothing
+        }
+
+        // Written in, renamed and given a page, it is still one notebook.
+        first.save(testInk(), notebook: lost, page: try #require(first.addPage(to: lost)))
+        var renamed = try #require(first.notebook(lost))
+        renamed.title = "מאקרו"
+        first.update(renamed)
+        let later = NotebookStore(directory: dir)
+        #expect(later.notebooks.map(\.title) == ["מאקרו"])
+        #expect(later.notebooks.first?.pages.count == 2)
+    }
+
+    @Test func aNotebookInTheTrashOrDeletedForGoodIsNotBroughtBack() throws {
+        var clock = start
+        let store = NotebookStore(directory: dir, now: { clock })
+        let (trashed, deleted, old) = (store.create(title: "בסל"), store.create(title: "נמחקה"), store.create(title: "ישנה"))
+        for notebook in [trashed, deleted, old] { store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id) }
+        for notebook in [trashed, deleted, old] { store.trashNotebook(notebook.id) }
+        store.deleteForever(notebook: deleted.id)
+
+        let reopened = NotebookStore(directory: dir, now: { clock })
+        #expect(reopened.liveNotebooks.isEmpty)
+        #expect(reopened.trashedNotebooks.map(\.title) == ["בסל", "ישנה"])
+
+        // Restored, one stays for good. The other's 30 days pass: the launch that removes it does not find it anew.
+        reopened.restoreNotebook(trashed.id)
+        clock += 31 * 24 * 3600
+        for _ in 1...2 {
+            let later = NotebookStore(directory: dir, now: { clock })
+            #expect(later.notebooks.map(\.title) == ["בסל"])
+            #expect(later.liveNotebooks.count == 1)
+        }
+    }
+
+    /// Only a folder this store would read as a notebook is taken: named by an id, with a page file in it.
+    /// Nothing in any folder is read, moved or removed, whether it is taken or not.
+    @Test func foldersThatAreNotNotebooksAreLeftAloneAndAnUnreadablePageIsStillListed() throws {
+        let (lost, page) = (UUID(), UUID())
+        // What build 0.1 moved to its trash when a notebook was deleted.
+        try file(testInk().dataRepresentation(), in: dir.appending(path: ".trash/\(UUID().uuidString)-1796000000"), named: "\(page.uuidString).drawing")
+        try file(testInk().dataRepresentation(), in: dir.appending(path: "Inbox"), named: "\(page.uuidString).drawing")
+        // A notebook's folder without ink: a file that was being imported, and a picture.
+        let empty = UUID()
+        try file(Data("%PDF".utf8), in: dir.appending(path: "\(empty.uuidString)/sources"), named: "ab12.pdf")
+        try file(Data("png".utf8), in: dir.appending(path: "\(empty.uuidString)/thumbs"), named: "\(page.uuidString)-0.png")
+        // A notebook with a page that reads, one that does not, and files that are not pages.
+        let good = try inkFile(lost, made: 10)
+        let unreadable = UUID()
+        try file(Data(repeating: 0x41, count: 300), in: dir.appending(path: lost.uuidString), named: "\(unreadable.uuidString).drawing", made: 20)
+        try file(Data("old".utf8), in: dir.appending(path: lost.uuidString), named: "\(page.uuidString).drawing.corrupt-1796000000", made: 30)
+        try file(Data("note".utf8), in: dir.appending(path: lost.uuidString), named: "notes.drawing", made: 40)
+        let before = try disk()
+
+        let store = NotebookStore(directory: dir)
+        #expect(store.lastError == nil)
+        #expect(store.notebooks.map(\.id) == [lost])
+        #expect(store.notebooks.first?.pages.map(\.id) == [good, unreadable])
+        var after = try disk()
+        #expect(after.removeValue(forKey: "notebooks.json") != nil)
+        #expect(after == before)
+
+        // The page that cannot be read is met as it is in any notebook: said, shown empty, and kept.
+        #expect(store.drawing(notebook: lost, page: good).strokes.count == 1)
+        #expect(store.drawing(notebook: lost, page: unreadable).strokes.isEmpty)
+        #expect(store.lastError != nil)
+        #expect(try disk().filter { $0.key != "notebooks.json" } == before)
+    }
+}

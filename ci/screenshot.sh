@@ -1,6 +1,12 @@
 #!/bin/bash
-# Installs the simulator build on an iPad simulator and saves two screenshots to screenshots/:
-# the library on first launch, and a sample notebook opened on its second page (SEDER_SAMPLE=1, see LibraryView).
+# Installs the simulator build on an iPad simulator and saves pictures of its screens to screenshots/.
+# The first is the first launch of a new install: the library with the notebook to try the pen in,
+# and the card that offers it. For the others the app makes sample notebooks and shows the screen
+# named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page, the
+# library, the page strip after a jump, the page manager with two pages chosen, the paper of a
+# page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
+# the pen and finger settings, what a tap on the save state opens, and the first page of the
+# notebook the first launch made.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -10,13 +16,27 @@ mkdir -p screenshots
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 || true
+# A new install: the unit tests ran in the app on this simulator, and left what they left.
+xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
-xcrun simctl launch "$UDID" "$BUNDLE"
-sleep 5
-xcrun simctl io "$UDID" screenshot screenshots/1-library-empty.png
-xcrun simctl terminate "$UDID" "$BUNDLE"
+# shoot <file> <seconds to wait> [screen]
+shoot() {
+  xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
+  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE"
+  sleep "$2"
+  xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
+}
 
-SIMCTL_CHILD_SEDER_SAMPLE=1 xcrun simctl launch "$UDID" "$BUNDLE"
-sleep 6
-xcrun simctl io "$UDID" screenshot screenshots/2-notebook-page.png
+shoot 1-first-launch 6
+shoot 2-notebook-page 7 notebook
+shoot 3-library 5 library
+shoot 4-page-strip 6 strip
+shoot 5-page-manager 6 manager
+shoot 6-paper 6 paper
+shoot 7-trash 5 trash
+shoot 8-new-notebook 6 new
+shoot 9-focus 6 focus
+shoot 10-settings 6 settings
+shoot 11-save-details 7 saved
+shoot 12-sample-notebook 7 start

@@ -1,24 +1,27 @@
-import PencilKit
+import PDFKit
 import UIKit
 
 enum PDFExport {
-    /// Renders every live page (paper + ink) into a PDF in the temporary directory and returns its URL.
-    /// ponytail: ink is drawn as a 2x image, not vectors; switch to stroke paths when
-    /// export quality or file size matters (submissions, printing).
-    static func write(_ notebook: Notebook, store: NotebookStore) throws -> URL {
+    /// Writes the notebook's live pages, or those of them in `pages`, in the notebook's order, to
+    /// a PDF in the temporary directory and returns its URL. Each PDF page has its page's size.
+    /// A slide stays a PDF page inside it; the ink is a picture (see `PageImage.draw`).
+    /// The ink is read from disk: a canvas that shows the notebook saves first.
+    static func write(_ notebook: Notebook, pages: [UUID]? = nil, store: NotebookStore) throws -> URL {
+        let chosen = notebook.livePages.filter { pages?.contains($0.id) ?? true }
+        // Without a page the renderer writes a file that is no PDF.
+        guard !chosen.isEmpty else { throw CocoaError(.fileWriteUnknown) }
         let name = notebook.title.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined()
         let url = FileManager.default.temporaryDirectory.appending(path: "\(name.isEmpty ? "מחברת" : name).pdf")
 
         try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: PageGeometry.size)).writePDF(to: url) { context in
-            for page in notebook.livePages {
-                let pageRect = CGRect(origin: .zero, size: page.size)
-                context.beginPage(withBounds: pageRect, pageInfo: [:])
-                PaperRenderer.draw(page.paper, color: page.paperColor, in: context.cgContext, size: page.size)
-                let drawing = store.drawing(notebook: notebook.id, page: page.id)
-                let traits = UITraitCollection(userInterfaceStyle: page.paperColor.isDark ? .dark : .light)
-                var ink = UIImage()
-                traits.performAsCurrent { ink = drawing.image(from: pageRect, scale: 2) }
-                ink.draw(in: pageRect)
+            for page in chosen {
+                // A page's ink is drawn as a picture of some megabytes: let go of it before the next page.
+                autoreleasepool {
+                    context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
+                    PageImage.draw(page, ink: store.drawing(notebook: notebook.id, page: page.id),
+                                   source: page.background.flatMap { store.sourceDocument(notebook: notebook.id, source: $0.source) },
+                                   in: context.cgContext)
+                }
             }
         }
         return url

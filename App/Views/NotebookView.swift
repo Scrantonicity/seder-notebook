@@ -2,100 +2,341 @@ import SwiftUI
 
 struct NotebookView: View {
     @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    @Environment(\.dismiss) private var dismiss
     let notebookID: UUID
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
     @State private var export: ExportFile?
+    @State private var stripOpen = false
+    @State private var managing = false
+    @State private var paperOpen = false
+    /// The way back after a jump through the page strip.
+    @State private var jump = JumpBack()
+    /// Only the page: the bar and the pen tools are put away until the student asks them back.
+    @State private var focused = false
+    @State private var renaming = Renaming()
+    @State private var settingsOpen = false
 
     var body: some View {
         if let notebook = store.notebook(notebookID) {
             let pages = notebook.livePages
             let index = pages.firstIndex { $0.id == (currentPage ?? notebook.lastPage) } ?? 0
-            NotebookCanvas(store: store, notebookID: notebook.id, pages: pages, handle: canvas) { currentPage = $0 }
-                .id(notebook.id)
-                .ignoresSafeArea(edges: .bottom)
-                .overlay {
-                    if pages.isEmpty {
-                        ContentUnavailableView {
-                            Label("אין כאן דפים", systemImage: "doc")
-                        } description: {
-                            Text("דף חדש נפתח בכפתור למעלה.")
+            VStack(spacing: 0) {
+                if !focused {
+                    GeometryReader { row in
+                        bar(PageBar(width: row.size.width), notebook, pages: pages, index: index)
+                    }
+                    .frame(height: 44)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                }
+                // The strip is first: at the side where a right-to-left page starts.
+                HStack(spacing: 0) {
+                    if stripOpen {
+                        PageStrip(notebookID: notebook.id, pages: pages, current: pages.isEmpty ? nil : pages[index].id,
+                                  canvas: canvas, jump: $jump) { managing = true }
+                            .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
+                        Divider().ignoresSafeArea(edges: .bottom)
+                    }
+                    NotebookCanvas(store: store, notebookID: notebook.id, pages: pages, handle: canvas,
+                                   focused: focused, onFocusTap: { focused.toggle() }) {
+                        currentPage = $0
+                        jump.pageChanged(to: $0)
+                    }
+                    .id(notebook.id)
+                    .ignoresSafeArea(edges: .bottom)
+                    .overlay {
+                        if pages.isEmpty {
+                            ContentUnavailableView {
+                                Label("אין כאן דפים", systemImage: "doc")
+                            } actions: {
+                                Button("דף חדש") { addPage(to: notebook, after: nil) }
+                                    .buttonStyle(KeyStyle(filled: true))
+                                    .accessibilityIdentifier("notebook.firstPage")
+                            }
                         }
                     }
+                    .overlay(alignment: .top) {
+                        VStack(spacing: 8) {
+                            // Slides are added in the middle of the notebook only after the ink is written.
+                            ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
+                                .animation(.default, value: store.imports[notebook.id]?.state)
+                            wayBack(pages)
+                        }
+                        .padding(.top, 12)
+                    }
                 }
-                .navigationTitle(notebook.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { toolbar(notebook, pages: pages, index: index) }
-                .sheet(item: $export) { ShareSheet(url: $0.url) }
+            }
+            // The ground the page lies on, under the bar too.
+            .background(Color(.secondarySystemBackground).ignoresSafeArea())
+            .overlay(alignment: .bottomTrailing) {
+                if focused { focusChip }
+            }
+            .task { await showSampleScreen(pages) }
+            // The bar is the screen's own: the way home is its first key.
+            .toolbar(.hidden, for: .navigationBar)
+            .modifier(RenameAlert(renaming: $renaming))
+            .onChange(of: renaming.notebook) { _, asked in
+                if asked == nil { canvas.view?.showTools() }
+            }
+            // The pen tools belong to the canvas: back to it when what covered it is closed.
+            .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ShareSheet(url: $0.url) }
+            .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
+                SettingsSheet().presented(with: store, thumbnails)
+            }
+            .fullScreenCover(isPresented: $managing, onDismiss: { canvas.view?.showTools() }) {
+                // The screenshot script shows it with two pages chosen.
+                PageManager(notebookID: notebook.id, canvas: canvas,
+                            chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
+                    .presented(with: store, thumbnails)
+            }
+            .onChange(of: paperOpen) { _, open in
+                if !open { canvas.view?.showTools() }
+            }
         } else {
             ContentUnavailableView("המחברת לא נמצאה", systemImage: "questionmark.folder")
         }
     }
 
-    @ToolbarContentBuilder
-    private func toolbar(_ notebook: Notebook, pages: [Page], index: Int) -> some ToolbarContent {
-        ToolbarItemGroup(placement: .principal) {
-            HStack(spacing: 12) {
-                Button("עמוד קודם", systemImage: "chevron.backward") {
-                    canvas.view?.scroll(to: pages[index - 1].id, animated: true)
-                }
-                .disabled(index == 0)
-                VStack(spacing: 0) {
-                    Text(notebook.title).font(.headline).lineLimit(1)
-                    Text(pages.isEmpty ? "אין דפים" : "עמוד \(index + 1) מתוך \(pages.count)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                Button("עמוד הבא", systemImage: "chevron.forward") {
-                    canvas.view?.scroll(to: pages[index + 1].id, animated: true)
-                }
-                .disabled(index >= pages.count - 1)
+    // MARK: The bar
+
+    /// The way home and the notebook's name, the keys, and whether everything is saved: seven
+    /// things at most, in three boxes 44 points high.
+    private func bar(_ layout: PageBar, _ notebook: Notebook, pages: [Page], index: Int) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                BarKey("הספרייה", "house") { dismiss() }
+                    .accessibilityIdentifier("notebook.home")
+                if layout.title { title(notebook, pages: pages, index: index) }
             }
-            .labelStyle(.iconOnly)
+            .modifier(BarBox())
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ForEach(layout.keys, id: \.self) { key in
+                    BarKey(key.title, key.icon, on: key == .pages && stripOpen) { press(key, notebook, pages: pages, index: index) }
+                        .disabled(pages.isEmpty && key.needsPage)
+                        .accessibilityIdentifier("notebook.\(key.rawValue)")
+                }
+                if !layout.more.isEmpty {
+                    Menu {
+                        ForEach(layout.more, id: \.self) { key in
+                            Button(key.title, systemImage: key.icon) { press(key, notebook, pages: pages, index: index) }
+                                .disabled(pages.isEmpty && key.needsPage)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").modifier(BarKeyLook())
+                    }
+                    .accessibilityLabel("עוד")
+                    .accessibilityIdentifier("notebook.more")
+                }
+            }
+            .modifier(BarBox())
+            .fixedSize()
+            .popover(isPresented: $paperOpen) {
+                if pages.indices.contains(index) {
+                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id])
+                        .presented(with: store, thumbnails)
+                }
+            }
+            SaveChip(notebookID: notebook.id)
+                .fixedSize()
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("עמוד חדש", systemImage: "doc.badge.plus") {
-                canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
-                if let page = store.addPage(to: notebook.id, after: pages.isEmpty ? nil : pages[index].id) {
-                    canvas.view?.scroll(to: page, animated: true)
+        .padding(.horizontal, 12)
+    }
+
+    /// The notebook's name over the page the student is on. A tap offers a new name.
+    private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
+        Menu {
+            Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
+            Button("עט ואצבע", systemImage: "hand.draw") { settingsOpen = true }
+        } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(notebook.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    if notebook.isSample { SampleTag(font: .caption2) }
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.secondary)
                 }
+                Text(Words.pageCount(index + 1, of: pages.count))
+                    .font(.caption)
+                    .foregroundStyle(Color.secondary)
+                    .monospacedDigit()
+                    .lineLimit(1)
             }
-            if !pages.isEmpty { paperMenu(notebook, page: pages[index]) }
-            Button("ייצוא ל־PDF", systemImage: "square.and.arrow.up") {
-                canvas.view?.flush() // the export reads the ink from disk
-                do {
-                    export = ExportFile(url: try PDFExport.write(notebook, store: store))
-                } catch {
-                    store.lastError = "ה־PDF לא נוצר: \(error.localizedDescription)"
-                }
+            .padding(.leading, 9)
+            .padding(.trailing, 11)
+            .frame(height: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("notebook.title")
+    }
+
+    private func press(_ key: PageBar.Key, _ notebook: Notebook, pages: [Page], index: Int) {
+        switch key {
+        case .pages: stripOpen.toggle()
+        case .addPage: addPage(to: notebook, after: pages.isEmpty ? nil : pages[index].id)
+        case .paper: paperOpen = true
+        case .share:
+            canvas.view?.flush() // the export reads the ink from disk
+            do {
+                export = ExportFile(url: try PDFExport.write(notebook, store: store))
+            } catch {
+                store.lastError = "ה־PDF לא נוצר: \(error.localizedDescription)"
             }
         }
     }
 
-    private func paperMenu(_ notebook: Notebook, page: Page) -> some View {
-        Menu("נייר", systemImage: "doc.plaintext") {
-            Picker("סוג", selection: binding(notebook, page, \.paper)) {
-                ForEach(Paper.allCases) { Text($0.title).tag($0) }
+    /// In focus, all that is left of the bars: one key in the corner that brings them back,
+    /// with the colour the pen writes in.
+    private var focusChip: some View {
+        Button { focused = false } label: {
+            HStack(spacing: 8) {
+                if let color = canvas.view?.inkColor {
+                    Circle().fill(Color(color)).frame(width: 10, height: 10)
+                }
+                Image(systemName: "pencil.tip")
+                Text("עט")
+                Image(systemName: "arrow.down.right.and.arrow.up.left").foregroundStyle(.secondary)
             }
-            Picker("צבע", selection: binding(notebook, page, \.paperColor)) {
-                ForEach(PaperColor.allCases) { Text($0.title).tag($0) }
-            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.13)) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(22)
+        .accessibilityLabel("להחזיר את הכלים")
+        .accessibilityIdentifier("notebook.focusChip")
+    }
+
+    private func addPage(to notebook: Notebook, after page: UUID?) {
+        canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
+        if let added = store.addPage(to: notebook.id, after: page) {
+            canvas.view?.scroll(to: added, animated: true)
         }
     }
 
-    /// The paper of the page on screen; a choice applies to every page, as in build 0.1,
-    /// until the paper popover (per page) replaces this menu.
-    private func binding<T>(_ notebook: Notebook, _ page: Page, _ key: WritableKeyPath<Page, T>) -> Binding<T> {
-        Binding(
-            get: { (store.notebook(notebook.id)?.pages.first { $0.id == page.id } ?? page)[keyPath: key] },
-            set: { value in
-                guard var current = store.notebook(notebook.id) else { return }
-                for i in current.pages.indices { current.pages[i][keyPath: key] = value }
-                store.update(current)
+    /// The screenshot script names the screen it wants (`Launch.sample`).
+    private func showSampleScreen(_ pages: [Page]) async {
+        guard let screen = Launch.sample, screen != "notebook" else { return }
+        try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
+        switch screen {
+        case "strip":
+            stripOpen = true
+            // As after a tap on the first page in the strip: a way back to the page left.
+            if let first = pages.first?.id {
+                jump.jump(from: currentPage ?? store.notebook(notebookID)?.lastPage, to: first)
+                canvas.view?.scroll(to: first, animated: false)
             }
-        )
+        case "manager": managing = true
+        case "paper": paperOpen = true
+        case "focus": focused = true
+        default: break
+        }
+    }
+
+    /// After a jump through the strip: one tap back to where the student was.
+    @ViewBuilder private func wayBack(_ pages: [Page]) -> some View {
+        if let origin = jump.origin, let index = pages.firstIndex(where: { $0.id == origin }) {
+            Button {
+                jump = JumpBack()
+                canvas.view?.scroll(to: origin, animated: true)
+            } label: {
+                Label("חזרה לעמוד \(index + 1)", systemImage: "arrow.backward")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.13)) }
+                    .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("notebook.wayBack")
+        }
+    }
+}
+
+private extension PageBar.Key {
+    var title: String {
+        switch self {
+        case .pages: "דפים"
+        case .addPage: "עמוד חדש"
+        case .paper: "נייר"
+        case .share: "שיתוף"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .pages: "square.grid.2x2"
+        case .addPage: "plus"
+        case .paper: "doc.text"
+        case .share: "square.and.arrow.up"
+        }
+    }
+
+    /// Nothing to choose paper for or to share in a notebook with no page.
+    var needsPage: Bool { self == .paper || self == .share }
+}
+
+/// A box of the bar, on the ground around the page.
+private struct BarBox: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(height: 44)
+            .padding(.horizontal, 3)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.13)) }
+    }
+}
+
+/// A key of the bar: a picture in a square of 44 points. The one that is on, as the pages key
+/// is while the strip is open, has the highlighter's stroke under it.
+private struct BarKeyLook: ViewModifier {
+    var on = false
+
+    func body(content: Content) -> some View {
+        content
+            .font(.title3)
+            .foregroundStyle(Color.primary)
+            .frame(width: 44, height: 44)
+            .overlay(alignment: .bottom) {
+                if on { Color.marker.frame(width: 22, height: 5).padding(.bottom, 5) }
+            }
+            .contentShape(Rectangle())
+    }
+}
+
+private struct BarKey: View {
+    let title: String
+    let icon: String
+    var on = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: String, _ icon: String, on: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.icon, self.on, self.action) = (title, icon, on, action)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .modifier(BarKeyLook(on: on))
+                .opacity(isEnabled ? 1 : 0.35)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

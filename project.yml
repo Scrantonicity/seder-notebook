@@ -21,7 +21,12 @@ targets:
   SederNotebook:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: [PrivacyInfo.xcprivacy]
+      # The privacy manifest ships in the app bundle, whatever the generator makes of its file type.
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook
@@ -36,6 +41,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר אל המחברת.
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations~ipad:
@@ -53,6 +59,18 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook.tests
+  # Drives the app on a simulator: `xcodebuild test -scheme SederNotebookUITests`.
+  SederNotebookUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: SederNotebook
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook.uitests
+        TEST_TARGET_NAME: SederNotebook
 schemes:
   SederNotebook:
     build:
@@ -60,3 +78,11 @@ schemes:
         SederNotebook: all
     test:
       targets: [SederNotebookTests]
+  # The UI tests have a scheme of their own, so a pull request's test run does not wait on them.
+  SederNotebookUITests:
+    build:
+      targets:
+        SederNotebook: all
+        SederNotebookUITests: [test]
+    test:
+      targets: [SederNotebookUITests]

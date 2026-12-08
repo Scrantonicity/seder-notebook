@@ -121,6 +121,31 @@ struct PageOpsTests {
         #expect(pages(id).map(\.revision) == [0, 1, 0])
     }
 
+    @Test func aChoiceOfDarkOrLightPaperIsForTheWholeNotebook() throws {
+        let (id, ids) = notebook(pages: 4)
+        store.setPaper(.grid, color: .cream, pages: [ids[0]], in: id)
+        store.trashPages([ids[3]], in: id)
+        let before = pages(id).map(\.revision)
+
+        // Dark paper for the second page: every page turns dark, or the writing on the light
+        // ones could not be seen beside it. Each keeps its own ruling.
+        store.setPaper(.dotted, color: .dark, pages: [ids[1]], in: id, oneFamily: true)
+        #expect(pages(id).map(\.paper) == [.grid, .dotted, .lined, .lined])
+        #expect(pages(id).map(\.paperColor) == [.dark, .dark, .dark, .dark]) // the page in the trash too
+        #expect(pages(id).map(\.revision) == before.map { $0 + 1 })
+
+        // And back to light paper, from any page.
+        store.setPaper(.lined, color: .yellow, pages: [ids[2]], in: id, oneFamily: true)
+        #expect(pages(id).map(\.paper) == [.grid, .dotted, .lined, .lined])
+        #expect(pages(id).map(\.paperColor) == [.yellow, .yellow, .yellow, .yellow])
+
+        // Between light colours a page is on its own, as before.
+        let light = pages(id).map(\.revision)
+        store.setPaper(.lined, color: .cream, pages: [ids[2]], in: id, oneFamily: true)
+        #expect(pages(id).map(\.paperColor) == [.yellow, .yellow, .cream, .yellow])
+        #expect(pages(id).map(\.revision) == [light[0], light[1], light[2] + 1, light[3]])
+    }
+
     @Test func setPaperOnAllPages() throws {
         let (id, ids) = notebook(pages: 3)
         store.setPaper(.dotted, color: .cream, pages: [ids[0]], in: id)

@@ -12,11 +12,11 @@ struct TrashTests {
     static let day: TimeInterval = 24 * 3600
 
     private func inkFile(_ notebook: UUID, _ page: UUID) -> Bool {
-        FileManager.default.fileExists(atPath: dir.appending(path: "\(notebook.uuidString)/\(page.uuidString).drawing").path())
+        FileManager.default.fileExists(atPath: dir.appending(path: "\(notebook.uuidString)/\(page.uuidString).drawing").path(percentEncoded: false))
     }
 
     private func folder(_ notebook: UUID) -> Bool {
-        FileManager.default.fileExists(atPath: dir.appending(path: notebook.uuidString).path())
+        FileManager.default.fileExists(atPath: dir.appending(path: notebook.uuidString).path(percentEncoded: false))
     }
 
     /// A notebook with ink on each of its `count` pages.
@@ -52,6 +52,34 @@ struct TrashTests {
         #expect(reopened.trashedPages.isEmpty)
         #expect(reopened.drawing(notebook: id, page: b).strokes.count == 1)
         #expect(reopened.lastError == nil)
+    }
+
+    @Test func severalNotebooksGoToTheTrashAndComeBackTogether() throws {
+        let store = NotebookStore(directory: dir, now: { start })
+        let (a, _) = notebook(store, title: "סטטיסטיקה א", pages: 1)
+        let (b, pages) = notebook(store, title: "מבוא לכלכלה", pages: 2)
+        let (c, _) = notebook(store, title: "הסתברות", pages: 1)
+
+        store.trashNotebooks([a, b])
+        #expect(store.liveNotebooks.map(\.id) == [c])
+        #expect(store.trashedNotebooks.map(\.deletedAt) == [start, start])
+        #expect(store.lastTrashed == .notebooks([a, b]))
+        #expect(store.lastTrashed?.message == "2 מחברות הועברו לסל")
+        #expect(folder(a) && inkFile(b, pages[1]))
+
+        // One way back for both.
+        store.undoTrash()
+        #expect(store.liveNotebooks.map(\.id) == [a, b, c])
+        #expect(store.lastTrashed == nil)
+
+        // One notebook chosen is the plain case; one already in the trash, or unknown, is not counted.
+        store.trashNotebook(a)
+        store.trashNotebooks([a, c, UUID()])
+        #expect(store.lastTrashed == .notebook(c))
+        #expect(store.liveNotebooks.map(\.id) == [b])
+        store.trashNotebooks([])
+        #expect(store.lastTrashed == .notebook(c))
+        #expect(store.lastError == nil)
     }
 
     @Test func trashingAgainDoesNotRestartThe30Days() throws {
@@ -104,7 +132,7 @@ struct TrashTests {
         let store = NotebookStore(directory: dir, now: { start })
         let (id, ids) = notebook(store, title: "מבוא לכלכלה", pages: 3)
         let (gone, _) = notebook(store, title: "טיוטה", pages: 1)
-        // Two slide pages from one PDF (Task 6 writes it; here a stand-in file), and a plain page.
+        // Two slide pages from one PDF (an import writes it; here a stand-in file), and a plain page.
         let source = dir.appending(path: "\(id.uuidString)/sources/ab12.pdf")
         try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("%PDF".utf8).write(to: source)
@@ -123,14 +151,14 @@ struct TrashTests {
         #expect(store.notebook(id)?.pages.map(\.id) == [ids[1], ids[2]])
         #expect(!inkFile(id, ids[0]))
         #expect(!folder(gone))
-        #expect(FileManager.default.fileExists(atPath: source.path())) // the second slide page still shows it
+        #expect(FileManager.default.fileExists(atPath: source.path(percentEncoded: false))) // the second slide page still shows it
         #expect(store.drawing(notebook: id, page: ids[1]).strokes.count == 1)
         #expect(store.drawing(notebook: id, page: ids[2]).strokes.count == 1)
 
         store.trashPages([ids[1]], in: id)
         store.emptyTrash()
         #expect(store.notebook(id)?.pages.map(\.id) == [ids[2]])
-        #expect(!FileManager.default.fileExists(atPath: source.path()))
+        #expect(!FileManager.default.fileExists(atPath: source.path(percentEncoded: false)))
         #expect(store.trashedPages.isEmpty && store.trashedNotebooks.isEmpty)
         #expect(store.drawing(notebook: id, page: ids[2]).strokes.count == 1)
         #expect(NotebookStore(directory: dir, now: { start }).notebooks == store.notebooks)

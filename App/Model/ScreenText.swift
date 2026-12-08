@@ -1,0 +1,247 @@
+import Foundation
+
+/// What the library, the trash and the page screens say and decide where it depends on a
+/// number, a date or a selection. Kept out of the views so that it is tested.
+enum Words {
+    /// "אין עמודים", "עמוד אחד", "4 עמודים"
+    static func pages(_ count: Int) -> String {
+        switch count {
+        case 0: "אין עמודים"
+        case 1: "עמוד אחד"
+        default: "\(count) עמודים"
+        }
+    }
+
+    /// How long ago, the way it is said: "עכשיו", "לפני שעה", "אתמול", "לפני 3 ימים", "לפני שבוע".
+    /// Written out here: the system's relative formatter says "השבוע שעבר" for a week and, on
+    /// some versions, numbers its singular forms ("לפני שעה (1)").
+    static func age(of date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "עכשיו" }
+        if seconds < 3600 { return ago(Int(seconds / 60), "דקה", "שתי דקות", "דקות") }
+        if seconds < 24 * 3600 { return ago(Int(seconds / 3600), "שעה", "שעתיים", "שעות") }
+        // From a day on, by the calendar: last night is "אתמול" the next evening too.
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 1
+        switch days {
+        case ...1: return "אתמול"
+        case ..<7: return ago(days, "יום", "יומיים", "ימים")
+        case ..<30: return ago(days / 7, "שבוע", "שבועיים", "שבועות")
+        case ..<365: return ago(days / 30, "חודש", "חודשיים", "חודשים")
+        default: return ago(days / 365, "שנה", "שנתיים", "שנים")
+        }
+    }
+
+    private static func ago(_ count: Int, _ one: String, _ two: String, _ many: String) -> String {
+        switch count {
+        case 1: "לפני \(one)"
+        case 2: "לפני \(two)"
+        default: "לפני \(count) \(many)"
+        }
+    }
+
+    /// Under a notebook in the library: "לפני שעה · 4 עמודים".
+    static func card(_ notebook: Notebook, now: Date) -> String {
+        "\(age(of: notebook.modified, now: now)) · \(pages(notebook.livePages.count))"
+    }
+
+    /// The title of the page manager, by how many pages are chosen.
+    static func chosenPages(_ count: Int) -> String {
+        switch count {
+        case 0: "ניהול דפים"
+        case 1: "עמוד אחד נבחר"
+        default: "\(count) עמודים נבחרו"
+        }
+    }
+
+    /// The library's title while notebooks are being chosen.
+    static func chosenNotebooks(_ count: Int) -> String {
+        switch count {
+        case 0: "בחירת מחברות"
+        case 1: "מחברת אחת נבחרה"
+        default: "\(count) מחברות נבחרו"
+        }
+    }
+
+    /// The head of the paper choice: "נייר לעמוד 3" for the page numbered so, or "נייר ל־2 עמודים".
+    static func paper(for numbers: [Int]) -> String {
+        numbers.count == 1 ? "נייר לעמוד \(numbers[0])" : "נייר ל־\(numbers.count) עמודים"
+    }
+
+    /// "נשארו 30 יום": what is left of the trash's 30 days, counting a started day.
+    static func daysLeft(deletedAt: Date, now: Date) -> String {
+        let left = deletedAt.addingTimeInterval(NotebookStore.trashLifetime).timeIntervalSince(now)
+        let days = max(1, Int((left / (24 * 3600)).rounded(.up)))
+        return days == 1 ? "נשאר יום אחד" : "נשארו \(days) יום"
+    }
+
+    /// Under a notebook's name in its top bar: "עמוד 3 מתוך 8".
+    static func pageCount(_ number: Int, of count: Int) -> String {
+        count == 0 ? "אין דפים" : "עמוד \(number) מתוך \(count)"
+    }
+
+    /// The zoom, shown while pinching: "125%", where 100% is the page filling the width
+    /// (`fit` is the canvas' zoom scale then). Empty before the canvas has a size.
+    static func zoom(_ scale: CGFloat, fit: CGFloat) -> String {
+        fit > 0 ? "\(Int((scale / fit * 100).rounded()))%" : ""
+    }
+
+    /// "היום ב־12:52" on the day itself, else how long ago.
+    static func deleted(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        calendar.isDate(date, inSameDayAs: now) ? "היום ב־\(SaveState.time(date))" : age(of: date, now: now, calendar: calendar)
+    }
+}
+
+extension SaveState {
+    /// The line at the foot of the library. With no notebook yet there is nothing that was
+    /// saved, so it says where notebooks will be kept.
+    func libraryLine(empty: Bool) -> String {
+        switch self {
+        case .saved(let date): empty ? "המחברות נשמרות באייפד" : "הכול נשמר באייפד · \(Self.time(date))"
+        case .saving, .failed: label
+        }
+    }
+}
+
+/// One row of the trash: a notebook, or the pages of one notebook that went there together.
+struct TrashItem: Identifiable {
+    let notebook: Notebook
+    /// The pages, in their order in the notebook. Empty for a whole notebook.
+    let pages: [Page]
+    let deletedAt: Date
+    /// Where the pages would stand in their notebook if they were put back now, counted from 1.
+    let numbers: [Int]
+
+    var id: UUID { pages.first?.id ?? notebook.id }
+
+    /// The page whose picture stands for the row.
+    var cover: Page? { pages.first ?? notebook.livePages.first }
+
+    var title: String {
+        switch numbers.count {
+        case 0: notebook.title
+        case 1: "עמוד \(numbers[0]) מתוך \(notebook.title)"
+        case 2: "עמודים \(numbers[0]) ו־\(numbers[1]) מתוך \(notebook.title)"
+        default: "\(numbers.count) עמודים מתוך \(notebook.title)"
+        }
+    }
+
+    /// "נמחק היום ב־12:52 · נשארו 30 יום", "מחברת, 2 עמודים · נמחקה אתמול · נשארו 29 יום"
+    func details(now: Date, calendar: Calendar = .current) -> String {
+        let when = Words.deleted(deletedAt, now: now, calendar: calendar)
+        let left = Words.daysLeft(deletedAt: deletedAt, now: now)
+        if pages.isEmpty { return "מחברת, \(Words.pages(notebook.livePages.count)) · נמחקה \(when) · \(left)" }
+        return "\(pages.count == 1 ? "נמחק" : "נמחקו") \(when) · \(left)"
+    }
+}
+
+extension NotebookStore {
+    /// The trash as the student sees it, what was deleted last first. Pages of one notebook
+    /// that were deleted in one go are one row, and come back together.
+    var trashItems: [TrashItem] {
+        var items = trashedNotebooks.compactMap { notebook in
+            notebook.deletedAt.map { TrashItem(notebook: notebook, pages: [], deletedAt: $0, numbers: []) }
+        }
+        for notebook in liveNotebooks {
+            let dates = Set(notebook.pages.compactMap(\.deletedAt))
+            for date in dates {
+                let pages = notebook.pages.filter { $0.deletedAt == date }
+                let numbers = pages.map { page in
+                    1 + notebook.pages.prefix { $0.id != page.id }.filter { $0.deletedAt == nil || $0.deletedAt == date }.count
+                }
+                items.append(TrashItem(notebook: notebook, pages: pages, deletedAt: date, numbers: numbers))
+            }
+        }
+        return items.sorted { ($0.deletedAt, $0.id.uuidString) > ($1.deletedAt, $1.id.uuidString) }
+    }
+
+    func restore(_ item: TrashItem) {
+        if item.pages.isEmpty { restoreNotebook(item.notebook.id) }
+        for page in item.pages { restorePage(page.id, in: item.notebook.id) }
+    }
+
+    /// For good: the ink goes with it.
+    func deleteForever(_ item: TrashItem) {
+        if item.pages.isEmpty { deleteForever(notebook: item.notebook.id) }
+        for page in item.pages { deleteForever(page: page.id, in: item.notebook.id) }
+    }
+}
+
+/// After a jump through the page strip: the page to offer the way back to ("חזרה לעמוד 3").
+/// The offer stands while the student stays on the page they jumped to, and goes once they
+/// move on from it by themselves.
+struct JumpBack: Equatable {
+    /// The page the student was on before they jumped. Nil: nothing to offer.
+    private(set) var origin: UUID?
+    private var target: UUID?
+    private var arrived = false
+
+    /// A second jump before going back still leads back to where the first one started.
+    mutating func jump(from current: UUID?, to page: UUID) {
+        guard let start = origin ?? current, start != page else {
+            self = JumpBack()
+            return
+        }
+        (origin, target, arrived) = (start, page, current == page)
+    }
+
+    /// The canvas reports each page that comes under the middle of the screen, also the ones
+    /// a jump scrolls past: those do not count as moving on.
+    mutating func pageChanged(to page: UUID) {
+        guard origin != nil else { return }
+        if page == target {
+            arrived = true
+        } else if arrived {
+            self = JumpBack()
+        }
+    }
+}
+
+/// The page strip beside the page and the grid of the page manager.
+enum PageLayout {
+    /// The strip's width in a window `total` wide: the page keeps at least 85% of it.
+    static func stripWidth(in total: CGFloat) -> CGFloat {
+        min(164, (total * 0.15).rounded(.down))
+    }
+
+    /// The pages a drag that starts on `dragged` takes along: every chosen page when it is
+    /// one of them, else that page alone.
+    static func moving(_ dragged: UUID, chosen: Set<UUID>) -> Set<UUID> {
+        chosen.contains(dragged) ? chosen : [dragged]
+    }
+
+    /// Where pages dropped on `target` go: its place. Coming from before it they land after
+    /// it, coming from after it before it, as the pages in between close up. `index` is a
+    /// place among `order` as it stands before the move, which is what
+    /// `NotebookStore.movePages(toLiveIndex:)` takes. Nil when the drop is on a page being moved.
+    static func drop(_ moving: Set<UUID>, on target: UUID, in order: [UUID]) -> (index: Int, after: Bool)? {
+        guard !moving.contains(target), let at = order.firstIndex(of: target),
+              let first = order.firstIndex(where: moving.contains) else { return nil }
+        let after = first < at
+        return (after ? at + 1 : at, after)
+    }
+}
+
+/// A notebook's top bar in a window `width` points wide: the way home and the notebook's name,
+/// the keys, and the save state. What does not fit moves behind the key for more.
+struct PageBar: Equatable {
+    enum Key: String, CaseIterable { case pages, addPage, paper, share }
+
+    /// The keys that stand in the bar, in their order.
+    let keys: [Key]
+    /// The keys behind the key for more; empty when there is no such key.
+    let more: [Key]
+    /// Whether the notebook's name and the page count are shown.
+    let title: Bool
+
+    init(keys: [Key], more: [Key], title: Bool) {
+        (self.keys, self.more, self.title) = (keys, more, title)
+    }
+
+    init(width: CGFloat) {
+        switch width {
+        case 700...: self.init(keys: Key.allCases, more: [], title: true)
+        case 480...: self.init(keys: [.pages, .addPage], more: [.paper, .share], title: true)
+        default: self.init(keys: [], more: Key.allCases, title: false) // a sliver beside another app
+        }
+    }
+}

@@ -4,13 +4,36 @@ import Foundation
 /// The logical page, in canvas points. Ink is stored in this space, so a page looks the same
 /// on every screen size and zoom. Every page is 768 wide; `size` is the A4 page, and a slide
 /// page takes its height from its slide.
-enum PageGeometry {
+nonisolated enum PageGeometry {
     static let size = CGSize(width: 768, height: 1086)
+
+    /// The page of an imported slide: where the slide sits on it, and the page's size.
+    /// `slide` is the slide's size as it is seen; only its proportions matter.
+    static func slidePage(_ slide: CGSize, margin: Margin) -> (slideRect: CGRect, size: CGSize) {
+        let width = size.width
+        // The slide's height when it fills `across` of the page's width.
+        func height(_ across: CGFloat) -> CGFloat { across * slide.height / slide.width }
+        switch margin {
+        case .none:
+            return (CGRect(x: 0, y: 0, width: width, height: height(width)), CGSize(width: width, height: height(width)))
+        case .side:
+            // The slide is at the right, where a right-to-left page starts, and the writing room
+            // to its left. A wide slide would leave a strip too low to write in: 432 at least.
+            let across = width * 0.62
+            return (CGRect(x: width - across, y: 0, width: across, height: height(across)),
+                    CGSize(width: width, height: max(height(across), 432)))
+        case .bottom:
+            // As much room under the slide as the slide takes.
+            return (CGRect(x: 0, y: 0, width: width, height: height(width)), CGSize(width: width, height: 2 * height(width)))
+        }
+    }
 }
 
 /// One page of a notebook: its own paper, an optional slide behind the ink, and the fields
 /// sync will need later (soft delete, revision). Its ink is `<notebook>/<id>.drawing`.
-struct Page: Codable, Identifiable, Hashable {
+/// A plain value with no actor of its own, as the paper types are: pages are also drawn off
+/// the main actor.
+nonisolated struct Page: Codable, Identifiable, Hashable {
     let id: UUID
     /// Logical points; the width is always 768.
     var size = PageGeometry.size
@@ -32,7 +55,7 @@ struct Page: Codable, Identifiable, Hashable {
 }
 
 /// The slide a page was imported from.
-struct PageBackground: Codable, Hashable {
+nonisolated struct PageBackground: Codable, Hashable {
     /// `<sha256>.pdf` in `<notebook>/sources/`.
     var source: String
     /// 0-based page in that PDF.
@@ -47,4 +70,4 @@ struct PageBackground: Codable, Hashable {
 }
 
 /// Where the writing room goes when slides are imported.
-enum Margin: String, Codable, CaseIterable { case none, side, bottom }
+nonisolated enum Margin: String, Codable, CaseIterable { case none, side, bottom }

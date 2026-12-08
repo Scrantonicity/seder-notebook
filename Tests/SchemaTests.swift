@@ -202,7 +202,7 @@ struct SchemaTests {
         let store = NotebookStore(directory: dir, now: { now })
         #expect(store.notebooks.isEmpty)
         #expect(store.lastError != nil)
-        let aside = try #require(try FileManager.default.contentsOfDirectory(atPath: dir.path())
+        let aside = try #require(try FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false))
             .first { $0.hasPrefix("notebooks.json.corrupt") })
         #expect(try Data(contentsOf: dir.appending(path: aside)) == Data(newer.utf8))
     }
