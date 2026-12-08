@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 /// A tap says more, and offers a copy in Files or, after a failed save, another try.
 struct SaveChip: View {
     @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
     let notebookID: UUID
     @State private var open = false
 
@@ -42,7 +43,15 @@ struct SaveChip: View {
         }
         .buttonStyle(.plain)
         .allowsHitTesting(store.saveState != .saving) // a moment later there is something to say
-        .popover(isPresented: $open) { SaveDetails(notebookID: notebookID, open: $open) }
+        .popover(isPresented: $open) {
+            SaveDetails(notebookID: notebookID, open: $open).presented(with: store, thumbnails)
+        }
+        .task {
+            // The screenshot script asks for the chip with its details open.
+            guard Launch.sample == "saved" else { return }
+            try? await Task.sleep(for: .seconds(2))
+            open = true
+        }
     }
 
     private func words(_ state: SaveState) -> some View {

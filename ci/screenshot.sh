@@ -4,7 +4,7 @@
 # the screen named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page,
 # the library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
-# and the pen and finger settings.
+# the pen and finger settings, and what a tap on the save state opens.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -34,3 +34,4 @@ shoot 7-trash 5 trash
 shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
+shoot 11-save-details 7 saved
