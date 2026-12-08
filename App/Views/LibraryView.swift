@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import VisionKit
 
 /// The library: every notebook with its first page as its face, the trash, and whether
 /// everything is saved. A notebook opens over all of it.
@@ -17,6 +18,7 @@ struct LibraryView: View {
     @State private var settingsOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedPDF?
+    @State private var scanning = false
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
     @State private var welcome: UUID?
 
@@ -60,6 +62,13 @@ struct LibraryView: View {
                 // The notebook opens on its first slide while the others arrive.
                 ImportSheet(file: file) { path.append($0) }
                     .presented(with: store, thumbnails)
+            }
+            .fullScreenCover(isPresented: $scanning) {
+                DocumentScanner { pages in
+                    scanning = false
+                    importScan(pages)
+                }
+                .ignoresSafeArea()
             }
             .sheet(isPresented: $creating) {
                 NewNotebookSheet { path.append($0) }
@@ -257,6 +266,14 @@ struct LibraryView: View {
                     Text("מהקבצים באייפד")
                     Image(systemName: "arrow.down.doc")
                 }
+                // Where there is a camera to scan with.
+                if DocumentScanner.isSupported {
+                    Button { scanning = true } label: {
+                        Text("סריקת מסמך")
+                        Text("דף מודפס הופך לדף במחברת")
+                        Image(systemName: "doc.viewfinder")
+                    }
+                }
                 Button("מחברת ריקה", systemImage: "square.and.pencil") { creating = true }
             } label: {
                 Label("חדש", systemImage: "plus").modifier(KeyLook(filled: true))
@@ -286,6 +303,27 @@ struct LibraryView: View {
         }
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityIdentifier("library.notebook")
+    }
+
+    /// The pages a scan took become a notebook named for today, "סריקה 8.12", open on its
+    /// first page. `pages` is empty when the student gave up, and nil when the scan failed.
+    /// ponytail: the file is made on the main actor, a moment for each page; make it off the
+    /// main actor, with a line that says so, if a scan of a whole lecture holds the screen.
+    private func importScan(_ pages: [UIImage]?) {
+        guard let pages else {
+            store.lastError = "הסריקה לא הצליחה."
+            return
+        }
+        guard !pages.isEmpty else { return }
+        do {
+            let file = try scanPDF(pages)
+            defer { try? FileManager.default.removeItem(at: file) } // the notebook has its own copy
+            let today = Calendar.current.dateComponents([.day, .month], from: .now)
+            let options = ImportOptions(title: "סריקה \(today.day ?? 1).\(today.month ?? 1)", margin: .none, blankAfterEach: false)
+            path.append(try store.importPDF(at: file, options: options).notebookID)
+        } catch {
+            store.lastError = error.localizedDescription
+        }
     }
 
     /// One tap from the empty library: a white lined notebook named for today, open to write in.
@@ -437,5 +475,46 @@ private struct EmptyLibrary: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The system's camera for paper pages: it finds the page's edges, straightens it, and hands
+/// over a picture of each page.
+private struct DocumentScanner: UIViewControllerRepresentable {
+    /// False where there is no camera to scan with.
+    static var isSupported: Bool { VNDocumentCameraViewController.isSupported }
+
+    /// Called once: the pages in the order they were scanned, none when the student gave up,
+    /// nil when the scan failed.
+    let onDone: ([UIImage]?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDone: onDone) }
+
+    func makeUIViewController(context: Context) -> VNDocumentCameraViewController {
+        let camera = VNDocumentCameraViewController()
+        camera.delegate = context.coordinator
+        return camera
+    }
+
+    func updateUIViewController(_ camera: VNDocumentCameraViewController, context: Context) {}
+
+    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+        let onDone: ([UIImage]?) -> Void
+
+        init(onDone: @escaping ([UIImage]?) -> Void) {
+            self.onDone = onDone
+        }
+
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
+            onDone((0..<scan.pageCount).map { scan.imageOfPage(at: $0) })
+        }
+
+        func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+            onDone([])
+        }
+
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) {
+            onDone(nil)
+        }
     }
 }

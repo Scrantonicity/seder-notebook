@@ -330,6 +330,38 @@ struct ImportTests {
     }
 
     #if canImport(UIKit)
+    /// Paper pages come in through the camera as pictures: each becomes a page of its own
+    /// shape, in the order it was scanned.
+    @Test func scannedImagesBecomeOnePagePerImage() async throws {
+        func picture(_ size: CGSize) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                UIColor.darkGray.setFill()
+                context.fill(CGRect(x: size.width / 4, y: size.height / 4, width: size.width / 2, height: 40))
+            }
+        }
+        let sizes = [CGSize(width: 1240, height: 1754), CGSize(width: 1754, height: 1240), CGSize(width: 1000, height: 1000)]
+        let file = try scanPDF(sizes.map(picture))
+        let document = try #require(PDFDocument(url: file))
+        #expect((0..<document.pageCount).map { document.page(at: $0)?.bounds(for: .mediaBox).size } == sizes)
+        // Kept as photographs are kept, not pixel by pixel: a scan of a lecture is many pages.
+        #expect(try Data(contentsOf: file).range(of: Data("DCTDecode".utf8)) != nil)
+
+        let store = NotebookStore(directory: dir)
+        let job = try store.importPDF(at: file, options: ImportOptions(title: "סריקה 8.12", margin: .none, blankAfterEach: false))
+        await job.task?.value
+        let pages = try #require(store.notebook(job.notebookID)).livePages
+        #expect(pages.map(\.background?.pageIndex) == [0, 1, 2])
+        #expect(pages.map { $0.size.height.rounded() } == [1086, 543, 768]) // every page 768 across
+        #expect(pages.allSatisfy { $0.background?.slideRect.size == $0.size })
+
+        // Nothing scanned is nothing to import.
+        #expect(throws: ImportError.self) { try scanPDF([]) }
+    }
+
     @Test func theSheetShowsTheFileAsItIs() throws {
         let file = try PickedPDF(try slides(3))
         defer { file.release() }

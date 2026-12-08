@@ -290,3 +290,24 @@ extension NotebookStore {
         return job
     }
 }
+
+#if canImport(UIKit)
+import UIKit
+
+/// The pictures a scan of paper pages took, as a file to import: a page for each picture, as
+/// large as the picture, in the order they were taken.
+func scanPDF(_ images: [UIImage]) throws -> URL {
+    guard let first = images.first else { throw ImportError.unreadable }
+    let url = FileManager.default.temporaryDirectory.appending(path: "scan-\(UUID().uuidString).pdf")
+    try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: first.size)).writePDF(to: url) { context in
+        for image in images {
+            let page = CGRect(origin: .zero, size: image.size)
+            context.beginPage(withBounds: page, pageInfo: [:])
+            // Packed as a photograph is: drawn as it comes from the camera, a picture is put
+            // into the file pixel by pixel, tens of megabytes a page.
+            (image.jpegData(compressionQuality: 0.8).flatMap { UIImage(data: $0) } ?? image).draw(in: page)
+        }
+    }
+    return url
+}
+#endif
