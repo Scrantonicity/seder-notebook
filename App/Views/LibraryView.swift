@@ -17,6 +17,8 @@ struct LibraryView: View {
     @State private var settingsOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedPDF?
+    /// The notebook to try things out in, while the card that offers it at the first launch is up.
+    @State private var welcome: UUID?
 
     enum Section: String { case all, trash }
 
@@ -77,10 +79,19 @@ struct LibraryView: View {
         // Above the pen tools in a notebook, near the bottom edge in the library.
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? 24 : 136) }
         .animation(.default, value: store.lastTrashed)
+        // The card is for the library: opening any notebook is an answer to it.
+        .onChange(of: path) { welcome = nil }
         .task {
+            if Launch.isOrdinary { welcome = SampleNotebook.firstLaunch(store) }
             // The screenshot script: sample notebooks, and the screen it named. A screen that is
             // not one of the library's is in the lecture notebook.
-            guard let screen = Launch.sample, let lecture = Launch.seedSample(store) else { return }
+            guard let screen = Launch.sample else { return }
+            if screen == "start" {
+                // The notebook the first launch made, on its first page.
+                path = Array(store.liveNotebooks.filter(\.isSample).map(\.id).prefix(1))
+                return
+            }
+            guard let lecture = Launch.seedSample(store) else { return }
             switch screen {
             case "library": break
             case "trash": section = .trash
@@ -201,6 +212,14 @@ struct LibraryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(.systemBackground))
+        .overlay {
+            // Over the notebooks, and gone with the notebook it offers.
+            if let welcome, section == .all, store.notebook(welcome)?.deletedAt == nil {
+                WelcomeCard(open: { path.append(welcome) }, later: { self.welcome = nil })
+                    .transition(.opacity)
+            }
+        }
+        .animation(.default, value: welcome)
     }
 
     private var title: String {
@@ -324,18 +343,11 @@ private struct NotebookCard: View {
                     .padding(8)
                 }
             .overlay(alignment: .topLeading) {
-                if let chosen {
-                    SelectionMark(on: chosen).padding(6)
-                } else if notebook.isSample {
-                    Text("לדוגמה")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 3))
-                        .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary.opacity(0.15)) }
-                        .padding(12)
-                }
+                if let chosen { SelectionMark(on: chosen).padding(6) }
+            }
+            // At the corner a right-to-left page has nothing written in.
+            .overlay(alignment: .topTrailing) {
+                if notebook.isSample { SampleTag().padding(12) }
             }
             .overlay {
                 if chosen == true { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary, lineWidth: 2.5) }

@@ -10,7 +10,12 @@ enum Launch {
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
     /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings" or "saved".
+    /// "start" makes nothing: it opens the notebook the first launch made.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
+
+    /// An ordinary launch, by whoever uses the app: the only kind that gets the first launch's notebook and
+    /// card: not a UI test's, not the screenshot script's, and not the app started to host unit tests.
+    static let isOrdinary = !isUITest && sample == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
 
     static var directory: URL {
         isUITest ? FileManager.default.temporaryDirectory.appending(path: "ui-test-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -21,10 +26,11 @@ enum Launch {
 
     /// Three notebooks that look used: a lecture in handwriting, a deck of slides with notes
     /// beside the first, and a summary on yellow dotted paper; a page and a draft in the trash.
-    /// Made once; returns the lecture, which opens on its second page.
+    /// Made once, in a library that holds nothing but the notebook the first launch made;
+    /// returns the lecture, which opens on its second page.
     static func seedSample(_ store: NotebookStore) -> UUID? {
         if let made = store.liveNotebooks.first(where: { $0.title == sampleTitle }) { return made.id }
-        guard store.notebooks.isEmpty else { return nil }
+        guard store.notebooks.allSatisfy(\.isSample) else { return nil }
 
         let summary = store.create(title: "מאקרו · סיכום לבחינה", paper: .dotted, paperColor: .yellow)
         store.addPage(to: summary.id)

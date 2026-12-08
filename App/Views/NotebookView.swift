@@ -158,6 +158,7 @@ struct NotebookView: View {
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
+                    if notebook.isSample { SampleTag(font: .caption2) }
                     Image(systemName: "chevron.down")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(Color.secondary)
