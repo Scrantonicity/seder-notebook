@@ -26,6 +26,11 @@ struct PaperPopover: View {
                 Divider()
                 PaperPicker(paper: Binding(get: { page.paper }, set: { set($0, page.paperColor, pages) }),
                             color: Binding(get: { page.paperColor }, set: { set(page.paper, $0, pages) }))
+                // Said before it happens: a dark colour, or a light one in a dark notebook, changes every page.
+                Text("נייר כהה או בהיר נקבע לכל המחברת, כדי שהכתב ייראה בכל דף.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("החל על כל הדפים") { set(page.paper, page.paperColor, nil) }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("paper.allPages")
@@ -36,6 +41,6 @@ struct PaperPopover: View {
     }
 
     private func set(_ paper: Paper, _ color: PaperColor, _ pages: [UUID]?) {
-        store.setPaper(paper, color: color, pages: pages, in: notebookID)
+        store.setPaper(paper, color: color, pages: pages, in: notebookID, oneFamily: true)
     }
 }

@@ -242,13 +242,23 @@ final class NotebookStore {
 
     /// Sets the paper of `pages`, or of every page when nil (pages in the trash too, so a
     /// restored page matches). A page whose look changed gets a new revision.
-    func setPaper(_ paper: Paper, color: PaperColor, pages: [UUID]?, in id: UUID) {
+    ///
+    /// `oneFamily` is for a choice the student makes on screen. The canvas shows all the ink of
+    /// a notebook in one way, as on light paper or as on dark, so beside a dark page the writing
+    /// on a light one could not be seen. A colour that crosses from light to dark or back is
+    /// then given to every page; the pages not chosen keep their own ruling.
+    func setPaper(_ paper: Paper, color: PaperColor, pages: [UUID]?, in id: UUID, oneFamily: Bool = false) {
         mutate(id) { notebook in
-            for i in notebook.pages.indices where pages?.contains(notebook.pages[i].id) ?? true {
-                guard notebook.pages[i].paper != paper || notebook.pages[i].paperColor != color else { continue }
-                notebook.pages[i].paper = paper
-                notebook.pages[i].paperColor = color
-                notebook.pages[i].revision += 1
+            for i in notebook.pages.indices {
+                var page = notebook.pages[i]
+                if pages?.contains(page.id) ?? true {
+                    (page.paper, page.paperColor) = (paper, color)
+                } else if oneFamily, page.paperColor.isDark != color.isDark {
+                    page.paperColor = color
+                }
+                guard page.paper != notebook.pages[i].paper || page.paperColor != notebook.pages[i].paperColor else { continue }
+                page.revision += 1
+                notebook.pages[i] = page
             }
         }
     }

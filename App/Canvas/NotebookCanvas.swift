@@ -329,7 +329,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     /// PencilKit has one appearance for the whole canvas, so it follows the page the student
-    /// is on: on dark paper black ink reads as white.
+    /// is on: on dark paper black ink reads as white. A notebook is dark or light as a whole
+    /// (`NotebookStore.setPaper`), so every page's ink reads on its own paper.
     private func applyStyle() {
         let dark = pages.first { $0.id == current }?.paperColor.isDark ?? false
         let style: UIUserInterfaceStyle = dark ? .dark : .light
