@@ -56,7 +56,7 @@ enum Trashed: Equatable {
 ///
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/notebooks.v1.json         the index build 0.1 wrote, kept when it was migrated
-///     <directory>/<notebook>/<page>.drawing PencilKit data per page
+///     <directory>/<notebook>/<page>.drawing PencilKit data per page (the files of a page: `PageFiles`)
 ///     <directory>/<notebook>/<page>.drawing.corrupt-<time>  a page file that could not be read, set aside
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
@@ -157,12 +157,13 @@ final class NotebookStore {
     /// The title of a notebook that was found on disk and not in the index.
     static let recoveredTitle = "מחברת ששוחזרה"
 
-    /// Puts back every notebook whose ink is on disk and that the index does not list, live or in
-    /// the trash: a folder named by a notebook's id that holds at least one `<page>.drawing`.
-    /// The index kept the title, the paper and the order of the pages, so those are gone: the
-    /// notebook comes back under `recoveredTitle`, with a lined white A4 page for each page file,
-    /// in the order the files were made. A file's date of making is that of its last save (a
-    /// save replaces the file), so the pages come in the order they were last written on.
+    /// Puts back every notebook whose pages are on disk and that the index does not list, live or
+    /// in the trash: a folder named by a notebook's id that holds at least one file of a page
+    /// (`PageFiles`). The index kept the title, the paper and the order of the pages, so those
+    /// are gone: the notebook comes back under `recoveredTitle`, with a lined white A4 page for
+    /// each page that has a file, in the order the files were made. A file's date of making is
+    /// that of its last save (a save replaces the file), so the pages come in the order they
+    /// were last written on.
     /// No file is read, moved, renamed or deleted here: a page file that cannot be read is listed
     /// like any other and meets `drawing` and `save` when it is opened. When something was found
     /// the index is written, once. Run at every launch it adds nothing the second time, since
@@ -179,12 +180,17 @@ final class NotebookStore {
         var found: [Notebook] = []
         for folder in contents(directory) {
             guard let notebook = id(folder.lastPathComponent), self.notebook(notebook) == nil else { continue }
-            let pages = contents(folder).compactMap { file -> (id: UUID, made: Date, changed: Date)? in
-                guard file.pathExtension == "drawing", let page = id(file.deletingPathExtension().lastPathComponent) else { return nil }
+            // A page is as old as the first of its files and changed when the last of them did.
+            var dated: [UUID: (made: Date, changed: Date)] = [:]
+            for file in contents(folder) {
+                guard let page = PageFiles.part(named: file.lastPathComponent)?.page else { continue }
                 let values = try? file.resourceValues(forKeys: dates)
                 let made = values?.creationDate ?? values?.contentModificationDate ?? now()
-                return (page, made, values?.contentModificationDate ?? made)
-            }.sorted { ($0.made, $0.id.uuidString) < ($1.made, $1.id.uuidString) }
+                let changed = values?.contentModificationDate ?? made
+                dated[page] = dated[page].map { (min($0.made, made), max($0.changed, changed)) } ?? (made, changed)
+            }
+            let pages = dated.map { (id: $0.key, made: $0.value.made, changed: $0.value.changed) }
+                .sorted { ($0.made, $0.id.uuidString) < ($1.made, $1.id.uuidString) }
             guard let first = pages.first else { continue }
             found.append(Notebook(id: notebook, title: Self.recoveredTitle, created: first.made,
                                   modified: pages.map(\.changed).max() ?? first.made,
@@ -252,18 +258,15 @@ final class NotebookStore {
         pages.compactMap { addPage(to: id, after: $0) }
     }
 
-    /// A copy of each live page in `ids`, with its ink, right after its original.
-    /// The ink is copied from disk: a canvas showing the page flushes first.
+    /// A copy of each live page in `ids`, with every file it has, right after its original.
+    /// The files are copied from disk: a canvas showing the page flushes first.
     func duplicatePages(_ ids: [UUID], in id: UUID) {
         mutate(id) { notebook in
             for original in notebook.livePages where ids.contains(original.id) {
                 let copy = Page(id: UUID(), size: original.size, paper: original.paper,
                                 paperColor: original.paperColor, background: original.background)
-                let ink = pageURL(notebook: id, page: original.id)
                 do {
-                    if FileManager.default.fileExists(atPath: ink.path(percentEncoded: false)) {
-                        try FileManager.default.copyItem(at: ink, to: pageURL(notebook: id, page: copy.id))
-                    }
+                    try files(notebook: id, page: original.id).copy(to: files(notebook: id, page: copy.id))
                 } catch {
                     lastError = "הדף לא שוכפל: \(error.localizedDescription)"
                     continue
@@ -377,14 +380,14 @@ final class NotebookStore {
         mutate(id, touch: false) { $0.deletedAt = nil }
     }
 
-    /// Removes a page that is in the trash: its ink, its record, and its slide's PDF if no
+    /// Removes a page that is in the trash: its files, its record, and its slide's PDF if no
     /// other page shows it. Does nothing to a live page.
     func deleteForever(page: UUID, in id: UUID) {
         guard let notebook = notebook(id), let record = notebook.pages.first(where: { $0.id == page }),
               record.deletedAt != nil else { return }
         unsaved.removeAll { $0.page == page } // deleted for good, with whatever was still to be written
         do {
-            try remove(pageURL(notebook: id, page: page))
+            try files(notebook: id, page: page).remove()
         } catch {
             lastError = "הדף לא נמחק: \(error.localizedDescription)"
             return
@@ -583,10 +586,15 @@ final class NotebookStore {
         directory.appending(path: notebook.uuidString, directoryHint: .isDirectory)
     }
 
-    /// The file of a page's ink. Read it through `drawing` and write it through `save`; the
-    /// path itself is for a reader off the main actor (thumbnails).
+    /// The files of a page. Read and write them through the store (`drawing`, `save`); the
+    /// paths themselves are for a reader off the main actor (thumbnails).
+    func files(notebook: UUID, page: UUID) -> PageFiles {
+        PageFiles(folder: folder(notebook), page: page)
+    }
+
+    /// The file of a page's ink.
     func pageURL(notebook: UUID, page: UUID) -> URL {
-        folder(notebook).appending(path: "\(page.uuidString).drawing")
+        files(notebook: notebook, page: page).url(.ink)
     }
 
     /// The PDF a slide page shows: `<sha256>.pdf` in the notebook's `sources`.

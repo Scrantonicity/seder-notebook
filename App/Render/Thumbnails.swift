@@ -39,7 +39,7 @@ final class Thumbnails {
         if let image = images[key] { return image }
         guard asked.insert(key).inserted else { return nil }
         let job = Renderer.Job(page: page, width: width, scale: Self.scale,
-                               ink: store.pageURL(notebook: notebook, page: id),
+                               files: store.files(notebook: notebook, page: id),
                                source: page.background.map { store.sourceURL(notebook: notebook, source: $0.source) },
                                file: store.thumbnailURL(notebook: notebook, page: id, revision: page.revision))
         Task {
@@ -87,7 +87,7 @@ private actor Renderer {
         let page: Page
         let width: CGFloat
         let scale: CGFloat
-        let ink: URL
+        let files: PageFiles
         let source: URL?
         let file: URL
     }
@@ -98,7 +98,7 @@ private actor Renderer {
            kept.size.width >= job.width - 0.5 {
             return kept
         }
-        let ink = (try? Data(contentsOf: job.ink)).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
+        let ink = (try? Data(contentsOf: job.files.url(.ink))).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
         let image = PageImage.image(job.page, ink: ink, source: job.source.flatMap { PDFDocument(url: $0) },
                                     width: job.width, scale: job.scale)
         let folder = job.file.deletingLastPathComponent()
