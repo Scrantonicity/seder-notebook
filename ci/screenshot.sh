@@ -17,7 +17,9 @@
 # on the iPad's side: docked over the page; each tool in hand with its choices open; with saved
 # pens in it; in a window half an iPad wide, where the saved pens are behind its last key, and
 # with that key's panel open; the small palette a squeeze of the pencil asks for; and the page
-# with Apple's tray asked for in the settings, where the app's bar is not shown.
+# with Apple's tray asked for in the settings, where the app's bar is not shown. The last two
+# are the eraser in hand (the quick strip shows what it takes and its sizes) and the lasso in
+# hand (no strip), with the iPad on its side.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -75,3 +77,5 @@ shoot 27-tools-half-width 7 tools-half turned
 shoot 28-tools-more 8 tools-more turned
 shoot 29-tools-palette 8 tools-palette
 shoot 30-apple-tray 7 tray
+shoot 31-tools-eraser-in-hand 7 hand-eraser turned
+shoot 32-tools-lasso-in-hand 7 hand-lasso turned
