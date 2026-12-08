@@ -6,7 +6,7 @@ import Testing
 /// The storage promise: a stroke the student wrote is never lost by the app.
 @MainActor
 struct NotebookStoreTests {
-    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    let dir = tempDirectory()
 
     @Test func notebooksAndInkSurviveARelaunch() throws {
         let store = NotebookStore(directory: dir)
@@ -37,7 +37,7 @@ struct NotebookStoreTests {
         let store = NotebookStore(directory: dir)
         #expect(store.notebooks.isEmpty)
         #expect(store.lastError != nil)
-        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path())
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path(percentEncoded: false))
         #expect(files.contains { $0.hasPrefix("notebooks.json.corrupt") })
     }
 
@@ -53,7 +53,7 @@ struct NotebookStoreTests {
         // Out of the library, into the trash; the ink has not moved.
         #expect(store.liveNotebooks.isEmpty)
         #expect(store.trashedNotebooks.map(\.id) == [notebook.id])
-        #expect(FileManager.default.fileExists(atPath: inkFile.path()))
+        #expect(FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false)))
         #expect(store.drawing(notebook: notebook.id, page: page).strokes.count == 1)
 
         // Still there after 30 days less a minute and a relaunch, and a restore brings it back whole.
@@ -69,7 +69,7 @@ struct NotebookStoreTests {
         clock += 30 * 24 * 3600 + 60
         reopened.purge()
         #expect(reopened.notebooks.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: inkFile.path()))
+        #expect(!FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false)))
         #expect(reopened.lastError == nil)
     }
 

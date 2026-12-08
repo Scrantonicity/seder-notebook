@@ -125,7 +125,7 @@ final class NotebookStore {
             lastError = "אין גישה לתיקיית המחברות: \(error.localizedDescription)"
             return
         }
-        guard fm.fileExists(atPath: indexURL.path()) else { return }
+        guard fm.fileExists(atPath: indexURL.path(percentEncoded: false)) else { return }
         do {
             let data = try Data(contentsOf: indexURL)
             if let index = try? Self.decoder.decode(Index.self, from: data), index.schemaVersion == Index.current {
@@ -135,7 +135,7 @@ final class NotebookStore {
                 // and what 0.1 wrote stays beside it.
                 notebooks = try Self.decoder.decode([NotebookV1].self, from: data).map(\.migrated)
                 let kept = directory.appending(path: "notebooks.v1.json")
-                if !fm.fileExists(atPath: kept.path()) { try? fm.copyItem(at: indexURL, to: kept) }
+                if !fm.fileExists(atPath: kept.path(percentEncoded: false)) { try? fm.copyItem(at: indexURL, to: kept) }
             }
         } catch {
             // Keep the unreadable index for recovery; the drawings next to it stay untouched.
@@ -213,7 +213,7 @@ final class NotebookStore {
                                 paperColor: original.paperColor, background: original.background)
                 let ink = pageURL(notebook: id, page: original.id)
                 do {
-                    if FileManager.default.fileExists(atPath: ink.path()) {
+                    if FileManager.default.fileExists(atPath: ink.path(percentEncoded: false)) {
                         try FileManager.default.copyItem(at: ink, to: pageURL(notebook: id, page: copy.id))
                     }
                 } catch {
@@ -401,7 +401,7 @@ final class NotebookStore {
             if file.whole { readable.insert(page) } else { readable.remove(page) }
             return file.drawing
         }
-        guard FileManager.default.fileExists(atPath: url.path()) else {
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
             readable.insert(page) // never written on
             return PKDrawing()
         }
@@ -473,7 +473,7 @@ final class NotebookStore {
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !readable.contains(item.page), fm.fileExists(atPath: url.path()), Self.ink(at: url)?.whole != true {
+            if !readable.contains(item.page), fm.fileExists(atPath: url.path(percentEncoded: false)), Self.ink(at: url)?.whole != true {
                 try fm.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
             }
             try item.drawing.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -561,7 +561,7 @@ final class NotebookStore {
     }
 
     private func remove(_ url: URL) throws {
-        if FileManager.default.fileExists(atPath: url.path()) { try FileManager.default.removeItem(at: url) }
+        if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { try FileManager.default.removeItem(at: url) }
     }
 
     private func persistIndex() {

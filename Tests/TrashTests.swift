@@ -12,11 +12,11 @@ struct TrashTests {
     static let day: TimeInterval = 24 * 3600
 
     private func inkFile(_ notebook: UUID, _ page: UUID) -> Bool {
-        FileManager.default.fileExists(atPath: dir.appending(path: "\(notebook.uuidString)/\(page.uuidString).drawing").path())
+        FileManager.default.fileExists(atPath: dir.appending(path: "\(notebook.uuidString)/\(page.uuidString).drawing").path(percentEncoded: false))
     }
 
     private func folder(_ notebook: UUID) -> Bool {
-        FileManager.default.fileExists(atPath: dir.appending(path: notebook.uuidString).path())
+        FileManager.default.fileExists(atPath: dir.appending(path: notebook.uuidString).path(percentEncoded: false))
     }
 
     /// A notebook with ink on each of its `count` pages.
@@ -151,14 +151,14 @@ struct TrashTests {
         #expect(store.notebook(id)?.pages.map(\.id) == [ids[1], ids[2]])
         #expect(!inkFile(id, ids[0]))
         #expect(!folder(gone))
-        #expect(FileManager.default.fileExists(atPath: source.path())) // the second slide page still shows it
+        #expect(FileManager.default.fileExists(atPath: source.path(percentEncoded: false))) // the second slide page still shows it
         #expect(store.drawing(notebook: id, page: ids[1]).strokes.count == 1)
         #expect(store.drawing(notebook: id, page: ids[2]).strokes.count == 1)
 
         store.trashPages([ids[1]], in: id)
         store.emptyTrash()
         #expect(store.notebook(id)?.pages.map(\.id) == [ids[2]])
-        #expect(!FileManager.default.fileExists(atPath: source.path()))
+        #expect(!FileManager.default.fileExists(atPath: source.path(percentEncoded: false)))
         #expect(store.trashedPages.isEmpty && store.trashedNotebooks.isEmpty)
         #expect(store.drawing(notebook: id, page: ids[2]).strokes.count == 1)
         #expect(NotebookStore(directory: dir, now: { start }).notebooks == store.notebooks)

@@ -6,7 +6,8 @@ import UIKit
 enum Launch {
     /// `-uiTestDir`: the notebooks live in a new, empty folder, a finger draws, and the canvas
     /// tells its number of strokes to the test. With a name after it the folder is that one, so
-    /// a test can close the app and find its notebooks at the next launch.
+    /// a test can close the app and find its notebooks at the next launch. The folder's name has
+    /// a space, as the folder the notebooks are kept under on a device has.
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
@@ -20,7 +21,7 @@ enum Launch {
 
     static var directory: URL {
         guard isUITest else { return NotebookStore.defaultDirectory }
-        return FileManager.default.temporaryDirectory.appending(path: "ui-test-\(value(after: "-uiTestDir") ?? UUID().uuidString)",
+        return FileManager.default.temporaryDirectory.appending(path: "ui test-\(value(after: "-uiTestDir") ?? UUID().uuidString)",
                                                                 directoryHint: .isDirectory)
     }
 
