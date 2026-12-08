@@ -24,10 +24,10 @@ import PencilKit
 import UIKit
 
 extension InputSettings {
-    /// What the canvas takes ink from. With a finger not writing, the canvas is left to the
-    /// system's own rule: the pencil writes and a finger scrolls.
+    /// What the canvas takes ink from. Off means the pencil alone, stated outright: the system's
+    /// `.default` follows the iPad's own finger-drawing preference, so a finger could still write.
     static func drawingPolicy(fingerDraws: Bool) -> PKCanvasViewDrawingPolicy {
-        fingerDraws ? .anyInput : .default
+        fingerDraws ? .anyInput : .pencilOnly
     }
 
     /// What a double tap on the pencil does, as the student chose in the iPad's settings.

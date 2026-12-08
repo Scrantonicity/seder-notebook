@@ -108,6 +108,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         canvas.alwaysBounceVertical = true
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.delegate = self
+        toolPicker.showsDrawingPolicyControls = false // one switch for finger writing: the app's own
         toolPicker.addObserver(canvas)
         // Ink that carries the angle of a pencil rolled between the fingers. A later system may
         // know newer inks: raise this only with a build that was tried with them.
