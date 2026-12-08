@@ -6,6 +6,7 @@ struct SederNotebookApp: App {
     @State private var thumbnails: Thumbnails
 
     init() {
+        Launch.prepareSample()
         let store = NotebookStore(directory: Launch.directory)
         _store = State(initialValue: store)
         _thumbnails = State(initialValue: Thumbnails(store: store))

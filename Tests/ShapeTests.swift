@@ -251,6 +251,51 @@ struct ShapeTests {
         }
     }
 
+    /// The student writes at whatever zoom the canvas has: the same movement of the hand is
+    /// larger on the page when the page is shown small, and smaller when it is shown large.
+    @Test func writingIsWritingAtAnyZoom() {
+        for (name, strokes) in Self.writing {
+            // The page shown at 200%, in a narrow window (62%), in a narrower one, and in a third of the screen (42%).
+            for onPage in [0.5, 1.6, 1.85, 2.4] as [CGFloat] {
+                for lean in [0, -12, 10] as [CGFloat] {
+                    for seed in 1...3 {
+                        let drawn = Hand.placed(Hand.wobbly(strokes, by: 0.6, seed: UInt64(seed)), turned: lean, scale: onPage, about: CGPoint(x: 110, y: 113))
+                        let found = ShapeRecognizer.recognize(drawn, zoom: 1 / onPage)
+                        #expect(found == nil, "\(name) at zoom \(1 / onPage), leaning \(lean)°, was taken for \(String(describing: found))")
+                        #expect(ShapeRecognizer.recognize(stroke(drawn), zoom: 1 / onPage) == nil, "\(name) as a stroke at zoom \(1 / onPage)")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func aFigureIsJudgedByItsSizeOnTheScreen() throws {
+        // Zoomed in four times, a line of 100 on the screen is 25 on the page, and it is a line there.
+        let (a, b) = (CGPoint(x: 300, y: 300), CGPoint(x: 325, y: 301))
+        guard case .line(let from, let to) = ShapeRecognizer.recognize(Hand.path([a, b]), zoom: 4) else {
+            Issue.record("no line at zoom 4")
+            return
+        }
+        #expect(near(from, a, 0.5) && near(to, b, 0.5))
+        #expect(ShapeRecognizer.recognize(Hand.path([a, b]), zoom: 1) == nil)
+        // The page shown at half its size: 60 on the page is 30 under the hand, the length of a letter.
+        #expect(ShapeRecognizer.recognize(Hand.path([a, CGPoint(x: 360, y: 300)]), zoom: 0.5) == nil)
+        #expect(ShapeRecognizer.recognize(Hand.ellipse(centre, 40, 40), zoom: 0.5) == nil) // 126 around on the screen
+        // A figure comes back where it lies on the page, at any zoom.
+        let box = Hand.wobbly(Hand.path([CGPoint(x: 190, y: 230), CGPoint(x: 410, y: 230), CGPoint(x: 410, y: 370), CGPoint(x: 190, y: 370), CGPoint(x: 190, y: 238)]))
+        for zoom in [0.42, 0.62, 1, 2.5, 8] as [CGFloat] {
+            guard case .rectangle(let found, _) = ShapeRecognizer.recognize(box, zoom: zoom) else {
+                Issue.record("no rectangle at zoom \(zoom)")
+                continue
+            }
+            #expect(near(CGPoint(x: found.midX, y: found.midY), centre, 6))
+            #expect(abs(found.width - 220) < 14 && abs(found.height - 140) < 14)
+        }
+        // A zoom that is no zoom recognises nothing.
+        #expect(ShapeRecognizer.recognize(box, zoom: 0) == nil)
+        #expect(ShapeRecognizer.recognize(box, zoom: .nan) == nil)
+    }
+
     @Test func aShortStrokeIsNeverAFigure() {
         // Under 40 points of way, whatever it looks like: a dash, a dot, a tiny circle, a tiny box.
         #expect(ShapeRecognizer.recognize(Hand.path([CGPoint(x: 100, y: 100), CGPoint(x: 139, y: 100)])) == nil)
@@ -350,7 +395,7 @@ struct ShapeTests {
             for point in Hand.path(outline) { #expect(shown.contains { hypot($0.x - point.x, $0.y - point.y) < 3 }, "\(figure): a gap") }
 
             // And it is the same figure when it is looked at again.
-            let again = try #require(ShapeRecognizer.recognize(clean), "\(figure)")
+            let again = try #require(ShapeRecognizer.recognize(clean, zoom: 1), "\(figure)")
             switch (figure, again) {
             case (.line, .line), (.arrow, .arrow), (.rectangle, .rectangle), (.ellipse, .ellipse), (.triangle, .triangle): break
             default: Issue.record("\(figure) came back as \(again)")
@@ -362,14 +407,14 @@ struct ShapeTests {
         // A stroke that was moved lies where its transform puts it, and the clean one is as wide as it looks.
         var moved = stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 104)]), by: 1.5))
         moved.transform = CGAffineTransform(translationX: 50, y: 400).scaledBy(x: 2, y: 2)
-        guard case .line(let a, let b) = try #require(ShapeRecognizer.recognize(moved)) else {
+        guard case .line(let a, let b) = try #require(ShapeRecognizer.recognize(moved, zoom: 1)) else {
             Issue.record("no line")
             return
         }
         #expect(near(a, CGPoint(x: 250, y: 600), 6) && near(b, CGPoint(x: 650, y: 608), 6))
         #expect(ShapeRecognizer.stroke(for: .line(a, b), like: moved).path.first?.size == CGSize(width: 8, height: 8))
         // Writing stays writing through the same door.
-        #expect(ShapeRecognizer.recognize(stroke(Hand.wobbly(Self.writing["ס"] ?? [], by: 0.6))) == nil)
+        #expect(ShapeRecognizer.recognize(stroke(Hand.wobbly(Self.writing["ס"] ?? [], by: 0.6)), zoom: 1) == nil)
     }
 
     #if canImport(UIKit)

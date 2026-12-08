@@ -1,0 +1,475 @@
+#if canImport(UIKit)
+import PencilKit
+import Testing
+import UIKit
+@testable import SederNotebook
+
+/// The canvas and the writing tools: it draws with the tool in hand, finishes each stroke of a
+/// pen once, and takes strokes back and puts them back. With Apple's tray asked for in the
+/// settings it is left to the tray, as it was before the app had tools of its own.
+@MainActor
+struct CanvasToolsTests {
+    let store = NotebookStore(directory: tempDirectory())
+    let notebook: UUID
+    let tools: ToolState
+    /// The choices of this test alone.
+    let defaults: UserDefaults
+    /// The canvas has its window's undo manager; a test has no window.
+    let manager = UndoManager()
+    let drawn = Hand.stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 322)]), by: 2), width: 4)
+
+    init() throws {
+        notebook = store.create(title: "סטטיסטיקה א").id
+        let name = "canvas-tools-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        self.defaults = defaults
+        tools = ToolState(defaults: defaults, notebook: notebook)
+    }
+
+    private func open() throws -> (view: NotebookCanvasView, canvas: PKCanvasView, handle: CanvasHandle) {
+        let view = NotebookCanvasView(store: store, notebookID: notebook, settings: defaults)
+        let handle = CanvasHandle()
+        view.history = { [manager] _ in manager }
+        (view.handle, view.tools) = (handle, tools)
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        return (view, try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first), handle)
+    }
+
+    /// The run loop turns: the undo step of the event that just passed closes, and whoever
+    /// follows the tools has heard of a change.
+    private func turn() async throws {
+        try await Task.sleep(for: .milliseconds(30))
+    }
+
+    /// PencilKit adds the stroke to the drawing and registers the step that takes it away.
+    private func add(_ stroke: PKStroke, to canvas: PKCanvasView) {
+        manager.registerUndo(withTarget: canvas) { [self] canvas in
+            manager.registerUndo(withTarget: canvas) { [self] canvas in add(stroke, to: canvas) }
+            canvas.drawing.strokes.removeLast()
+        }
+        canvas.drawing.strokes.append(stroke)
+    }
+
+    /// The stroke as drawn this moment: PencilKit dates a stroke by when the pencil came down.
+    private func now(_ stroke: PKStroke) -> PKStroke {
+        PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: stroke.path.map { $0 }, creationDate: .now))
+    }
+
+    /// The pencil comes down, draws `stroke` and lifts, as PencilKit tells the canvas of it:
+    /// the stroke is in the drawing before the lift is told, or only after.
+    private func pencilDraws(_ stroke: PKStroke, on view: NotebookCanvasView, _ canvas: PKCanvasView, addedAfterLift: Bool = false) {
+        view.canvasViewDidBeginUsingTool(canvas)
+        if addedAfterLift { view.canvasViewDidEndUsingTool(canvas) }
+        add(now(stroke), to: canvas)
+        view.canvasViewDrawingDidChange(canvas)
+        if !addedAfterLift { view.canvasViewDidEndUsingTool(canvas) }
+    }
+
+    @Test func theCanvasDrawsWithTheToolInHandAndFollowsEveryChange() async throws {
+        let (view, canvas, _) = try open()
+        #expect(!view.systemTools)
+        // A notebook never written in: the ball pen, black, its middle width.
+        var pen = try #require(canvas.tool as? PKInkingTool)
+        #expect(pen.inkType == .pen && abs(pen.width - 2.7) < 0.01)
+
+        tools.tap(.highlighter)
+        try await turn()
+        pen = try #require(canvas.tool as? PKInkingTool)
+        #expect(pen.inkType == .marker && abs(pen.width - 20) < 0.01)
+        tools.chooseWidth(2)
+        tools.chooseColour(1)
+        try await turn()
+        pen = try #require(canvas.tool as? PKInkingTool)
+        #expect(abs(pen.width - 32) < 0.01)
+        #expect(pen.color == (ToolState.canvasTool(.highlighter, tools.style) as? PKInkingTool)?.color)
+        tools.setWidth(15)
+        try await turn()
+        #expect(abs(((canvas.tool as? PKInkingTool)?.width ?? 0) - 15) < 0.01)
+
+        tools.tap(.eraser)
+        try await turn()
+        #expect((canvas.tool as? PKEraserTool)?.eraserType == .vector)
+        tools.style.eraser = .part
+        try await turn()
+        #expect((canvas.tool as? PKEraserTool)?.eraserType == .fixedWidthBitmap)
+        tools.tap(.lasso)
+        try await turn()
+        #expect(canvas.tool is PKLassoTool)
+        tools.tap(.pencil)
+        try await turn()
+        #expect((canvas.tool as? PKInkingTool)?.inkType == .pencil)
+        #expect(!view.systemTools) // the canvas view is alive to here
+    }
+
+    /// Stands between the canvas and its view, and counts the times PencilKit tells that the
+    /// drawing changed: once for every time anything sets it.
+    final class Counting: NSObject, PKCanvasViewDelegate {
+        let view: NotebookCanvasView
+        var changes = 0
+
+        init(_ view: NotebookCanvasView) { self.view = view }
+
+        func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+            changes += 1
+            view.canvasViewDrawingDidChange(canvasView)
+        }
+
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { view.canvasViewDidBeginUsingTool(canvasView) }
+        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { view.canvasViewDidEndUsingTool(canvasView) }
+    }
+
+    /// The way of writing a student starts with is PencilKit's own: with every choice of a tool
+    /// as it comes (a whole line, no steadying, the pencil lifted without resting), nothing is
+    /// put in the place of a finished stroke. The drawing is not set, and the stroke is the one
+    /// undo step PencilKit made of it.
+    @Test func withEveryChoiceAsItComesAFinishedStrokeIsLeftToPencilKit() async throws {
+        for kind in ToolKind.allCases {
+            guard let ink = kind.inkType else { continue }
+            let (view, canvas, _) = try open()
+            tools.tap(kind)
+            try await turn()
+            #expect(tools.style == kind.defaultStyle && tools.style.smoothing == .off && tools.style.line == .solid && !tools.style.alwaysStraight, "\(kind)")
+            #expect((canvas.tool as? PKInkingTool)?.inkType == ink)
+            let counting = Counting(view)
+            canvas.delegate = counting
+
+            // What setting the drawing once sounds like.
+            canvas.drawing = PKDrawing(strokes: [drawn])
+            let once = counting.changes
+            try #require(once > 0, "PencilKit does not tell of a drawing that is set: this test would see nothing")
+            canvas.drawing = PKDrawing()
+            manager.removeAllActions()
+
+            for rested in [0, 0.5] { // lifted at once, and after a rest shorter than a hold
+                view.restedAtLift = { rested }
+                counting.changes = 0
+                let stroke = now(Hand.stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 322)]), by: 2), ink: ink, width: kind.widths[1]))
+                counting.canvasViewDidBeginUsingTool(canvas)
+                add(stroke, to: canvas) // the pencil's own stroke: the one time the drawing is set
+                counting.canvasViewDidEndUsingTool(canvas)
+                try await turn()
+                try await turn()
+                #expect(counting.changes == once, "\(kind), rested \(rested): the drawing was set \(counting.changes / once) times")
+                let kept = try #require(canvas.drawing.strokes.count == 1 ? canvas.drawing.strokes.first : nil, "\(kind)")
+                #expect(kept.path.creationDate == stroke.path.creationDate && kept.path.count == stroke.path.count && kept.ink.inkType == ink)
+                #expect(zip(kept.path, stroke.path).allSatisfy { $0.location == $1.location && $0.size == $1.size && $0.timeOffset == $1.timeOffset })
+                // One step, PencilKit's: one undo takes the stroke, and there is nothing under it.
+                view.undo()
+                try await turn()
+                #expect(canvas.drawing.strokes.isEmpty && !manager.canUndo && manager.canRedo, "\(kind)")
+                manager.removeAllActions()
+            }
+
+            // The same watch does see a pen the student set to be steadied: there the drawing is set again.
+            tools.style.smoothing = .high
+            try await turn()
+            view.restedAtLift = { 0 }
+            counting.changes = 0
+            counting.canvasViewDidBeginUsingTool(canvas)
+            add(now(Hand.stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 322)]), by: 2), ink: ink, width: kind.widths[1])), to: canvas)
+            counting.canvasViewDidEndUsingTool(canvas)
+            try await turn()
+            try await turn()
+            #expect(counting.changes > once, "\(kind)")
+            tools.style.smoothing = .off
+            manager.removeAllActions()
+        }
+    }
+
+    @Test func aStrokeOfAPenIsFinishedOnceWhicheverPencilKitTellsOfFirst() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.line = .dashed
+        tools.style.smoothing = .off
+        try await turn()
+        for addedAfterLift in [false, true] {
+            pencilDraws(drawn, on: view, canvas, addedAfterLift: addedAfterLift)
+            try await turn()
+            try await turn()
+            let dashes = canvas.drawing.strokes.count
+            #expect(dashes > 5, "added after the lift: \(addedAfterLift)")
+            // What the swap, an undo and a redo tell the canvas is no stroke to finish.
+            view.canvasViewDrawingDidChange(canvas)
+            try await turn()
+            #expect(canvas.drawing.strokes.count == dashes)
+            // Dashes are part of writing the stroke: one undo takes it away, one redo brings it back.
+            view.undo()
+            #expect(canvas.drawing.strokes.isEmpty)
+            view.canvasViewDrawingDidChange(canvas)
+            try await turn()
+            view.redo()
+            view.canvasViewDrawingDidChange(canvas)
+            try await turn()
+            #expect(canvas.drawing.strokes.count == dashes)
+            view.undo()
+            try await turn()
+            #expect(canvas.drawing.strokes.isEmpty && !manager.canUndo)
+            manager.removeAllActions()
+        }
+        // The dashes reach the page's file as any ink does.
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        try await turn()
+        view.flush()
+        let page = try #require(store.notebook(notebook)?.livePages.first)
+        #expect(store.drawing(notebook: notebook, page: page.id).strokes.count == canvas.drawing.strokes.count)
+        #expect(canvas.drawing.strokes.count > 5)
+    }
+
+    /// Only the stroke of this pen-down is finished, and only while the pencil is up.
+    @Test func aStrokeToldOfLateAndAStrokeUnderWayAreLeftAlone() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.line = .dashed
+        tools.style.smoothing = .off
+        try await turn()
+        // PencilKit tells of an earlier stroke only after the pencil is down for the next one:
+        // it is not the stroke of this pen-down, and stays as it was drawn.
+        view.canvasViewDidBeginUsingTool(canvas)
+        add(drawn, to: canvas) // made before the pencil came down
+        view.canvasViewDrawingDidChange(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1)
+        manager.removeAllActions()
+
+        // The swap waits for the step of drawing the stroke to close. The pencil is down again
+        // before it has: the drawing is not set under the stroke being written.
+        pencilDraws(drawn, on: view, canvas)
+        #expect(manager.groupingLevel > 0 && canvas.drawing.strokes.count == 2)
+        view.canvasViewDidBeginUsingTool(canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 2)
+        view.canvasViewDidEndUsingTool(canvas)
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 2)
+
+        // And the stroke after these is finished as ever.
+        manager.removeAllActions()
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count > 7)
+    }
+
+    @Test func aStrokeHeldAtItsEndBecomesALineAndTheFirstUndoReturnsItAsDrawn() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.smoothing = .off
+        try await turn()
+        // Lifted at once: as drawn.
+        view.restedAtLift = { 0 }
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == drawn.path.count)
+        view.undo()
+        try await turn()
+
+        view.restedAtLift = { 0.7 }
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == 6) // a straight line
+        view.undo()
+        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == drawn.path.count)
+        try await turn()
+        view.undo()
+        #expect(canvas.drawing.strokes.isEmpty)
+        try await turn()
+
+        // The student turned holding off in the settings: as drawn, however long the pencil rests.
+        tools.snapsOnHold = false
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == drawn.path.count)
+    }
+
+    @Test func theEraserAndTheLassoFinishNoStrokeAndTheEraserGivesThePenBackWhenSetTo() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.line = .dashed
+        tools.tap(.eraser)
+        try await turn()
+        // A change while the eraser is down is the eraser's: nothing is made of it.
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1 && tools.tool == .eraser)
+
+        tools.style.backToPen = true
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        #expect(tools.tool == .ballPen)
+        #expect(canvas.tool is PKInkingTool) // at once, not a turn later
+    }
+
+    @Test func theBarIsToldWhatCanBeTakenBackAndWhetherTheRulerIsOut() async throws {
+        let (view, canvas, handle) = try open()
+        tools.style.smoothing = .off
+        try await turn()
+        #expect(!handle.canUndo && !handle.canRedo && !handle.rulerOn)
+        view.undo() // nothing to take back: nothing happens
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        #expect(handle.canUndo && !handle.canRedo)
+        view.undo()
+        try await turn()
+        #expect(!handle.canUndo && handle.canRedo && canvas.drawing.strokes.isEmpty)
+        view.redo()
+        try await turn()
+        #expect(handle.canUndo && !handle.canRedo && canvas.drawing.strokes.count == 1)
+
+        view.toggleRuler()
+        #expect(canvas.isRulerActive && handle.rulerOn)
+        view.toggleRuler()
+        #expect(!canvas.isRulerActive && !handle.rulerOn)
+    }
+
+    /// A double tap or a squeeze of the pencil, as the iPad's settings have it.
+    @Test func thePencilSwitchesToolsAndAsksForTheChoicesOfTheToolInHand() throws {
+        let (view, canvas, _) = try open()
+        #expect(view.interactions.contains { $0 is UIPencilInteraction })
+        var asked = 0
+        view.onPencilOptions = {
+            asked += 1
+            return true
+        }
+        view.pencilAsked(.nothing)
+        #expect(tools.tool == .ballPen && asked == 0)
+        // To the eraser, and back to the pen: the canvas has the tool at once.
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .eraser && canvas.tool is PKEraserTool)
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .ballPen && (canvas.tool as? PKInkingTool)?.inkType == .pen)
+        // The last tool.
+        tools.tap(.highlighter)
+        view.pencilAsked(.lastTool)
+        #expect(tools.tool == .ballPen && (canvas.tool as? PKInkingTool)?.inkType == .pen)
+        view.pencilAsked(.lastTool)
+        #expect(tools.tool == .highlighter && (canvas.tool as? PKInkingTool)?.inkType == .marker)
+        // The choices of the tool in hand are the bar's to open.
+        view.pencilAsked(.options)
+        #expect(asked == 1 && tools.tool == .highlighter)
+        // The palette needs a screen to open on; without one nothing happens.
+        view.pencilAsked(.palette, at: CGPoint(x: 300, y: 300))
+        #expect(tools.tool == .highlighter)
+
+        // With Apple's tray the pencil's gestures are the tray's.
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(!view.interactions.contains { $0 is UIPencilInteraction })
+        view.pencilAsked(.eraser)
+        view.pencilAsked(.options)
+        #expect(tools.tool == .highlighter && asked == 1)
+        defaults.set(false, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(view.interactions.contains { $0 is UIPencilInteraction })
+    }
+
+    /// The page can always be scrolled clear of the bar: the canvas keeps room for it past the
+    /// last page, or before the first, where the bar is docked.
+    @Test func theCanvasKeepsRoomForTheBarSoThePageScrollsClearOfIt() throws {
+        let (view, canvas, _) = try open()
+        let side = canvas.contentInset.left
+        #expect(side > 0 && canvas.contentInset.top == 0 && canvas.contentInset.bottom == 0)
+        // The bar is drawn with the app's own values.
+        #expect(ToolBarLayout.key == Size.control && ToolBarLayout.margin == Space.s3)
+        #expect(ToolBarLayout.height == Size.toolBar && ToolBarLayout.stripHeight == Size.toolStrip)
+
+        view.bar = .bottom
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 88, right: side))
+        // With the quick strip as a row of its own the bar is higher, and the room with it.
+        view.barHeight = 120
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 144, right: side))
+        view.barHeight = 64
+        view.layoutIfNeeded()
+        #expect(canvas.contentOffset.y == 0)
+
+        // Over the page: the first page starts under the bar's room, and scrolls on from there.
+        view.bar = .top
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset == UIEdgeInsets(top: 88, left: side, bottom: 0, right: side))
+        #expect(canvas.contentOffset.y == -88)
+        let page = try #require(store.notebook(notebook)?.livePages.first)
+        view.scroll(to: page.id, animated: false)
+        #expect(canvas.contentOffset.y == -88)
+
+        // A jump to a page lands with the page's top under the bar's room, not under the bar.
+        let second = try #require(store.addPage(to: notebook))
+        view.reload()
+        view.scroll(to: second, animated: false)
+        let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
+        #expect(top * canvas.zoomScale - canvas.contentOffset.y >= 88)
+
+        // Only the page, or Apple's tray: no bar, no room.
+        view.scroll(to: page.id, animated: false)
+        view.bar = nil
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 0, right: side))
+        #expect(canvas.contentOffset.y == 0)
+    }
+
+    @Test func aNotebookOpensOnThePageItWasLeftOnClearOfABarDockedOverThePage() throws {
+        let second = try #require(store.addPage(to: notebook))
+        store.setLastPage(second, in: notebook)
+        let view = NotebookCanvasView(store: store, notebookID: notebook, settings: defaults)
+        view.bar = .top
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
+        let onScreen = top * canvas.zoomScale - canvas.contentOffset.y
+        #expect(onScreen >= 88 && onScreen < 88 + 24 * canvas.zoomScale)
+
+        // The screen is still finding its size: the page stays where it opened.
+        view.frame.size.height = 709
+        view.layoutIfNeeded()
+        #expect(abs(top * canvas.zoomScale - canvas.contentOffset.y - onScreen) < 0.5)
+        // Once the student has scrolled, a change of height is a bar going or coming, as before.
+        view.scrollViewWillBeginDragging(canvas)
+        view.frame.size.height = 750
+        view.layoutIfNeeded()
+        #expect(abs(top * canvas.zoomScale - canvas.contentOffset.y - (onScreen + 41)) < 0.5)
+    }
+
+    /// The way back to Apple's tray: with the switch on, the tray sets the tool and nothing is
+    /// done to a stroke after the pencil lifts; with it off again, the app's tools are back.
+    @Test func withApplesTrayAskedForTheCanvasIsLeftToIt() async throws {
+        defaults.set(true, forKey: InputSettings.systemTools)
+        tools.tap(.highlighter)
+        tools.style.line = .dashed
+        let (view, canvas, _) = try open()
+        #expect(view.systemTools)
+        let trays = canvas.tool
+        #expect((trays as? PKInkingTool)?.inkType != .marker) // the tray's own tool, not the bar's
+        tools.tap(.eraser)
+        try await turn()
+        #expect(canvas.tool is PKInkingTool)
+        tools.tap(.highlighter)
+
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == drawn.path.count)
+        view.toggleRuler()
+        #expect(!canvas.isRulerActive) // the tray has its own
+
+        // Switched off in the settings while the notebook is open: taken up when the sheet closes.
+        defaults.set(false, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(!view.systemTools)
+        #expect((canvas.tool as? PKInkingTool)?.inkType == .marker)
+        tools.tap(.pencil)
+        try await turn()
+        #expect((canvas.tool as? PKInkingTool)?.inkType == .pencil)
+
+        // And on again.
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.showTools()
+        tools.tap(.eraser)
+        try await turn()
+        #expect(view.systemTools && canvas.tool is PKInkingTool)
+    }
+}
+#endif

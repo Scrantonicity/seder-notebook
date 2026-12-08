@@ -18,6 +18,21 @@ struct NotebookView: View {
     @State private var focused = false
     @State private var renaming = Renaming()
     @State private var settingsOpen = false
+    /// The writing tools as this notebook left them.
+    @State private var tools: ToolState
+    /// What stands open over the bar of tools.
+    @State private var open = ToolBarOpen()
+    /// How high the bar of tools is now, for the room the canvas keeps for it.
+    @State private var barHeight = ToolBarLayout.height
+    /// Where the student left the bar of tools.
+    @AppStorage(ToolBarDock.key) private var dock = ToolBarDock.bottom
+    /// Apple's tray of tools in the place of the app's bar.
+    @AppStorage(InputSettings.systemTools) private var systemTools = false
+
+    init(notebookID: UUID) {
+        self.notebookID = notebookID
+        _tools = State(initialValue: ToolState(defaults: Launch.toolDefaults, notebook: notebookID))
+    }
 
     var body: some View {
         if let notebook = store.notebook(notebookID) {
@@ -40,32 +55,54 @@ struct NotebookView: View {
                             .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                     }
-                    NotebookCanvas(store: store, notebookID: notebook.id, pages: pages, handle: canvas,
-                                   focused: focused, onFocusTap: { focused.toggle() }) {
-                        currentPage = $0
-                        jump.pageChanged(to: $0)
-                    }
-                    .id(notebook.id)
-                    .ignoresSafeArea(edges: .bottom)
-                    .overlay {
-                        if pages.isEmpty {
-                            ContentUnavailableView {
-                                Label("אין כאן דפים", systemImage: "doc")
-                            } actions: {
-                                Button("דף חדש") { addPage(to: notebook, after: nil) }
-                                    .buttonStyle(KeyStyle(filled: true))
-                                    .accessibilityIdentifier("notebook.firstPage")
+                    // The bar of tools floats over the page, and goes with the bars in focus.
+                    let barShown = !focused && !systemTools && !pages.isEmpty
+                    ZStack {
+                        NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
+                                       focused: focused, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
+                                       onPencilOptions: {
+                                           // In focus there is no bar to open them from.
+                                           guard barShown else { return false }
+                                           open.showOptions(in: tools)
+                                           return open.options != nil
+                                       }) {
+                            currentPage = $0
+                            jump.pageChanged(to: $0)
+                        }
+                        .id(notebook.id)
+                        .ignoresSafeArea(edges: .bottom)
+                        .overlay {
+                            if pages.isEmpty {
+                                ContentUnavailableView {
+                                    Label("אין כאן דפים", systemImage: "doc")
+                                } actions: {
+                                    Button("דף חדש") { addPage(to: notebook, after: nil) }
+                                        .buttonStyle(KeyStyle(filled: true))
+                                        .accessibilityIdentifier("notebook.firstPage")
+                                }
                             }
                         }
-                    }
-                    .overlay(alignment: .top) {
-                        VStack(spacing: Space.s2) {
-                            // Slides are added in the middle of the notebook only after the ink is written.
-                            ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
-                                .animation(Motion.calm, value: store.imports[notebook.id]?.state)
-                            wayBack(pages)
+                        .overlay(alignment: .top) {
+                            VStack(spacing: Space.s2) {
+                                // Slides are added in the middle of the notebook only after the ink is written.
+                                ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
+                                    .animation(Motion.calm, value: store.imports[notebook.id]?.state)
+                                wayBack(pages)
+                            }
+                            // Under the bar of tools, when it is docked over the page.
+                            .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
                         }
-                        .padding(.top, Space.s1)
+                        if barShown {
+                            GeometryReader { area in
+                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count)
+                                ToolBar(tools: tools, canvas: canvas, layout: layout,
+                                        dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)
+                                    .onChange(of: layout.height(strip: tools.tool.hasStrip), initial: true) { _, height in barHeight = height }
+                            }
+                            .coordinateSpace(.named(ToolBar.area))
+                            .transition(.opacity)
+                        }
                     }
                 }
             }
@@ -78,6 +115,8 @@ struct NotebookView: View {
                         .ignoresSafeArea()
                 }
             }
+            // The screenshot script: the notebook as in a window half an iPad wide.
+            .frame(maxWidth: Launch.sample == "tools-half" || Launch.sample == "tools-more" ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -93,7 +132,7 @@ struct NotebookView: View {
             // The pen tools belong to the canvas: back to it when what covered it is closed.
             .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ShareSheet(url: $0.url) }
             .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
-                SettingsSheet().presented(with: store, thumbnails)
+                SettingsSheet(tools: tools).presented(with: store, thumbnails)
             }
             .fullScreenCover(isPresented: $managing, onDismiss: { canvas.view?.showTools() }) {
                 // The screenshot script shows it with two pages chosen.
@@ -264,7 +303,17 @@ struct NotebookView: View {
         case "manager": managing = true
         case "paper": paperOpen = true
         case "focus": focused = true
-        default: break
+        case "tools-more": open.more = true
+        // As after a squeeze of the pencil over the page.
+        case "tools-palette": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
+        default:
+            // "tools-highlighter": that tool in hand, with its choices open.
+            if screen.hasPrefix("tools-"), let kind = ToolKind(rawValue: String(screen.dropFirst(6))) {
+                tools.tap(kind)
+                open.options = kind
+            }
+            // "hand-eraser": that tool in hand, and nothing open.
+            if screen.hasPrefix("hand-"), let kind = ToolKind(rawValue: String(screen.dropFirst(5))) { tools.tap(kind) }
         }
     }
 
@@ -330,7 +379,7 @@ private struct BarBox: ViewModifier {
 
 /// A key of the bar: a picture in a square of 44 points. The one that is on, as the pages key
 /// is while the strip is open, stands on a step of the surface.
-private struct BarKeyLook: ViewModifier {
+struct BarKeyLook: ViewModifier {
     var on = false
 
     func body(content: Content) -> some View {
@@ -346,7 +395,7 @@ private struct BarKeyLook: ViewModifier {
     }
 }
 
-private struct BarKey: View {
+struct BarKey: View {
     let title: String
     let icon: String
     var on = false

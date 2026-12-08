@@ -54,6 +54,22 @@ enum Size {
     static let iconColumn: CGFloat = 24
     /// The dot of a subject's colour beside its name.
     static let subjectDot: CGFloat = 12
+    /// A round patch of a colour to choose: a pen's colour, a saved pen.
+    static let swatch: CGFloat = 24
+    /// The bar of writing tools, and the quick strip of the tool in hand as a row of its own.
+    static let toolBar: CGFloat = 64
+    static let toolStrip: CGFloat = 52
+    /// A writing tool as it is drawn in the bar.
+    static let tool = CGSize(width: 30, height: 56)
+    /// How far the tool in hand rises above the others, and how far a saved pen's tip shows.
+    static let toolRise: CGFloat = 8
+    static let penTip: CGFloat = 30
+    /// The three dots that stand for a tool's three widths, thin to thick.
+    static let widthDots: [CGFloat] = [6, 11, 18]
+    /// The short line of its ink's colour under a writing tool.
+    static let inkLine = CGSize(width: 16, height: 3)
+    /// The short line a bar that can be dragged is held by.
+    static let grip = CGSize(width: 28, height: 3)
     /// A line between two things.
     static let hair: CGFloat = 1
     /// The frame around what is chosen.
@@ -92,6 +108,15 @@ extension Color {
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?) -> Color { Color(UIColor.subject(name)) }
+    /// The body of a writing tool drawn in the bar, and the wood of a pencil.
+    static let toolBody = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .white })
+    static let pencilWood = Color(red: 0.91, green: 0.82, blue: 0.67)
+    /// A colour as the writing tools keep it: red, green, blue and, if given, alpha.
+    init(ink: [CGFloat]) {
+        let part = { (i: Int) in ink.indices.contains(i) ? Double(ink[i]) : (i == 3 ? 1 : 0) }
+        self.init(.sRGB, red: part(0), green: part(1), blue: part(2), opacity: part(3))
+    }
+
     /// A word that is a key.
     static let link = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })
@@ -197,6 +222,8 @@ extension Font {
     // The system's pictures, in the few sizes the app uses.
     /// In a bar of keys.
     static let iconBar = Font.system(size: 19)
+    /// In the bar of writing tools: undo, redo and its last key.
+    static let iconTool = Font.system(size: 22)
     /// At the start of a row, and inside a key beside its word.
     static let iconRow = Font.system(size: 17)
     /// Inside a small control: a tick in a mark, a "+" in its box, a chevron beside a name.
