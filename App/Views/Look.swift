@@ -7,6 +7,11 @@ extension Color {
     static let marker = Color(red: 0.863, green: 0.996, blue: 0.329)
     /// The ground of a key that acts: dark blue, and white where the screen is dark.
     static let keyFill = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) })
+    /// The same stroke under a word: on a dark screen it is dimmed, so the light word over it still reads.
+    static let underMarker = Color(UIColor { UIColor(red: 0.863, green: 0.996, blue: 0.329, alpha: $0.userInterfaceStyle == .dark ? 0.35 : 1) })
+    /// For what can be taken back but is worth a second look: moving to the trash.
+    static let caution = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1) : UIColor(red: 0.478, green: 0.306, blue: 0, alpha: 1) })
     /// For what cannot be undone.
     static let danger = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.663, green: 0.196, blue: 0.149, alpha: 1) })
@@ -134,7 +139,7 @@ extension View {
             .foregroundStyle(Color.text)
             .padding(.horizontal, 1)
             .background(alignment: .bottom) {
-                if on { Color.marker.frame(height: size * 0.42).padding(.bottom, size * 0.1) }
+                if on { Color.underMarker.frame(height: size * 0.42).padding(.bottom, size * 0.1) }
             }
     }
 }

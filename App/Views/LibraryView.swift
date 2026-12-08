@@ -267,7 +267,7 @@ struct LibraryView: View {
                 store.trashNotebooks(notebooks.map(\.id).filter(chosen.contains))
                 self.chosen = nil
             }
-            .buttonStyle(KeyStyle(tint: SaveChip.warningInk))
+            .buttonStyle(KeyStyle(tint: .caution))
             .disabled(chosen.isEmpty)
             .accessibilityIdentifier("library.trashChosen")
             Button("סיום") { self.chosen = nil }

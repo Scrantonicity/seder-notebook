@@ -109,8 +109,9 @@ struct PageManager: View {
             PageThumbnail(notebook: notebookID, page: page)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
                 .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.text.opacity(0.1)) }
-                // The frame of a chosen page lies around the paper, not on it, so it shows on any paper.
-                .overlay { if isChosen { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.keyFill, lineWidth: 3).padding(-3) } }
+                // The frame of a chosen page lies around the paper with a sliver of the ground
+                // between them, so it shows on any paper.
+                .overlay { if isChosen { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.keyFill, lineWidth: 3).padding(-4.5) } }
                 // The mark hangs on the corner where the page starts.
                 .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: 10, y: -10) }
                 // An upright page is kept as low as a slide is wide, so the rows stay even.
@@ -152,7 +153,7 @@ struct PageManager: View {
 
     private var actions: some View {
         HStack(spacing: 4) {
-            action("העבר לסל", "trash", tint: SaveChip.warningInk, id: "trash") { trash() }
+            action("העבר לסל", "trash", tint: .caution, id: "trash") { trash() }
             action("שכפל", "square.on.square", id: "duplicate") { duplicate() }
             action("נייר", "doc.text", id: "paper") { paperOpen = true }
                 .popover(isPresented: $paperOpen) {

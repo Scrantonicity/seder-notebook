@@ -75,9 +75,9 @@ struct PageStrip: View {
                 PageThumbnail(notebook: notebookID, page: page)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color(UIColor.pageEdge)) }
-                    // The frame of the page on screen lies around the paper, not on it, so it
-                    // shows on any paper, light or dark.
-                    .overlay { if isCurrent { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.keyFill, lineWidth: 2.5).padding(-2.5) } }
+                    // The frame of the page on screen lies around the paper with a sliver of the
+                    // ground between them, so it shows on any paper, light or dark.
+                    .overlay { if isCurrent { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.keyFill, lineWidth: 2.5).padding(-4) } }
                     // An upright page is 80 points wide; a slide may take the strip's width.
                     .frame(maxWidth: 136, maxHeight: 113)
                 Text("\(number)")
@@ -85,7 +85,7 @@ struct PageStrip: View {
                     .foregroundStyle(isCurrent ? Color.text : Color.text3)
                     .monospacedDigit()
             }
-            .padding(.top, 3) // room for the frame of the page on screen
+            .padding(.top, 4) // room for the frame of the page on screen
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
