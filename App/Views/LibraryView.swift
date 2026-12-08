@@ -145,6 +145,9 @@ struct LibraryView: View {
                 // As after choosing a deck of slides in the files.
                 try? await Task.sleep(for: .seconds(1))
                 picked = try? PickedPDF(Launch.slides())
+            case "bookmarks":
+                Launch.seedBookmarks(store, in: lecture)
+                path = [lecture]
             default: path = [lecture]
             }
         }

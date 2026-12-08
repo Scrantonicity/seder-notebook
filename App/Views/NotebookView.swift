@@ -157,8 +157,14 @@ struct NotebookView: View {
 
     /// The notebook's name over the page the student is on. A tap offers a new name.
     private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
-        Menu {
+        let page = pages.indices.contains(index) ? pages[index] : nil
+        return Menu {
             Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
+            // The page on screen is marked to find again, or loses its mark.
+            if let page {
+                let key = Words.bookmark(on: page.isBookmarked)
+                Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
+            }
             Button("עט ואצבע", systemImage: "hand.draw") { settingsOpen = true }
         } label: {
             VStack(alignment: .leading, spacing: Space.nudge) {
@@ -173,12 +179,18 @@ struct NotebookView: View {
                         .foregroundStyle(Color.text3)
                 }
                 // Quiet while the student writes; in full while the pages are open beside the page.
-                Text(Words.pageCount(index + 1, of: pages.count))
-                    .font(.app(.small))
-                    .foregroundStyle(Color.text3)
-                    .opacity(stripOpen ? 1 : 0.55)
-                    .monospacedDigit()
-                    .lineLimit(1)
+                HStack(spacing: Space.s1) {
+                    Text(Words.pageCount(index + 1, of: pages.count))
+                        .font(.app(.small))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                    // The page on screen is one the student marked.
+                    if page?.isBookmarked == true {
+                        Image(systemName: "bookmark.fill").font(.iconTiny).accessibilityLabel("עם סימנייה")
+                    }
+                }
+                .foregroundStyle(Color.text3)
+                .opacity(stripOpen ? 1 : 0.55)
             }
             .padding(.leading, Space.s2)
             .padding(.trailing, Space.s3)
@@ -241,6 +253,7 @@ struct NotebookView: View {
         guard let screen = Launch.sample, screen != "notebook" else { return }
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
+        case "bookmarks": stripOpen = true // two pages wear a ribbon
         case "strip":
             stripOpen = true
             // As after a tap on the first page in the strip: a way back to the page left.

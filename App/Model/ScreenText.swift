@@ -84,6 +84,22 @@ enum Words {
         count == 0 ? "אין דפים" : "עמוד \(number) מתוך \(count)"
     }
 
+    /// A key's word and the name of the system's picture for it.
+    struct Key: Equatable {
+        let title: String
+        let icon: String
+    }
+
+    /// The key that marks a page to find again, or takes the mark off a page that has it.
+    static func bookmark(on: Bool) -> Key {
+        on ? Key(title: "הסרת הסימנייה", icon: "bookmark.slash") : Key(title: "סימנייה", icon: "bookmark")
+    }
+
+    /// In the strip, when only marked pages are asked for and no page is marked.
+    static let noBookmarks = "אין דפים עם סימנייה"
+    /// The key at the head of the strip that leaves only the marked pages.
+    static let onlyBookmarks = "רק סימניות"
+
     /// The zoom, shown while pinching: "125%", where 100% is the page filling the width
     /// (`fit` is the canvas' zoom scale then). Empty before the canvas has a size.
     static func zoom(_ scale: CGFloat, fit: CGFloat) -> String {
@@ -221,6 +237,40 @@ enum PageLayout {
             return step(near.margin + (far.margin - near.margin) * (width - near.width) / (far.width - near.width))
         }
         return step(width * drawn[3].margin / drawn[3].width)
+    }
+
+    /// A page in the strip, with its number in the notebook.
+    struct StripPage: Identifiable {
+        let number: Int
+        let page: Page
+
+        var id: UUID { page.id }
+    }
+
+    /// What the strip shows of a notebook's live pages: all of them, or only those the student
+    /// marked. A page keeps its own number either way: it is the page's place in the notebook.
+    static func strip(_ pages: [Page], onlyBookmarks: Bool) -> [StripPage] {
+        pages.enumerated().map { StripPage(number: $0.offset + 1, page: $0.element) }.filter { !onlyBookmarks || $0.page.isBookmarked }
+    }
+
+    /// What a long press on a page in the strip offers.
+    enum StripAction: Hashable {
+        case bookmark, unbookmark, blankAfter, duplicate, trash
+
+        var key: Words.Key {
+            switch self {
+            case .bookmark: Words.bookmark(on: false)
+            case .unbookmark: Words.bookmark(on: true)
+            case .blankAfter: Words.Key(title: "דף ריק אחרי", icon: "plus")
+            case .duplicate: Words.Key(title: "שכפל", icon: "plus.square.on.square")
+            case .trash: Words.Key(title: "העבר לסל", icon: "trash")
+            }
+        }
+    }
+
+    /// What a long press on `page` offers, in order: a marked page is offered to lose its mark.
+    static func stripMenu(for page: Page) -> [StripAction] {
+        [page.isBookmarked ? .unbookmark : .bookmark, .blankAfter, .duplicate, .trash]
     }
 
     /// The pages a drag that starts on `dragged` takes along: every chosen page when it is

@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The notebook's pages as small pictures beside the page. A tap goes to a page; a blank page
-/// can be put after any of them, by the "+" under the page on screen or by a long press.
+/// can be put after any of them, by the "+" under the page on screen or by a long press. A page
+/// the student marked wears a ribbon, and the strip can show the marked pages alone.
 struct PageStrip: View {
     @Environment(NotebookStore.self) private var store
     let notebookID: UUID
@@ -12,6 +13,8 @@ struct PageStrip: View {
     @Binding var jump: JumpBack
     /// Opens the page manager.
     let manage: () -> Void
+    /// Only the pages the student marked. Back to every page each time the strip is opened.
+    @State private var onlyBookmarks = false
 
     /// An upright page in the strip; a slide may be as wide as `slide`.
     static let page = CGSize(width: 80, height: 112)
@@ -21,14 +24,28 @@ struct PageStrip: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: Space.s4) {
-                    Button(action: manage) { Text("בחירה").modifier(LinkLook()) }
-                        .padding(.bottom, -Space.s2)
-                        .accessibilityIdentifier("strip.choose")
-                    ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                        cell(page, number: index + 1)
-                        if page.id == current {
+                    // Side by side where the strip is wide enough for both.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 0) { head }
+                        VStack(spacing: 0) { head }
+                    }
+                    .padding(.bottom, -Space.s2)
+                    if onlyBookmarks && shown.isEmpty {
+                        Text(Words.noBookmarks)
+                            .font(.app(.small))
+                            .foregroundStyle(Color.text3)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, Space.s2)
+                            .padding(.top, Space.s4)
+                            .accessibilityIdentifier("strip.noBookmarks")
+                    }
+                    ForEach(shown) { item in
+                        let (page, number) = (item.page, item.number)
+                        cell(page, number: number)
+                        // Among marked pages alone there is no saying where a new page would go.
+                        if page.id == current && !onlyBookmarks {
                             Button { addBlank(after: page.id) } label: {
-                                Label("דף ריק אחרי עמוד \(index + 1)", systemImage: "plus")
+                                Label("דף ריק אחרי עמוד \(number)", systemImage: "plus")
                                     .labelStyle(.iconOnly)
                                     .font(.iconSmall)
                                     .foregroundStyle(Color.text3)
@@ -45,20 +62,22 @@ struct PageStrip: View {
                             .accessibilityIdentifier("strip.addAfterCurrent")
                         }
                     }
-                    Button { addBlank(after: pages.last?.id) } label: {
-                        Image(systemName: "plus")
-                            .font(.iconBar)
-                            .foregroundStyle(Color.text3)
-                            .frame(width: PageStrip.page.width, height: PageStrip.page.height)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: Radius.key)
-                                    .strokeBorder(Color.outline, style: StrokeStyle(lineWidth: Size.hair, dash: [Space.s1, Space.s1]))
-                            }
-                            .contentShape(Rectangle())
+                    if !onlyBookmarks {
+                        Button { addBlank(after: pages.last?.id) } label: {
+                            Image(systemName: "plus")
+                                .font(.iconBar)
+                                .foregroundStyle(Color.text3)
+                                .frame(width: PageStrip.page.width, height: PageStrip.page.height)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: Radius.key)
+                                        .strokeBorder(Color.outline, style: StrokeStyle(lineWidth: Size.hair, dash: [Space.s1, Space.s1]))
+                                }
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityLabel("דף חדש בסוף")
+                        .accessibilityIdentifier("strip.addAtEnd")
                     }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel("דף חדש בסוף")
-                    .accessibilityIdentifier("strip.addAtEnd")
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, Space.s4)
@@ -72,6 +91,32 @@ struct PageStrip: View {
         .onAppear { canvas.view?.flush() }
     }
 
+    private var shown: [PageLayout.StripPage] {
+        PageLayout.strip(pages, onlyBookmarks: onlyBookmarks)
+    }
+
+    /// The head of the strip: the way to the page manager, and the key that leaves only the
+    /// marked pages.
+    @ViewBuilder private var head: some View {
+        Button(action: manage) { Text("בחירה").modifier(LinkLook()) }
+            .accessibilityIdentifier("strip.choose")
+        Button { onlyBookmarks.toggle() } label: {
+            Label(Words.onlyBookmarks, systemImage: onlyBookmarks ? "bookmark.fill" : "bookmark")
+                .labelStyle(.iconOnly)
+                .font(.iconRow)
+                .foregroundStyle(onlyBookmarks ? Color.text : Color.text2)
+                .frame(width: Size.control, height: Size.control)
+                // On: a step of the surface behind the picture, as a key of the bar that is on.
+                .background {
+                    if onlyBookmarks { RoundedRectangle(cornerRadius: Radius.small).fill(Color(.systemBackground)).padding(Space.s1) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(onlyBookmarks ? .isSelected : [])
+        .accessibilityIdentifier("strip.onlyBookmarks")
+    }
+
     private func cell(_ page: Page, number: Int) -> some View {
         let isCurrent = page.id == current
         return Button { open(page.id) } label: {
@@ -79,6 +124,9 @@ struct PageStrip: View {
                 PageThumbnail(notebook: notebookID, page: page)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.small))
                     .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color(UIColor.pageEdge)) }
+                    .overlay(alignment: .topTrailing) {
+                        if page.isBookmarked { Ribbon().padding(.trailing, Space.s2).offset(y: -Space.nudge) }
+                    }
                     // The frame of the page on screen lies around the paper with a sliver of the
                     // ground between them, so it shows on any paper, light or dark.
                     .overlay { if isCurrent { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
@@ -96,20 +144,29 @@ struct PageStrip: View {
         }
         .buttonStyle(PressStyle())
         .contextMenu {
-            Button("דף ריק אחרי", systemImage: "plus") { addBlank(after: page.id) }
-            Button("שכפל", systemImage: "plus.square.on.square") {
-                canvas.view?.flush() // the copy takes the ink that is on disk
-                store.duplicatePages([page.id], in: notebookID)
-            }
-            Button("העבר לסל", systemImage: "trash", role: .destructive) {
-                canvas.view?.flush()
-                store.trashPages([page.id], in: notebookID)
+            ForEach(PageLayout.stripMenu(for: page), id: \.self) { action in
+                Button(action.key.title, systemImage: action.key.icon, role: action == .trash ? .destructive : nil) { act(action, on: page.id) }
             }
         }
         .id(page.id)
         .accessibilityLabel("עמוד \(number)")
+        .accessibilityValue(page.isBookmarked ? "עם סימנייה" : "")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
         .accessibilityIdentifier("strip.page.\(number)")
+    }
+
+    private func act(_ action: PageLayout.StripAction, on page: UUID) {
+        switch action {
+        case .bookmark: store.setBookmark(true, page: page, in: notebookID)
+        case .unbookmark: store.setBookmark(false, page: page, in: notebookID)
+        case .blankAfter: addBlank(after: page)
+        case .duplicate:
+            canvas.view?.flush() // the copy takes the ink that is on disk
+            store.duplicatePages([page], in: notebookID)
+        case .trash:
+            canvas.view?.flush()
+            store.trashPages([page], in: notebookID)
+        }
     }
 
     private func open(_ page: UUID) {
@@ -122,5 +179,31 @@ struct PageStrip: View {
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
         let added = page.flatMap { store.addBlankPages(to: notebookID, after: [$0]).first } ?? store.addPage(to: notebookID)
         if let added { canvas.view?.scroll(to: added, animated: true) }
+    }
+}
+
+/// The ribbon of a page the student marked to find again: it hangs from the page's top edge,
+/// with a line of the ground around it so that it shows on any paper, light or dark.
+struct Ribbon: View {
+    var body: some View {
+        Tail()
+            .fill(Color.keyFill)
+            .background { Tail().stroke(Color(.systemBackground), style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
+            .frame(width: Space.s3, height: Space.s5)
+            .accessibilityHidden(true)
+    }
+
+    /// A strip of cloth with a notch cut into its end.
+    private struct Tail: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { path in
+                path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+                path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+                path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - rect.width / 2))
+                path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+                path.closeSubpath()
+            }
+        }
     }
 }

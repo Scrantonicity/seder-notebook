@@ -194,13 +194,15 @@ extension Font {
         .custom("Rubik-SemiBold", size: step.size, relativeTo: step.style)
     }
 
-    // The system's pictures, in the three sizes the app uses and one weight.
+    // The system's pictures, in the few sizes the app uses.
     /// In a bar of keys.
     static let iconBar = Font.system(size: 19)
     /// At the start of a row, and inside a key beside its word.
     static let iconRow = Font.system(size: 17)
     /// Inside a small control: a tick in a mark, a "+" in its box, a chevron beside a name.
     static let iconSmall = Font.system(size: 13, weight: .medium)
+    /// Beside a line of small words: the mark of a page with a bookmark.
+    static let iconTiny = Font.system(size: 10, weight: .medium)
     /// Standing for a file.
     static let iconLarge = Font.system(size: 24)
 }
