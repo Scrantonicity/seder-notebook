@@ -93,31 +93,42 @@ struct SelectionMark: View {
     }
 }
 
-/// Asks for a notebook's new name. `notebook` names the one to rename; nil when nobody asked.
+/// A notebook that is being given a new name: which one, and the name as typed so far.
+struct Renaming: Equatable {
+    /// Nil when nobody asked.
+    var notebook: UUID?
+    var title = ""
+
+    init() {}
+
+    /// The field opens on the name the notebook has.
+    init(_ notebook: Notebook) {
+        (self.notebook, title) = (notebook.id, notebook.title)
+    }
+}
+
+/// Asks for a notebook's new name.
 struct RenameAlert: ViewModifier {
     @Environment(NotebookStore.self) private var store
-    @Binding var notebook: UUID?
-    /// Kept apart from `notebook`, which the alert clears as it closes.
+    @Binding var renaming: Renaming
+    /// Kept apart from `renaming.notebook`, which the alert clears as it closes.
     @State private var asked: UUID?
-    @State private var title = ""
 
     func body(content: Content) -> some View {
         content
-            .alert("שם המחברת", isPresented: Binding(get: { notebook != nil }, set: { if !$0 { notebook = nil } })) {
-                TextField("שם", text: $title)
+            .alert("שם המחברת", isPresented: Binding(get: { renaming.notebook != nil }, set: { if !$0 { renaming.notebook = nil } })) {
+                TextField("שם", text: $renaming.title)
                 Button("שמירה") {
                     // Read now: a copy taken earlier may have an older page list.
-                    if var renamed = asked.flatMap({ store.notebook($0) }), !title.trimmingCharacters(in: .whitespaces).isEmpty {
-                        renamed.title = title
+                    if var renamed = asked.flatMap({ store.notebook($0) }), !renaming.title.trimmingCharacters(in: .whitespaces).isEmpty {
+                        renamed.title = renaming.title
                         store.update(renamed)
                     }
                 }
                 Button("ביטול", role: .cancel) {}
             }
-            .onChange(of: notebook) { _, id in
-                guard let id else { return }
-                asked = id
-                title = store.notebook(id)?.title ?? ""
+            .onChange(of: renaming.notebook, initial: true) { _, id in
+                if let id { asked = id }
             }
     }
 }

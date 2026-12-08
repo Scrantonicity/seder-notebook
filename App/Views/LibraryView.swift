@@ -12,7 +12,7 @@ struct LibraryView: View {
     @State private var sideBarOpen = false
     /// The notebooks chosen while choosing; nil when not choosing.
     @State private var chosen: Set<UUID>?
-    @State private var renaming: UUID?
+    @State private var renaming = Renaming()
     @State private var creating = false
     @State private var settingsOpen = false
     @State private var pickingFile = false
@@ -66,7 +66,7 @@ struct LibraryView: View {
             .sheet(isPresented: $settingsOpen) {
                 SettingsSheet().presented(with: store, thumbnails)
             }
-            .modifier(RenameAlert(notebook: $renaming))
+            .modifier(RenameAlert(renaming: $renaming))
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
                                                     set: { if !$0 { store.lastError = nil } })) {
                 Button("הבנתי", role: .cancel) {}
@@ -260,7 +260,7 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("שינוי שם", systemImage: "pencil") { renaming = notebook.id }
+            Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
             // No question first: it goes to the trash, and a line offers the way back.
             Button("העבר לסל", systemImage: "trash", role: .destructive) { store.trashNotebook(notebook.id) }
         }

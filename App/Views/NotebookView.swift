@@ -16,7 +16,7 @@ struct NotebookView: View {
     @State private var jump = JumpBack()
     /// Only the page: the bar and the pen tools are put away until the student asks them back.
     @State private var focused = false
-    @State private var renaming: UUID?
+    @State private var renaming = Renaming()
     @State private var settingsOpen = false
 
     var body: some View {
@@ -77,8 +77,8 @@ struct NotebookView: View {
             .task { await showSampleScreen(pages) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
-            .modifier(RenameAlert(notebook: $renaming))
-            .onChange(of: renaming) { _, asked in
+            .modifier(RenameAlert(renaming: $renaming))
+            .onChange(of: renaming.notebook) { _, asked in
                 if asked == nil { canvas.view?.showTools() }
             }
             // The pen tools belong to the canvas: back to it when what covered it is closed.
@@ -149,7 +149,7 @@ struct NotebookView: View {
     /// The notebook's name over the page the student is on. A tap offers a new name.
     private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
         Menu {
-            Button("שינוי שם", systemImage: "pencil") { renaming = notebook.id }
+            Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
             Button("עט ואצבע", systemImage: "hand.draw") { settingsOpen = true }
         } label: {
             VStack(alignment: .leading, spacing: 1) {
