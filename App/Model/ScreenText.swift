@@ -234,6 +234,19 @@ enum PageLayout {
     }
 }
 
+/// The library's notebooks in a pane with `width` points for them: cards of one width, as
+/// many in a row as fit with a small gap, and the gap then opened up to the one drawn.
+struct LibraryGrid: Equatable {
+    static let card: CGFloat = 170
+    let columns: Int
+    let gap: CGFloat
+
+    init(width: CGFloat) {
+        columns = max(1, Int((width + 22) / (Self.card + 22)))
+        gap = columns == 1 ? 22 : min(34, ((width - CGFloat(columns) * Self.card) / CGFloat(columns - 1)).rounded(.down))
+    }
+}
+
 /// A notebook's top bar in a window `width` points wide: the way home and the notebook's name,
 /// the keys, and the save state. What does not fit moves behind the key for more.
 struct PageBar: Equatable {

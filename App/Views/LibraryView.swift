@@ -39,9 +39,9 @@ struct LibraryView: View {
                 HStack(spacing: 0) {
                     if wide {
                         sideBar.frame(width: 300)
-                        Divider().ignoresSafeArea()
+                        Color.hair.frame(width: 1).ignoresSafeArea()
                     }
-                    pane(wide: wide)
+                    pane(wide: wide, width: window.size.width - (wide ? 301 : 0))
                 }
                 .overlay(alignment: .leading) {
                     if !wide && sideBarOpen {
@@ -122,11 +122,13 @@ struct LibraryView: View {
     // MARK: The side bar
 
     private var sideBar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("מחברות")
-                .font(.largeTitle.bold())
-                .padding(.horizontal, 12)
-                .padding(.bottom, 26)
+                .font(.app(30, .semibold))
+                .foregroundStyle(Color.text)
+                .padding(.horizontal, 10)
+                .padding(.top, 14)
+                .padding(.bottom, 18)
             sideBarRow(.all, "הכול", icon: "square.grid.2x2", count: store.liveNotebooks.count)
             Spacer()
             Button {
@@ -140,13 +142,14 @@ struct LibraryView: View {
             sideBarRow(.trash, "סל מחזור", icon: "trash", count: store.trashItems.count)
             SaveLine()
                 .padding(.horizontal, 12)
-                .padding(.top, 10)
+                .padding(.top, 14)
+                .padding(.bottom, 4)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 30)
-        .padding(.bottom, 20)
+        .padding(.horizontal, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 18)
         .frame(maxHeight: .infinity)
-        .background(Color(.secondarySystemBackground).ignoresSafeArea())
+        .background(Color.side.ignoresSafeArea())
     }
 
     private func sideBarRow(_ row: Section, _ title: String, icon: String, count: Int) -> some View {
@@ -165,52 +168,58 @@ struct LibraryView: View {
     private func sideBarLabel(_ title: String, icon: String, count: Int = 0, on: Bool = false) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
-                .foregroundStyle(.secondary)
-                .frame(width: 30)
+                .font(.icon(21))
+                .foregroundStyle(Color.text2)
+                .frame(width: 22)
             Text(title).marked(on)
             Spacer()
             if count > 0 {
-                Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+                Text("\(count)").font(.app(15)).foregroundStyle(Color.text3).monospacedDigit()
             }
         }
-        .font(.title3)
         .padding(.horizontal, 12)
-        .frame(minHeight: 48)
+        .frame(minHeight: 46)
         .contentShape(Rectangle())
     }
 
     // MARK: The notebooks, or the trash
 
-    private func pane(wide: Bool) -> some View {
+    private func pane(wide: Bool, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 if !wide {
                     Button { sideBarOpen = true } label: {
                         Label("הצגת הסרגל", systemImage: "sidebar.leading")
                             .labelStyle(.iconOnly)
-                            .font(.title2)
+                            .font(.icon(22))
+                            .foregroundStyle(Color.text2)
                             .modifier(TapTarget())
                     }
+                    .padding(.leading, -10)
                     .accessibilityIdentifier("library.sideBar")
                 }
                 Text(title)
-                    .font(.largeTitle.bold())
+                    .font(.app(30, .semibold))
+                    .foregroundStyle(Color.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 12)
                 keys
             }
+            .frame(minHeight: 44)
             .padding(.horizontal, 36)
-            .padding(.top, 30)
-            .padding(.bottom, 22)
+            .padding(.top, 28)
+            .padding(.bottom, section == .trash ? 14 : 26)
 
             if section == .trash {
                 TrashView()
             } else if notebooks.isEmpty {
                 EmptyLibrary(create: createAtOnce) { pickingFile = true }
             } else {
+                let grid = LibraryGrid(width: width - 72)
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 22, alignment: .top)], spacing: 34) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(LibraryGrid.card), spacing: grid.gap, alignment: .top), count: grid.columns),
+                              alignment: .leading, spacing: 26) {
                         ForEach(notebooks) { card($0) }
                     }
                     .padding(.horizontal, 36)
@@ -220,7 +229,8 @@ struct LibraryView: View {
             if !wide {
                 SaveLine()
                     .padding(.horizontal, 36)
-                    .padding(.vertical, 14)
+                    .padding(.top, 14)
+                    .padding(.bottom, 22)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -228,7 +238,9 @@ struct LibraryView: View {
         .overlay {
             // Over the notebooks, and gone with the notebook it offers.
             if let welcome, section == .all, store.notebook(welcome)?.deletedAt == nil {
+                // A little under the middle, clear of the notebook it offers.
                 WelcomeCard(open: { path = [welcome] }, later: { self.welcome = nil })
+                    .padding(.top, 130)
                     .transition(.opacity)
             }
         }
@@ -243,7 +255,7 @@ struct LibraryView: View {
     @ViewBuilder private var keys: some View {
         if section == .trash {
             if !store.trashItems.isEmpty {
-                HoldToDelete(name: "ריקון הסל", hintBelow: true) { store.emptyTrash() } label: { Text("ריקון הסל") }
+                HoldToDelete(name: "ריקון הסל", rest: .danger, hintBelow: true) { store.emptyTrash() } label: { Text("ריקון הסל") }
                     .accessibilityIdentifier("trash.empty")
             }
         } else if let chosen {
@@ -345,11 +357,11 @@ private struct SaveLine: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(failed ? SaveChip.warning : SaveChip.good).frame(width: 8, height: 8)
+            Circle().fill(failed ? SaveChip.warning : SaveChip.good).frame(width: 7, height: 7)
             Text(store.saveState.libraryLine(empty: store.liveNotebooks.isEmpty))
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .font(.app(13.5))
+        .foregroundStyle(Color.text3)
         .monospacedDigit()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("library.saveLine")
@@ -369,40 +381,45 @@ private struct NotebookCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 5) {
             // A tile of one shape for every notebook, whatever the shape of its pages.
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color(.secondarySystemBackground))
-                .aspectRatio(0.75, contentMode: .fit)
+                .fill(Color.side)
+                .frame(width: LibraryGrid.card, height: 226)
                 .overlay {
-                    VStack(spacing: 5) {
+                    VStack(spacing: 6) {
                         ForEach(face) { page in
                             PageThumbnail(notebook: notebook.id, page: page)
                                 .clipShape(RoundedRectangle(cornerRadius: 3))
-                                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary.opacity(0.1)) }
+                                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color(UIColor.pageEdge)) }
                         }
                     }
-                    .padding(8)
+                    // An upright page keeps more of the tile around it than a slide does.
+                    .padding(.horizontal, face.contains { $0.size.height < $0.size.width } ? 3 : 10)
+                    .padding(.vertical, 7)
                 }
             .overlay(alignment: .topLeading) {
-                if let chosen { SelectionMark(on: chosen).padding(6) }
-            }
-            // At the corner a right-to-left page has nothing written in.
-            .overlay(alignment: .topTrailing) {
-                if notebook.isSample { SampleTag().padding(12) }
+                if let chosen {
+                    SelectionMark(on: chosen).padding(8)
+                } else if notebook.isSample {
+                    SampleTag().padding(8)
+                }
             }
             .overlay {
-                if chosen == true { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary, lineWidth: 2.5) }
+                if chosen == true { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.keyFill, lineWidth: 3) }
             }
+            .padding(.bottom, 6)
             Text(notebook.title)
-                .font(.headline)
+                .font(.app(15, .medium))
+                .foregroundStyle(Color.text)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             Text(Words.card(notebook, now: .now))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.app(13.5))
+                .foregroundStyle(Color.text3)
                 .monospacedDigit()
         }
+        .frame(width: LibraryGrid.card, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
@@ -414,12 +431,14 @@ private struct EmptyLibrary: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 40) {
                 Text("עוד אין כאן מחברות. כל מחברת תופיע כאן עם הדף הראשון שלה, כדי שיהיה קל לזהות אותה.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .font(.app(17))
+                    .lineSpacing(5)
+                    .foregroundStyle(Color.text2)
+                    .frame(maxWidth: 560, alignment: .leading)
                 // Side by side where there is room for both.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 24)], spacing: 16) { doors }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320, maximum: 380), spacing: 24)], alignment: .leading, spacing: 16) { doors }
             }
             .padding(.horizontal, 36)
             .padding(.bottom, 36)
@@ -428,26 +447,27 @@ private struct EmptyLibrary: View {
 
     @ViewBuilder private var doors: some View {
         door("מחברת חדשה", "דף שורות לבן. את הנייר אפשר להחליף בכל דף.", badge: "plus", action: create) {
-            Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: 96))
-                .border(Color.primary.opacity(0.13))
+            // The ruling drawn coarse, so that it reads at this size.
+            Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: 100))
+                .border(Color(UIColor.pageEdge))
         }
         .accessibilityIdentifier("library.firstNotebook")
         door("ייבוא PDF או מצגת", "מהקבצים באייפד. כל שקף הופך לדף שאפשר לכתוב עליו.", badge: "arrow.down.doc", action: pickFile) {
             // A slide with a heading, and room to write beside it.
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 6) {
                     Color(red: 0.06, green: 0.23, blue: 0.36).frame(height: 14)
-                    ForEach([62, 48, 54], id: \.self) { Color.ink.opacity(0.3).frame(width: $0, height: 3).padding(.horizontal, 8) }
+                    ForEach([62, 48, 54], id: \.self) { Color.ink.opacity(0.3).frame(width: $0, height: 2).padding(.horizontal, 8) }
                     Spacer(minLength: 0)
                 }
-                .frame(width: 96)
+                .frame(width: 100)
                 Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: 96))
                     .resizable()
-                    .frame(width: 44)
+                    .frame(width: 46)
             }
-            .frame(height: 80)
+            .frame(height: 56)
             .background(Color.white)
-            .border(Color.primary.opacity(0.13))
+            .border(Color(UIColor.pageEdge))
         }
         .accessibilityIdentifier("library.firstImport")
     }
@@ -459,22 +479,23 @@ private struct EmptyLibrary: View {
                 picture()
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: badge)
-                            .font(.body.weight(.semibold))
+                            .font(.icon(20, .medium))
                             .foregroundStyle(Color(.systemBackground))
                             .frame(width: 40, height: 40)
                             .background(Color.keyFill, in: Circle())
                             .offset(x: -10, y: 8)
                     }
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(title).font(.title3.bold())
-                    Text(text).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title).font(.app(18, .semibold)).foregroundStyle(Color.text)
+                    Text(text).font(.app(14.5)).lineSpacing(3).foregroundStyle(Color.text3).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, minHeight: 190)
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)) }
+            .padding(22)
+            .frame(maxWidth: .infinity, minHeight: 185)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.text.opacity(0.12)) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

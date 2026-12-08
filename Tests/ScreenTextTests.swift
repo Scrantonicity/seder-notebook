@@ -201,6 +201,18 @@ struct ScreenTextTests {
         }
     }
 
+    @Test func theLibraryShowsFourNotebooksInARowOnAnIPadEitherWayUp() {
+        // On its side, beside the side bar: 808 points for the cards. Upright: 748.
+        #expect(LibraryGrid(width: 808).columns == 4 && LibraryGrid(width: 808).gap == 34)
+        #expect(LibraryGrid(width: 748).columns == 4 && LibraryGrid(width: 748).gap == 22)
+        #expect(LibraryGrid(width: 100).columns == 1)
+        for width in stride(from: CGFloat(170), through: 1400, by: 13) {
+            let grid = LibraryGrid(width: width)
+            #expect(CGFloat(grid.columns) * LibraryGrid.card + CGFloat(grid.columns - 1) * grid.gap <= width, "\(width)")
+            #expect(grid.gap >= 22 && grid.gap <= 34, "\(width)")
+        }
+    }
+
     @Test func aDragTakesTheChosenPagesToThePlaceOfThePageItIsDroppedOn() throws {
         let order = (0..<6).map { _ in UUID() }
         // A page that is not chosen moves alone; a chosen one takes the others chosen with it.

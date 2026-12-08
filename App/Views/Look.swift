@@ -9,7 +9,7 @@ extension Color {
     static let keyFill = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) })
     /// For what cannot be undone.
     static let danger = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.69, green: 0.165, blue: 0.133, alpha: 1) })
+        ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.663, green: 0.196, blue: 0.149, alpha: 1) })
 
     // The words: what is read first, what explains it, and what only accompanies.
     static let text = Color(UIColor.text)
@@ -25,7 +25,8 @@ extension Color {
     /// The ground of a field to type in, and of a small picture's box.
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
     /// A word that is a key.
-    static let link = Color("AccentColor")
+    static let link = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })
 }
 
 extension UIColor {

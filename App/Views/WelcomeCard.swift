@@ -7,41 +7,44 @@ struct WelcomeCard: View {
     let later: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("המחברת מוכנה")
-                .font(.title3.bold())
+                .font(.app(19, .semibold))
+                .foregroundStyle(Color.text)
                 .accessibilityAddTraits(.isHeader)
             Text("כותבים בעט, וכל קו נשמר באייפד מיד. אפשר להתחיל בדף לדוגמה ולמחוק אותו אחר כך.")
-                .foregroundStyle(.secondary)
-                .lineSpacing(4)
+                .font(.app(15.5))
+                .foregroundStyle(Color.text2)
+                .lineSpacing(5)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             // Side by side, or one under the other in a window too narrow for both.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) { keys }
+                HStack(spacing: 10) { keys }
                 VStack(alignment: .leading, spacing: 4) { keys }
             }
             .padding(.top, 10)
         }
-        .padding(24)
+        .padding(.horizontal, 24)
+        .padding(.top, 22)
+        .padding(.bottom, 18)
         .frame(maxWidth: 420, alignment: .leading)
         .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)) }
-        .shadow(color: .black.opacity(0.14), radius: 24, y: 12)
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
+        .shadow(color: Color.ink.opacity(0.2), radius: 14, y: 10)
         .padding(24)
         .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var keys: some View {
         Button(action: open) { Label("לנסות בדף לדוגמה", systemImage: "pencil.tip").lineLimit(1) }
+            .labelStyle(.titleAndIcon)
             .buttonStyle(KeyStyle(filled: true))
             .accessibilityIdentifier("welcome.open")
         Button(action: later) {
             Text("אחר כך")
-                .font(.body.weight(.semibold))
                 .lineLimit(1)
-                .padding(.horizontal, 14)
-                .modifier(TapTarget())
+                .modifier(LinkLook())
         }
         .accessibilityIdentifier("welcome.later")
     }
