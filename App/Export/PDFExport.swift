@@ -4,8 +4,9 @@ import UIKit
 enum PDFExport {
     /// Writes the notebook's live pages, or those of them in `pages`, in the notebook's order, to
     /// a PDF in the temporary directory and returns its URL. Each PDF page has its page's size.
-    /// A slide stays a PDF page inside it; the ink is a picture (see `PageImage.draw`).
-    /// The ink is read from disk: a canvas that shows the notebook saves first.
+    /// A slide stays a PDF page inside it and typed text stays text; the ink is a picture (see
+    /// `PageImage.draw`). Everything is read from the store: a canvas that shows the notebook
+    /// saves first.
     static func write(_ notebook: Notebook, pages: [UUID]? = nil, store: NotebookStore) throws -> URL {
         let chosen = notebook.livePages.filter { pages?.contains($0.id) ?? true }
         // Without a page the renderer writes a file that is no PDF.
@@ -20,7 +21,8 @@ enum PDFExport {
                     context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
                     PageImage.draw(page, ink: store.drawing(notebook: notebook.id, page: page.id),
                                    source: page.background.flatMap { store.sourceDocument(notebook: notebook.id, source: $0.source) },
-                                   in: context.cgContext)
+                                   elements: store.elements(notebook: notebook.id, page: page.id),
+                                   media: store.mediaFolder(notebook.id), in: context.cgContext)
                 }
             }
         }

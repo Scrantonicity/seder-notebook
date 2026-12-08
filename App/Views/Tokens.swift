@@ -52,6 +52,8 @@ enum Size {
     static let dot: CGFloat = 8
     /// The column a row's picture stands in.
     static let iconColumn: CGFloat = 24
+    /// The dot of a subject's colour beside its name.
+    static let subjectDot: CGFloat = 12
     /// A line between two things.
     static let hair: CGFloat = 1
     /// The frame around what is chosen.
@@ -88,6 +90,8 @@ extension Color {
     static let side = Color(UIColor.side)
     /// A step up from the surface: a field to type in, a key that is on, a small picture's box.
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
+    /// The colour the student gave a subject, by its name in `Subject.palette`.
+    static func subject(_ name: String?) -> Color { Color(UIColor.subject(name)) }
     /// A word that is a key.
     static let link = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })
@@ -102,6 +106,24 @@ extension UIColor {
     /// The line around a page on the desk.
     static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
     static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.1) }
+
+    /// The eight colours a subject can have, a little muted so that a dot of one sits quietly
+    /// beside a name on a light screen and on a dark one. A subject with no colour, or with one
+    /// this build does not know, has a neutral dot.
+    static func subject(_ name: String?) -> UIColor {
+        func colour(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> UIColor { UIColor(red: red, green: green, blue: blue, alpha: 1) }
+        switch name {
+        case "red": return colour(0.784, 0.278, 0.235)
+        case "orange": return colour(0.851, 0.510, 0.169)
+        case "yellow": return colour(0.824, 0.667, 0.157)
+        case "green": return colour(0.306, 0.604, 0.357)
+        case "teal": return colour(0.184, 0.612, 0.584)
+        case "blue": return colour(0.231, 0.435, 0.831)
+        case "purple": return colour(0.478, 0.333, 0.780)
+        case "pink": return colour(0.780, 0.353, 0.557)
+        default: return UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
+        }
+    }
 }
 
 /// The steps of type: six sizes, each tied to one of the system's text styles, so the words
@@ -172,13 +194,15 @@ extension Font {
         .custom("Rubik-SemiBold", size: step.size, relativeTo: step.style)
     }
 
-    // The system's pictures, in the three sizes the app uses and one weight.
+    // The system's pictures, in the few sizes the app uses.
     /// In a bar of keys.
     static let iconBar = Font.system(size: 19)
     /// At the start of a row, and inside a key beside its word.
     static let iconRow = Font.system(size: 17)
     /// Inside a small control: a tick in a mark, a "+" in its box, a chevron beside a name.
     static let iconSmall = Font.system(size: 13, weight: .medium)
+    /// Beside a line of small words: the mark of a page with a bookmark.
+    static let iconTiny = Font.system(size: 10, weight: .medium)
     /// Standing for a file.
     static let iconLarge = Font.system(size: 24)
 }

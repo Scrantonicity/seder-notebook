@@ -159,6 +159,61 @@ struct UnderlayTests {
         #expect(layers(underlay).isEmpty)
     }
 
+    /// A mark on a page is drawn by the strip, not on the page: the page's picture stays.
+    @Test func aBookmarkLeavesThePagesPictureAsItIs() async throws {
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let underlay = show(notebook.pages)
+        try await settle(underlay)
+        let before = try picture(layers(underlay)[0])
+
+        store.setBookmark(true, page: notebook.pages[0].id, in: notebook.id)
+        let pages = try #require(store.notebook(notebook.id)).livePages
+        #expect(pages[0].isBookmarked)
+        #expect(pages[0].look == notebook.pages[0].look)
+        underlay.show(pages, layout: NotebookLayout(pages: pages))
+        #expect(underlay.making.isEmpty) // nothing is drawn anew
+        #expect(try picture(#require(layers(underlay).first)) === before)
+    }
+
+    /// Text and pictures lie on the page behind the ink, on the canvas as in the small pictures:
+    /// drawn as the page is until its picture is made, then in the picture, and gone from it
+    /// when they are taken off the page.
+    @Test func whatLiesOnAPageIsShownBehindTheInkAndFollowsAChange() async throws {
+        let notebook = store.create(title: "סטטיסטיקה א", paper: .blank)
+        let page = notebook.pages[0].id
+        let name = try store.addPicture(testPicture(60, 30, red: 0.9), notebook: notebook.id)
+        store.save([PageElement(frame: CGRect(x: 100, y: 300, width: 200, height: 100), kind: .picture(PictureBody(file: name)))],
+                   notebook: notebook.id, page: page)
+
+        // The notebook's own canvas, a page filling its width: it hands the page's elements on.
+        let view = NotebookCanvasView(store: store, notebookID: notebook.id)
+        view.frame = CGRect(x: 0, y: 0, width: 768, height: 900)
+        view.layoutIfNeeded()
+        // The paper sits inside the view the canvas zooms, so it is looked for at any depth.
+        func paper(in view: UIView) -> PageUnderlay? {
+            (view as? PageUnderlay) ?? view.subviews.lazy.compactMap { paper(in: $0) }.first
+        }
+        let underlay = try #require(paper(in: view))
+        let side = PageLayout.margin(in: 768), zoom = (768 - 2 * side) / 768
+        // The middle of the picture, in parts of the page.
+        let (x, y) = (200.0 / 768, 350.0 / 1086)
+
+        // Before the page's picture is made, the page is drawn as it is, the element with it.
+        let asItIs = UIGraphicsImageRenderer(bounds: underlay.bounds).image { _ in underlay.draw(underlay.bounds) }
+        let place = CGPoint(x: (side + 200 * zoom) / 768, y: 350 * zoom / 900)
+        let drawn = try colour(of: #require(asItIs.cgImage), x: place.x, y: place.y)
+        #expect(drawn[0] > 200 && drawn[1] < 140, "\(drawn)")
+
+        try await settle(underlay)
+        let red = try colour(of: picture(layers(underlay)[0]), x: x, y: y)
+        #expect(red[0] > 200 && red[1] < 140, "\(red)")
+
+        store.save([], notebook: notebook.id, page: page)
+        view.reload()
+        try await settle(underlay)
+        #expect(try colour(of: picture(layers(underlay)[0]), x: x, y: y).allSatisfy { $0 > 245 })
+    }
+
     @Test func whenMemoryIsShortEveryPictureGoesAndOnlyTheScreenGetsOneAgain() async throws {
         let pages = try await deck(8)
         let underlay = show(pages, notebook: store.liveNotebooks[0].id)

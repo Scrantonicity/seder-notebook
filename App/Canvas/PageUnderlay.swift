@@ -1,7 +1,8 @@
 import PDFKit
 import UIKit
 
-/// The pages behind the transparent ink canvas: each page's paper and slide on a neutral ground.
+/// The pages behind the transparent ink canvas: each page's paper, its slide and the text and
+/// pictures that lie on it, on a neutral ground.
 /// It covers the visible screen only and shows the pages the canvas shows, at the canvas'
 /// zoom and scroll.
 ///
@@ -15,6 +16,10 @@ final class PageUnderlay: UIView {
     var source: (String) -> PDFDocument? = { _ in nil }
     /// Where that PDF is: a picture is made from its own reading of the file.
     var sourceURL: (String) -> URL? = { _ in nil }
+    /// The text and pictures that lie on a page, behind its ink.
+    var elements: (UUID) -> [PageElement] = { _ in [] }
+    /// The folder those pictures are kept in.
+    var media: URL?
 
     struct Key: Hashable {
         let page: UUID
@@ -72,7 +77,7 @@ final class PageUnderlay: UIView {
     func show(_ pages: [Page], layout: NotebookLayout) {
         self.pages = Dictionary(pages.map { ($0.id, $0) }) { first, _ in first }
         self.layout = layout
-        // A page that is gone, or whose paper or slide changed, has no use for its picture.
+        // A page that is gone, or whose paper, slide, text or pictures changed, has no use for its picture.
         pictures = pictures.filter { self.pages[$0.key.page]?.look == $0.value.look }
         failed.removeAll()
         plannedFor = nil
@@ -190,8 +195,9 @@ final class PageUnderlay: UIView {
         let look = page.look
         let file = page.background.flatMap { sourceURL($0.source) }
         let fit = fit
+        let (drawn, media) = (elements(page.id), media)
         tasks[key] = Task { [weak self, renderer] in
-            let outcome = await renderer.picture(look, source: file, width: size.width, height: size.height)
+            let outcome = await renderer.picture(look, source: file, elements: drawn, media: media, width: size.width, height: size.height)
             guard let self else { return }
             tasks[key] = nil
             if wants(key), fit == self.fit {
@@ -220,7 +226,7 @@ final class PageUnderlay: UIView {
             ctx.saveGState()
             ctx.translateBy(x: slot.frame.minX, y: slot.frame.minY)
             ctx.clip(to: CGRect(origin: .zero, size: page.size))
-            PageImage.drawBackground(page, source: page.background.flatMap { source($0.source) }, in: ctx)
+            PageImage.drawBackground(page, source: page.background.flatMap { source($0.source) }, elements: elements(page.id), media: media, in: ctx)
             ctx.restoreGState()
             // A hairline, so a page stands out from the ground whatever its colour.
             ctx.setStrokeColor(UIColor.pageEdge.cgColor)
@@ -231,11 +237,13 @@ final class PageUnderlay: UIView {
 }
 
 extension Page {
-    /// The page as far as its background goes: its ink and its place in the trash left out.
+    /// The page as far as its background goes: its ink, its place in the trash and its mark
+    /// (which the strip draws, not the page) left out.
     nonisolated var look: Page {
         var look = self
         look.revision = 0
         look.deletedAt = nil
+        look.bookmarked = nil
         return look
     }
 }
@@ -250,7 +258,7 @@ private actor BackgroundRenderer {
     private var documents: [URL: PDFDocument] = [:]
 
     /// Nothing in here waits, so one picture is made from start to end before the next.
-    func picture(_ page: Page, source: URL?, width: Int, height: Int) -> Outcome {
+    func picture(_ page: Page, source: URL?, elements: [PageElement], media: URL?, width: Int, height: Int) -> Outcome {
         guard !Task.isCancelled else { return .notWanted }
         guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -267,7 +275,7 @@ private actor BackgroundRenderer {
         // Page space: the origin at the top left, one unit a point of the page.
         ctx.translateBy(x: 0, y: CGFloat(height))
         ctx.scaleBy(x: CGFloat(width) / page.size.width, y: -CGFloat(height) / page.size.height)
-        PageImage.drawBackground(page, source: document, in: ctx)
+        PageImage.drawBackground(page, source: document, elements: elements, media: media, in: ctx)
         return ctx.makeImage().map(Outcome.made) ?? .failed
     }
 }

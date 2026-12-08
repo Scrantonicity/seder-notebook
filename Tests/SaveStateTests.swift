@@ -270,6 +270,78 @@ struct SaveStateTests {
         #expect([first, second].map { fresh.drawing(notebook: notebook.id, page: $0).strokes.count } == [1, 1])
     }
 
+    /// While saves fail, a page that is saved again and again is in the line once, also when
+    /// its ink and its text are saved in turn: the line does not grow with every stroke.
+    @Test func aFileThatIsSavedAgainWhileItWaitsIsInTheLineOnce() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        let folder = dir.appending(path: notebook.id.uuidString)
+        func text(_ string: String) -> [PageElement] {
+            [PageElement(frame: CGRect(x: 80, y: 120, width: 400, height: 60), kind: .text(TextBody(string: string)))]
+        }
+        func lines(_ count: Int) -> PKDrawing {
+            var ink = PKDrawing()
+            for line in 0..<count { ink.append(testInk(at: CGPoint(x: 100, y: 100 + 40 * CGFloat(line)))) }
+            return ink
+        }
+        store.save(lines(1), notebook: notebook.id, page: page)
+        let before = try #require(store.notebook(notebook.id)?.pages[0].revision)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path(percentEncoded: false))
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false)) }
+        for round in 2...6 {
+            #expect(!store.save(lines(round), notebook: notebook.id, page: page))
+            #expect(!store.save(text("גרסה \(round)"), notebook: notebook.id, page: page))
+        }
+        // What the page shows is the last of each.
+        #expect(store.drawing(notebook: notebook.id, page: page).strokes.count == 6)
+        #expect(store.elements(notebook: notebook.id, page: page) .map(\.kind) == text("גרסה 6").map(\.kind))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false))
+        store.retryFailedSaves()
+        #expect(!store.hasUnsaved(in: notebook.id))
+        // Two files were written, once each: ten saves did not become ten writes.
+        #expect(store.notebook(notebook.id)?.pages[0].revision == before + 2)
+        let fresh = NotebookStore(directory: dir)
+        #expect(fresh.drawing(notebook: notebook.id, page: page).strokes.count == 6)
+        #expect(fresh.elements(notebook: notebook.id, page: page).map(\.kind) == text("גרסה 6").map(\.kind))
+    }
+
+    /// The order of the line is what keeps a stroke on disk while it moves between pages, so a
+    /// page saved again does not jump the line: with another page of its notebook saved in
+    /// between, both of its saves are written, each in its place.
+    @Test func aPageSavedAgainBehindAnotherKeepsItsPlaceInTheLine() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let first = notebook.pages[0].id
+        let second = try #require(store.addPage(to: notebook.id))
+        let fm = FileManager.default
+        func file(_ page: UUID) -> URL { dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing") }
+        func revisions() -> [Int] { store.notebook(notebook.id)?.pages.map(\.revision) ?? [] }
+
+        // The second page cannot be written: a folder sits where its file goes.
+        _ = store.drawing(notebook: notebook.id, page: second)
+        try fm.createDirectory(at: file(second), withIntermediateDirectories: true)
+        try Data().write(to: file(second).appending(path: "in the way"))
+        // A stroke moves from the first page to the second: the second is saved with it, then the first without.
+        #expect(!store.save(testInk(), notebook: notebook.id, page: second))
+        #expect(!store.save(PKDrawing(), notebook: notebook.id, page: first))
+        // The second page is saved again. Were this save to take the place of the older one at the end of
+        // the line, the first page would be written before it, and the stroke would be on disk nowhere.
+        var more = testInk()
+        more.append(testInk(at: CGPoint(x: 100, y: 300)))
+        #expect(!store.save(more, notebook: notebook.id, page: second))
+        #expect(!fm.fileExists(atPath: file(first).path(percentEncoded: false))) // still behind the second
+
+        try fm.removeItem(at: file(second))
+        store.retryFailedSaves()
+        #expect(!store.hasUnsaved(in: notebook.id))
+        #expect(revisions() == [1, 2]) // the second page twice, the first once
+        let fresh = NotebookStore(directory: dir)
+        #expect([first, second].map { fresh.drawing(notebook: notebook.id, page: $0).strokes.count } == [0, 2])
+    }
+
     // MARK: Undo after trash
 
     @Test func whatJustWentToTheTrashCanBePutBack() throws {

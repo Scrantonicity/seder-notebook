@@ -30,7 +30,8 @@ nonisolated enum PageGeometry {
 }
 
 /// One page of a notebook: its own paper, an optional slide behind the ink, and the fields
-/// sync will need later (soft delete, revision). Its ink is `<notebook>/<id>.drawing`.
+/// sync will need later (soft delete, revision). Its ink and what else lies on it are files
+/// beside each other in the notebook's folder (`PageFiles`).
 /// A plain value with no actor of its own, as the paper types are: pages are also drawn off
 /// the main actor.
 nonisolated struct Page: Codable, Identifiable, Hashable {
@@ -43,8 +44,19 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     var background: PageBackground?
     /// Set while the page is in the trash. The page keeps its place in `Notebook.pages`.
     var deletedAt: Date?
-    /// +1 on every change to what the page shows (a save of its ink, a change of its paper).
+    /// +1 on every change to what the page shows (a save of its ink, of its text and pictures,
+    /// a change of its paper).
     var revision = 0
+    /// +1 on every change to the page's text and pictures (`PageElement`), which are drawn with
+    /// its paper, behind the ink: a picture of the page's background is good for one value of
+    /// this. Absent until the page is given a text or a picture, and in an index an earlier
+    /// build wrote.
+    var elementsRevision: Int?
+    /// True for a page the student marked to find again. Absent for any other, and in an index
+    /// an earlier build wrote.
+    var bookmarked: Bool?
+
+    var isBookmarked: Bool { bookmarked ?? false }
 
     /// Written by hand, here and in `PageBackground`: CGSize and CGRect are Hashable only from
     /// iPadOS 18. A synthesised hash compiles for 17 without a warning and fails there at run time.

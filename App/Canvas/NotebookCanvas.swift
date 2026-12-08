@@ -85,7 +85,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// in between are not where the student is.
     private var settling = false
     private var dirty = false
-    private var saveTask: Task<Void, Never>?
+    /// The save that waits for a pause in the writing, when there is one.
+    private(set) var saveTask: Task<Void, Never>?
+    /// When that save's wait is over. Nil when no save waits.
+    private var saveDue: ContinuousClock.Instant?
+    /// How the canvas waits before it saves, and what time it is. Values, so that a test can
+    /// let the time pass without waiting for it; the app leaves them as they are.
+    var wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    var now: @MainActor () -> ContinuousClock.Instant = { .now }
     /// When the oldest change that has not been handed to the store was made.
     private var unsavedSince: ContinuousClock.Instant?
 
@@ -95,6 +102,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         super.init(frame: .zero)
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
+        underlay.elements = { [store, notebookID] in store.elements(notebook: notebookID, page: $0) }
+        underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
@@ -246,6 +255,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// seconds, also after this view is gone.
     func flush() {
         saveTask?.cancel()
+        saveDue = nil
         unsavedSince = nil
         let changes = dirty ? ledger.changed(in: canvas.drawing) : []
         dirty = false
@@ -259,10 +269,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     private func save(after delay: Duration) {
+        // A save whose wait is over is on its way and takes this change with it. Put off for a
+        // new wait, it could be held back for as long as changes keep coming before its turn.
+        if let saveDue, saveDue <= now() { return }
         saveTask?.cancel()
-        saveTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
+        saveDue = now() + delay
+        saveTask = Task { [weak self, wait] in
+            // A wait that was cut short is not over: the next change, or a save, came first.
+            guard (try? await wait(delay)) != nil, !Task.isCancelled else { return }
             self?.flush()
         }
     }
@@ -423,7 +437,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         dirty = true
         reportStrokes()
         store.inkChanged()
-        let now = ContinuousClock.now
+        let now = now()
         let since = unsavedSince ?? now
         unsavedSince = since
         save(after: SaveTiming.wait(alreadyWaited: now - since))

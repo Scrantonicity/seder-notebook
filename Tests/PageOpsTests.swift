@@ -84,6 +84,44 @@ struct PageOpsTests {
         #expect(store.drawing(notebook: id, page: a).strokes.count == 1)
     }
 
+    /// A copy is made from the page's files. While a save of the page waits, its files are
+    /// older than the page the student sees, so no copy is made of it, and the student is told.
+    @Test func aPageWhoseSaveStillWaitsIsNotCopied() throws {
+        let (id, ids) = notebook(pages: 2)
+        let (a, b) = (ids[0], ids[1])
+        let fm = FileManager.default
+        let file = store.pageURL(notebook: id, page: a)
+        store.save(testInk(), notebook: id, page: a)
+        store.save(testInk(), notebook: id, page: b)
+        // The first page's next save cannot be written: a folder sits where its file goes.
+        let older = try Data(contentsOf: file)
+        try fm.removeItem(at: file)
+        try fm.createDirectory(at: file, withIntermediateDirectories: true)
+        try Data().write(to: file.appending(path: "in the way"))
+        var more = testInk()
+        more.append(testInk(at: CGPoint(x: 100, y: 300)))
+        #expect(!store.save(more, notebook: id, page: a))
+        store.lastError = nil
+
+        store.duplicatePages([a, b], in: id)
+        #expect(store.lastError == "הדף לא שוכפל: יש בו כתיבה שעדיין לא נשמרה.")
+        var after = pages(id)
+        #expect(after.count == 3)
+        #expect(after.map(\.id).prefix(2) == [a, b]) // no copy after the first page
+        #expect(store.drawing(notebook: id, page: after[2].id).strokes.count == 1) // the second was copied
+        #expect(store.drawing(notebook: id, page: a).strokes.count == 2) // and nothing of the first was lost
+
+        // Once it is written it is copied, as it is now.
+        try fm.removeItem(at: file)
+        try older.write(to: file)
+        store.lastError = nil
+        store.duplicatePages([a], in: id)
+        #expect(store.lastError == nil)
+        after = pages(id)
+        #expect(after.count == 4 && after[0].id == a)
+        #expect(store.drawing(notebook: id, page: after[1].id).strokes.count == 2)
+    }
+
     @Test func moveReordersLivePagesAroundTrashedOnes() throws {
         let (id, ids) = notebook(pages: 4)
         let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3])

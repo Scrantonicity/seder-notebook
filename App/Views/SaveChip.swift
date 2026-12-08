@@ -104,7 +104,7 @@ struct SaveDetails: View {
                     Button("לנסות עכשיו") { store.retryFailedSaves() }
                         .buttonStyle(KeyStyle(filled: true, wide: true))
                     // Only when room is what is missing.
-                    if reason == NotebookStore.noSpace, let settings = URL(string: UIApplication.openSettingsURLString) {
+                    if reason.hasSuffix(NotebookStore.noSpace), let settings = URL(string: UIApplication.openSettingsURLString) {
                         Button("לפנות מקום") { openURL(settings) }
                             .buttonStyle(KeyStyle(wide: true))
                     }
