@@ -12,7 +12,8 @@ set -eu
 cd "$(dirname "$0")/.."
 SDK=$(xcrun --show-sdk-path); IOS=$SDK/System/iOSSupport
 DEV=/Library/Developer/CommandLineTools/Library/Developer
-OUT=${TMPDIR:-/tmp}/seder-notebook-catalyst; mkdir -p "$OUT"
+# A build folder per checkout, named by the checkout's path: two checkouts can run this at once.
+OUT=${TMPDIR:-/tmp}/seder-notebook-catalyst-$(pwd -P | cksum | cut -d' ' -f1); mkdir -p "$OUT"
 FLAGS="-parse-as-library -target arm64-apple-ios17.0-macabi -sdk $SDK -Fsystem $IOS/System/Library/Frameworks
   -I $IOS/usr/lib/swift -L $IOS/usr/lib/swift -swift-version 6 -default-isolation MainActor
   -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances
