@@ -231,5 +231,62 @@ struct CanvasTests {
         view.layoutIfNeeded()
         #expect(canvas.contentOffset.y == 0)
     }
+
+    /// What the scroll view moves by itself, the spring back after a pinch past a limit or past
+    /// the page's edge, it moves by animating the view it zooms, and tells no one of the steps.
+    /// The paper is inside that view, so it goes where the ink goes; at rest it covers the canvas.
+    @Test func thePaperIsInsideTheViewTheCanvasZoomsAndCoversTheScreen() throws {
+        let (view, canvas) = try open()
+        func paperIsInPlace() throws {
+            let paper = try #require(first(PageUnderlay.self, in: view))
+            let zooming = try #require(paper.superview)
+            #expect(zooming.superview === canvas)
+            #expect(abs(zooming.transform.a - canvas.zoomScale) < 0.0001)
+            #expect(zooming.subviews.first === paper) // under the ink
+            let onScreen = paper.convert(paper.bounds, to: view)
+            for (got, want) in zip([onScreen.minX, onScreen.minY, onScreen.width, onScreen.height], [0, 0, 1180, 750] as [CGFloat]) {
+                #expect(abs(got - want) < 0.01)
+            }
+        }
+        try paperIsInPlace()
+        canvas.zoomScale = canvas.minimumZoomScale * 3
+        canvas.contentOffset = CGPoint(x: 400, y: 2600)
+        try paperIsInPlace()
+        view.scroll(to: pages[0], animated: false)
+        try paperIsInPlace()
+        view.frame.size.height = 810
+        view.layoutIfNeeded()
+        let paper = try #require(first(PageUnderlay.self, in: view))
+        #expect(abs(paper.convert(paper.bounds, to: view).height - 810) < 0.01)
+        view.frame.size.height = 750
+        view.layoutIfNeeded()
+
+        // Pages come and go, and the ink is laid out again: the paper is still there, under it.
+        let added = try #require(store.addPage(to: notebook, after: pages[0]))
+        view.reload()
+        try paperIsInPlace()
+        store.trashPages([added, pages[2]], in: notebook)
+        view.reload()
+        try paperIsInPlace()
+    }
+
+    /// The canvas turns dark with dark paper, so that black ink reads as white. The desk around
+    /// the page is not part of that: it keeps the look of the screen.
+    @Test func theDeskKeepsTheScreensLookOnDarkPaper() throws {
+        store.setPaper(.lined, color: .dark, pages: nil, in: notebook)
+        let (view, canvas) = try open()
+        let paper = try #require(first(PageUnderlay.self, in: view))
+        #expect(canvas.overrideUserInterfaceStyle == .dark)
+        #expect(paper.isDescendant(of: canvas))
+        // Its own, so the canvas' is not handed down to it.
+        #expect(paper.overrideUserInterfaceStyle != .unspecified)
+        #expect(paper.overrideUserInterfaceStyle == view.traitCollection.userInterfaceStyle)
+    }
+
+    private func first<Wanted: UIView>(_ kind: Wanted.Type, in view: UIView) -> Wanted? {
+        if let hit = view as? Wanted { return hit }
+        for sub in view.subviews { if let hit = first(kind, in: sub) { return hit } }
+        return nil
+    }
 }
 #endif

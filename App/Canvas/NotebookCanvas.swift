@@ -97,6 +97,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
         addSubview(underlay)
         addSubview(canvas)
+        // The desk, where the paper is not for a moment: see `hostUnderlay`.
+        backgroundColor = .desk
+        // The underlay is put inside the canvas, whose look follows the paper (`applyStyle`); its own stays the screen's.
+        underlay.overrideUserInterfaceStyle = traitCollection.userInterfaceStyle
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, _: UITraitCollection) in
+            self.underlay.overrideUserInterfaceStyle = self.traitCollection.userInterfaceStyle
+        }
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         applyInputSettings()
@@ -291,7 +298,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         super.layoutSubviews()
         let grown = bounds.height - canvas.frame.height
         canvas.frame = bounds
-        underlay.frame = bounds
         zoomPill.center = CGPoint(x: bounds.midX, y: 42)
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
@@ -336,7 +342,50 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     private func syncUnderlay() {
+        hostUnderlay()
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
+    }
+
+    /// Keeps the paper inside the view the canvas zooms, under the ink, the size of the screen
+    /// and over the part of the notebook that is on screen.
+    ///
+    /// The scroll view moves that view by itself when a pinch is let go past a zoom limit or
+    /// past the page's edge: it animates the spring back and reports only where it ends. Paper
+    /// moved from those reports alone was at the end at once, and the ink arrived a fifth of a
+    /// second later. Inside the view, the paper is carried by the same animation as the ink.
+    /// PencilKit does not name that view: it is the canvas' subview as large as the notebook.
+    /// Where none is found the paper stays behind the canvas, as it was.
+    /// ponytail: through the spring back from below the smallest zoom the paper covers what
+    /// it will cover at the end, so pages at the rim of the screen show as desk for that
+    /// moment; make the underlay larger than the screen if that is seen.
+    private func hostUnderlay() {
+        let zoom = canvas.zoomScale
+        if underlay.superview?.superview !== canvas {
+            let content = canvas.contentSize
+            let zooming = zoom > 0 && content.width > 0 && content.height > 0 ? canvas.subviews.first {
+                $0.frame.origin == .zero && abs($0.frame.width - content.width) < 1 && abs($0.frame.height - content.height) < 1
+                    && abs($0.transform.a - zoom) < 0.001
+            } : nil
+            if let zooming {
+                zooming.insertSubview(underlay, at: 0)
+            } else if underlay.superview !== self {
+                insertSubview(underlay, at: 0)
+            }
+        }
+        // Not as part of the scroll view's animation, when this is called from inside one: the
+        // view the paper is in already makes that move.
+        UIView.performWithoutAnimation {
+            guard let zooming = underlay.superview, zooming !== self, zoom > 0 else {
+                underlay.transform = .identity
+                underlay.frame = bounds
+                return
+            }
+            if zooming.subviews.first !== underlay { zooming.sendSubviewToBack(underlay) } // paper over ink would hide it
+            let screen = canvas.bounds
+            underlay.bounds.size = screen.size
+            underlay.transform = CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)
+            underlay.center = CGPoint(x: screen.midX / zoom, y: screen.midY / zoom)
+        }
     }
 
     private func updateCurrentPage() {
