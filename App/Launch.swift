@@ -16,7 +16,42 @@ enum Launch {
     /// shows a search in progress, and "chosen" the library with two notebooks chosen;
     /// "bookmarks" opens the lecture with its pages beside it, two of them marked.
     /// "start" makes nothing: it opens the notebook the first launch made.
+    /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
+    /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
+    /// there with what is behind its last key; "tools-ballPen", "tools-fountainPen",
+    /// "tools-pencil", "tools-highlighter" and "tools-eraser" open that tool's choices;
+    /// "tray" shows the page with Apple's tray asked for in the settings.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
+
+    /// Where the writing tools keep what the student chose. A launch that asks for sample
+    /// notebooks gets tools of its own, as new each time, so that what one picture sets is not
+    /// in the next.
+    static let toolDefaults: UserDefaults = {
+        let name = "sample.tools"
+        guard sample != nil, let scratch = UserDefaults(suiteName: name) else { return .standard }
+        scratch.removePersistentDomain(forName: name)
+        return scratch
+    }()
+
+    /// What a picture of the tools needs set before the first screen: where the bar is docked,
+    /// Apple's tray, saved pens. For this launch only: none of it is kept on the iPad.
+    static func prepareSample() {
+        guard let sample else { return }
+        switch sample {
+        case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
+        case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
+        case "tools-pens", "tools-half", "tools-more":
+            let pen = PKInkingTool.InkType.pen.rawValue
+            Favourites.save([
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[0], width: 2.7),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[2], width: 2.7),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[3], width: 1.3),
+                FavouritePen(inkType: PKInkingTool.InkType.fountainPen.rawValue, colour: ToolKind.penColours[6], width: 4),
+                FavouritePen(inkType: PKInkingTool.InkType.marker.rawValue, colour: ToolKind.highlighterColours[0], width: 20),
+            ], to: toolDefaults)
+        default: break
+        }
+    }
 
     /// `SEDER_TURN` (ci/screenshot.sh): the screen is shown lying on its side, as an iPad on a
     /// desk is. Asked of the system once the window is up; where it refuses, the screen stays upright.

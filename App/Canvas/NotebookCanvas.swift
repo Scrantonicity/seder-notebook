@@ -14,6 +14,8 @@ struct NotebookCanvas: UIViewRepresentable {
     let handle: CanvasHandle
     /// Only the page: the pen tools are put away, as the bars around the canvas are.
     var focused = false
+    /// Where the app's bar of tools floats over the canvas; nil when it is not shown.
+    var bar: ToolBarDock?
     /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
     var onFocusTap: () -> Void = {}
     let onCurrentPageChange: (UUID) -> Void
@@ -31,6 +33,7 @@ struct NotebookCanvas: UIViewRepresentable {
         view.onCurrentPageChange = onCurrentPageChange
         view.onFocusTap = onFocusTap
         view.toolsAway = focused
+        view.bar = bar
         view.reload()
     }
 
@@ -126,6 +129,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     var toolsAway = false {
         didSet { if toolsAway != oldValue { showTools() } }
     }
+    /// Where the app's bar of tools floats over the canvas; nil when there is none. The canvas
+    /// keeps room for it, so that the page can be scrolled clear of the bar.
+    var bar: ToolBarDock? {
+        didSet { if bar != oldValue { setNeedsLayout() } }
+    }
     /// The tools of the app's bar. The canvas draws with the one in hand, as it is set.
     var tools: ToolState? {
         didSet { if tools !== oldValue { followTools() } }
@@ -166,6 +174,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     private var current: UUID?
     /// The page to show once the view has a size.
     private var openAt: UUID?
+    /// The page the notebook opened on, until the student scrolls or writes: while the screen
+    /// around the canvas is still settling, that page stays where it was put.
+    private var opened: UUID?
     private var fitScale: CGFloat = 0
     /// True while a change of width sets the zoom and then the scroll offset: the positions
     /// in between are not where the student is.
@@ -444,13 +455,19 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
 
     /// Scrolls to `page`, so that it becomes the current page.
     func scroll(to page: UUID, animated: Bool) {
+        opened = nil
+        place(page, animated: animated)
+    }
+
+    private func place(_ page: UUID, animated: Bool) {
         reload()
         guard fitScale > 0 else {
             openAt = page
             return
         }
         guard let y = ledger.layout.scrollY(for: page, zoom: canvas.zoomScale, viewportHeight: canvas.bounds.height) else { return }
-        canvas.setContentOffset(CGPoint(x: canvas.contentOffset.x, y: y), animated: animated)
+        // Under the room kept for a bar docked over the page, so the bar hides none of the page's top.
+        canvas.setContentOffset(CGPoint(x: canvas.contentOffset.x, y: y - canvas.contentInset.top), animated: animated)
     }
 
     /// The student is going away (another app, the home screen, back to the library):
@@ -473,7 +490,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         super.layoutSubviews()
         let grown = bounds.height - canvas.frame.height
         canvas.frame = bounds
-        zoomPill.center = CGPoint(x: bounds.midX, y: 42)
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
         // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
@@ -481,9 +497,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         let layout = ledger.layout
         let side = PageLayout.margin(in: bounds.width)
         let scale = (bounds.width - 2 * side) / layout.contentSize.width
-        if canvas.contentInset.left != side {
-            canvas.contentInset = UIEdgeInsets(top: 0, left: side, bottom: 0, right: side)
-        }
+        // And room for the bar of tools, over the first page or under the last.
+        let room = ToolBarLayout.room(dock: bar ?? .bottom, shown: bar != nil, safeBottom: safeAreaInsets.bottom)
+        let inset = UIEdgeInsets(top: room.top, left: side, bottom: room.bottom, right: side)
+        if canvas.contentInset != inset { canvas.contentInset = inset }
+        zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         if scale != fitScale {
             let top = canvas.contentOffset.y / canvas.zoomScale
             fitScale = scale
@@ -493,22 +511,32 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
             canvas.zoomScale = scale
             updateContentSize()
             canvas.contentOffset.x = -side
-            if let page = openAt {
-                openAt = nil
-                scroll(to: page, animated: false)
+            if let page = openAt ?? opened {
+                (openAt, opened) = (nil, page)
+                place(page, animated: false)
             } else {
                 // The screen turned or the window changed width: stay at the same place in the notebook.
                 canvas.contentOffset = CGPoint(x: -side, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
             }
             settling = false
+        } else if grown != 0, let opened {
+            // The screen is still finding its size after the notebook opened.
+            place(opened, animated: false)
         } else if grown != 0 {
             // Same width, another height: the bar above the canvas went away or came back, so
             // the canvas' top edge moved. The page stays where it is on the screen.
             let zoom = canvas.zoomScale
             canvas.contentOffset.y = layout.clampedY((canvas.contentOffset.y - grown) / zoom, zoom: zoom, viewportHeight: bounds.height)
         }
+        // At the top of the notebook the first page starts under the room kept for a bar docked over it.
+        if canvas.contentOffset.y <= 0, canvas.contentOffset.y != -inset.top, !canvas.isTracking { canvas.contentOffset.y = -inset.top }
         syncUnderlay()
         updateCurrentPage()
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
     }
 
     private func updateContentSize() {
@@ -612,6 +640,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     // from redo or from the app putting strokes in the drawing is never a stroke to finish.
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        opened = nil
         (lifted, added) = (false, false)
         strokesAtBegin = nil
         guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
@@ -664,6 +693,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     // page that passes by: each write is the whole index.
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         rememberPage()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        opened = nil
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        opened = nil
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {

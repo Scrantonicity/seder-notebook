@@ -54,6 +54,12 @@ enum Size {
     static let iconColumn: CGFloat = 24
     /// The dot of a subject's colour beside its name.
     static let subjectDot: CGFloat = 12
+    /// A round patch of a colour to choose: a pen's colour, a saved pen.
+    static let swatch: CGFloat = 24
+    /// The short line of its ink's colour under a writing tool.
+    static let inkLine = CGSize(width: 16, height: 3)
+    /// The short line a bar that can be dragged is held by.
+    static let grip = CGSize(width: 28, height: 3)
     /// A line between two things.
     static let hair: CGFloat = 1
     /// The frame around what is chosen.
@@ -92,6 +98,12 @@ extension Color {
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?) -> Color { Color(UIColor.subject(name)) }
+    /// A colour as the writing tools keep it: red, green, blue and, if given, alpha.
+    init(ink: [CGFloat]) {
+        let part = { (i: Int) in ink.indices.contains(i) ? Double(ink[i]) : (i == 3 ? 1 : 0) }
+        self.init(.sRGB, red: part(0), green: part(1), blue: part(2), opacity: part(3))
+    }
+
     /// A word that is a key.
     static let link = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })

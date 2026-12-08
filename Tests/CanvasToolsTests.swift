@@ -207,6 +207,66 @@ struct CanvasToolsTests {
         #expect(!canvas.isRulerActive && !handle.rulerOn)
     }
 
+    /// The page can always be scrolled clear of the bar: the canvas keeps room for it past the
+    /// last page, or before the first, where the bar is docked.
+    @Test func theCanvasKeepsRoomForTheBarSoThePageScrollsClearOfIt() throws {
+        let (view, canvas, _) = try open()
+        let side = canvas.contentInset.left
+        #expect(side > 0 && canvas.contentInset.top == 0 && canvas.contentInset.bottom == 0)
+        #expect(ToolBarLayout.key == Size.control && ToolBarLayout.margin == Space.s3) // the bar is drawn with the app's own values
+
+        view.bar = .bottom
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 68, right: side))
+        #expect(canvas.contentOffset.y == 0)
+
+        // Over the page: the first page starts under the bar's room, and scrolls on from there.
+        view.bar = .top
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset == UIEdgeInsets(top: 68, left: side, bottom: 0, right: side))
+        #expect(canvas.contentOffset.y == -68)
+        let page = try #require(store.notebook(notebook)?.livePages.first)
+        view.scroll(to: page.id, animated: false)
+        #expect(canvas.contentOffset.y == -68)
+
+        // A jump to a page lands with the page's top under the bar's room, not under the bar.
+        let second = try #require(store.addPage(to: notebook))
+        view.reload()
+        view.scroll(to: second, animated: false)
+        let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
+        #expect(top * canvas.zoomScale - canvas.contentOffset.y >= 68)
+
+        // Only the page, or Apple's tray: no bar, no room.
+        view.scroll(to: page.id, animated: false)
+        view.bar = nil
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 0, right: side))
+        #expect(canvas.contentOffset.y == 0)
+    }
+
+    @Test func aNotebookOpensOnThePageItWasLeftOnClearOfABarDockedOverThePage() throws {
+        let second = try #require(store.addPage(to: notebook))
+        store.setLastPage(second, in: notebook)
+        let view = NotebookCanvasView(store: store, notebookID: notebook, settings: defaults)
+        view.bar = .top
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
+        let onScreen = top * canvas.zoomScale - canvas.contentOffset.y
+        #expect(onScreen >= 68 && onScreen < 68 + 24 * canvas.zoomScale)
+
+        // The screen is still finding its size: the page stays where it opened.
+        view.frame.size.height = 709
+        view.layoutIfNeeded()
+        #expect(abs(top * canvas.zoomScale - canvas.contentOffset.y - onScreen) < 0.5)
+        // Once the student has scrolled, a change of height is a bar going or coming, as before.
+        view.scrollViewWillBeginDragging(canvas)
+        view.frame.size.height = 750
+        view.layoutIfNeeded()
+        #expect(abs(top * canvas.zoomScale - canvas.contentOffset.y - (onScreen + 41)) < 0.5)
+    }
+
     /// The way back to Apple's tray: with the switch on, the tray sets the tool and nothing is
     /// done to a stroke after the pencil lifts; with it off again, the app's tools are back.
     @Test func withApplesTrayAskedForTheCanvasIsLeftToIt() async throws {

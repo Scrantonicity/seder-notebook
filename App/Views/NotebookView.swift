@@ -20,10 +20,16 @@ struct NotebookView: View {
     @State private var settingsOpen = false
     /// The writing tools as this notebook left them.
     @State private var tools: ToolState
+    /// What stands open over the bar of tools.
+    @State private var open = ToolBarOpen()
+    /// Where the student left the bar of tools.
+    @AppStorage(ToolBarDock.key) private var dock = ToolBarDock.bottom
+    /// Apple's tray of tools in the place of the app's bar.
+    @AppStorage(InputSettings.systemTools) private var systemTools = false
 
     init(notebookID: UUID) {
         self.notebookID = notebookID
-        _tools = State(initialValue: ToolState(notebook: notebookID))
+        _tools = State(initialValue: ToolState(defaults: Launch.toolDefaults, notebook: notebookID))
     }
 
     var body: some View {
@@ -47,32 +53,46 @@ struct NotebookView: View {
                             .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                     }
-                    NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
-                                   focused: focused, onFocusTap: { focused.toggle() }) {
-                        currentPage = $0
-                        jump.pageChanged(to: $0)
-                    }
-                    .id(notebook.id)
-                    .ignoresSafeArea(edges: .bottom)
-                    .overlay {
-                        if pages.isEmpty {
-                            ContentUnavailableView {
-                                Label("אין כאן דפים", systemImage: "doc")
-                            } actions: {
-                                Button("דף חדש") { addPage(to: notebook, after: nil) }
-                                    .buttonStyle(KeyStyle(filled: true))
-                                    .accessibilityIdentifier("notebook.firstPage")
+                    // The bar of tools floats over the page, and goes with the bars in focus.
+                    let barShown = !focused && !systemTools && !pages.isEmpty
+                    ZStack {
+                        NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
+                                       focused: focused, bar: barShown ? dock : nil, onFocusTap: { focused.toggle() }) {
+                            currentPage = $0
+                            jump.pageChanged(to: $0)
+                        }
+                        .id(notebook.id)
+                        .ignoresSafeArea(edges: .bottom)
+                        .overlay {
+                            if pages.isEmpty {
+                                ContentUnavailableView {
+                                    Label("אין כאן דפים", systemImage: "doc")
+                                } actions: {
+                                    Button("דף חדש") { addPage(to: notebook, after: nil) }
+                                        .buttonStyle(KeyStyle(filled: true))
+                                        .accessibilityIdentifier("notebook.firstPage")
+                                }
                             }
                         }
-                    }
-                    .overlay(alignment: .top) {
-                        VStack(spacing: Space.s2) {
-                            // Slides are added in the middle of the notebook only after the ink is written.
-                            ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
-                                .animation(Motion.calm, value: store.imports[notebook.id]?.state)
-                            wayBack(pages)
+                        .overlay(alignment: .top) {
+                            VStack(spacing: Space.s2) {
+                                // Slides are added in the middle of the notebook only after the ink is written.
+                                ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
+                                    .animation(Motion.calm, value: store.imports[notebook.id]?.state)
+                                wayBack(pages)
+                            }
+                            // Under the bar of tools, when it is docked over the page.
+                            .padding(.top, Space.s1 + (barShown && dock == .top ? ToolBarLayout.key + ToolBarLayout.margin : 0))
                         }
-                        .padding(.top, Space.s1)
+                        if barShown {
+                            GeometryReader { area in
+                                ToolBar(tools: tools, canvas: canvas, layout: ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count),
+                                        dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)
+                            }
+                            .coordinateSpace(.named(ToolBar.area))
+                            .transition(.opacity)
+                        }
                     }
                 }
             }
@@ -85,6 +105,8 @@ struct NotebookView: View {
                         .ignoresSafeArea()
                 }
             }
+            // The screenshot script: the notebook as in a window half an iPad wide.
+            .frame(maxWidth: Launch.sample == "tools-half" || Launch.sample == "tools-more" ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -271,6 +293,7 @@ struct NotebookView: View {
         case "manager": managing = true
         case "paper": paperOpen = true
         case "focus": focused = true
+        case "tools-more": open.more = true
         default: break
         }
     }
@@ -337,7 +360,7 @@ private struct BarBox: ViewModifier {
 
 /// A key of the bar: a picture in a square of 44 points. The one that is on, as the pages key
 /// is while the strip is open, stands on a step of the surface.
-private struct BarKeyLook: ViewModifier {
+struct BarKeyLook: ViewModifier {
     var on = false
 
     func body(content: Content) -> some View {
@@ -353,7 +376,7 @@ private struct BarKeyLook: ViewModifier {
     }
 }
 
-private struct BarKey: View {
+struct BarKey: View {
     let title: String
     let icon: String
     var on = false
