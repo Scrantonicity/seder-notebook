@@ -123,9 +123,32 @@ struct CanvasTests {
         #expect(abs(canvas.drawing.strokes[0].renderBounds.minY - 60) < 3) // now page 2 is first
     }
 
+    /// The canvas's own clock, in the test's hands: what time it is, and each wait it asked for.
+    /// No test here waits on the real one, which a loaded machine does not keep.
+    private final class Time {
+        var now = ContinuousClock.now
+        var asked: [Duration] = []
+
+        /// A wait the canvas asked for, noted unless a newer change already took its place.
+        func note(_ wait: Duration) throws {
+            try Task.checkCancellation()
+            asked.append(wait)
+        }
+    }
+
+    /// Lets the save that waits come to its end, and any that took its place meanwhile.
+    private func settle(_ view: NotebookCanvasView) async {
+        var ended: Task<Void, Never>?
+        while let task = view.saveTask, task != ended {
+            await task.value
+            ended = task
+        }
+    }
+
     /// The app is killed a second after the pen lifts. Nobody asked the canvas to save: the
     /// student did not leave the notebook, and the app was not told that it is going away.
     @Test func inkIsOnDiskASecondAfterThePenLiftsWithNoOneAskingForIt() async throws {
+        let time = Time()
         do {
             // A store and a canvas of their own, to be dropped as a kill drops them.
             let running = NotebookStore(directory: dir)
@@ -133,10 +156,16 @@ struct CanvasTests {
             view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
             view.layoutIfNeeded()
             let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+            view.flush() // the notebook is open and at rest; from here nobody asks the canvas for anything
+            view.now = { time.now }
+            view.wait = { try time.note($0) } // the wait it asks for is over at once
             draw(testInk(at: CGPoint(x: 100, y: 2220 + 300)), on: canvas, of: view)
             #expect(strokesOnDisk(pages) == [1, 1, 0]) // not yet: the pen may still be writing
-            try await Task.sleep(for: .seconds(1))
+            #expect(view.saveTask != nil)
+            await settle(view)
         }
+        // It waited by itself, for a pause in the writing and no longer: well inside the second.
+        #expect(time.asked == [.milliseconds(400)])
         #expect(strokesOnDisk(pages) == [1, 1, 1])
         // The index went with it: the page's picture in the library is the one with the new ink.
         let page = NotebookStore(directory: dir).notebook(notebook)?.pages.first { $0.id == pages[2] }
@@ -147,13 +176,29 @@ struct CanvasTests {
     /// ends. The ink must still go to disk while they write, and a kill then costs a word, not a page.
     @Test func inkGoesToDiskWhileTheStudentWritesWithoutAPause() async throws {
         let (view, canvas) = try open()
+        view.flush() // the notebook is open and at rest
+        let time = Time()
+        let gap = Duration.milliseconds(300)
+        view.now = { time.now }
+        // A wait is over only when it ends before the next stroke. One that would end as the
+        // stroke comes is cut short by it: the harder case for the ink.
+        view.wait = { asked in
+            try time.note(asked)
+            if asked >= gap { throw CancellationError() }
+        }
+        var onDisk: [Int] = []
         for stroke in 0..<10 {
             draw(testInk(at: CGPoint(x: 100, y: 2220 + 100 + 40 * CGFloat(stroke))), on: canvas, of: view)
             if stroke == 5 { #expect(strokesOnDisk([pages[2]])[0] >= 1) } // a second and a half in
-            try await Task.sleep(for: .milliseconds(300))
+            await settle(view)
+            onDisk.append(strokesOnDisk([pages[2]])[0])
+            time.now += gap
         }
-        // Nobody asked for a save and there was no pause of 400 ms. Most of it is written;
-        // the bounds are loose because the clock of a loaded machine is.
+        // Nobody asked for a save and there was no pause of 400 ms. Each stroke waits for a
+        // pause, then for what is left of the 600 ms, and the third is written with the two
+        // before it: no stroke is off the disk for more than 600 ms.
+        #expect(time.asked == [400, 300, 0, 400, 300, 0, 400, 300, 0, 400].map { Duration.milliseconds($0) })
+        #expect(onDisk == [0, 0, 3, 3, 3, 6, 6, 6, 9, 9])
         #expect(strokesOnDisk([pages[2]])[0] >= 6)
     }
 
