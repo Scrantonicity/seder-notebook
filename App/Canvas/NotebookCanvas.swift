@@ -79,6 +79,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         self.notebookID = notebookID
         super.init(frame: .zero)
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
+        underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
         addSubview(underlay)
         addSubview(canvas)
         canvas.backgroundColor = .clear
@@ -310,7 +311,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     private func syncUnderlay() {
-        underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
+        underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
     }
 
     private func updateCurrentPage() {
