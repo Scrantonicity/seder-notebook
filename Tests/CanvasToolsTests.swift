@@ -103,6 +103,81 @@ struct CanvasToolsTests {
         #expect(!view.systemTools) // the canvas view is alive to here
     }
 
+    /// Stands between the canvas and its view, and counts the times PencilKit tells that the
+    /// drawing changed: once for every time anything sets it.
+    final class Counting: NSObject, PKCanvasViewDelegate {
+        let view: NotebookCanvasView
+        var changes = 0
+
+        init(_ view: NotebookCanvasView) { self.view = view }
+
+        func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+            changes += 1
+            view.canvasViewDrawingDidChange(canvasView)
+        }
+
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { view.canvasViewDidBeginUsingTool(canvasView) }
+        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { view.canvasViewDidEndUsingTool(canvasView) }
+    }
+
+    /// The way of writing a student starts with is PencilKit's own: with every choice of a tool
+    /// as it comes (a whole line, no steadying, the pencil lifted without resting), nothing is
+    /// put in the place of a finished stroke. The drawing is not set, and the stroke is the one
+    /// undo step PencilKit made of it.
+    @Test func withEveryChoiceAsItComesAFinishedStrokeIsLeftToPencilKit() async throws {
+        for kind in ToolKind.allCases {
+            guard let ink = kind.inkType else { continue }
+            let (view, canvas, _) = try open()
+            tools.tap(kind)
+            try await turn()
+            #expect(tools.style == kind.defaultStyle && tools.style.smoothing == .off && tools.style.line == .solid && !tools.style.alwaysStraight, "\(kind)")
+            #expect((canvas.tool as? PKInkingTool)?.inkType == ink)
+            let counting = Counting(view)
+            canvas.delegate = counting
+
+            // What setting the drawing once sounds like.
+            canvas.drawing = PKDrawing(strokes: [drawn])
+            let once = counting.changes
+            try #require(once > 0, "PencilKit does not tell of a drawing that is set: this test would see nothing")
+            canvas.drawing = PKDrawing()
+            manager.removeAllActions()
+
+            for rested in [0, 0.5] { // lifted at once, and after a rest shorter than a hold
+                view.restedAtLift = { rested }
+                counting.changes = 0
+                let stroke = now(Hand.stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 322)]), by: 2), ink: ink, width: kind.widths[1]))
+                counting.canvasViewDidBeginUsingTool(canvas)
+                add(stroke, to: canvas) // the pencil's own stroke: the one time the drawing is set
+                counting.canvasViewDidEndUsingTool(canvas)
+                try await turn()
+                try await turn()
+                #expect(counting.changes == once, "\(kind), rested \(rested): the drawing was set \(counting.changes / once) times")
+                let kept = try #require(canvas.drawing.strokes.count == 1 ? canvas.drawing.strokes.first : nil, "\(kind)")
+                #expect(kept.path.creationDate == stroke.path.creationDate && kept.path.count == stroke.path.count && kept.ink.inkType == ink)
+                #expect(zip(kept.path, stroke.path).allSatisfy { $0.location == $1.location && $0.size == $1.size && $0.timeOffset == $1.timeOffset })
+                // One step, PencilKit's: one undo takes the stroke, and there is nothing under it.
+                view.undo()
+                try await turn()
+                #expect(canvas.drawing.strokes.isEmpty && !manager.canUndo && manager.canRedo, "\(kind)")
+                manager.removeAllActions()
+            }
+
+            // The same watch does see a pen the student set to be steadied: there the drawing is set again.
+            tools.style.smoothing = .high
+            try await turn()
+            view.restedAtLift = { 0 }
+            counting.changes = 0
+            counting.canvasViewDidBeginUsingTool(canvas)
+            add(now(Hand.stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 322)]), by: 2), ink: ink, width: kind.widths[1])), to: canvas)
+            counting.canvasViewDidEndUsingTool(canvas)
+            try await turn()
+            try await turn()
+            #expect(counting.changes > once, "\(kind)")
+            tools.style.smoothing = .off
+            manager.removeAllActions()
+        }
+    }
+
     @Test func aStrokeOfAPenIsFinishedOnceWhicheverPencilKitTellsOfFirst() async throws {
         let (view, canvas, _) = try open()
         tools.style.line = .dashed

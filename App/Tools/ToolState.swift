@@ -74,13 +74,13 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
 
     /// The tool as it is before the student changes anything: a black ball pen and a black
     /// fountain pen of middle width, a thin graphite pencil, a yellow highlighter, an eraser of
-    /// middle size that takes whole strokes. Pens and the highlighter are steadied a little,
-    /// the pencil not at all.
+    /// middle size that takes whole strokes. No tool is steadied until the student turns that
+    /// on in its choices: a stroke stays exactly as PencilKit drew it, and nothing is put in
+    /// its place when the pencil lifts.
     var defaultStyle: ToolStyle {
         switch self {
-        case .ballPen, .fountainPen, .highlighter: ToolStyle(smoothing: .low)
         case .pencil: ToolStyle(width: 0, colour: 1)
-        case .eraser, .lasso: ToolStyle()
+        case .ballPen, .fountainPen, .highlighter, .eraser, .lasso: ToolStyle()
         }
     }
 }
