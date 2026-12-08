@@ -38,16 +38,16 @@ struct LibraryView: View {
                 let wide = window.size.width >= 1000
                 HStack(spacing: 0) {
                     if wide {
-                        sideBar.frame(width: 300)
-                        Divider().ignoresSafeArea()
+                        sideBar.frame(width: LibraryGrid.sideBar)
+                        Color.hair.frame(width: Size.hair).ignoresSafeArea()
                     }
-                    pane(wide: wide)
+                    pane(wide: wide, width: window.size.width - (wide ? LibraryGrid.sideBar + Size.hair : 0))
                 }
                 .overlay(alignment: .leading) {
                     if !wide && sideBarOpen {
                         ZStack(alignment: .leading) {
                             Color.black.opacity(0.25).ignoresSafeArea().onTapGesture { sideBarOpen = false }
-                            sideBar.frame(width: 300)
+                            sideBar.frame(width: LibraryGrid.sideBar)
                         }
                     }
                 }
@@ -89,8 +89,8 @@ struct LibraryView: View {
             }
         }
         // Above the pen tools in a notebook, near the bottom edge in the library.
-        .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? 24 : 136) }
-        .animation(.default, value: store.lastTrashed)
+        .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? Space.s6 : Space.steps(34)) }
+        .animation(Motion.calm, value: store.lastTrashed)
         // The card is for the library: opening any notebook is an answer to it.
         .onChange(of: path) { welcome = nil }
         .task {
@@ -114,6 +114,10 @@ struct LibraryView: View {
             case "settings":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
+            case "import":
+                // As after choosing a deck of slides in the files.
+                try? await Task.sleep(for: .seconds(1))
+                picked = try? PickedPDF(Launch.slides())
             default: path = [lecture]
             }
         }
@@ -122,11 +126,13 @@ struct LibraryView: View {
     // MARK: The side bar
 
     private var sideBar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("מחברות")
-                .font(.largeTitle.bold())
-                .padding(.horizontal, 12)
-                .padding(.bottom, 26)
+                .font(.appTitle(.title))
+                .foregroundStyle(Color.text)
+                .padding(.horizontal, Space.s2)
+                .padding(.top, Space.s4)
+                .padding(.bottom, Space.s4)
             sideBarRow(.all, "הכול", icon: "square.grid.2x2", count: store.liveNotebooks.count)
             Spacer()
             Button {
@@ -135,18 +141,19 @@ struct LibraryView: View {
             } label: {
                 sideBarLabel("עט ואצבע", icon: "hand.draw")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressStyle())
             .accessibilityIdentifier("sideBar.settings")
             sideBarRow(.trash, "סל מחזור", icon: "trash", count: store.trashItems.count)
             SaveLine()
-                .padding(.horizontal, 12)
-                .padding(.top, 10)
+                .padding(.horizontal, Space.s3)
+                .padding(.top, Space.s4)
+                .padding(.bottom, Space.s1)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 30)
-        .padding(.bottom, 20)
+        .padding(.horizontal, Space.s4)
+        .padding(.top, Space.s4)
+        .padding(.bottom, Space.s4)
         .frame(maxHeight: .infinity)
-        .background(Color(.secondarySystemBackground).ignoresSafeArea())
+        .background(Color.side.ignoresSafeArea())
     }
 
     private func sideBarRow(_ row: Section, _ title: String, icon: String, count: Int) -> some View {
@@ -157,70 +164,77 @@ struct LibraryView: View {
         } label: {
             sideBarLabel(title, icon: icon, count: count, on: section == row)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityAddTraits(section == row ? .isSelected : [])
         .accessibilityIdentifier("sideBar.\(row.rawValue)")
     }
 
     private func sideBarLabel(_ title: String, icon: String, count: Int = 0, on: Bool = false) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Space.s3) {
             Image(systemName: icon)
-                .foregroundStyle(.secondary)
-                .frame(width: 30)
+                .font(.iconBar)
+                .foregroundStyle(Color.text2)
+                .frame(width: Size.iconColumn)
             Text(title).marked(on)
             Spacer()
             if count > 0 {
-                Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+                Text("\(count)").font(.app(.label)).foregroundStyle(Color.text3).monospacedDigit()
             }
         }
-        .font(.title3)
-        .padding(.horizontal, 12)
-        .frame(minHeight: 48)
+        .padding(.horizontal, Space.s3)
+        .frame(minHeight: Size.control)
         .contentShape(Rectangle())
     }
 
     // MARK: The notebooks, or the trash
 
-    private func pane(wide: Bool) -> some View {
+    private func pane(wide: Bool, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: Space.s2) {
                 if !wide {
                     Button { sideBarOpen = true } label: {
                         Label("הצגת הסרגל", systemImage: "sidebar.leading")
                             .labelStyle(.iconOnly)
-                            .font(.title2)
+                            .font(.iconBar)
+                            .foregroundStyle(Color.text2)
                             .modifier(TapTarget())
                     }
+                    .padding(.leading, -Space.s2)
                     .accessibilityIdentifier("library.sideBar")
                 }
                 Text(title)
-                    .font(.largeTitle.bold())
+                    .font(.appTitle(.title))
+                    .foregroundStyle(Color.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 12)
                 keys
             }
-            .padding(.horizontal, 36)
-            .padding(.top, 30)
-            .padding(.bottom, 22)
+            .frame(minHeight: Size.control)
+            .padding(.horizontal, Space.s9)
+            .padding(.top, Space.s7)
+            .padding(.bottom, section == .trash ? Space.s4 : Space.s6)
 
             if section == .trash {
                 TrashView()
             } else if notebooks.isEmpty {
                 EmptyLibrary(create: createAtOnce) { pickingFile = true }
             } else {
+                let grid = LibraryGrid(width: width - 2 * Space.s9)
                 ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 22, alignment: .top)], spacing: 34) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(LibraryGrid.card), spacing: grid.gap, alignment: .top), count: grid.columns),
+                              alignment: .leading, spacing: Space.s6) {
                         ForEach(notebooks) { card($0) }
                     }
-                    .padding(.horizontal, 36)
-                    .padding(.bottom, 36)
+                    .padding(.horizontal, Space.s9)
+                    .padding(.bottom, Space.s9)
                 }
             }
             if !wide {
                 SaveLine()
-                    .padding(.horizontal, 36)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, Space.s9)
+                    .padding(.top, Space.s4)
+                    .padding(.bottom, Space.s6)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -228,11 +242,13 @@ struct LibraryView: View {
         .overlay {
             // Over the notebooks, and gone with the notebook it offers.
             if let welcome, section == .all, store.notebook(welcome)?.deletedAt == nil {
+                // A little under the middle, clear of the notebook it offers.
                 WelcomeCard(open: { path = [welcome] }, later: { self.welcome = nil })
+                    .padding(.top, Space.steps(32))
                     .transition(.opacity)
             }
         }
-        .animation(.default, value: welcome)
+        .animation(Motion.calm, value: welcome)
     }
 
     private var title: String {
@@ -243,7 +259,7 @@ struct LibraryView: View {
     @ViewBuilder private var keys: some View {
         if section == .trash {
             if !store.trashItems.isEmpty {
-                HoldToDelete(name: "ריקון הסל", hintBelow: true) { store.emptyTrash() } label: { Text("ריקון הסל") }
+                HoldToDelete(name: "ריקון הסל", rest: .danger, hintBelow: true) { store.emptyTrash() } label: { Text("ריקון הסל") }
                     .accessibilityIdentifier("trash.empty")
             }
         } else if let chosen {
@@ -251,7 +267,7 @@ struct LibraryView: View {
                 store.trashNotebooks(notebooks.map(\.id).filter(chosen.contains))
                 self.chosen = nil
             }
-            .buttonStyle(KeyStyle(tint: SaveChip.warningInk))
+            .buttonStyle(KeyStyle(tint: .caution))
             .disabled(chosen.isEmpty)
             .accessibilityIdentifier("library.trashChosen")
             Button("סיום") { self.chosen = nil }
@@ -265,7 +281,7 @@ struct LibraryView: View {
             }
             Menu {
                 Button { pickingFile = true } label: {
-                    Text("ייבוא PDF או מצגת")
+                    Text("ייבוא PDF")
                     Text("מהקבצים באייפד")
                     Image(systemName: "arrow.down.doc")
                 }
@@ -298,7 +314,7 @@ struct LibraryView: View {
         } label: {
             NotebookCard(notebook: notebook, chosen: chosen == nil ? nil : isChosen)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .contextMenu {
             Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
             // No question first: it goes to the trash, and a line offers the way back.
@@ -344,12 +360,12 @@ private struct SaveLine: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            Circle().fill(failed ? SaveChip.warning : SaveChip.good).frame(width: 8, height: 8)
+        HStack(spacing: Space.s2) {
+            Circle().fill(failed ? SaveChip.warning : SaveChip.good).frame(width: Size.dot, height: Size.dot)
             Text(store.saveState.libraryLine(empty: store.liveNotebooks.isEmpty))
         }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
+        .font(.app(.note))
+        .foregroundStyle(Color.text3)
         .monospacedDigit()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("library.saveLine")
@@ -369,40 +385,45 @@ private struct NotebookCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             // A tile of one shape for every notebook, whatever the shape of its pages.
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color(.secondarySystemBackground))
-                .aspectRatio(0.75, contentMode: .fit)
+            RoundedRectangle(cornerRadius: Radius.surface)
+                .fill(Color.side)
+                .frame(width: LibraryGrid.card, height: LibraryGrid.tile)
                 .overlay {
-                    VStack(spacing: 5) {
+                    VStack(spacing: Space.s2) {
                         ForEach(face) { page in
                             PageThumbnail(notebook: notebook.id, page: page)
-                                .clipShape(RoundedRectangle(cornerRadius: 3))
-                                .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary.opacity(0.1)) }
+                                .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                                .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color(UIColor.pageEdge)) }
                         }
                     }
-                    .padding(8)
+                    // An upright page keeps more of the tile around it than a slide does.
+                    .padding(.horizontal, face.contains { $0.size.height < $0.size.width } ? Space.nudge : Space.s2)
+                    .padding(.vertical, Space.s2)
                 }
             .overlay(alignment: .topLeading) {
-                if let chosen { SelectionMark(on: chosen).padding(6) }
-            }
-            // At the corner a right-to-left page has nothing written in.
-            .overlay(alignment: .topTrailing) {
-                if notebook.isSample { SampleTag().padding(12) }
+                if let chosen {
+                    SelectionMark(on: chosen).padding(Space.s2)
+                } else if notebook.isSample {
+                    SampleTag().padding(Space.s2)
+                }
             }
             .overlay {
-                if chosen == true { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary, lineWidth: 2.5) }
+                if chosen == true { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring) }
             }
+            .padding(.bottom, Space.s2)
             Text(notebook.title)
-                .font(.headline)
+                .font(.app(.label, .medium))
+                .foregroundStyle(Color.text)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             Text(Words.card(notebook, now: .now))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.app(.note))
+                .foregroundStyle(Color.text3)
                 .monospacedDigit()
         }
+        .frame(width: LibraryGrid.card, alignment: .leading)
         .contentShape(Rectangle())
     }
 }
@@ -414,40 +435,43 @@ private struct EmptyLibrary: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: Space.s10) {
                 Text("עוד אין כאן מחברות. כל מחברת תופיע כאן עם הדף הראשון שלה, כדי שיהיה קל לזהות אותה.")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .font(.app(.heading))
+                    .lineSpacing(5)
+                    .foregroundStyle(Color.text2)
+                    .frame(maxWidth: 560, alignment: .leading)
                 // Side by side where there is room for both.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 24)], spacing: 16) { doors }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320, maximum: 380), spacing: Space.s6)], alignment: .leading, spacing: Space.s4) { doors }
             }
-            .padding(.horizontal, 36)
-            .padding(.bottom, 36)
+            .padding(.horizontal, Space.s9)
+            .padding(.bottom, Space.s9)
         }
     }
 
     @ViewBuilder private var doors: some View {
         door("מחברת חדשה", "דף שורות לבן. את הנייר אפשר להחליף בכל דף.", badge: "plus", action: create) {
-            Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: 96))
-                .border(Color.primary.opacity(0.13))
+            // The ruling drawn coarse, so that it reads at this size.
+            Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: 100))
+                .border(Color(UIColor.pageEdge))
         }
         .accessibilityIdentifier("library.firstNotebook")
-        door("ייבוא PDF או מצגת", "מהקבצים באייפד. כל שקף הופך לדף שאפשר לכתוב עליו.", badge: "arrow.down.doc", action: pickFile) {
+        door("ייבוא PDF", "מהקבצים באייפד. כל שקף הופך לדף שאפשר לכתוב עליו.", badge: "arrow.down.doc", action: pickFile) {
             // A slide with a heading, and room to write beside it.
             HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 7) {
-                    Color(red: 0.06, green: 0.23, blue: 0.36).frame(height: 14)
-                    ForEach([62, 48, 54], id: \.self) { Color.ink.opacity(0.3).frame(width: $0, height: 3).padding(.horizontal, 8) }
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    Color(red: 0.06, green: 0.23, blue: 0.36).frame(height: Space.s4)
+                    ForEach([62, 48, 54], id: \.self) { Color.ink.opacity(0.3).frame(width: $0, height: Space.nudge).padding(.horizontal, Space.s2) }
                     Spacer(minLength: 0)
                 }
-                .frame(width: 96)
+                .frame(width: 100)
                 Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: 96))
                     .resizable()
-                    .frame(width: 44)
+                    .frame(width: Space.steps(12))
             }
-            .frame(height: 80)
+            .frame(height: Space.steps(14))
             .background(Color.white)
-            .border(Color.primary.opacity(0.13))
+            .border(Color(UIColor.pageEdge))
         }
         .accessibilityIdentifier("library.firstImport")
     }
@@ -455,29 +479,32 @@ private struct EmptyLibrary: View {
     private func door(_ title: String, _ text: String, badge: String, action: @escaping () -> Void,
                       @ViewBuilder picture: () -> some View) -> some View {
         Button(action: action) {
-            HStack(spacing: 22) {
+            HStack(spacing: Space.s6) {
                 picture()
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: badge)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color(.systemBackground))
-                            .frame(width: 40, height: 40)
-                            .background(Color.keyFill, in: Circle())
-                            .offset(x: -10, y: 8)
+                            .font(.iconRow)
+                            // Quiet: the one dark key on this screen is the one that makes a notebook.
+                            .foregroundStyle(Color.text2)
+                            .frame(width: Space.s10, height: Space.s10)
+                            .background(Color(.systemBackground), in: Circle())
+                            .overlay { Circle().strokeBorder(Color.outline) }
+                            .offset(x: -Space.s2, y: Space.s2)
                     }
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(title).font(.title3.bold())
-                    Text(text).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    Text(title).font(.app(.heading, .medium)).foregroundStyle(Color.text)
+                    Text(text).font(.app(.label)).lineSpacing(3).foregroundStyle(Color.text3).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, minHeight: 190)
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)) }
+            .padding(Space.s6)
+            .frame(maxWidth: .infinity, minHeight: 184)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
     }
 }
 

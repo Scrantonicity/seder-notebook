@@ -124,13 +124,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             canvas.addGestureRecognizer(tap)
         }
-        zoomPill.font = .systemFont(ofSize: 15, weight: .medium)
+        zoomPill.font = .app(.label, .medium)
+        zoomPill.textColor = .text
         zoomPill.textAlignment = .center
         zoomPill.backgroundColor = .systemBackground
-        zoomPill.layer.cornerRadius = 8
+        zoomPill.layer.cornerRadius = Radius.surface
         zoomPill.layer.masksToBounds = true
         zoomPill.layer.borderWidth = 1
-        zoomPill.layer.borderColor = UIColor.separator.cgColor
+        zoomPill.layer.borderColor = UIColor.edge.cgColor
         zoomPill.alpha = 0
         zoomPill.isAccessibilityElement = false
         addSubview(zoomPill)
@@ -293,9 +294,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         underlay.frame = bounds
         zoomPill.center = CGPoint(x: bounds.midX, y: 42)
         guard bounds.width > 0 else { return }
-        // A page fills the width at the smallest zoom; zoom in up to 8x for small writing.
+        // At the smallest zoom the page is whole, with the desk showing at both its sides;
+        // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
+        // stays at the page's edges when the page is larger than the screen.
         let layout = ledger.layout
-        let scale = bounds.width / layout.contentSize.width
+        let side = PageLayout.margin(in: bounds.width)
+        let scale = (bounds.width - 2 * side) / layout.contentSize.width
+        if canvas.contentInset.left != side {
+            canvas.contentInset = UIEdgeInsets(top: 0, left: side, bottom: 0, right: side)
+        }
         if scale != fitScale {
             let top = canvas.contentOffset.y / canvas.zoomScale
             fitScale = scale
@@ -304,12 +311,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
             canvas.maximumZoomScale = scale * 8
             canvas.zoomScale = scale
             updateContentSize()
+            canvas.contentOffset.x = -side
             if let page = openAt {
                 openAt = nil
                 scroll(to: page, animated: false)
             } else {
                 // The screen turned or the window changed width: stay at the same place in the notebook.
-                canvas.contentOffset = CGPoint(x: 0, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
+                canvas.contentOffset = CGPoint(x: -side, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
             }
             settling = false
         } else if grown != 0 {
@@ -381,7 +389,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         let words = Words.zoom(scrollView.zoomScale, fit: fitScale)
         if zoomPill.text != words {
             zoomPill.text = words
-            zoomPill.bounds.size = CGSize(width: zoomPill.intrinsicContentSize.width + 32, height: 44)
+            zoomPill.bounds.size = CGSize(width: zoomPill.intrinsicContentSize.width + 32, height: Size.control)
         }
         zoomPill.layer.removeAllAnimations()
         zoomPill.alpha = 1

@@ -11,7 +11,14 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.showTips) private var showTips = true
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "עט ואצבע") {
+                EmptyView()
+            } trailing: {
+                Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
+                    .padding(.trailing, -Space.s2)
+                    .accessibilityIdentifier("settings.done")
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     heading("מי כותב")
@@ -22,14 +29,14 @@ struct SettingsSheet: View {
                     }
                     .tint(switchTint)
                     .accessibilityIdentifier("settings.fingerDraws")
-
+                    line
                     heading("Apple Pencil")
                     SettingRow(icon: "pencil", title: "הקשה כפולה על העט",
                                text: "כמו שבחרת בהגדרות האייפד. אנחנו לא משנים את הבחירה שלך.", value: InputSettings.doubleTap)
-                    Divider()
+                    line
                     SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)",
                                text: "כמו שבחרת בהגדרות האייפד: פותחת את הכלים ליד קצה העט.", value: InputSettings.squeeze)
-
+                    line
                     heading("מחוות")
                     Toggle(isOn: $twoFingerUndo) {
                         SettingRow(icon: "arrow.uturn.left", title: "הקשה בשתי אצבעות: ביטול",
@@ -37,46 +44,46 @@ struct SettingsSheet: View {
                     }
                     .tint(switchTint)
                     .accessibilityIdentifier("settings.twoFingerUndo")
-                    Divider()
+                    line
                     Toggle(isOn: $threeFingerRedo) {
                         SettingRow(icon: "arrow.uturn.right", title: "הקשה בשלוש אצבעות: חזרה", text: "מחזירה את מה שביטלת.")
                     }
                     .tint(switchTint)
                     .accessibilityIdentifier("settings.threeFingerRedo")
-
+                    line
                     heading("עזרה")
                     Button { showTips = true } label: {
                         SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים",
                                    text: "הטיפים של הפעם הראשונה יופיעו שוב, כל אחד במקום שלו.",
-                                   titleStyle: showTips ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint), tick: showTips)
+                                   titleStyle: showTips ? AnyShapeStyle(Color.text) : AnyShapeStyle(Color.link), tick: showTips)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressStyle())
                     .disabled(showTips) // they are already on their way
                     .accessibilityIdentifier("settings.showTips")
                 }
-                .padding(.horizontal, 28)
-                .padding(.bottom, 28)
-            }
-            .navigationTitle("עט ואצבע")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("סיום") { dismiss() }
-                        .accessibilityIdentifier("settings.done")
-                }
+                .padding(.horizontal, Space.s7)
+                .padding(.top, Space.s2)
+                .padding(.bottom, Space.s6)
             }
         }
+        .frame(idealWidth: 640)
+        // In a narrow window the sheet may stand at half height; the list scrolls.
+        .presentationDetents([.medium, .large])
+        .fittedSheet(vertical: false)
     }
+
+    /// The line under a row.
+    private var line: some View { Color.hair.frame(height: Size.hair) }
 
     /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
     private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
 
     private func heading(_ words: String) -> some View {
         Text(words)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.top, 26)
-            .padding(.bottom, 6)
+            .font(.app(.note, .medium))
+            .foregroundStyle(Color.text3)
+            .padding(.top, Space.s5)
+            .padding(.bottom, Space.s2)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -88,32 +95,33 @@ private struct SettingRow: View {
     let title: String
     let text: String
     var value: String?
-    var titleStyle = AnyShapeStyle(.primary)
+    var titleStyle = AnyShapeStyle(Color.text)
     var tick = false
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: Space.s4) {
             Image(systemName: icon)
-                .font(.title3)
-                .frame(width: 44, height: 44)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                .font(.iconRow)
+                .foregroundStyle(Color.text)
+                .frame(width: Size.iconBox, height: Size.iconBox)
+                .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline).foregroundStyle(titleStyle)
-                Text(text).font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text(title).font(.app(.body, .medium)).foregroundStyle(titleStyle)
+                Text(text).font(.app(.note)).lineSpacing(2).foregroundStyle(Color.text2)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
             if let value {
-                Text(value).foregroundStyle(.secondary)
+                Text(value).font(.app(.label)).foregroundStyle(Color.text2)
             }
             if tick {
-                Image(systemName: "checkmark").foregroundStyle(.secondary).accessibilityLabel("פועל")
+                Image(systemName: "checkmark").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פועל")
             }
         }
-        .padding(.vertical, 14)
-        .frame(minHeight: 44)
+        .padding(.vertical, Space.s3)
+        .frame(minHeight: Size.control)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

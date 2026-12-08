@@ -11,9 +11,17 @@ enum Launch {
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
-    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings" or "saved".
+    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import".
     /// "start" makes nothing: it opens the notebook the first launch made.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
+
+    /// `SEDER_TURN` (ci/screenshot.sh): the screen is shown lying on its side, as an iPad on a
+    /// desk is. Asked of the system once the window is up; where it refuses, the screen stays upright.
+    static func turnIfAsked() {
+        guard let turn = ProcessInfo.processInfo.environment["SEDER_TURN"], !turn.isEmpty,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+    }
 
     /// An ordinary launch, by whoever uses the app: the only kind that gets the first launch's notebook and
     /// card: not a UI test's, not the screenshot script's, and not the app started to host unit tests.
@@ -156,7 +164,7 @@ enum Launch {
     }
 
     /// Three slides, as a lecturer's deck: a title slide and two with a heading and points.
-    private static func slides() throws -> URL {
+    static func slides() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "sample-slides.pdf")
         let bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
         let navy = UIColor(red: 0.06, green: 0.23, blue: 0.36, alpha: 1)

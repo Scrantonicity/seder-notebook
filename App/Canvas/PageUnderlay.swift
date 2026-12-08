@@ -60,7 +60,7 @@ final class PageUnderlay: UIView {
         isOpaque = true
         // A page's picture is as large as the page, and most of a page is off screen.
         clipsToBounds = true
-        backgroundColor = .secondarySystemBackground
+        backgroundColor = .desk
         contentMode = .redraw
         NotificationCenter.default.addObserver(self, selector: #selector(memoryIsShort),
                                                name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
@@ -150,7 +150,7 @@ final class PageUnderlay: UIView {
         let made = CALayer()
         made.isOpaque = true
         // A hairline, so a page stands out from the ground whatever its colour.
-        made.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+        made.borderColor = UIColor.pageEdge.resolvedColor(with: traitCollection).cgColor
         made.borderWidth = 1
         layer.addSublayer(made)
         shown[page] = made
@@ -209,7 +209,7 @@ final class PageUnderlay: UIView {
     /// Draws the ground, and the pages that have no picture, as they are.
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext(), zoomScale > 0 else { return }
-        ctx.setFillColor(UIColor.secondarySystemBackground.cgColor)
+        ctx.setFillColor(UIColor.desk.cgColor)
         ctx.fill(bounds)
         ctx.translateBy(x: -contentOffset.x, y: -contentOffset.y)
         ctx.scaleBy(x: zoomScale, y: zoomScale)
@@ -223,7 +223,7 @@ final class PageUnderlay: UIView {
             PageImage.drawBackground(page, source: page.background.flatMap { source($0.source) }, in: ctx)
             ctx.restoreGState()
             // A hairline, so a page stands out from the ground whatever its colour.
-            ctx.setStrokeColor(UIColor.separator.cgColor)
+            ctx.setStrokeColor(UIColor.pageEdge.cgColor)
             ctx.setLineWidth(1 / zoomScale)
             ctx.stroke(slot.frame)
         }

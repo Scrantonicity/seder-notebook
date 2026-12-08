@@ -7,41 +7,44 @@ struct WelcomeCard: View {
     let later: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             Text("המחברת מוכנה")
-                .font(.title3.bold())
+                .font(.app(.heading, .medium))
+                .foregroundStyle(Color.text)
                 .accessibilityAddTraits(.isHeader)
             Text("כותבים בעט, וכל קו נשמר באייפד מיד. אפשר להתחיל בדף לדוגמה ולמחוק אותו אחר כך.")
-                .foregroundStyle(.secondary)
-                .lineSpacing(4)
+                .font(.app(.label))
+                .foregroundStyle(Color.text2)
+                .lineSpacing(5)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             // Side by side, or one under the other in a window too narrow for both.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) { keys }
-                VStack(alignment: .leading, spacing: 4) { keys }
+                HStack(spacing: Space.s2) { keys }
+                VStack(alignment: .leading, spacing: Space.s1) { keys }
             }
-            .padding(.top, 10)
+            .padding(.top, Space.s2)
         }
-        .padding(24)
+        .padding(.horizontal, Space.s6)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s4)
         .frame(maxWidth: 420, alignment: .leading)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.15)) }
-        .shadow(color: .black.opacity(0.14), radius: 24, y: 12)
-        .padding(24)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(Lifted())
+        .padding(Space.s6)
         .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder private var keys: some View {
         Button(action: open) { Label("לנסות בדף לדוגמה", systemImage: "pencil.tip").lineLimit(1) }
+            .labelStyle(.titleAndIcon)
             .buttonStyle(KeyStyle(filled: true))
             .accessibilityIdentifier("welcome.open")
         Button(action: later) {
             Text("אחר כך")
-                .font(.body.weight(.semibold))
                 .lineLimit(1)
-                .padding(.horizontal, 14)
-                .modifier(TapTarget())
+                .modifier(LinkLook())
         }
         .accessibilityIdentifier("welcome.later")
     }
@@ -49,15 +52,13 @@ struct WelcomeCard: View {
 
 /// The word on the notebook the app made for trying things out, wherever its name is shown.
 struct SampleTag: View {
-    var font = Font.footnote
-
     var body: some View {
         Text("לדוגמה")
-            .font(font)
-            .foregroundStyle(Color.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 3))
-            .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary.opacity(0.15)) }
+            .font(.app(.small, .medium))
+            .foregroundStyle(Color.text2)
+            .padding(.horizontal, Space.s2)
+            .frame(minHeight: Space.s5)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.small))
+            .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.edge) }
     }
 }

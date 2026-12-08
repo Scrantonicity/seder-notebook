@@ -1,47 +1,48 @@
 import SwiftUI
 
-extension Color {
-    /// The dark blue of the lettering on a mark.
-    static let ink = Color(red: 0.102, green: 0.102, blue: 0.192)
-    /// The highlighter stroke behind the chosen one of several.
-    static let marker = Color(red: 0.851, green: 0.976, blue: 0.392)
-    /// The ground of a key that acts: dark blue, and white where the screen is dark.
-    static let keyFill = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) })
-    /// For what cannot be undone.
-    static let danger = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.69, green: 0.165, blue: 0.133, alpha: 1) })
-}
-
 /// The look of a key the app draws: filled for the one that acts, outlined for the others,
 /// 44 points high. A modifier, so that a menu's label can wear it too.
 struct KeyLook: ViewModifier {
     var filled = false
-    var tint = Color.primary
+    var tint = Color.text
     /// As wide as there is room for.
     var wide = false
 
     func body(content: Content) -> some View {
         content
-            .font(.body.weight(.semibold))
+            .font(.app(.label, .medium))
             .foregroundStyle(filled ? Color(.systemBackground) : tint)
-            .padding(.horizontal, 18)
-            .frame(maxWidth: wide ? .infinity : nil, minHeight: 44)
-            .background(filled ? Color.keyFill : Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(filled ? 0 : 0.15)) }
+            .padding(.horizontal, Space.s5)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: Size.control)
+            .background(filled ? Color.keyFill : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.text.opacity(filled ? 0 : 0.12)) }
             .contentShape(Rectangle())
     }
 }
 
 struct KeyStyle: ButtonStyle {
     var filled = false
-    var tint = Color.primary
+    var tint = Color.text
     var wide = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .modifier(KeyLook(filled: filled, tint: tint, wide: wide))
+            .scaleEffect(configuration.isPressed ? Motion.press : 1)
             .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.4)
+            .animation(Motion.quick, value: configuration.isPressed)
+    }
+}
+
+/// A word that is a key: no box, the accent colour, 44 points to tap.
+struct LinkLook: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.app(.body, .medium))
+            .foregroundStyle(Color.link)
+            .padding(.horizontal, Space.s2)
+            .modifier(TapTarget())
     }
 }
 
@@ -55,12 +56,49 @@ extension View {
             .environment(\.locale, Locale(identifier: "he"))
     }
 
-    /// The chosen one of several wears a highlighter stroke behind its word.
-    func marked(_ on: Bool) -> some View {
-        fontWeight(on ? .semibold : .regular)
-            .foregroundStyle(on ? Color.ink : Color.primary)
-            .padding(.horizontal, 4)
-            .background(on ? Color.marker : .clear)
+    /// The one current thing wears a highlighter stroke low behind its word, as a marker drawn
+    /// under it would: the chosen row of the side bar, the page on screen in the strip.
+    func marked(_ on: Bool, _ step: TextStep = .body) -> some View {
+        font(.app(step, on ? .medium : .regular))
+            .foregroundStyle(Color.text)
+            .padding(.horizontal, Space.nudge)
+            .background(alignment: .bottom) {
+                if on { Color.marker.frame(height: Space.s2).padding(.bottom, Space.nudge) }
+            }
+    }
+}
+
+/// The bar at the head of a sheet the app draws: its name in the middle, and a key at either end.
+struct SheetBar<Leading: View, Trailing: View>: View {
+    let title: String
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(title).font(.appTitle(.heading)).foregroundStyle(Color.text)
+                HStack {
+                    leading
+                    Spacer()
+                    trailing
+                }
+            }
+            .padding(.horizontal, Space.s5)
+            .frame(height: Size.head)
+            Color.hair.frame(height: Size.hair)
+        }
+    }
+}
+
+extension View {
+    /// A sheet as wide as what it shows asks to be, and as tall too when `vertical`.
+    @ViewBuilder func fittedSheet(vertical: Bool = true) -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.form.fitted(horizontal: true, vertical: vertical))
+        } else {
+            self
+        }
     }
 }
 
@@ -69,7 +107,7 @@ extension View {
 struct TapTarget: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: Size.control, minHeight: Size.control)
             .contentShape(Rectangle())
     }
 }
@@ -80,15 +118,17 @@ struct SelectionMark: View {
 
     var body: some View {
         ZStack {
+            // A white ring keeps the mark clear of whatever page it sits on.
+            Circle().fill(Color(.systemBackground)).padding(-Space.nudge)
             Circle().fill(on ? Color.keyFill : Color(.systemBackground))
-            Circle().strokeBorder(Color.primary.opacity(on ? 0 : 0.2), lineWidth: 1.5)
+            Circle().strokeBorder(Color.text.opacity(on ? 0 : 0.22), lineWidth: Size.ring)
             if on {
                 Image(systemName: "checkmark")
-                    .font(.footnote.weight(.bold))
+                    .font(.iconSmall)
                     .foregroundStyle(Color(.systemBackground))
             }
         }
-        .frame(width: 28, height: 28)
+        .frame(width: Size.mark, height: Size.mark)
         .accessibilityHidden(true)
     }
 }

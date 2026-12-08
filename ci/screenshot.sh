@@ -6,7 +6,9 @@
 # library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
 # the pen and finger settings, what a tap on the save state opens, and the first page of the
-# notebook the first launch made.
+# notebook the first launch made, and what is asked before a deck of slides comes in. The last two are the page and the library with the iPad on
+# its side: the app asks the system to turn the screen (SEDER_TURN), and the picture, which the
+# simulator saves as the upright screen holds it, is turned back here.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -20,12 +22,18 @@ xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 || true
 xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
-# shoot <file> <seconds to wait> [screen]
+# shoot <file> <seconds to wait> [screen] [turned]
 shoot() {
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE"
+  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} SIMCTL_CHILD_SEDER_TURN=${4:-} xcrun simctl launch "$UDID" "$BUNDLE"
   sleep "$2"
   xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
+  if [ -n "${4:-}" ]; then
+    width=$(sips -g pixelWidth "screenshots/$1.png" | awk '/pixelWidth/ {print $2}')
+    height=$(sips -g pixelHeight "screenshots/$1.png" | awk '/pixelHeight/ {print $2}')
+    # Still taller than wide: saved as the upright screen holds it, so turned back to how it is seen.
+    if [ "$width" -lt "$height" ]; then sips -r 270 "screenshots/$1.png" >/dev/null; fi
+  fi
 }
 
 shoot 1-first-launch 6
@@ -40,3 +48,6 @@ shoot 9-focus 6 focus
 shoot 10-settings 6 settings
 shoot 11-save-details 7 saved
 shoot 12-sample-notebook 7 start
+shoot 13-import 7 import
+shoot 14-notebook-page-turned 8 notebook turned
+shoot 15-library-turned 7 library turned

@@ -13,30 +13,33 @@ struct PaperPopover: View {
         // The first of them is the one shown, and the one whose paper is marked as chosen.
         if let first = numbers.first {
             let page = live[first - 1]
-            VStack(alignment: .leading, spacing: 20) {
-                HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: Space.s4) {
+                HStack(spacing: Space.s4) {
                     PageThumbnail(notebook: notebookID, page: page)
-                        .frame(width: 44, height: 62)
-                        .border(Color.primary.opacity(0.13))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Words.paper(for: numbers)).font(.headline)
-                        Text("שאר הדפים נשארים כמו שהם").font(.subheadline).foregroundStyle(.secondary)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                        .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color(UIColor.pageEdge)) }
+                        .frame(width: Space.s10, height: Space.steps(14))
+                    VStack(alignment: .leading, spacing: Space.nudge) {
+                        Text(Words.paper(for: numbers)).font(.app(.heading, .medium)).foregroundStyle(Color.text)
+                        Text("שאר הדפים נשארים כמו שהם").font(.app(.note)).foregroundStyle(Color.text3)
                     }
                 }
-                Divider()
+                Color.hair.frame(height: Size.hair)
                 PaperPicker(paper: Binding(get: { page.paper }, set: { set($0, page.paperColor, pages) }),
                             color: Binding(get: { page.paperColor }, set: { set(page.paper, $0, pages) }))
                 // Said before it happens: a dark colour, or a light one in a dark notebook, changes every page.
-                Text("נייר כהה או בהיר נקבע לכל המחברת, כדי שהכתב ייראה בכל דף.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                Text("נייר כהה או בהיר נקבע לכל המחברת, כדי שהכתב ייראה בכל דף")
+                    .font(.app(.note))
+                    .foregroundStyle(Color.text3)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("החל על כל הדפים") { set(page.paper, page.paperColor, nil) }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("paper.allPages")
             }
-            .padding(22)
-            .frame(width: 460)
+            .padding(.horizontal, Space.s6)
+            .padding(.top, Space.s4)
+            .padding(.bottom, Space.s6)
+            .frame(width: 470)
         }
     }
 

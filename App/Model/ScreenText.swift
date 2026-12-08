@@ -200,7 +200,22 @@ struct JumpBack: Equatable {
 enum PageLayout {
     /// The strip's width in a window `total` wide: the page keeps at least 85% of it.
     static func stripWidth(in total: CGFloat) -> CGFloat {
-        min(164, (total * 0.15).rounded(.down))
+        min(168, (total * 0.15).rounded(.down))
+    }
+
+    /// The desk left showing at each side of the page, in a canvas `width` points wide, when
+    /// the page is zoomed all the way out: a sheet on a desk, not a screen of paper. Narrow
+    /// where room is short (beside another app, upright), wider on a screen lying on its side.
+    static func margin(in width: CGFloat) -> CGFloat {
+        // Canvas widths and the margin drawn for each; in between, a straight line.
+        let drawn: [(width: CGFloat, margin: CGFloat)] = [(590, 20), (820, 32), (1012, 56), (1180, 88)]
+        /// In whole steps of four points, as every other distance on screen.
+        func step(_ margin: CGFloat) -> CGFloat { max(0, (margin / 4).rounded() * 4) }
+        guard width > drawn[0].width else { return step(width * drawn[0].margin / drawn[0].width) }
+        for (near, far) in zip(drawn, drawn.dropFirst()) where width <= far.width {
+            return step(near.margin + (far.margin - near.margin) * (width - near.width) / (far.width - near.width))
+        }
+        return step(width * drawn[3].margin / drawn[3].width)
     }
 
     /// The pages a drag that starts on `dragged` takes along: every chosen page when it is
@@ -218,6 +233,26 @@ enum PageLayout {
               let first = order.firstIndex(where: moving.contains) else { return nil }
         let after = first < at
         return (after ? at + 1 : at, after)
+    }
+}
+
+/// The library's notebooks in a pane with `width` points for them: cards of one width, as
+/// many in a row as fit with a small gap, and the gap then opened up to the one drawn.
+struct LibraryGrid: Equatable {
+    static let card: CGFloat = 170
+    /// The tile a notebook's first page lies in.
+    static let tile: CGFloat = 228
+    static let sideBar: CGFloat = 300
+    /// The least and the most between two cards, in whole steps of four points.
+    static let gaps: ClosedRange<CGFloat> = 20...32
+    let columns: Int
+    let gap: CGFloat
+
+    init(width: CGFloat) {
+        let least = Self.gaps.lowerBound
+        columns = max(1, Int((width + least) / (Self.card + least)))
+        let room = columns == 1 ? least : (width - CGFloat(columns) * Self.card) / CGFloat(columns - 1)
+        gap = min(Self.gaps.upperBound, max(least, (room / 4).rounded(.down) * 4))
     }
 }
 
