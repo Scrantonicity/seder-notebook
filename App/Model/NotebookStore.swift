@@ -386,9 +386,10 @@ final class NotebookStore {
     func drawing(notebook: UUID, page: UUID) -> PKDrawing {
         if let waiting = unsaved.last(where: { $0.page == page }) { return waiting.drawing }
         let url = pageURL(notebook: notebook, page: page)
-        if let drawing = Self.ink(at: url) {
-            readable.insert(page)
-            return drawing
+        if let file = Self.ink(at: url) {
+            // A file that holds more than it shows is not marked as read: `save` keeps it.
+            if file.whole { readable.insert(page) } else { readable.remove(page) }
+            return file.drawing
         }
         guard FileManager.default.fileExists(atPath: url.path()) else {
             readable.insert(page) // never written on
@@ -399,13 +400,20 @@ final class NotebookStore {
         return PKDrawing()
     }
 
+    /// What every drawing PencilKit writes begins with.
+    private static let drawingHead = Data([0x77, 0x72, 0x64])
+
     /// The ink in a page file, or nil when it is not ink this build can read. PencilKit does not
-    /// always say so: bytes that are no drawing at all come back as an empty drawing, with no
-    /// error. An empty drawing is 42 bytes and a single dot 286, so a larger file that gives no
-    /// stroke is one it did not understand.
-    private static func ink(at url: URL) -> PKDrawing? {
+    /// always say so: bytes that are no drawing can come back as an empty drawing, with no error.
+    /// An empty drawing is 42 bytes and a single dot 286, and a page whose ink was all removed
+    /// is written as 42 bytes again. So a larger file that gives no stroke holds something that
+    /// is not shown. `whole` is false for it, and it is never written over. When it begins as a
+    /// drawing does it is still read as the empty page it claims to be (an emptied page, or one
+    /// read in part); when it does not, it is no drawing at all.
+    private static func ink(at url: URL) -> (drawing: PKDrawing, whole: Bool)? {
         guard let data = try? Data(contentsOf: url), let drawing = try? PKDrawing(data: data) else { return nil }
-        return drawing.strokes.isEmpty && data.count > 128 ? nil : drawing
+        guard drawing.strokes.isEmpty, data.count > 128 else { return (drawing, true) }
+        return data.starts(with: drawingHead) ? (drawing, false) : nil
     }
 
     /// Takes the page's ink and writes it atomically. False when it is not on disk yet: the
@@ -448,14 +456,14 @@ final class NotebookStore {
         }
     }
 
-    /// One page to disk. A file there that this build cannot read is first moved aside; if it
-    /// cannot be moved, nothing is written.
+    /// One page to disk. A file there that this build cannot read, or that holds more than it
+    /// shows, is first moved aside; if it cannot be moved, nothing is written.
     private func write(_ item: Unsaved) -> Bool {
         let url = pageURL(notebook: item.notebook, page: item.page)
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !readable.contains(item.page), fm.fileExists(atPath: url.path()), Self.ink(at: url) == nil {
+            if !readable.contains(item.page), fm.fileExists(atPath: url.path()), Self.ink(at: url)?.whole != true {
                 try fm.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
             }
             try item.drawing.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

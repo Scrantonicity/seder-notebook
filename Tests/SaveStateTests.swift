@@ -145,6 +145,66 @@ struct SaveStateTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder(notebook.id)).contains { $0.contains(".drawing.corrupt-") })
     }
 
+    @Test func aPageThatWasWrittenOnAndThenEmptiedIsAnEmptyPage() throws {
+        // Every way there is to take all the ink off a drawing.
+        var removed = PKDrawing(strokes: (0..<200).flatMap { testInk(at: CGPoint(x: 10, y: CGFloat($0) * 5)).strokes })
+        removed.strokes.removeAll()
+        var assigned = testInk()
+        assigned.strokes = []
+        var reread = try PKDrawing(data: testInk().dataRepresentation())
+        reread.strokes.removeLast()
+        var appended = PKDrawing()
+        appended.append(testInk())
+        appended.strokes.removeAll()
+
+        for emptied in [removed, assigned, reread, appended] {
+            // What is left is as small as a drawing that never held ink.
+            #expect(emptied.dataRepresentation().count == PKDrawing().dataRepresentation().count)
+
+            let dir = tempDirectory()
+            let store = NotebookStore(directory: dir)
+            let notebook = store.create(title: "סטטיסטיקה א")
+            let page = notebook.pages[0].id
+            #expect(store.save(testInk(), notebook: notebook.id, page: page))
+            #expect(store.save(emptied, notebook: notebook.id, page: page))
+
+            // A relaunch: an empty page, nothing to tell the student, and nothing set aside
+            // when they write on it again.
+            let reopened = NotebookStore(directory: dir)
+            #expect(reopened.drawing(notebook: notebook.id, page: page).strokes.isEmpty)
+            #expect(reopened.lastError == nil)
+            #expect(reopened.save(testInk(), notebook: notebook.id, page: page))
+            let names = try FileManager.default.contentsOfDirectory(atPath: dir.appending(path: notebook.id.uuidString).path(percentEncoded: false))
+            #expect(!names.contains { $0.contains(".corrupt-") })
+        }
+    }
+
+    @Test func aFileThatReadsAsADrawingWithNoInkIsNotCalledUnreadableAndIsStillNeverWrittenOver() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let page = notebook.pages[0].id
+        try FileManager.default.createDirectory(atPath: folder(notebook.id), withIntermediateDirectories: true)
+        let file = dir.appending(path: "\(notebook.id.uuidString)/\(page.uuidString).drawing")
+        // A drawing by its first bytes, which reads without an error and shows no ink, yet is
+        // larger than an empty drawing: a page that was emptied, or one read only in part.
+        let odd = PKDrawing().dataRepresentation() + Data(count: 200)
+        #expect(try PKDrawing(data: odd).strokes.isEmpty)
+        try odd.write(to: file)
+
+        // The page opens empty and the student is not told that a page could not be read.
+        #expect(store.drawing(notebook: notebook.id, page: page).strokes.isEmpty)
+        #expect(store.lastError == nil)
+        #expect(try Data(contentsOf: file) == odd)
+
+        // But whatever those bytes held is kept when the student writes there.
+        #expect(store.save(testInk(), notebook: notebook.id, page: page))
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder(notebook.id))
+        let aside = try #require(names.first { $0.hasPrefix("\(page.uuidString).drawing.corrupt-") })
+        #expect(try Data(contentsOf: dir.appending(path: "\(notebook.id.uuidString)/\(aside)")) == odd)
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 1)
+        #expect(store.lastError == nil)
+    }
+
     // MARK: Ink that did not reach disk
 
     private func until(_ done: () -> Bool) async throws {
