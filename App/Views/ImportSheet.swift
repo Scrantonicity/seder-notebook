@@ -232,17 +232,21 @@ struct ImportBanner: View {
                 .monospacedDigit()
                 .padding(.horizontal, 8)
             if let action {
-                Button(action, action: perform)
-                    .fontWeight(.semibold)
-                    .fixedSize() // in a narrow window the sentence wraps, not the button
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
+                Button(action: perform) {
+                    Text(action)
+                        .fontWeight(.semibold)
+                        .fixedSize() // in a narrow window the sentence wraps, not the button
+                        .padding(.horizontal, 12)
+                        .modifier(TapTarget())
+                }
             }
             if close {
-                Button("סגירה", systemImage: "xmark") { store.imports[notebookID] = nil }
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 44, height: 44)
+                Button { store.imports[notebookID] = nil } label: {
+                    Label("סגירה", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(Color.secondary)
+                        .modifier(TapTarget())
+                }
             }
         }
         .font(.subheadline)

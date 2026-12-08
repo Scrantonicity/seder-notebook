@@ -59,21 +59,21 @@ struct PageManager: View {
                 .font(.title3.bold())
                 .monospacedDigit()
             HStack(spacing: 12) {
-                Button("סיום") { dismiss() }
-                    .fontWeight(.semibold)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityIdentifier("manager.done")
+                Button { dismiss() } label: {
+                    Text("סיום").fontWeight(.semibold).modifier(TapTarget())
+                }
+                .accessibilityIdentifier("manager.done")
                 Button("ביטול הפעולה האחרונה", systemImage: "arrow.uturn.left") { undo.popLast()?() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(KeyStyle())
                     .disabled(undo.isEmpty)
                     .accessibilityIdentifier("manager.undo")
                 Spacer()
-                Button(chosen.isEmpty ? "בחירת הכול" : "ביטול הבחירה") {
+                Button {
                     chosen = chosen.isEmpty ? Set(pages.map(\.id)) : []
+                } label: {
+                    Text(chosen.isEmpty ? "בחירת הכול" : "ביטול הבחירה").fontWeight(.semibold).modifier(TapTarget())
                 }
-                .fontWeight(.semibold)
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("manager.chooseAll")
             }
         }

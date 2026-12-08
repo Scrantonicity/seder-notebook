@@ -161,11 +161,13 @@ struct LibraryView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 if !wide {
-                    Button("הצגת הסרגל", systemImage: "sidebar.leading") { sideBarOpen = true }
-                        .labelStyle(.iconOnly)
-                        .font(.title2)
-                        .frame(width: 44, height: 44)
-                        .accessibilityIdentifier("library.sideBar")
+                    Button { sideBarOpen = true } label: {
+                        Label("הצגת הסרגל", systemImage: "sidebar.leading")
+                            .labelStyle(.iconOnly)
+                            .font(.title2)
+                            .modifier(TapTarget())
+                    }
+                    .accessibilityIdentifier("library.sideBar")
                 }
                 Text(title)
                     .font(.largeTitle.bold())

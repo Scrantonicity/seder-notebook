@@ -64,6 +64,16 @@ extension View {
     }
 }
 
+/// Inside a button's label: the button answers a touch anywhere in 44 points by 44, not only
+/// on its word or picture. A frame around the button itself would be room, not target.
+struct TapTarget: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+}
+
 /// The round mark on something that can be chosen: empty, or filled with a tick.
 struct SelectionMark: View {
     let on: Bool

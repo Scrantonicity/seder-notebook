@@ -24,16 +24,20 @@ struct PageStrip: View {
                     ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                         cell(page, number: index + 1)
                         if page.id == current {
-                            Button("דף ריק אחרי עמוד \(index + 1)", systemImage: "plus") { addBlank(after: page.id) }
-                                .labelStyle(.iconOnly)
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .frame(width: 28, height: 28)
-                                .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 5))
-                                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.2)) }
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .contentShape(Rectangle())
-                                .accessibilityIdentifier("strip.addAfterCurrent")
+                            Button { addBlank(after: page.id) } label: {
+                                Label("דף ריק אחרי עמוד \(index + 1)", systemImage: "plus")
+                                    .labelStyle(.iconOnly)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Color.primary)
+                                    .frame(width: 28, height: 28)
+                                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 5))
+                                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.2)) }
+                                    // The small box is the picture; the whole row under the page answers.
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("strip.addAfterCurrent")
                         }
                     }
                     Button { addBlank(after: pages.last?.id) } label: {
