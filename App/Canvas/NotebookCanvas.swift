@@ -70,12 +70,10 @@ final class CanvasHandle {
     fileprivate(set) var rulerOn = false
 }
 
-/// Watches the pencil through a stroke and never takes a touch from the canvas: all it keeps
-/// is how long the pencil had been resting when it lifted (`Rest`).
+/// Watches the touches on the canvas and never takes one from it: all it keeps is how long
+/// the touch that wrote had been resting when it lifted (`RestWatch`).
 final class RestWatcher: UIGestureRecognizer {
-    private var rest = Rest()
-    private var touch: UITouch?
-    private var rested: TimeInterval?
+    private var watch = RestWatch<ObjectIdentifier>()
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -83,36 +81,30 @@ final class RestWatcher: UIGestureRecognizer {
         delaysTouchesEnded = false
     }
 
-    /// How long the pencil had rested when it lifted from its last stroke. While it has not
-    /// been seen to lift, how long it has rested by now.
-    var restedAtLift: TimeInterval {
-        if let rested { return rested }
-        var rest = rest
-        return rest.rested(until: ProcessInfo.processInfo.systemUptime)
-    }
+    var restedAtLift: TimeInterval { watch.restedAtLift(now: ProcessInfo.processInfo.systemUptime) }
+
+    func strokeBegan() { watch.strokeBegan() }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard touch == nil, let first = touches.first else { return }
-        (touch, rest, rested) = (first, Rest(), nil)
-        rest.moved(to: first.location(in: nil), at: first.timestamp) // in the screen's points
+        // In the screen's points: the window's.
+        for touch in touches { watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp) }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard let touch, touches.contains(touch) else { return }
-        rest.moved(to: touch.location(in: nil), at: touch.timestamp)
+        for touch in touches { watch.moved(ObjectIdentifier(touch), to: touch.location(in: nil), time: touch.timestamp) }
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
 
-    private func lift(_ touches: Set<UITouch>) {
-        guard let touch, touches.contains(touch) else { return }
-        rested = rest.rested(until: touch.timestamp)
-        self.touch = nil
-        state = .failed
+    private func lift(_ touches: Set<UITouch>, _ event: UIEvent) {
+        for touch in touches { watch.lifted(ObjectIdentifier(touch), time: touch.timestamp) }
+        // Done only when no touch is left: a hand may rest on the screen through many strokes,
+        // and each of them is to be watched.
+        let left = event.allTouches?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
+        if !left { state = .failed }
     }
 
-    override func reset() { touch = nil }
     // It only watches: it stops no other recogniser, and none stops it.
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -172,10 +164,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The strokes in the drawing when the pencil came down with a pen; nil when no stroke of
     /// a pen is under way or waits to be finished.
     private var strokesAtBegin: Int?
-    /// The choices of the pen the stroke under way is drawn with.
+    /// The choices of the pen the stroke under way is drawn with, and when it began.
     private var strokeStyle = ToolStyle()
+    private var strokeBegan = Date.distantPast
     private var lifted = false
     private var added = false
+    /// True from the pencil coming down with any tool until it lifts.
+    private var penDown = false
     private let zoomPill = UILabel()
     private var pages: [Page] = []
     private var ledger = InkLedger(layout: NotebookLayout(pages: []))
@@ -703,7 +698,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let since = unsavedSince ?? now
         unsavedSince = since
         save(after: SaveTiming.wait(alreadyWaited: now - since))
-        if let strokesAtBegin, canvas.drawing.strokes.count == strokesAtBegin + 1 { added = true }
+        // The stroke of this pen-down: one more than there were, and drawn since the pencil came
+        // down. A stroke before it that PencilKit tells of only now is not this one.
+        if let strokesAtBegin, !added {
+            let strokes = canvas.drawing.strokes
+            if strokes.count == strokesAtBegin + 1, let last = strokes.last, last.path.creationDate >= strokeBegan.addingTimeInterval(-Self.early) {
+                added = true
+            }
+        }
         finishStroke()
         reportHistory()
     }
@@ -712,16 +714,24 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     // drawing, whichever PencilKit tells of first. Only then: a change that comes from undo,
     // from redo or from the app putting strokes in the drawing is never a stroke to finish.
 
+    /// How much before the canvas tells that a stroke began the stroke may say it was made:
+    /// PencilKit dates a stroke by the pencil's coming down, and tells of it a moment later.
+    static let early: TimeInterval = 0.1
+
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         opened = nil
+        penDown = true
         (lifted, added) = (false, false)
         strokesAtBegin = nil
         guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
+        rest.strokeBegan()
         strokesAtBegin = canvas.drawing.strokes.count
         strokeStyle = tools.style
+        strokeBegan = Date()
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        penDown = false
         // After erasing, the pen comes back to hand when the student set it so.
         if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
         lifted = true
@@ -734,8 +744,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard lifted, added, strokesAtBegin != nil, let tools else { return }
         strokesAtBegin = nil
         (lifted, added) = (false, false)
+        // If the swap has to wait and the pencil is down again by then, the stroke stays as
+        // drawn: the drawing is never set under a stroke that is being written.
         canvas.finishLastStroke(style: strokeStyle, rested: restedAtLift(), hold: tools.hold,
-                                pages: ledger.layout.slots.map(\.frame), undoManager: history(canvas))
+                                pages: ledger.layout.slots.map(\.frame), undoManager: history(canvas)) { [weak self] in self?.penDown ?? true }
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {

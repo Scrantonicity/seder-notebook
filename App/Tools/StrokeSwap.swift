@@ -25,14 +25,16 @@ extension PKCanvasView {
     /// stroke stays as drawn.
     ///
     /// `rested` is how long the pencil stayed still at the stroke's end (`Rest`); `hold` is
-    /// `ToolState.hold`; `pages` are the pages' frames in the canvas' space.
+    /// `ToolState.hold`; `pages` are the pages' frames in the canvas' space; `busy` says, when
+    /// the swap had to wait, whether the pencil is writing again.
     @discardableResult
-    func finishLastStroke(style: ToolStyle, rested: TimeInterval, hold: TimeInterval?, pages: [CGRect], undoManager manager: UndoManager? = nil) -> Bool {
+    func finishLastStroke(style: ToolStyle, rested: TimeInterval, hold: TimeInterval?, pages: [CGRect], undoManager manager: UndoManager? = nil,
+                          unless busy: @escaping @MainActor () -> Bool = { false }) -> Bool {
         guard let stroke = drawing.strokes.last,
               let strokes = StrokeProcessor.process(stroke, style: style, rested: rested, hold: hold, zoom: zoomScale, pages: pages) else { return false }
         // Held, and made a line or a figure: the stroke as drawn stays one undo away.
         let held = hold.map { rested >= $0 } == true && StrokeProcessor.snapped(stroke, zoom: zoomScale, pages: pages) != nil
-        return swapStroke(at: drawing.strokes.count - 1, for: strokes, joined: !held, undoManager: manager)
+        return swapStroke(at: drawing.strokes.count - 1, for: strokes, joined: !held, undoManager: manager, unless: busy)
     }
 
     /// Puts `strokes` where the stroke at `index` is, as an undo step of its own; when
@@ -44,9 +46,11 @@ extension PKCanvasView {
     /// When it is called while the step that drew the stroke is still open (in the same turn
     /// of the run loop as the pencil's lift), the swap waits until that step has closed, so
     /// that the steps are the ones described above whenever it is called. If the drawing has
-    /// changed by then, the stroke stays as drawn.
+    /// changed by then, or `busy` says the pencil is writing again, the stroke stays as drawn:
+    /// the drawing is never set under a stroke that is being written.
     @discardableResult
-    func swapStroke(at index: Int, for strokes: [PKStroke], joined: Bool = false, undoManager manager: UndoManager? = nil) -> Bool {
+    func swapStroke(at index: Int, for strokes: [PKStroke], joined: Bool = false, undoManager manager: UndoManager? = nil,
+                    unless busy: @escaping @MainActor () -> Bool = { false }) -> Bool {
         let drawn = drawing
         guard let manager = manager ?? undoManager, drawn.strokes.indices.contains(index), !strokes.isEmpty else { return false }
         // A stroke that undo or redo has just put back is not swapped again: it could never be reached.
@@ -63,7 +67,7 @@ extension PKCanvasView {
             MainActor.assumeIsolated {
                 guard let manager, manager.groupingLevel == 0 else { return } // a step within the step closed
                 if let waiting { NotificationCenter.default.removeObserver(waiting) }
-                guard let self, !manager.isUndoing, !manager.isRedoing, self.drawing.strokes.count == asked else { return }
+                guard let self, !manager.isUndoing, !manager.isRedoing, self.drawing.strokes.count == asked, !busy() else { return }
                 if joined { self.join(swapped, drawn: drawn, without: index, manager: manager) } else { self.put(swapped, inPlaceOf: drawn, manager: manager) }
             }
         }

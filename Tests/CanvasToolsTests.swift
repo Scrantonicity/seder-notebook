@@ -52,12 +52,17 @@ struct CanvasToolsTests {
         canvas.drawing.strokes.append(stroke)
     }
 
+    /// The stroke as drawn this moment: PencilKit dates a stroke by when the pencil came down.
+    private func now(_ stroke: PKStroke) -> PKStroke {
+        PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: stroke.path.map { $0 }, creationDate: .now))
+    }
+
     /// The pencil comes down, draws `stroke` and lifts, as PencilKit tells the canvas of it:
     /// the stroke is in the drawing before the lift is told, or only after.
     private func pencilDraws(_ stroke: PKStroke, on view: NotebookCanvasView, _ canvas: PKCanvasView, addedAfterLift: Bool = false) {
         view.canvasViewDidBeginUsingTool(canvas)
         if addedAfterLift { view.canvasViewDidEndUsingTool(canvas) }
-        add(stroke, to: canvas)
+        add(now(stroke), to: canvas)
         view.canvasViewDrawingDidChange(canvas)
         if !addedAfterLift { view.canvasViewDidEndUsingTool(canvas) }
     }
@@ -135,6 +140,43 @@ struct CanvasToolsTests {
         let page = try #require(store.notebook(notebook)?.livePages.first)
         #expect(store.drawing(notebook: notebook, page: page.id).strokes.count == canvas.drawing.strokes.count)
         #expect(canvas.drawing.strokes.count > 5)
+    }
+
+    /// Only the stroke of this pen-down is finished, and only while the pencil is up.
+    @Test func aStrokeToldOfLateAndAStrokeUnderWayAreLeftAlone() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.line = .dashed
+        tools.style.smoothing = .off
+        try await turn()
+        // PencilKit tells of an earlier stroke only after the pencil is down for the next one:
+        // it is not the stroke of this pen-down, and stays as it was drawn.
+        view.canvasViewDidBeginUsingTool(canvas)
+        add(drawn, to: canvas) // made before the pencil came down
+        view.canvasViewDrawingDidChange(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1)
+        manager.removeAllActions()
+
+        // The swap waits for the step of drawing the stroke to close. The pencil is down again
+        // before it has: the drawing is not set under the stroke being written.
+        pencilDraws(drawn, on: view, canvas)
+        #expect(manager.groupingLevel > 0 && canvas.drawing.strokes.count == 2)
+        view.canvasViewDidBeginUsingTool(canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 2)
+        view.canvasViewDidEndUsingTool(canvas)
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 2)
+
+        // And the stroke after these is finished as ever.
+        manager.removeAllActions()
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count > 7)
     }
 
     @Test func aStrokeHeldAtItsEndBecomesALineAndTheFirstUndoReturnsItAsDrawn() async throws {
