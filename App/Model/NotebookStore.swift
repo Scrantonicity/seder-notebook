@@ -20,6 +20,7 @@ struct Notebook: Codable, Identifiable, Hashable {
     var pinned: Bool?
     /// The subject the student put it under (`Subject.id`). Absent: under none. An id that
     /// is no longer among the subjects counts as none, and is left as it is.
+    /// Kept with the subjects in `subjects.json`, not in the index (`NotebookStore`).
     var subject: UUID?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
@@ -76,8 +77,9 @@ enum Trashed: Equatable {
 
 /// Local-first storage. Everything lives on the device:
 ///
-///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}, and
-///                                           "subjects": [...] once the student made one
+///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
+///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
+///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}
 ///     <directory>/notebooks.v1.json         the index build 0.1 wrote, kept when it was migrated
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page (the files of a page: `PageFiles`)
 ///     <directory>/<notebook>/<page>.elements.json  the page's typed text and pictures (`PageElement`)
@@ -106,6 +108,13 @@ enum Trashed: Equatable {
 /// then written once. Build 0.1 could drop a notebook from its index and leave its ink on disk.
 /// It removes what went to the trash more than 30 days ago (`purge`), and the pictures that no
 /// page names any more (`removeUnusedPictures`).
+///
+/// The index is a file that every build since 0.2.0 reads, and writes back whole with only
+/// what that build knows. So what the student typed does not go into it: the subjects have a
+/// file of their own, which an older build leaves alone. (A page's mark and a notebook's pin
+/// are in the index: an older build that writes it drops them, and that is accepted.)
+/// Some builds wrote the subjects into the index. Those are read from it once and moved to the
+/// file, and the index then written without them.
 @Observable
 final class NotebookStore {
     private(set) var notebooks: [Notebook] = []
@@ -142,6 +151,10 @@ final class NotebookStore {
     /// The clock, injected so tests can move it.
     private let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
+    private var subjectsURL: URL { directory.appending(path: "subjects.json") }
+    /// True while subjects that were read from the index are not in their own file yet. Until
+    /// they are, the index is written with them, so that no write of it can lose them.
+    @ObservationIgnored private var subjectsInIndex = false
 
     /// How long the trash keeps a page or a notebook.
     static let trashLifetime: TimeInterval = 30 * 24 * 3600
@@ -170,6 +183,7 @@ final class NotebookStore {
                 if let index = try? Self.decoder.decode(Index.self, from: data), index.schemaVersion == Index.current {
                     notebooks = index.notebooks
                     subjects = index.subjects ?? []
+                    subjectsInIndex = !subjects.isEmpty || notebooks.contains { $0.subject != nil }
                 } else {
                     // Build 0.1's index. The index is not rewritten here: the first change writes
                     // schema v2 (or `recoverUnlisted`, when it finds a notebook), and what 0.1
@@ -186,7 +200,15 @@ final class NotebookStore {
                 lastError = "רשימת המחברות לא נקראה ונשמרה בצד. הדפים עצמם לא נמחקו."
             }
         }
+        let filed = readSubjects()
+        if let filed { (subjects, subjectsInIndex) = (filed.subjects, false) }
         recoverUnlisted()
+        // After the notebooks that were found on disk are back, so that they too are under their subjects.
+        if let filed {
+            for i in notebooks.indices { notebooks[i].subject = filed.of[notebooks[i].id.uuidString] }
+        } else if subjectsInIndex {
+            persistSubjects()
+        }
         purge() // a store is made once, at launch
         removeUnusedPictures()
     }
@@ -323,6 +345,7 @@ final class NotebookStore {
                               subject: original.subject)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
+        if record.subject != nil { persistSubjects() }
         return copy
     }
 
@@ -336,7 +359,7 @@ final class NotebookStore {
         let subject = Subject(id: UUID(), name: name.isEmpty ? Subject.unnamed : name,
                               colour: colour.flatMap { Subject.palette.contains($0) ? $0 : nil }, created: now())
         subjects.append(subject)
-        persistIndex()
+        persistSubjects()
         return subject
     }
 
@@ -345,7 +368,7 @@ final class NotebookStore {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let i = subjects.firstIndex(where: { $0.id == id }), subjects[i].name != name else { return }
         subjects[i].name = name
-        persistIndex()
+        persistSubjects()
     }
 
     /// Nil, or a colour that is not in the palette: no colour.
@@ -353,7 +376,7 @@ final class NotebookStore {
         let colour = colour.flatMap { Subject.palette.contains($0) ? $0 : nil }
         guard let i = subjects.firstIndex(where: { $0.id == id }), subjects[i].colour != colour else { return }
         subjects[i].colour = colour
-        persistIndex()
+        persistSubjects()
     }
 
     /// Reorders the subjects as a list on screen reports a move: the subjects at `fromOffsets`
@@ -365,7 +388,7 @@ final class NotebookStore {
         order.insert(contentsOf: moving, at: order.filter { $0 < toOffset }.count)
         guard order != Array(subjects.indices) else { return }
         subjects = order.map { subjects[$0] }
-        persistIndex()
+        persistSubjects()
     }
 
     /// Removes the subject. Its notebooks stay where they are, live or in the trash, with
@@ -374,7 +397,7 @@ final class NotebookStore {
         guard subjects.contains(where: { $0.id == id }) else { return }
         subjects.removeAll { $0.id == id }
         for i in notebooks.indices where notebooks[i].subject == id { notebooks[i].subject = nil }
-        persistIndex()
+        persistSubjects()
     }
 
     /// Puts notebooks under a subject, or under none (nil). Not a change to what is in them, so
@@ -386,7 +409,7 @@ final class NotebookStore {
             notebooks[i].subject = subject
             changed = true
         }
-        if changed { persistIndex() }
+        if changed { persistSubjects() }
     }
 
     // MARK: Pages
@@ -883,8 +906,10 @@ final class NotebookStore {
         var notebook = notebooks[i]
         change(&notebook)
         if touch { notebook.modified = now() }
+        let moved = notebook.subject != notebooks[i].subject
         notebooks[i] = notebook
         persistIndex()
+        if moved { persistSubjects() }
     }
 
     func folder(_ notebook: UUID) -> URL {
@@ -937,11 +962,55 @@ final class NotebookStore {
     }
 
     private func persistIndex() {
+        // Without the subjects, which have their own file; with them, as they were read from
+        // the index, for as long as that file does not hold them.
+        let index = subjectsInIndex
+            ? Index(notebooks: notebooks, subjects: subjects.isEmpty ? nil : subjects)
+            : Index(notebooks: notebooks.map { var notebook = $0; notebook.subject = nil; return notebook })
         do {
-            try Self.encoder.encode(Index(notebooks: notebooks, subjects: subjects.isEmpty ? nil : subjects))
-                .write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try Self.encoder.encode(index).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)"
+        }
+    }
+
+    /// What `subjects.json` holds, or nil when there is none or it cannot be read: damaged, or
+    /// written by a later build in another version. One that cannot be read stays where it is,
+    /// and `persistSubjects` sets it aside before anything is written in its place.
+    private func readSubjects() -> SubjectsFile? {
+        guard FileManager.default.fileExists(atPath: subjectsURL.path(percentEncoded: false)) else { return nil }
+        if let file = (try? Data(contentsOf: subjectsURL)).flatMap(Self.subjectsFile) { return file }
+        lastError = "הנושאים לא נקראו. הקובץ שלהם נשאר במקומו, והמחברות לא נפגעו."
+        return nil
+    }
+
+    private static func subjectsFile(_ data: Data) -> SubjectsFile? {
+        (try? decoder.decode(SubjectsFile.self, from: data)).flatMap { $0.version == SubjectsFile.current ? $0 : nil }
+    }
+
+    /// Writes the subjects and each notebook's subject to their file, whole and atomically.
+    /// A file there that this build cannot read is first moved aside; if it cannot be moved,
+    /// nothing is written.
+    private func persistSubjects() {
+        let fm = FileManager.default
+        var written = true
+        do {
+            if fm.fileExists(atPath: subjectsURL.path(percentEncoded: false)),
+               (try? Data(contentsOf: subjectsURL)).flatMap(Self.subjectsFile) == nil {
+                try fm.moveItem(at: subjectsURL, to: subjectsURL.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+            }
+            let of = Dictionary(notebooks.compactMap { notebook in notebook.subject.map { (notebook.id.uuidString, $0) } }) { first, _ in first }
+            try Self.encoder.encode(SubjectsFile(subjects: subjects, of: of))
+                .write(to: subjectsURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            lastError = "הנושאים לא נשמרו: \(error.localizedDescription)"
+            written = false
+        }
+        // Subjects that came from the index: once in the file they leave the index, and until
+        // then the index goes on holding them as they are now.
+        if subjectsInIndex {
+            subjectsInIndex = !written
+            persistIndex()
         }
     }
 
@@ -995,8 +1064,19 @@ private struct Index: Codable {
     static let current = 2
     var schemaVersion = Index.current
     var notebooks: [Notebook]
-    /// Absent until the student makes a subject, and in an index an earlier build wrote.
+    /// Only in an index of a build that kept the subjects here, and until they are moved to
+    /// their file (`NotebookStore.persistSubjects`).
     var subjects: [Subject]?
+}
+
+/// The file of the subjects: `{"version": 1, "subjects": [...], "of": {...}}`.
+private struct SubjectsFile: Codable {
+    static let current = 1
+    var version = SubjectsFile.current
+    /// In the order the student set.
+    var subjects: [Subject]
+    /// The subject of each notebook that has one, by the notebook's id.
+    var of: [String: UUID]
 }
 
 /// A notebook as build 0.1 stored it: one paper for the notebook, pages as ids.
