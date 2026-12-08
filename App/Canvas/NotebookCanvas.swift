@@ -95,6 +95,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         super.init(frame: .zero)
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
+        underlay.elements = { [store, notebookID] in store.elements(notebook: notebookID, page: $0) }
+        underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
