@@ -189,7 +189,11 @@ struct UnderlayTests {
         let view = NotebookCanvasView(store: store, notebookID: notebook.id)
         view.frame = CGRect(x: 0, y: 0, width: 768, height: 900)
         view.layoutIfNeeded()
-        let underlay = try #require(view.subviews.compactMap { $0 as? PageUnderlay }.first)
+        // The paper sits inside the view the canvas zooms, so it is looked for at any depth.
+        func paper(in view: UIView) -> PageUnderlay? {
+            (view as? PageUnderlay) ?? view.subviews.lazy.compactMap { paper(in: $0) }.first
+        }
+        let underlay = try #require(paper(in: view))
         let side = PageLayout.margin(in: 768), zoom = (768 - 2 * side) / 768
         // The middle of the picture, in parts of the page.
         let (x, y) = (200.0 / 768, 350.0 / 1086)
