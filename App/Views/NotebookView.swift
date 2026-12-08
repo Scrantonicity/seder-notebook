@@ -30,7 +30,7 @@ struct NotebookView: View {
                     }
                     .frame(height: 44)
                     .padding(.top, 6)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 12)
                 }
                 // The strip is first: at the side where a right-to-left page starts.
                 HStack(spacing: 0) {
@@ -65,12 +65,12 @@ struct NotebookView: View {
                                 .animation(.default, value: store.imports[notebook.id]?.state)
                             wayBack(pages)
                         }
-                        .padding(.top, 12)
+                        .padding(.top, 4)
                     }
                 }
             }
             // The ground the page lies on, under the bar too.
-            .background(Color(.secondarySystemBackground).ignoresSafeArea())
+            .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
                 if focused { focusChip }
             }
@@ -115,7 +115,7 @@ struct NotebookView: View {
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 ForEach(layout.keys, id: \.self) { key in
-                    BarKey(key.title, key.icon, on: key == .pages && stripOpen) { press(key, notebook, pages: pages, index: index) }
+                    BarKey(key.title, key.icon, on: key == .pages && stripOpen || key == .paper && paperOpen) { press(key, notebook, pages: pages, index: index) }
                         .disabled(pages.isEmpty && key.needsPage)
                         .accessibilityIdentifier("notebook.\(key.rawValue)")
                 }
@@ -143,7 +143,7 @@ struct NotebookView: View {
             SaveChip(notebookID: notebook.id)
                 .fixedSize()
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 16)
     }
 
     /// The notebook's name over the page the student is on. A tap offers a new name.
@@ -152,20 +152,22 @@ struct NotebookView: View {
             Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
             Button("עט ואצבע", systemImage: "hand.draw") { settingsOpen = true }
         } label: {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(notebook.title)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.primary)
+                        .font(.app(15, .medium))
+                        .foregroundStyle(Color.text)
                         .lineLimit(1)
-                    if notebook.isSample { SampleTag(font: .caption2) }
+                    if notebook.isSample { SampleTag(size: 11) }
                     Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color.secondary)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.text3)
                 }
+                // Quiet while the student writes; in full while the pages are open beside the page.
                 Text(Words.pageCount(index + 1, of: pages.count))
-                    .font(.caption)
-                    .foregroundStyle(Color.secondary)
+                    .font(.app(12.5))
+                    .foregroundStyle(Color.text3)
+                    .opacity(stripOpen ? 1 : 0.55)
                     .monospacedDigit()
                     .lineLimit(1)
             }
@@ -200,16 +202,16 @@ struct NotebookView: View {
                 if let color = canvas.view?.inkColor {
                     Circle().fill(Color(color)).frame(width: 10, height: 10)
                 }
-                Image(systemName: "pencil.tip")
+                Image(systemName: "pencil.tip").font(.icon(19)).foregroundStyle(Color.text2)
                 Text("עט")
-                Image(systemName: "arrow.down.right.and.arrow.up.left").foregroundStyle(.secondary)
+                Image(systemName: "arrow.down.right.and.arrow.up.left").font(.icon(17)).foregroundStyle(Color.text2)
             }
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.primary)
+            .font(.app(14.5, .medium))
+            .foregroundStyle(Color.text)
             .padding(.horizontal, 12)
             .frame(height: 44)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.13)) }
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -251,14 +253,18 @@ struct NotebookView: View {
                 jump = JumpBack()
                 canvas.view?.scroll(to: origin, animated: true)
             } label: {
-                Label("חזרה לעמוד \(index + 1)", systemImage: "arrow.backward")
-                    .font(.subheadline.weight(.semibold))
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.backward").font(.icon(17)).foregroundStyle(Color.text2)
+                    Text("חזרה לעמוד \(index + 1)")
+                }
+                    .font(.app(14.5, .medium))
+                    .foregroundStyle(Color.text)
                     .monospacedDigit()
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 14)
                     .frame(height: 44)
                     .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.13)) }
-                    .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
+                    .shadow(color: Color.ink.opacity(0.2), radius: 14, y: 10)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("notebook.wayBack")
@@ -296,7 +302,7 @@ private struct BarBox: ViewModifier {
             .frame(height: 44)
             .padding(.horizontal, 3)
             .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.13)) }
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
     }
 }
 
@@ -307,11 +313,11 @@ private struct BarKeyLook: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.title3)
-            .foregroundStyle(Color.primary)
+            .font(.icon(22))
+            .foregroundStyle(on ? Color.text : Color.text2)
             .frame(width: 44, height: 44)
             .overlay(alignment: .bottom) {
-                if on { Color.marker.frame(width: 22, height: 5).padding(.bottom, 5) }
+                if on { Color.marker.frame(width: 22, height: 5).clipShape(RoundedRectangle(cornerRadius: 1)).padding(.bottom, 6) }
             }
             .contentShape(Rectangle())
     }

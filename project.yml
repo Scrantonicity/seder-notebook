@@ -43,6 +43,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר אל המחברת.
         UILaunchScreen: {}
+        UIAppFonts: [Rubik-Regular.ttf, Rubik-Medium.ttf, Rubik-SemiBold.ttf, Rubik-Bold.ttf]
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait

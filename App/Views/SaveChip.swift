@@ -29,15 +29,15 @@ struct SaveChip: View {
                 // does not move with every stroke.
                 if store.saveState == .saving { words(.saved(store.lastSaved)).hidden() }
             }
-            .font(.subheadline.weight(.medium))
+            .font(.app(14.5, .medium))
             .monospacedDigit()
-            .foregroundStyle(failed ? AnyShapeStyle(Self.warningInk) : AnyShapeStyle(.secondary))
+            .foregroundStyle(failed ? Self.warningInk : Color.text2)
             .padding(.horizontal, 16)
             .frame(height: 44)
             .background(failed ? Self.warningGround : Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(open ? Color.primary : failed ? Self.warning.opacity(0.45) : Color.primary.opacity(0.13),
+                    .strokeBorder(open ? Color.keyFill : failed ? Self.warning.opacity(0.45) : Color.edge,
                                   lineWidth: open ? 2 : 1)
             }
         }
@@ -78,8 +78,9 @@ struct SaveDetails: View {
 
     var body: some View {
         details
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .font(.app(15))
+            .lineSpacing(4)
+            .foregroundStyle(Color.text2)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 22)
             .padding(.vertical, 20)
@@ -95,17 +96,17 @@ struct SaveDetails: View {
         if case .failed(let reason) = store.saveState {
             VStack(alignment: .leading, spacing: 0) {
                 Text("השינויים מאז \(SaveState.time(store.lastSaved)) עוד לא נשמרו")
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+                    .font(.app(17, .semibold))
+                    .foregroundStyle(Color.text)
                 Text("\(reason) ננסה לשמור שוב כל כמה שניות. הדף נשאר פתוח, ואפשר להמשיך לכתוב.")
                     .padding(.top, 10)
                 HStack(spacing: 10) {
                     Button("לנסות עכשיו") { store.retryFailedSaves() }
-                        .buttonStyle(ChipButton(filled: true))
+                        .buttonStyle(KeyStyle(filled: true, wide: true))
                     // Only when room is what is missing.
                     if reason == NotebookStore.noSpace, let settings = URL(string: UIApplication.openSettingsURLString) {
                         Button("לפנות מקום") { openURL(settings) }
-                            .buttonStyle(ChipButton(filled: false))
+                            .buttonStyle(KeyStyle(wide: true))
                     }
                 }
                 .padding(.top, 16)
@@ -115,20 +116,20 @@ struct SaveDetails: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: "checkmark")
-                        .font(.footnote.weight(.bold))
+                        .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(SaveChip.goodInk)
                         .frame(width: 28, height: 28)
                         .background(SaveChip.goodGround, in: Circle())
                     Text("הכול נשמר")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                        .font(.app(17, .semibold))
+                        .foregroundStyle(Color.text)
                 }
                 Text("שמירה אחרונה: \(lastSave). כל קו נשמר ברגע שמרימים את העט.")
                     .padding(.top, 12)
                 Text("המחברת נשמרת באייפד עצמו, ולכן גם בלי אינטרנט לא הולך כלום לאיבוד.")
                     .padding(.top, 4)
                 Button("שמור עותק בקבצים", systemImage: "arrow.down.to.line") { saveCopy() }
-                    .buttonStyle(ChipButton(filled: false))
+                    .buttonStyle(KeyStyle(wide: true))
                     .padding(.top, 16)
             }
             .frame(width: 296, alignment: .leading)
@@ -153,21 +154,6 @@ struct SaveDetails: View {
         } catch {
             store.lastError = "ה־PDF לא נוצר: \(error.localizedDescription)"
         }
-    }
-}
-
-private struct ChipButton: ButtonStyle {
-    let filled: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.callout.weight(filled ? .semibold : .medium))
-            .foregroundStyle(filled ? Color(.systemBackground) : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(filled ? Color.primary : .clear, in: RoundedRectangle(cornerRadius: 5))
-            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(filled ? 0 : 0.2)) }
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

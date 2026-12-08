@@ -200,7 +200,20 @@ struct JumpBack: Equatable {
 enum PageLayout {
     /// The strip's width in a window `total` wide: the page keeps at least 85% of it.
     static func stripWidth(in total: CGFloat) -> CGFloat {
-        min(164, (total * 0.15).rounded(.down))
+        min(168, (total * 0.15).rounded(.down))
+    }
+
+    /// The desk left showing at each side of the page, in a canvas `width` points wide, when
+    /// the page is zoomed all the way out: a sheet on a desk, not a screen of paper. Narrow
+    /// where room is short (beside another app, upright), wider on a screen lying on its side.
+    static func margin(in width: CGFloat) -> CGFloat {
+        // Canvas widths and the margin drawn for each; in between, a straight line.
+        let drawn: [(width: CGFloat, margin: CGFloat)] = [(590, 20), (820, 30), (1012, 56), (1180, 90)]
+        guard width > drawn[0].width else { return max(0, width * drawn[0].margin / drawn[0].width).rounded() }
+        for (near, far) in zip(drawn, drawn.dropFirst()) where width <= far.width {
+            return (near.margin + (far.margin - near.margin) * (width - near.width) / (far.width - near.width)).rounded()
+        }
+        return (width * drawn[3].margin / drawn[3].width).rounded()
     }
 
     /// The pages a drag that starts on `dragged` takes along: every chosen page when it is

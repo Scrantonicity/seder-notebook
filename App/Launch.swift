@@ -15,6 +15,14 @@ enum Launch {
     /// "start" makes nothing: it opens the notebook the first launch made.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
+    /// `SEDER_TURN` (ci/screenshot.sh): the screen is shown lying on its side, as an iPad on a
+    /// desk is. Asked of the system once the window is up; where it refuses, the screen stays upright.
+    static func turnIfAsked() {
+        guard let turn = ProcessInfo.processInfo.environment["SEDER_TURN"], !turn.isEmpty,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+    }
+
     /// An ordinary launch, by whoever uses the app: the only kind that gets the first launch's notebook and
     /// card: not a UI test's, not the screenshot script's, and not the app started to host unit tests.
     static let isOrdinary = !isUITest && sample == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil

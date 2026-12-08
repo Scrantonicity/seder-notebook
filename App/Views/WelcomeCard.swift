@@ -49,15 +49,15 @@ struct WelcomeCard: View {
 
 /// The word on the notebook the app made for trying things out, wherever its name is shown.
 struct SampleTag: View {
-    var font = Font.footnote
+    var size: CGFloat = 12.5
 
     var body: some View {
         Text("לדוגמה")
-            .font(font)
-            .foregroundStyle(Color.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .font(.app(size, .medium))
+            .foregroundStyle(Color.text2)
+            .padding(.horizontal, 7)
+            .frame(minHeight: size + 9.5)
             .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 3))
-            .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.primary.opacity(0.15)) }
+            .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.edge) }
     }
 }
