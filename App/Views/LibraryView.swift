@@ -7,6 +7,9 @@ import VisionKit
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
+    /// The notebook that is open, if one is. It is set, never added to: a second tap on a card
+    /// before the notebook is on screen must not open the notebook twice, since two canvases on
+    /// one notebook write over each other's ink.
     @State private var path: [UUID] = []
     @State private var section = Section.all
     /// In a window too narrow to keep the side bar open, whether it is drawn over the notebooks.
@@ -60,7 +63,7 @@ struct LibraryView: View {
             }
             .sheet(item: $picked) { file in
                 // The notebook opens on its first slide while the others arrive.
-                ImportSheet(file: file) { path.append($0) }
+                ImportSheet(file: file) { path = [$0] }
                     .presented(with: store, thumbnails)
             }
             .fullScreenCover(isPresented: $scanning) {
@@ -71,7 +74,7 @@ struct LibraryView: View {
                 .ignoresSafeArea()
             }
             .sheet(isPresented: $creating) {
-                NewNotebookSheet { path.append($0) }
+                NewNotebookSheet { path = [$0] }
                     .presented(with: store, thumbnails)
             }
             .sheet(isPresented: $settingsOpen) {
@@ -225,7 +228,7 @@ struct LibraryView: View {
         .overlay {
             // Over the notebooks, and gone with the notebook it offers.
             if let welcome, section == .all, store.notebook(welcome)?.deletedAt == nil {
-                WelcomeCard(open: { path.append(welcome) }, later: { self.welcome = nil })
+                WelcomeCard(open: { path = [welcome] }, later: { self.welcome = nil })
                     .transition(.opacity)
             }
         }
@@ -286,7 +289,7 @@ struct LibraryView: View {
         let isChosen = chosen?.contains(notebook.id) ?? false
         return Button {
             if chosen == nil {
-                path.append(notebook.id)
+                path = [notebook.id]
             } else if isChosen {
                 chosen?.remove(notebook.id)
             } else {
@@ -320,7 +323,7 @@ struct LibraryView: View {
             defer { try? FileManager.default.removeItem(at: file) } // the notebook has its own copy
             let today = Calendar.current.dateComponents([.day, .month], from: .now)
             let options = ImportOptions(title: "סריקה \(today.day ?? 1).\(today.month ?? 1)", margin: .none, blankAfterEach: false)
-            path.append(try store.importPDF(at: file, options: options).notebookID)
+            path = [try store.importPDF(at: file, options: options).notebookID]
         } catch {
             store.lastError = error.localizedDescription
         }
@@ -328,7 +331,7 @@ struct LibraryView: View {
 
     /// One tap from the empty library: a white lined notebook named for today, open to write in.
     private func createAtOnce() {
-        path.append(store.create(title: NewNotebookSheet.defaultTitle()).id)
+        path = [store.create(title: NewNotebookSheet.defaultTitle()).id]
     }
 }
 
