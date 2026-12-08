@@ -3,7 +3,7 @@
 # The first is the library on first launch. For the others the app makes sample notebooks and shows
 # the screen named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page,
 # the library, the page strip after a jump, the page manager with two pages chosen, the paper of a
-# page, the trash, and the new-notebook sheet.
+# page, the trash, the new-notebook sheet, and the page alone, its bar and the pen tools put away.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -31,3 +31,4 @@ shoot 5-page-manager 6 manager
 shoot 6-paper 6 paper
 shoot 7-trash 5 trash
 shoot 8-new-notebook 6 new
+shoot 9-focus 6 focus

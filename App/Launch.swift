@@ -9,7 +9,7 @@ enum Launch {
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
-    /// "library", "new", "trash", "notebook", "strip", "manager" or "paper".
+    /// "library", "new", "trash", "notebook", "strip", "manager", "paper" or "focus".
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     static var directory: URL {

@@ -10,17 +10,23 @@ struct NotebookCanvas: UIViewRepresentable {
     /// a change to them is what makes SwiftUI call `updateUIView`.
     let pages: [Page]
     let handle: CanvasHandle
+    /// Only the page: the pen tools are put away, as the bars around the canvas are.
+    var focused = false
+    /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
+    var onFocusTap: () -> Void = {}
     let onCurrentPageChange: (UUID) -> Void
 
     func makeUIView(context: Context) -> NotebookCanvasView {
         let view = NotebookCanvasView(store: store, notebookID: notebookID)
-        view.onCurrentPageChange = onCurrentPageChange
         handle.view = view
+        updateUIView(view, context: context)
         return view
     }
 
     func updateUIView(_ view: NotebookCanvasView, context: Context) {
         view.onCurrentPageChange = onCurrentPageChange
+        view.onFocusTap = onFocusTap
+        view.toolsAway = focused
         view.reload()
     }
 
@@ -43,12 +49,19 @@ final class CanvasHandle {
 final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// Called with the page the student is on, each time it changes.
     var onCurrentPageChange: ((UUID) -> Void)?
+    /// Called when four fingers tap the page.
+    var onFocusTap: (() -> Void)?
+    /// Only the page: the pen tools stay away until this is false again.
+    var toolsAway = false {
+        didSet { if toolsAway != oldValue { showTools() } }
+    }
 
     private let store: NotebookStore
     private let notebookID: UUID
     private let canvas = PKCanvasView()
     private let underlay = PageUnderlay()
     private let toolPicker = PKToolPicker()
+    private let zoomPill = UILabel()
     private var pages: [Page] = []
     private var ledger = InkLedger(layout: NotebookLayout(pages: []))
     private var current: UUID?
@@ -81,6 +94,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.delegate = self
         toolPicker.addObserver(canvas)
+        let fourFingers = UITapGestureRecognizer(target: self, action: #selector(fourFingerTap))
+        fourFingers.numberOfTouchesRequired = 4
+        fourFingers.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        canvas.addGestureRecognizer(fourFingers)
+        zoomPill.font = .systemFont(ofSize: 15, weight: .medium)
+        zoomPill.textAlignment = .center
+        zoomPill.backgroundColor = .systemBackground
+        zoomPill.layer.cornerRadius = 8
+        zoomPill.layer.masksToBounds = true
+        zoomPill.layer.borderWidth = 1
+        zoomPill.layer.borderColor = UIColor.separator.cgColor
+        zoomPill.alpha = 0
+        zoomPill.isAccessibilityElement = false
+        addSubview(zoomPill)
         NotificationCenter.default.addObserver(self, selector: #selector(leave),
                                                name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(leave),
@@ -149,8 +176,19 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     /// Brings the pen tools back after a screen that covered the canvas took them away.
+    /// In focus they stay away, and the canvas still takes the pencil.
     func showTools() {
+        toolPicker.setVisible(!toolsAway, forFirstResponder: canvas)
         canvas.becomeFirstResponder()
+    }
+
+    /// The colour the pen writes in now; nil for a tool that has none (the eraser, the lasso).
+    var inkColor: UIColor? {
+        (toolPicker.selectedTool as? PKInkingTool)?.color
+    }
+
+    @objc private func fourFingerTap() {
+        onFocusTap?()
     }
 
     /// Gives the store the pages whose ink changed since it last had them. The store writes
@@ -202,14 +240,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
             toolPicker.setVisible(false, forFirstResponder: canvas)
             return
         }
-        toolPicker.setVisible(true, forFirstResponder: canvas)
-        canvas.becomeFirstResponder()
+        showTools()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        let grown = bounds.height - canvas.frame.height
         canvas.frame = bounds
         underlay.frame = bounds
+        zoomPill.center = CGPoint(x: bounds.midX, y: 42)
         guard bounds.width > 0 else { return }
         // A page fills the width at the smallest zoom; zoom in up to 8x for small writing.
         let layout = ledger.layout
@@ -230,6 +269,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
                 canvas.contentOffset = CGPoint(x: 0, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
             }
             settling = false
+        } else if grown != 0 {
+            // Same width, another height: the bar above the canvas went away or came back, so
+            // the canvas' top edge moved. The page stays where it is on the screen.
+            let zoom = canvas.zoomScale
+            canvas.contentOffset.y = layout.clampedY((canvas.contentOffset.y - grown) / zoom, zoom: zoom, viewportHeight: bounds.height)
         }
         syncUnderlay()
         updateCurrentPage()
@@ -285,6 +329,19 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         updateContentSize()
         syncUnderlay()
         updateCurrentPage()
+        // The zoom is said only while the student pinches.
+        guard scrollView.isZooming else { return }
+        let words = Words.zoom(scrollView.zoomScale, fit: fitScale)
+        if zoomPill.text != words {
+            zoomPill.text = words
+            zoomPill.bounds.size = CGSize(width: zoomPill.intrinsicContentSize.width + 32, height: 44)
+        }
+        zoomPill.layer.removeAllAnimations()
+        zoomPill.alpha = 1
+    }
+
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        UIView.animate(withDuration: 0.25, delay: 0.6, options: .beginFromCurrentState) { self.zoomPill.alpha = 0 }
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {

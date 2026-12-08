@@ -74,6 +74,17 @@ enum Words {
         return days == 1 ? "נשאר יום אחד" : "נשארו \(days) יום"
     }
 
+    /// Under a notebook's name in its top bar: "עמוד 3 מתוך 8".
+    static func pageCount(_ number: Int, of count: Int) -> String {
+        count == 0 ? "אין דפים" : "עמוד \(number) מתוך \(count)"
+    }
+
+    /// The zoom, shown while pinching: "125%", where 100% is the page filling the width
+    /// (`fit` is the canvas' zoom scale then). Empty before the canvas has a size.
+    static func zoom(_ scale: CGFloat, fit: CGFloat) -> String {
+        fit > 0 ? "\(Int((scale / fit * 100).rounded()))%" : ""
+    }
+
     /// "היום ב־12:52" on the day itself, else how long ago.
     static func deleted(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
         calendar.isDate(date, inSameDayAs: now) ? "היום ב־\(SaveState.time(date))" : age(of: date, now: now, calendar: calendar)
@@ -207,5 +218,30 @@ enum PageLayout {
               let first = order.firstIndex(where: moving.contains) else { return nil }
         let after = first < at
         return (after ? at + 1 : at, after)
+    }
+}
+
+/// A notebook's top bar in a window `width` points wide: the way home and the notebook's name,
+/// the keys, and the save state. What does not fit moves behind the key for more.
+struct PageBar: Equatable {
+    enum Key: String, CaseIterable { case pages, addPage, paper, share }
+
+    /// The keys that stand in the bar, in their order.
+    let keys: [Key]
+    /// The keys behind the key for more; empty when there is no such key.
+    let more: [Key]
+    /// Whether the notebook's name and the page count are shown.
+    let title: Bool
+
+    init(keys: [Key], more: [Key], title: Bool) {
+        (self.keys, self.more, self.title) = (keys, more, title)
+    }
+
+    init(width: CGFloat) {
+        switch width {
+        case 700...: self.init(keys: Key.allCases, more: [], title: true)
+        case 480...: self.init(keys: [.pages, .addPage], more: [.paper, .share], title: true)
+        default: self.init(keys: [], more: Key.allCases, title: false) // a sliver beside another app
+        }
     }
 }

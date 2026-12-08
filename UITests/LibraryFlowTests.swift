@@ -75,7 +75,7 @@ final class LibraryFlowTests: XCTestCase {
         XCTAssertFalse(element("strip.page.2", in: app).waitForExistence(timeout: 2))
 
         // Back in the library the trash holds it; "שחזור" puts it back.
-        app.navigationBars.buttons.element(boundBy: 0).tap() // the bar's own way back
+        tap("notebook.home", in: app) // the bar's first key
         openSideBar("trash", in: app)
         tap("trash.restore", in: app)
         XCTAssertFalse(element("trash.restore", in: app).waitForExistence(timeout: 2))

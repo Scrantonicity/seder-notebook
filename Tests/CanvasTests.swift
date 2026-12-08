@@ -159,5 +159,28 @@ struct CanvasTests {
         view.leave()
         #expect(store.notebook(notebook)?.lastPage == pages[2])
     }
+
+    @Test func thePageStaysWhereItIsOnScreenWhenTheBarAboveTheCanvasGoesAndComesBack() throws {
+        let (view, canvas) = try open()
+        view.scroll(to: pages[1], animated: false)
+        let before = canvas.contentOffset.y
+        #expect(before > 100)
+
+        // The bar is put away: the canvas grows upwards by the bar's height.
+        view.frame.size.height = 810
+        view.layoutIfNeeded()
+        #expect(abs(canvas.contentOffset.y - (before - 60)) < 0.5)
+
+        // And it comes back.
+        view.frame.size.height = 750
+        view.layoutIfNeeded()
+        #expect(abs(canvas.contentOffset.y - before) < 0.5)
+
+        // At the top of the notebook there is nothing above the page to show instead.
+        view.scroll(to: pages[0], animated: false)
+        view.frame.size.height = 810
+        view.layoutIfNeeded()
+        #expect(canvas.contentOffset.y == 0)
+    }
 }
 #endif

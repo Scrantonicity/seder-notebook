@@ -217,4 +217,41 @@ struct ScreenTextTests {
         for (index, id) in before.enumerated() { store.movePages([id], in: notebook.id, toLiveIndex: index) }
         #expect(store.notebook(notebook.id)?.livePages.map(\.id) == before)
     }
+
+    // MARK: A notebook's top bar
+
+    @Test func theBarKeepsWhatFitsAndPutsTheRestBehindMore() {
+        // Sideways, upright, and the wide part of a split screen: every key stands in the bar.
+        for width: CGFloat in [1366, 1180, 820, 700] {
+            #expect(PageBar(width: width) == PageBar(keys: [.pages, .addPage, .paper, .share], more: [], title: true), "\(width)")
+        }
+        // Half the screen: paper and sharing move behind the key for more.
+        for width: CGFloat in [699, 590, 480] {
+            #expect(PageBar(width: width) == PageBar(keys: [.pages, .addPage], more: [.paper, .share], title: true), "\(width)")
+        }
+        // A sliver of the screen: the way home, the key for more and the save state.
+        for width: CGFloat in [479, 375, 320] {
+            #expect(PageBar(width: width) == PageBar(keys: [], more: [.pages, .addPage, .paper, .share], title: false), "\(width)")
+        }
+        // At no width is a key lost, and none shows twice.
+        for width in stride(from: CGFloat(300), through: 1400, by: 20) {
+            let bar = PageBar(width: width)
+            #expect(bar.keys + bar.more == PageBar.Key.allCases, "\(width)")
+        }
+    }
+
+    @Test func thePageCountSaysWhereTheStudentIs() {
+        #expect(Words.pageCount(3, of: 8) == "עמוד 3 מתוך 8")
+        #expect(Words.pageCount(1, of: 1) == "עמוד 1 מתוך 1")
+        #expect(Words.pageCount(1, of: 0) == "אין דפים")
+    }
+
+    @Test func theZoomIsSaidAsAShareOfThePageFillingTheWidth() {
+        #expect(Words.zoom(1.5365, fit: 1.5365) == "100%")
+        #expect(Words.zoom(1.25 * 1.0677, fit: 1.0677) == "125%")
+        #expect(Words.zoom(8 * 1.0677, fit: 1.0677) == "800%")
+        #expect(Words.zoom(1.004, fit: 1) == "100%")
+        // Before the canvas has a size there is nothing to say.
+        #expect(Words.zoom(1, fit: 0) == "")
+    }
 }

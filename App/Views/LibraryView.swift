@@ -12,8 +12,7 @@ struct LibraryView: View {
     @State private var sideBarOpen = false
     /// The notebooks chosen while choosing; nil when not choosing.
     @State private var chosen: Set<UUID>?
-    @State private var renaming: Notebook?
-    @State private var newTitle = ""
+    @State private var renaming: UUID?
     @State private var creating = false
     @State private var pickingFile = false
     @State private var picked: PickedPDF?
@@ -63,18 +62,7 @@ struct LibraryView: View {
                 NewNotebookSheet { path.append($0) }
                     .presented(with: store, thumbnails)
             }
-            .alert("שם המחברת", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("שם", text: $newTitle)
-                Button("שמירה") {
-                    // Read now: the copy taken when the menu opened may have an older page list.
-                    if var notebook = renaming.flatMap({ store.notebook($0.id) }),
-                       !newTitle.trimmingCharacters(in: .whitespaces).isEmpty {
-                        notebook.title = newTitle
-                        store.update(notebook)
-                    }
-                }
-                Button("ביטול", role: .cancel) {}
-            }
+            .modifier(RenameAlert(notebook: $renaming))
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
                                                     set: { if !$0 { store.lastError = nil } })) {
                 Button("הבנתי", role: .cancel) {}
@@ -251,10 +239,7 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            Button("שינוי שם", systemImage: "pencil") {
-                newTitle = notebook.title
-                renaming = notebook
-            }
+            Button("שינוי שם", systemImage: "pencil") { renaming = notebook.id }
             // No question first: it goes to the trash, and a line offers the way back.
             Button("העבר לסל", systemImage: "trash", role: .destructive) { store.trashNotebook(notebook.id) }
         }
