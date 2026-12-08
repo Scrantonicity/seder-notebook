@@ -1,0 +1,20 @@
+import Foundation
+import Testing
+
+/// The privacy manifest that ships in the app: it must read as a property list and say what
+/// the app does. The app tracks nobody and collects nothing; of the APIs that need a stated
+/// reason it calls one, the user defaults, for the student's own choices.
+struct PrivacyManifestTests {
+    @Test func theManifestSaysNoTrackingNoCollectedDataAndTheOneReason() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "App/PrivacyInfo.xcprivacy")
+        let manifest = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: Any])
+        #expect(manifest["NSPrivacyTracking"] as? Bool == false)
+        #expect((manifest["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true)
+        #expect((manifest["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
+        let apis = try #require(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        #expect(apis.count == 1)
+        #expect(apis.first?["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults")
+        #expect(apis.first?["NSPrivacyAccessedAPITypeReasons"] as? [String] == ["CA92.1"])
+    }
+}

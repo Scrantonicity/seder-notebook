@@ -21,7 +21,12 @@ targets:
   SederNotebook:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: [PrivacyInfo.xcprivacy]
+      # The privacy manifest ships in the app bundle, whatever the generator makes of its file type.
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook
