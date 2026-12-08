@@ -294,7 +294,12 @@ struct NotebookView: View {
         case "paper": paperOpen = true
         case "focus": focused = true
         case "tools-more": open.more = true
-        default: break
+        default:
+            // "tools-highlighter": that tool in hand, with its choices open.
+            if screen.hasPrefix("tools-"), let kind = ToolKind(rawValue: String(screen.dropFirst(6))) {
+                tools.tap(kind)
+                open.options = kind
+            }
         }
     }
 

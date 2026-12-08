@@ -30,6 +30,11 @@ struct ToolBar: View {
                         colour: kind.inkType == nil ? nil : Color(ink: tools.style(of: kind).ink(of: kind))) {
                     open.tap(kind, in: tools)
                 }
+                .popover(isPresented: Binding(get: { open.options == kind }, set: { if !$0, open.options == kind { open.options = nil } })) {
+                    ToolOptions(tools: tools)
+                        .presentationCompactAdaptation(.popover)
+                        .environment(\.layoutDirection, .rightToLeft)
+                }
             }
             if layout.pens > 0 {
                 divider

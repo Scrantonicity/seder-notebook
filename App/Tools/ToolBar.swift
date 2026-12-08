@@ -103,7 +103,37 @@ struct ToolBarOpen: Equatable {
     }
 }
 
+/// One of the choices a tool's panel holds.
+enum ToolOption: Equatable {
+    case width, colour, line, smoothing, save, opacity, alwaysStraight, eraserMode, backToPen
+}
+
+/// Whether the pen in hand can be saved: there is room for it in the row, it is in the row
+/// already, or the row is full (and for the eraser and the lasso, which are no pens).
+enum PenSaving: Equatable {
+    case open, saved, full
+}
+
+extension ToolState {
+    var saving: PenSaving {
+        guard let pen else { return .full }
+        if savedPens.contains(pen) { return .saved }
+        return savedPens.count < Favourites.limit ? .open : .full
+    }
+}
+
 extension ToolKind {
+    /// What the tool's panel of choices holds, from its top down. The lasso has no panel.
+    var options: [ToolOption] {
+        switch self {
+        case .ballPen, .fountainPen: [.width, .colour, .line, .smoothing, .save]
+        case .pencil: [.width, .colour]
+        case .highlighter: [.width, .colour, .opacity, .alwaysStraight]
+        case .eraser: [.eraserMode, .width, .backToPen]
+        case .lasso: []
+        }
+    }
+
     var name: String {
         switch self {
         case .ballPen: "עט כדורי"
@@ -157,7 +187,8 @@ enum ToolWords {
     static let otherColour = "צבע אחר"
     static let line = "סוג הקו"
     static let smoothing = "ייצוב הקו"
-    static let opacity = "שקיפות"
+    static let opacity = "עוצמת הצבע"
+    static let eraserMode = "מה נמחק"
     static let alwaysStraight = "תמיד ישר"
     static let backToPen = "חזרה לעט כשמרימים"
     static let savePen = "שמירת העט"

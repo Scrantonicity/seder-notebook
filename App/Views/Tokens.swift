@@ -56,6 +56,8 @@ enum Size {
     static let subjectDot: CGFloat = 12
     /// A round patch of a colour to choose: a pen's colour, a saved pen.
     static let swatch: CGFloat = 24
+    /// The three dots that stand for a tool's three widths, thin to thick.
+    static let widthDots: [CGFloat] = [6, 11, 18]
     /// The short line of its ink's colour under a writing tool.
     static let inkLine = CGSize(width: 16, height: 3)
     /// The short line a bar that can be dragged is held by.

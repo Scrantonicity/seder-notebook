@@ -112,6 +112,42 @@ struct ToolBarTests {
         #expect(open.options == nil)
     }
 
+    @Test func eachToolsPanelHoldsItsOwnChoices() {
+        #expect(ToolKind.ballPen.options == [.width, .colour, .line, .smoothing, .save])
+        #expect(ToolKind.fountainPen.options == ToolKind.ballPen.options)
+        #expect(ToolKind.pencil.options == [.width, .colour])
+        #expect(ToolKind.highlighter.options == [.width, .colour, .opacity, .alwaysStraight])
+        #expect(ToolKind.eraser.options == [.eraserMode, .width, .backToPen])
+        #expect(ToolKind.lasso.options.isEmpty)
+        for kind in ToolKind.allCases {
+            #expect(kind.hasOptions == !kind.options.isEmpty) // a panel opens only where there is something in it
+            #expect(kind.options.contains(.colour) == !kind.colours.isEmpty)
+            #expect(kind.options.contains(.width) == !kind.widths.isEmpty)
+        }
+    }
+
+    @Test func aPenIsSavedOnceAndAtEightSavingIsOff() throws {
+        let tools = try tools()
+        #expect(tools.saving == .open)
+        #expect(tools.savePen())
+        #expect(tools.saving == .saved && tools.savedPens.count == 1)
+        // Another colour is another pen.
+        for colour in 1..<Favourites.limit {
+            tools.chooseColour(colour)
+            #expect(tools.saving == .open)
+            tools.savePen()
+        }
+        #expect(tools.savedPens.count == Favourites.limit && tools.saving == .saved)
+        tools.chooseWidth(2)
+        #expect(tools.saving == .full && !tools.savePen() && tools.savedPens.count == Favourites.limit)
+        // One is removed: there is room again.
+        tools.forget(tools.savedPens[0])
+        #expect(tools.saving == .open)
+        // The eraser and the lasso are no pens.
+        tools.tap(.eraser)
+        #expect(tools.saving == .full && tools.pen == nil)
+    }
+
     @Test func everyToolHasAShortNameWithNoMarkAtItsEnd() {
         let names = ToolKind.allCases.map(\.name)
         #expect(names == ["עט כדורי", "עט נובע", "עיפרון", "מרקר", "מחק", "לאסו"])
@@ -119,7 +155,7 @@ struct ToolBarTests {
             + ToolBarDock.allCases.map(\.moveName) + [ToolWords.width, ToolWords.colour, ToolWords.line, ToolWords.smoothing, ToolWords.opacity,
                                                       ToolWords.alwaysStraight, ToolWords.backToPen, ToolWords.savePen, ToolWords.penSaved,
                                                       ToolWords.pensFull, ToolWords.savedPens, ToolWords.remove, ToolWords.ruler, ToolWords.settings,
-                                                      ToolWords.more, ToolWords.undo, ToolWords.redo, ToolWords.otherColour, ToolWords.size]
+                                                      ToolWords.more, ToolWords.undo, ToolWords.redo, ToolWords.otherColour, ToolWords.size, ToolWords.eraserMode, ToolWords.savedPen]
         for label in labels {
             #expect(!label.isEmpty && label.count <= 24, "\(label)")
             #expect(!label.hasSuffix(".") && !label.contains("!"), "\(label)")
