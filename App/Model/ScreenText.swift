@@ -44,6 +44,11 @@ enum Words {
         "\(age(of: notebook.modified, now: now)) · \(pages(notebook.livePages.count))"
     }
 
+    /// The name a copy of a notebook starts with: "סטטיסטיקה א (עותק)".
+    static func copy(of title: String) -> String {
+        "\(title) (עותק)"
+    }
+
     /// The title of the page manager, by how many pages are chosen.
     static func chosenPages(_ count: Int) -> String {
         switch count {

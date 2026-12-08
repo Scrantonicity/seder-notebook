@@ -15,8 +15,12 @@ struct Notebook: Codable, Identifiable, Hashable {
     var isSample = false
     /// The page the student was on, to open there next time.
     var lastPage: UUID?
+    /// True for a notebook the student keeps at the head of the library. Absent for any other,
+    /// and in an index an earlier build wrote.
+    var pinned: Bool?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
+    var isPinned: Bool { pinned ?? false }
 }
 
 /// What the student is told about their writing: on disk and since when, on its way, or not
@@ -242,6 +246,56 @@ final class NotebookStore {
         mutate(notebook.id) { $0 = notebook }
     }
 
+    /// Keeps a notebook at the head of the library, or lets it go back among the others.
+    /// Not a change to what is in it, so `modified` stays.
+    func setPinned(_ pinned: Bool, notebook id: UUID) {
+        guard let notebook = notebook(id), notebook.isPinned != pinned else { return }
+        mutate(id, touch: false) { $0.pinned = pinned ? true : nil }
+    }
+
+    /// A copy of a live notebook, right after it in the list: its live pages with all their
+    /// files, the PDFs its slides show and its pictures. The copy is the student's own (not a
+    /// sample), is not pinned, and what the original has in the trash stays with the original.
+    /// Returns the copy's id, or nil when there is no copy: then nothing of one is left behind.
+    ///
+    /// The files are copied from disk, so a canvas that shows the notebook saves first; while
+    /// something of the notebook still waits to be written, it is not copied at all.
+    @discardableResult
+    func duplicateNotebook(_ id: UUID) -> UUID? {
+        guard let original = notebook(id), original.deletedAt == nil else { return nil }
+        retryFailedSaves()
+        guard !hasUnsaved(in: id) else {
+            lastError = "המחברת לא שוכפלה: יש בה כתיבה שעדיין לא נשמרה."
+            return nil
+        }
+        let copy = UUID()
+        let fm = FileManager.default
+        var pages: [Page] = []
+        do {
+            try fm.createDirectory(at: folder(copy), withIntermediateDirectories: true)
+            for page in original.livePages {
+                let copied = Page(id: UUID(), size: page.size, paper: page.paper, paperColor: page.paperColor, background: page.background,
+                                  elementsRevision: page.elementsRevision, bookmarked: page.bookmarked)
+                try files(notebook: id, page: page.id).copy(to: files(notebook: copy, page: copied.id))
+                pages.append(copied)
+            }
+            // What the pages show from the notebook's own folders. Both hold files named by
+            // their hash, so a copy of a folder is a copy of every file a page may name.
+            for shared in [folder(id).appending(path: "sources", directoryHint: .isDirectory), mediaFolder(id)]
+            where fm.fileExists(atPath: shared.path(percentEncoded: false)) {
+                try fm.copyItem(at: shared, to: folder(copy).appending(path: shared.lastPathComponent, directoryHint: .isDirectory))
+            }
+        } catch {
+            try? fm.removeItem(at: folder(copy)) // made here a moment ago: nothing of the student's is in it but copies
+            lastError = "המחברת לא שוכפלה: \(error.localizedDescription)"
+            return nil
+        }
+        let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages)
+        notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
+        persistIndex()
+        return copy
+    }
+
     // MARK: Pages
 
     /// Adds a blank A4 page after `page` (or at the end) and returns its id. It takes the paper
@@ -316,6 +370,15 @@ final class NotebookStore {
                 page.revision += 1
                 notebook.pages[i] = page
             }
+        }
+    }
+
+    /// Marks a page to be found again, or takes the mark off. Not a change to what is on the
+    /// page: `modified` and the page's revision stay.
+    func setBookmark(_ bookmarked: Bool, page: UUID, in id: UUID) {
+        guard let record = notebook(id)?.pages.first(where: { $0.id == page }), record.isBookmarked != bookmarked else { return }
+        mutate(id, touch: false) { notebook in
+            if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].bookmarked = bookmarked ? true : nil }
         }
     }
 

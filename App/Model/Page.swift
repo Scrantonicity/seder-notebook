@@ -52,6 +52,11 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// this. Absent until the page is given a text or a picture, and in an index an earlier
     /// build wrote.
     var elementsRevision: Int?
+    /// True for a page the student marked to find again. Absent for any other, and in an index
+    /// an earlier build wrote.
+    var bookmarked: Bool?
+
+    var isBookmarked: Bool { bookmarked ?? false }
 
     /// Written by hand, here and in `PageBackground`: CGSize and CGRect are Hashable only from
     /// iPadOS 18. A synthesised hash compiles for 17 without a warning and fails there at run time.
