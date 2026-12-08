@@ -7,32 +7,32 @@ struct WelcomeCard: View {
     let later: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             Text("המחברת מוכנה")
-                .font(.app(19, .semibold))
+                .font(.app(.heading, .medium))
                 .foregroundStyle(Color.text)
                 .accessibilityAddTraits(.isHeader)
             Text("כותבים בעט, וכל קו נשמר באייפד מיד. אפשר להתחיל בדף לדוגמה ולמחוק אותו אחר כך.")
-                .font(.app(15.5))
+                .font(.app(.label))
                 .foregroundStyle(Color.text2)
                 .lineSpacing(5)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             // Side by side, or one under the other in a window too narrow for both.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { keys }
-                VStack(alignment: .leading, spacing: 4) { keys }
+                HStack(spacing: Space.s2) { keys }
+                VStack(alignment: .leading, spacing: Space.s1) { keys }
             }
-            .padding(.top, 10)
+            .padding(.top, Space.s2)
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 22)
-        .padding(.bottom, 18)
+        .padding(.horizontal, Space.s6)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s4)
         .frame(maxWidth: 420, alignment: .leading)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
-        .shadow(color: Color.ink.opacity(0.2), radius: 14, y: 10)
-        .padding(24)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(Lifted())
+        .padding(Space.s6)
         .accessibilityElement(children: .contain)
     }
 
@@ -52,15 +52,13 @@ struct WelcomeCard: View {
 
 /// The word on the notebook the app made for trying things out, wherever its name is shown.
 struct SampleTag: View {
-    var size: CGFloat = 12.5
-
     var body: some View {
         Text("לדוגמה")
-            .font(.app(size, .medium))
+            .font(.app(.small, .medium))
             .foregroundStyle(Color.text2)
-            .padding(.horizontal, 7)
-            .frame(minHeight: size + 9.5)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 3))
-            .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(Color.edge) }
+            .padding(.horizontal, Space.s2)
+            .frame(minHeight: Space.s5)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.small))
+            .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.edge) }
     }
 }

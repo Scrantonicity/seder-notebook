@@ -1,0 +1,229 @@
+import SwiftUI
+
+// Every value the screens are drawn with: steps of space, corners, sizes of controls, colours by
+// their role, the steps of type, pictures' sizes, and how things move. A view names a value from
+// here; it does not carry a number of its own for any of these.
+
+/// Space between and around things, in steps of four points: less inside a group than between groups.
+enum Space {
+    /// A nudge inside a small control.
+    static let nudge: CGFloat = 2
+    static let s1: CGFloat = 4
+    static let s2: CGFloat = 8
+    static let s3: CGFloat = 12
+    static let s4: CGFloat = 16
+    static let s5: CGFloat = 20
+    static let s6: CGFloat = 24
+    static let s7: CGFloat = 28
+    static let s8: CGFloat = 32
+    static let s9: CGFloat = 36
+    static let s10: CGFloat = 40
+    /// For the few distances longer than the steps above.
+    static func steps(_ count: CGFloat) -> CGFloat { count * 4 }
+}
+
+/// Corners. A corner inside another is the outer one less the space between them, and never under `small`.
+enum Radius {
+    /// A tag, a small picture of a page, a key inside a bar.
+    static let small: CGFloat = 4
+    /// A key, a field, a card.
+    static let key: CGFloat = 6
+    /// A bar, a popover's card, a tile.
+    static let surface: CGFloat = 8
+}
+
+/// The sizes controls share.
+enum Size {
+    /// The least a control is high or wide to tap.
+    static let control: CGFloat = 44
+    /// A field to type in, and a key in a bar of actions.
+    static let field: CGFloat = 48
+    /// A bar of words across a screen: the page manager's head, a line about an import.
+    static let line: CGFloat = 52
+    /// The line that offers to take back.
+    static let toast: CGFloat = 56
+    /// The head of a sheet.
+    static let head: CGFloat = 60
+    /// The round mark on something that can be chosen.
+    static let mark: CGFloat = 28
+    /// The box a row's picture sits in, the same in every row.
+    static let iconBox: CGFloat = 36
+    /// The dot beside the words that say whether everything is saved.
+    static let dot: CGFloat = 8
+    /// The column a row's picture stands in.
+    static let iconColumn: CGFloat = 24
+    /// A line between two things.
+    static let hair: CGFloat = 1
+    /// The frame around what is chosen.
+    static let ring: CGFloat = 2
+}
+
+extension Color {
+    /// The dark blue of the lettering on a mark.
+    static let ink = Color(red: 0.102, green: 0.102, blue: 0.192)
+    /// The highlighter's stroke under the one current thing: the chosen row of the side bar, the
+    /// page on screen in the strip. On a dark screen it is dimmed, so the light word over it reads.
+    static let marker = Color(UIColor { UIColor(red: 0.863, green: 0.996, blue: 0.329, alpha: $0.userInterfaceStyle == .dark ? 0.35 : 1) })
+    /// The ground of the one key that acts on a screen: dark blue, and white where the screen is dark.
+    static let keyFill = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) })
+    /// For what can be taken back but is worth a second look: moving to the trash.
+    static let caution = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1) : UIColor(red: 0.478, green: 0.306, blue: 0, alpha: 1) })
+    /// For what cannot be undone.
+    static let danger = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.663, green: 0.196, blue: 0.149, alpha: 1) })
+
+    // The words: what is read first, what explains it, and what only accompanies.
+    static let text = Color(UIColor.text)
+    static let text2 = Color(UIColor.text2)
+    static let text3 = Color(UIColor.text3)
+    /// A line between two things, and the one around a thing.
+    static let hair = text.opacity(0.08)
+    static let edge = text.opacity(0.1)
+    /// The outline of a control with nothing in it: an empty mark, a place to add a page.
+    static let outline = text.opacity(0.22)
+    /// The ground a page lies on.
+    static let desk = Color(UIColor.desk)
+    /// The ground of a bar beside the content: the library's side bar, the page strip.
+    static let side = Color(UIColor.side)
+    /// A step up from the surface: a field to type in, a key that is on, a small picture's box.
+    static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
+    /// A word that is a key.
+    static let link = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })
+}
+
+extension UIColor {
+    static let text = UIColor { $0.userInterfaceStyle == .dark ? .label : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 1) }
+    static let text2 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.290, green: 0.275, blue: 0.408, alpha: 1) }
+    static let text3 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.380, green: 0.361, blue: 0.451, alpha: 1) }
+    static let desk = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.925, green: 0.925, blue: 0.945, alpha: 1) }
+    static let side = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.957, green: 0.953, blue: 0.973, alpha: 1) }
+    /// The line around a page on the desk.
+    static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
+    static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.1) }
+}
+
+/// The steps of type: six sizes, each tied to one of the system's text styles, so the words
+/// grow with the reader's text size.
+enum TextStep {
+    /// A screen's name.
+    case title
+    /// A sheet's name, and the first line of a card or a popover.
+    case heading
+    /// What is read: rows, fields, sentences.
+    case body
+    /// Keys, and the name of a thing under its picture.
+    case label
+    /// What explains: the line under a name.
+    case note
+    /// What only accompanies: a number under a page, a tag.
+    case small
+
+    var size: CGFloat {
+        switch self {
+        case .title: 30
+        case .heading: 17
+        case .body: 16
+        case .label: 15
+        case .note: 14
+        case .small: 13
+        }
+    }
+
+    var style: Font.TextStyle {
+        switch self {
+        case .title: .largeTitle
+        case .heading: .headline
+        case .body: .body
+        case .label: .subheadline
+        case .note: .footnote
+        case .small: .caption
+        }
+    }
+
+    var uiStyle: UIFont.TextStyle {
+        switch self {
+        case .title: .largeTitle
+        case .heading: .headline
+        case .body: .body
+        case .label: .subheadline
+        case .note: .footnote
+        case .small: .caption1
+        }
+    }
+}
+
+/// Two weights carry the interface; which thing matters more is said by size and colour.
+enum TextWeight: String {
+    case regular = "Rubik-Regular"
+    case medium = "Rubik-Medium"
+}
+
+extension Font {
+    /// The app's typeface (the files in `App/Fonts`) at a step of the scale. It falls back to
+    /// the system's where the file is missing.
+    static func app(_ step: TextStep, _ weight: TextWeight = .regular) -> Font {
+        .custom(weight.rawValue, size: step.size, relativeTo: step.style)
+    }
+
+    /// The name of a screen or a sheet: the one place the heavier weight is used.
+    static func appTitle(_ step: TextStep) -> Font {
+        .custom("Rubik-SemiBold", size: step.size, relativeTo: step.style)
+    }
+
+    // The system's pictures, in the three sizes the app uses and one weight.
+    /// In a bar of keys.
+    static let iconBar = Font.system(size: 19)
+    /// At the start of a row, and inside a key beside its word.
+    static let iconRow = Font.system(size: 17)
+    /// Inside a small control: a tick in a mark, a "+" in its box, a chevron beside a name.
+    static let iconSmall = Font.system(size: 13, weight: .medium)
+    /// Standing for a file.
+    static let iconLarge = Font.system(size: 24)
+}
+
+extension UIFont {
+    /// The app's typeface for a view UIKit draws, growing with the reader's text size.
+    static func app(_ step: TextStep, _ weight: TextWeight = .regular) -> UIFont {
+        let font = UIFont(name: weight.rawValue, size: step.size)
+            ?? .systemFont(ofSize: step.size, weight: weight == .medium ? .medium : .regular)
+        return UIFontMetrics(forTextStyle: step.uiStyle).scaledFont(for: font)
+    }
+}
+
+/// How things move: one curve and two lengths. With Reduce Motion on, nothing moves.
+enum Motion {
+    /// An answer to a touch.
+    static var quick: Animation? { curve(0.15) }
+    /// Something that arrives or leaves.
+    static var calm: Animation? { curve(0.25) }
+    /// How far a thing that arrives rises as it fades in.
+    static let rise: CGFloat = Space.s2
+    /// How much a pressed control gives.
+    static let press: CGFloat = 0.98
+
+    private static func curve(_ seconds: Double) -> Animation? {
+        UIAccessibility.isReduceMotionEnabled ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: seconds)
+    }
+}
+
+/// What floats over the page for a moment: a soft, colourless shadow on a light screen, and on
+/// a dark one only its line, since there depth is a step of the surface.
+struct Lifted: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content.shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.08), radius: 12, y: 8)
+    }
+}
+
+/// A control the app draws answers a touch by giving a hair and dimming.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? Motion.press : 1)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(Motion.quick, value: configuration.isPressed)
+    }
+}

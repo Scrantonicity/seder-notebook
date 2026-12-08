@@ -15,8 +15,8 @@ struct SettingsSheet: View {
             SheetBar(title: "עט ואצבע") {
                 EmptyView()
             } trailing: {
-                Button { dismiss() } label: { Text("סיום").modifier(LinkLook(weight: .semibold)) }
-                    .padding(.trailing, -8)
+                Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
+                    .padding(.trailing, -Space.s2)
                     .accessibilityIdentifier("settings.done")
             }
             ScrollView {
@@ -57,31 +57,33 @@ struct SettingsSheet: View {
                                    text: "הטיפים של הפעם הראשונה יופיעו שוב, כל אחד במקום שלו.",
                                    titleStyle: showTips ? AnyShapeStyle(Color.text) : AnyShapeStyle(Color.link), tick: showTips)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressStyle())
                     .disabled(showTips) // they are already on their way
                     .accessibilityIdentifier("settings.showTips")
                 }
-                .padding(.horizontal, 28)
-                .padding(.top, 8)
-                .padding(.bottom, 22)
+                .padding(.horizontal, Space.s7)
+                .padding(.top, Space.s2)
+                .padding(.bottom, Space.s6)
             }
         }
         .frame(idealWidth: 640)
+        // In a narrow window the sheet may stand at half height; the list scrolls.
+        .presentationDetents([.medium, .large])
         .fittedSheet(vertical: false)
     }
 
     /// The line under a row.
-    private var line: some View { Color.hair.frame(height: 1) }
+    private var line: some View { Color.hair.frame(height: Size.hair) }
 
     /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
     private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
 
     private func heading(_ words: String) -> some View {
         Text(words)
-            .font(.app(13.5, .semibold))
+            .font(.app(.note, .medium))
             .foregroundStyle(Color.text3)
-            .padding(.top, 20)
-            .padding(.bottom, 6)
+            .padding(.top, Space.s5)
+            .padding(.bottom, Space.s2)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -97,29 +99,29 @@ private struct SettingRow: View {
     var tick = false
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Space.s4) {
             Image(systemName: icon)
-                .font(.icon(19))
+                .font(.iconRow)
                 .foregroundStyle(Color.text)
-                .frame(width: 34, height: 34)
-                .background(Color.field, in: RoundedRectangle(cornerRadius: 6))
+                .frame(width: Size.iconBox, height: Size.iconBox)
+                .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.app(16, .medium)).foregroundStyle(titleStyle)
-                Text(text).font(.app(13.5)).lineSpacing(2).foregroundStyle(Color.text2)
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text(title).font(.app(.body, .medium)).foregroundStyle(titleStyle)
+                Text(text).font(.app(.note)).lineSpacing(2).foregroundStyle(Color.text2)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 12)
             if let value {
-                Text(value).font(.app(15)).foregroundStyle(Color.text2)
+                Text(value).font(.app(.label)).foregroundStyle(Color.text2)
             }
             if tick {
-                Image(systemName: "checkmark").font(.icon(18)).foregroundStyle(Color.text2).accessibilityLabel("פועל")
+                Image(systemName: "checkmark").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פועל")
             }
         }
-        .padding(.vertical, 12)
-        .frame(minHeight: 44)
+        .padding(.vertical, Space.s3)
+        .frame(minHeight: Size.control)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

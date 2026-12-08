@@ -74,7 +74,7 @@ struct ImportSheet: View {
         VStack(spacing: 0) {
             SheetBar(title: "ייבוא מצגת") {
                 Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
-                    .padding(.leading, -8)
+                    .padding(.leading, -Space.s2)
             } trailing: {
                 Button("ייבוא") { start() }
                     .buttonStyle(KeyStyle(filled: true))
@@ -91,55 +91,55 @@ struct ImportSheet: View {
 
     /// The file, the notebook's name, and the two choices.
     var form: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.s6) {
+            HStack(spacing: Space.s4) {
                 Image(systemName: "doc.text")
-                    .font(.icon(30))
+                    .font(.iconLarge)
                     .foregroundStyle(Color.text2)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(file.name).font(.app(16, .medium)).foregroundStyle(Color.text).lineLimit(1)
-                    Text(file.details).font(.app(14)).foregroundStyle(Color.text3).monospacedDigit()
+                VStack(alignment: .leading, spacing: Space.nudge) {
+                    Text(file.name).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(1)
+                    Text(file.details).font(.app(.note)).foregroundStyle(Color.text3).monospacedDigit()
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, Space.s4)
+            .padding(.vertical, Space.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.field, in: RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 10) {
-                Text("שם המחברת").font(.app(14, .medium)).foregroundStyle(Color.text2)
+            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text("שם המחברת").font(.app(.note, .medium)).foregroundStyle(Color.text2)
                 TextField("שם המחברת", text: $title)
-                    .font(.app(16.5))
+                    .font(.app(.body))
                     .foregroundStyle(Color.text)
                     .multilineTextAlignment(.leading)
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 48)
-                    .background(Color.field, in: RoundedRectangle(cornerRadius: 5))
+                    .padding(.horizontal, Space.s4)
+                    .frame(minHeight: Size.field)
+                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Text("מקום לכתוב ליד כל שקף · כך ייראה השקף הראשון").font(.app(14, .medium)).foregroundStyle(Color.text2)
-                HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Text("מקום לכתוב ליד כל שקף · כך ייראה השקף הראשון").font(.app(.note, .medium)).foregroundStyle(Color.text2)
+                HStack(spacing: Space.s4) {
                     ForEach(Margin.allCases, id: \.self) { card($0) }
                 }
             }
             Toggle(isOn: $blankAfterEach) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("דף ריק אחרי כל שקף").font(.app(16, .medium)).foregroundStyle(Color.text)
-                    Text("אפשר גם אחר כך, רק אחרי שקפים מסוימים").font(.app(14)).foregroundStyle(Color.text3)
+                VStack(alignment: .leading, spacing: Space.nudge) {
+                    Text("דף ריק אחרי כל שקף").font(.app(.body, .medium)).foregroundStyle(Color.text)
+                    Text("אפשר גם אחר כך, רק אחרי שקפים מסוימים").font(.app(.note)).foregroundStyle(Color.text3)
                 }
             }
             .tint(Color.keyFill)
-            .frame(minHeight: 44)
+            .frame(minHeight: Size.control)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 22)
-        .padding(.bottom, 26)
+        .padding(.horizontal, Space.s7)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s6)
     }
 
     /// One place for the writing room, shown on the file's own first slide.
     private func card(_ option: Margin) -> some View {
         let chosen = margin == option
         return Button { margin = option } label: {
-            VStack(spacing: 10) {
+            VStack(spacing: Space.s2) {
                 Group {
                     if let preview = file.previews[option] {
                         Image(uiImage: preview)
@@ -150,22 +150,22 @@ struct ImportSheet: View {
                         Color.clear
                     }
                 }
-                .frame(height: 86)
+                .frame(height: Space.steps(22))
                 Text(Self.names[option] ?? "")
-                    .marked(chosen, size: 15)
+                    .font(.app(.label, .medium))
                     .foregroundStyle(chosen ? Color.text : Color.text2)
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 14)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6))
+            .padding(.horizontal, Space.s2)
+            .padding(.top, Space.s4)
+            .padding(.bottom, Space.s3)
+            .frame(maxWidth: .infinity, minHeight: Size.control)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay {
-                RoundedRectangle(cornerRadius: 6).strokeBorder(chosen ? Color.text2 : Color.text.opacity(0.12))
+                RoundedRectangle(cornerRadius: Radius.key).strokeBorder(chosen ? Color.text2 : Color.edge)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
@@ -194,25 +194,25 @@ struct ImportBanner: View {
         if let job = store.imports[notebookID] {
             switch job.state {
             case .running(let done, let total):
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(spacing: 9) {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    HStack(spacing: Space.s2) {
                         ProgressView().controlSize(.small)
-                        Text(job.progress).font(.app(15, .medium)).foregroundStyle(Color.text).monospacedDigit()
+                        Text(job.progress).font(.app(.label, .medium)).foregroundStyle(Color.text).monospacedDigit()
                     }
                     // The share of the slides that are in, as a line that fills from the side the line starts.
-                    Color.field.frame(height: 5)
+                    Color.field.frame(height: Space.s1)
                         .overlay(alignment: .leading) {
                             GeometryReader { bar in
                                 Color.keyFill.frame(width: bar.size.width * CGFloat(done) / CGFloat(max(total, 1)))
                             }
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
-                    Text("אפשר כבר לכתוב בשקפים שהגיעו").font(.app(13)).foregroundStyle(Color.text3)
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                    Text("אפשר כבר לכתוב בשקפים שהגיעו").font(.app(.small)).foregroundStyle(Color.text3)
                 }
                 .frame(width: 260, alignment: .leading)
-                .padding(.top, 12)
-                .padding(.bottom, 13)
-                .padding(.horizontal, 2)
+                .padding(.top, Space.s3)
+                .padding(.bottom, Space.s3)
+                .padding(.horizontal, Space.nudge)
                 .modifier(BannerCard(lifted: true))
                 .allowsHitTesting(false) // nothing to tap, and the pen goes through
             case .finished(let skipped) where skipped > 0:
@@ -231,21 +231,21 @@ struct ImportBanner: View {
     }
 
     private func line(_ text: String, action: String?, close: Bool, perform: @escaping () -> Void) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Space.nudge) {
             Image(systemName: "exclamationmark.circle")
-                .font(.icon(18))
+                .font(.iconSmall)
                 .foregroundStyle(SaveChip.warningInk)
             Text(text)
                 .foregroundStyle(Color.text2)
                 .monospacedDigit()
-                .padding(.horizontal, 12)
+                .padding(.horizontal, Space.s3)
             if let action {
                 Button(action: perform) {
                     Text(action)
-                        .font(.app(14.5, .medium))
+                        .font(.app(.label, .medium))
                         .foregroundStyle(Color.link)
                         .fixedSize() // in a narrow window the sentence wraps, not the button
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, Space.s3)
                         .modifier(TapTarget())
                 }
                 .accessibilityIdentifier("import.action")
@@ -254,15 +254,15 @@ struct ImportBanner: View {
                 Button { store.imports[notebookID] = nil } label: {
                     Label("סגירה", systemImage: "xmark")
                         .labelStyle(.iconOnly)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.iconSmall)
                         .foregroundStyle(Color.text3)
                         .modifier(TapTarget())
                 }
             }
         }
-        .font(.app(14.5))
-        .frame(minHeight: 52)
-        .padding(.trailing, -12)
+        .font(.app(.label))
+        .frame(minHeight: Size.line)
+        .padding(.trailing, -Space.s3)
         .modifier(BannerCard())
     }
 }
@@ -273,9 +273,9 @@ private struct BannerCard: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 18)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
+            .padding(.horizontal, Space.s4)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
             .shadow(color: Color.ink.opacity(lifted ? 0.2 : 0), radius: 14, y: 10)
     }
 }

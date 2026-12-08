@@ -124,11 +124,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             canvas.addGestureRecognizer(tap)
         }
-        zoomPill.font = .app(15, .medium)
+        zoomPill.font = .app(.label, .medium)
         zoomPill.textColor = .text
         zoomPill.textAlignment = .center
         zoomPill.backgroundColor = .systemBackground
-        zoomPill.layer.cornerRadius = 8
+        zoomPill.layer.cornerRadius = Radius.surface
         zoomPill.layer.masksToBounds = true
         zoomPill.layer.borderWidth = 1
         zoomPill.layer.borderColor = UIColor.edge.cgColor
@@ -389,7 +389,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         let words = Words.zoom(scrollView.zoomScale, fit: fitScale)
         if zoomPill.text != words {
             zoomPill.text = words
-            zoomPill.bounds.size = CGSize(width: zoomPill.intrinsicContentSize.width + 32, height: 44)
+            zoomPill.bounds.size = CGSize(width: zoomPill.intrinsicContentSize.width + 32, height: Size.control)
         }
         zoomPill.layer.removeAllAnimations()
         zoomPill.alpha = 1

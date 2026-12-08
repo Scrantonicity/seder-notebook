@@ -31,19 +31,19 @@ struct PageManager: View {
             header
             ScrollView {
                 grid
-                    .padding(.horizontal, 32)
-                    .padding(.top, 14)
-                    .padding(.bottom, 120) // the last row clears the actions
+                    .padding(.horizontal, Space.s8)
+                    .padding(.top, Space.s4)
+                    .padding(.bottom, Space.steps(30)) // the last row clears the actions
             }
         }
         .background(Color.side.ignoresSafeArea())
         .overlay(alignment: .bottom) {
-            VStack(spacing: 12) {
+            VStack(spacing: Space.s3) {
                 UndoToast()
                 actions
             }
-            .padding(.bottom, 22)
-            .animation(.default, value: store.lastTrashed)
+            .padding(.bottom, Space.s6)
+            .animation(Motion.calm, value: store.lastTrashed)
         }
         .sheet(item: $export) { ShareSheet(url: $0.url) }
         .onChange(of: paperOpen) { _, open in paperChoice(open: open) }
@@ -56,25 +56,25 @@ struct PageManager: View {
     private var header: some View {
         ZStack {
             Text(Words.chosenPages(chosen.count))
-                .font(.app(17, .semibold))
+                .font(.appTitle(.heading))
                 .foregroundStyle(Color.text)
                 .monospacedDigit()
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s2) {
                 Button { dismiss() } label: {
-                    Text("סיום").modifier(LinkLook(weight: .semibold))
+                    Text("סיום").modifier(LinkLook())
                 }
                 .accessibilityIdentifier("manager.done")
                 Button { undo.popLast()?() } label: {
                     Label("ביטול הפעולה האחרונה", systemImage: "arrow.uturn.left")
                         .labelStyle(.iconOnly)
-                        .font(.icon(22))
+                        .font(.iconBar)
                         .foregroundStyle(Color.text2)
-                        .frame(width: 50, height: 44)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
+                        .frame(width: Size.field, height: Size.control)
+                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+                        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
                         .opacity(undo.isEmpty ? 0.4 : 1)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
                 .disabled(undo.isEmpty)
                 .accessibilityIdentifier("manager.undo")
                 Spacer()
@@ -86,13 +86,13 @@ struct PageManager: View {
                 .accessibilityIdentifier("manager.chooseAll")
             }
         }
-        .padding(.horizontal, 22)
-        .frame(height: 52)
-        .padding(.top, 4)
+        .padding(.horizontal, Space.s6)
+        .frame(height: Size.line)
+        .padding(.top, Space.s1)
     }
 
     private var grid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 230), spacing: 32, alignment: .top)], spacing: 40) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 230), spacing: Space.s8, alignment: .top)], spacing: Space.s10) {
             ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                 cell(page, number: index + 1)
             }
@@ -105,19 +105,19 @@ struct PageManager: View {
         let drop = target == page.id ? PageLayout.drop(moving, on: page.id, in: pages.map(\.id)) : nil
         // Read here, where the pictures are at hand: a drag's picture is drawn outside this screen.
         let picture = thumbnails.shown(notebook: notebookID, page: page.id, width: PageThumbnail.width)
-        return VStack(spacing: 8) {
+        return VStack(spacing: Space.s2) {
             PageThumbnail(notebook: notebookID, page: page)
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.text.opacity(0.1)) }
+                .clipShape(RoundedRectangle(cornerRadius: Radius.key))
+                .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
                 // The frame of a chosen page lies around the paper with a sliver of the ground
                 // between them, so it shows on any paper.
-                .overlay { if isChosen { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.keyFill, lineWidth: 3).padding(-4.5) } }
+                .overlay { if isChosen { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
                 // The mark hangs on the corner where the page starts.
-                .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: 10, y: -10) }
+                .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: Space.s2, y: -Space.s2) }
                 // An upright page is kept as low as a slide is wide, so the rows stay even.
                 .frame(maxHeight: 240)
             Text("\(number)")
-                .font(.app(13.5, isChosen ? .semibold : .medium))
+                .font(.app(.note, isChosen ? .medium : .regular))
                 .foregroundStyle(isChosen ? Color.text : Color.text3)
                 .monospacedDigit()
         }
@@ -125,12 +125,12 @@ struct PageManager: View {
         // Where the dragged pages will land: a bar on that side of the page.
         .overlay(alignment: drop?.after == true ? .trailing : .leading) {
             if drop != nil {
-                RoundedRectangle(cornerRadius: 2)
+                RoundedRectangle(cornerRadius: Space.nudge)
                     .fill(Color.keyFill)
-                    .frame(width: 4)
-                    .padding(.bottom, 28)
+                    .frame(width: Space.s1)
+                    .padding(.bottom, Space.s7)
                     // Into the gap: outwards from the page, which is leftwards on its trailing side.
-                    .offset(x: drop?.after == true ? -16 : 16)
+                    .offset(x: drop?.after == true ? -Space.s4 : Space.s4)
             }
         }
         .contentShape(Rectangle())
@@ -152,7 +152,7 @@ struct PageManager: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Space.s1) {
             action("העבר לסל", "trash", tint: .caution, id: "trash") { trash() }
             action("שכפל", "square.on.square", id: "duplicate") { duplicate() }
             action("נייר", "doc.text", id: "paper") { paperOpen = true }
@@ -163,27 +163,27 @@ struct PageManager: View {
             action("ייצוא", "square.and.arrow.up", id: "export") { exportChosen() }
         }
         .disabled(chosen.isEmpty)
-        .padding(6)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.edge) }
-        .shadow(color: Color.ink.opacity(0.2), radius: 14, y: 10)
+        .padding(Space.s2)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(Lifted())
     }
 
     private func action(_ title: String, _ icon: String, tint: Color = .text, id: String,
                         perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            HStack(spacing: 8) {
-                Image(systemName: icon).font(.icon(20))
+            HStack(spacing: Space.s2) {
+                Image(systemName: icon).font(.iconRow)
                 Text(title)
             }
-                .font(.app(15.5, .medium))
+                .font(.app(.label, .medium))
                 .foregroundStyle(tint)
-                .padding(.horizontal, 20)
-                .frame(minHeight: 48)
+                .padding(.horizontal, Space.s5)
+                .frame(minHeight: Size.field)
                 .contentShape(Rectangle())
                 .opacity(chosen.isEmpty ? 0.4 : 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .accessibilityIdentifier("manager.\(id)")
     }
 
@@ -270,9 +270,9 @@ private struct DragPicture: View {
                 Text("\(count)")
                     .font(.footnote.bold())
                     .foregroundStyle(.white)
-                    .frame(minWidth: 26, minHeight: 26)
+                    .frame(minWidth: Size.mark, minHeight: Size.mark)
                     .background(Color.ink, in: Circle())
-                    .padding(4)
+                    .padding(Space.s1)
             }
         }
     }

@@ -29,19 +29,19 @@ struct SaveChip: View {
                 // does not move with every stroke.
                 if store.saveState == .saving { words(.saved(store.lastSaved)).hidden() }
             }
-            .font(.app(14.5, .medium))
+            .font(.app(.label, .medium))
             .monospacedDigit()
             .foregroundStyle(failed ? Self.warningInk : Color.text2)
-            .padding(.horizontal, 16)
-            .frame(height: 44)
-            .background(failed ? Self.warningGround : Color(.systemBackground), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, Space.s4)
+            .frame(height: Size.control)
+            .background(failed ? Self.warningGround : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
             .overlay {
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: Radius.surface)
                     .strokeBorder(open ? Color.keyFill : failed ? Self.warning.opacity(0.45) : Color.edge,
-                                  lineWidth: open ? 2 : 1)
+                                  lineWidth: open ? Size.ring : Size.hair)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
         .allowsHitTesting(store.saveState != .saving) // a moment later there is something to say
         .popover(isPresented: $open) {
             SaveDetails(notebookID: notebookID, open: $open).presented(with: store, thumbnails)
@@ -55,11 +55,11 @@ struct SaveChip: View {
     }
 
     private func words(_ state: SaveState) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Space.s2) {
             switch state {
             case .saving: ProgressView().controlSize(.small)
-            case .saved: Circle().fill(Self.good).frame(width: 8, height: 8)
-            case .failed: Circle().fill(Self.warning).frame(width: 8, height: 8)
+            case .saved: Circle().fill(Self.good).frame(width: Size.dot, height: Size.dot)
+            case .failed: Circle().fill(Self.warning).frame(width: Size.dot, height: Size.dot)
             }
             Text(state.label)
         }
@@ -78,12 +78,12 @@ struct SaveDetails: View {
 
     var body: some View {
         details
-            .font(.app(15))
+            .font(.app(.label))
             .lineSpacing(4)
             .foregroundStyle(Color.text2)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 20)
+            .padding(.horizontal, Space.s6)
+            .padding(.vertical, Space.s5)
             .fileExporter(isPresented: $exporting, document: copy, contentType: .pdf,
                           defaultFilename: store.notebook(notebookID)?.title) { result in
                 if case .failure(let error) = result { store.lastError = "העותק לא נשמר: \(error.localizedDescription)" }
@@ -96,11 +96,11 @@ struct SaveDetails: View {
         if case .failed(let reason) = store.saveState {
             VStack(alignment: .leading, spacing: 0) {
                 Text("השינויים מאז \(SaveState.time(store.lastSaved)) עוד לא נשמרו")
-                    .font(.app(17, .semibold))
+                    .font(.app(.heading, .medium))
                     .foregroundStyle(Color.text)
                 Text("\(reason) ננסה לשמור שוב כל כמה שניות. הדף נשאר פתוח, ואפשר להמשיך לכתוב.")
-                    .padding(.top, 10)
-                HStack(spacing: 10) {
+                    .padding(.top, Space.s2)
+                HStack(spacing: Space.s2) {
                     Button("לנסות עכשיו") { store.retryFailedSaves() }
                         .buttonStyle(KeyStyle(filled: true, wide: true))
                     // Only when room is what is missing.
@@ -109,28 +109,28 @@ struct SaveDetails: View {
                             .buttonStyle(KeyStyle(wide: true))
                     }
                 }
-                .padding(.top, 16)
+                .padding(.top, Space.s4)
             }
             .frame(width: 316, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
+                HStack(spacing: Space.s2) {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.iconSmall)
                         .foregroundStyle(SaveChip.goodInk)
-                        .frame(width: 28, height: 28)
+                        .frame(width: Size.mark, height: Size.mark)
                         .background(SaveChip.goodGround, in: Circle())
                     Text("הכול נשמר")
-                        .font(.app(17, .semibold))
+                        .font(.app(.heading, .medium))
                         .foregroundStyle(Color.text)
                 }
                 Text("שמירה אחרונה: \(lastSave). כל קו נשמר ברגע שמרימים את העט.")
-                    .padding(.top, 12)
+                    .padding(.top, Space.s3)
                 Text("המחברת נשמרת באייפד עצמו, ולכן גם בלי אינטרנט לא הולך כלום לאיבוד.")
-                    .padding(.top, 4)
+                    .padding(.top, Space.s1)
                 Button("שמור עותק בקבצים", systemImage: "arrow.down.to.line") { saveCopy() }
                     .buttonStyle(KeyStyle(wide: true))
-                    .padding(.top, 16)
+                    .padding(.top, Space.s4)
             }
             .frame(width: 296, alignment: .leading)
         }

@@ -1,81 +1,5 @@
 import SwiftUI
 
-extension Color {
-    /// The dark blue of the lettering on a mark.
-    static let ink = Color(red: 0.102, green: 0.102, blue: 0.192)
-    /// The highlighter stroke behind the chosen one of several.
-    static let marker = Color(red: 0.863, green: 0.996, blue: 0.329)
-    /// The ground of a key that acts: dark blue, and white where the screen is dark.
-    static let keyFill = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) })
-    /// The same stroke under a word: on a dark screen it is dimmed, so the light word over it still reads.
-    static let underMarker = Color(UIColor { UIColor(red: 0.863, green: 0.996, blue: 0.329, alpha: $0.userInterfaceStyle == .dark ? 0.35 : 1) })
-    /// For what can be taken back but is worth a second look: moving to the trash.
-    static let caution = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1) : UIColor(red: 0.478, green: 0.306, blue: 0, alpha: 1) })
-    /// For what cannot be undone.
-    static let danger = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.663, green: 0.196, blue: 0.149, alpha: 1) })
-
-    // The words: what is read first, what explains it, and what only accompanies.
-    static let text = Color(UIColor.text)
-    static let text2 = Color(UIColor.text2)
-    static let text3 = Color(UIColor.text3)
-    /// A line between two things, and the firmer one around a thing.
-    static let hair = text.opacity(0.08)
-    static let edge = text.opacity(0.13)
-    /// The ground a page lies on.
-    static let desk = Color(UIColor.desk)
-    /// The ground of a bar beside the content: the library's side bar, the page strip.
-    static let side = Color(UIColor.side)
-    /// The ground of a field to type in, and of a small picture's box.
-    static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
-    /// A word that is a key.
-    static let link = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })
-}
-
-extension UIColor {
-    static let text = UIColor { $0.userInterfaceStyle == .dark ? .label : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 1) }
-    static let text2 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.290, green: 0.275, blue: 0.408, alpha: 1) }
-    static let text3 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.380, green: 0.361, blue: 0.451, alpha: 1) }
-    static let desk = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.925, green: 0.925, blue: 0.945, alpha: 1) }
-    static let side = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.957, green: 0.953, blue: 0.973, alpha: 1) }
-    /// The line around a page on the desk.
-    static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
-    static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.13) }
-}
-
-extension UIFont {
-    /// The file of the app's typeface that holds `weight`.
-    static func appFontName(_ weight: UIFont.Weight) -> String {
-        switch weight {
-        case .medium: "Rubik-Medium"
-        case .semibold: "Rubik-SemiBold"
-        case .bold: "Rubik-Bold"
-        default: "Rubik-Regular"
-        }
-    }
-
-    /// The app's typeface at `size`, growing with the reader's text size; the system's where the file is missing.
-    static func app(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
-        let font = UIFont(name: appFontName(weight), size: size) ?? .systemFont(ofSize: size, weight: weight)
-        return UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
-    }
-}
-
-extension Font {
-    /// The app's typeface (the files in `App/Fonts`) at the size the design gives. It grows
-    /// with the reader's text size, and falls back to the system's where the file is missing.
-    static func app(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> Font {
-        .custom(UIFont.appFontName(weight), size: size, relativeTo: .body)
-    }
-
-    /// A system picture drawn as large as the design's icon box of `box` points.
-    static func icon(_ box: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: box * 0.86, weight: weight)
-    }
-}
-
 /// The look of a key the app draws: filled for the one that acts, outlined for the others,
 /// 44 points high. A modifier, so that a menu's label can wear it too.
 struct KeyLook: ViewModifier {
@@ -86,12 +10,12 @@ struct KeyLook: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .font(.app(15.5, filled ? .semibold : .medium))
+            .font(.app(.label, .medium))
             .foregroundStyle(filled ? Color(.systemBackground) : tint)
-            .padding(.horizontal, 20)
-            .frame(maxWidth: wide ? .infinity : nil, minHeight: 44)
-            .background(filled ? Color.keyFill : Color(.systemBackground), in: RoundedRectangle(cornerRadius: 5))
-            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.text.opacity(filled ? 0 : 0.12)) }
+            .padding(.horizontal, Space.s5)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: Size.control)
+            .background(filled ? Color.keyFill : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.text.opacity(filled ? 0 : 0.12)) }
             .contentShape(Rectangle())
     }
 }
@@ -105,19 +29,19 @@ struct KeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .modifier(KeyLook(filled: filled, tint: tint, wide: wide))
+            .scaleEffect(configuration.isPressed ? Motion.press : 1)
             .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.4)
+            .animation(Motion.quick, value: configuration.isPressed)
     }
 }
 
 /// A word that is a key: no box, the accent colour, 44 points to tap.
 struct LinkLook: ViewModifier {
-    var weight = UIFont.Weight.medium
-
     func body(content: Content) -> some View {
         content
-            .font(.app(16, weight))
+            .font(.app(.body, .medium))
             .foregroundStyle(Color.link)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, Space.s2)
             .modifier(TapTarget())
     }
 }
@@ -132,14 +56,14 @@ extension View {
             .environment(\.locale, Locale(identifier: "he"))
     }
 
-    /// The chosen one of several wears a highlighter stroke low behind its word, as a marker
-    /// drawn under it would. `size` is the word's type size.
-    func marked(_ on: Bool, size: CGFloat = 16.5) -> some View {
-        font(.app(size, on ? .medium : .regular))
+    /// The one current thing wears a highlighter stroke low behind its word, as a marker drawn
+    /// under it would: the chosen row of the side bar, the page on screen in the strip.
+    func marked(_ on: Bool, _ step: TextStep = .body) -> some View {
+        font(.app(step, on ? .medium : .regular))
             .foregroundStyle(Color.text)
-            .padding(.horizontal, 1)
+            .padding(.horizontal, Space.nudge)
             .background(alignment: .bottom) {
-                if on { Color.underMarker.frame(height: size * 0.42).padding(.bottom, size * 0.1) }
+                if on { Color.marker.frame(height: Space.s2).padding(.bottom, Space.nudge) }
             }
     }
 }
@@ -153,16 +77,16 @@ struct SheetBar<Leading: View, Trailing: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(title).font(.app(17, .semibold)).foregroundStyle(Color.text)
+                Text(title).font(.appTitle(.heading)).foregroundStyle(Color.text)
                 HStack {
                     leading
                     Spacer()
                     trailing
                 }
             }
-            .padding(.horizontal, 20)
-            .frame(height: 60)
-            Color.hair.frame(height: 1)
+            .padding(.horizontal, Space.s5)
+            .frame(height: Size.head)
+            Color.hair.frame(height: Size.hair)
         }
     }
 }
@@ -183,7 +107,7 @@ extension View {
 struct TapTarget: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: Size.control, minHeight: Size.control)
             .contentShape(Rectangle())
     }
 }
@@ -195,16 +119,16 @@ struct SelectionMark: View {
     var body: some View {
         ZStack {
             // A white ring keeps the mark clear of whatever page it sits on.
-            Circle().fill(Color(.systemBackground)).padding(-2)
+            Circle().fill(Color(.systemBackground)).padding(-Space.nudge)
             Circle().fill(on ? Color.keyFill : Color(.systemBackground))
-            Circle().strokeBorder(Color.text.opacity(on ? 0 : 0.22), lineWidth: 1.5)
+            Circle().strokeBorder(Color.text.opacity(on ? 0 : 0.22), lineWidth: Size.ring)
             if on {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.iconSmall)
                     .foregroundStyle(Color(.systemBackground))
             }
         }
-        .frame(width: 28, height: 28)
+        .frame(width: Size.mark, height: Size.mark)
         .accessibilityHidden(true)
     }
 }

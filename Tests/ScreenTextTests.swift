@@ -187,8 +187,8 @@ struct ScreenTextTests {
 
     @Test func theDeskShowsAtBothSidesOfThePageAndThePageGrowsWithTheScreen() {
         // The widths the screens were drawn at: on its side, upright, beside another app, beside the strip.
-        #expect(PageLayout.margin(in: 1180) == 90)
-        #expect(PageLayout.margin(in: 820) == 30)
+        #expect(PageLayout.margin(in: 1180) == 88)
+        #expect(PageLayout.margin(in: 820) == 32)
         #expect(PageLayout.margin(in: 590) == 20)
         #expect(PageLayout.margin(in: 1012) == 56)
         #expect(PageLayout.margin(in: 0) == 0)
@@ -196,6 +196,7 @@ struct ScreenTextTests {
         for width in stride(from: CGFloat(200), through: 1500, by: 9) {
             let margin = PageLayout.margin(in: width)
             #expect(margin > 0 && width - 2 * margin >= width * 0.8, "\(width)")
+            #expect(margin.truncatingRemainder(dividingBy: 4) == 0, "\(width)")
             #expect(width - 2 * margin > page, "\(width)") // a wider screen never shows a smaller page
             page = width - 2 * margin
         }
@@ -203,13 +204,13 @@ struct ScreenTextTests {
 
     @Test func theLibraryShowsFourNotebooksInARowOnAnIPadEitherWayUp() {
         // On its side, beside the side bar: 808 points for the cards. Upright: 748.
-        #expect(LibraryGrid(width: 808).columns == 4 && LibraryGrid(width: 808).gap == 34)
-        #expect(LibraryGrid(width: 748).columns == 4 && LibraryGrid(width: 748).gap == 22)
+        #expect(LibraryGrid(width: 808).columns == 4 && LibraryGrid(width: 808).gap == 32)
+        #expect(LibraryGrid(width: 748).columns == 4 && LibraryGrid(width: 748).gap == 20)
         #expect(LibraryGrid(width: 100).columns == 1)
         for width in stride(from: CGFloat(170), through: 1400, by: 13) {
             let grid = LibraryGrid(width: width)
             #expect(CGFloat(grid.columns) * LibraryGrid.card + CGFloat(grid.columns - 1) * grid.gap <= width, "\(width)")
-            #expect(grid.gap >= 22 && grid.gap <= 34, "\(width)")
+            #expect(LibraryGrid.gaps.contains(grid.gap) && grid.gap.truncatingRemainder(dividingBy: 4) == 0, "\(width)")
         }
     }
 

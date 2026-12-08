@@ -6,26 +6,26 @@ struct UndoToast: View {
 
     var body: some View {
         if let trashed = store.lastTrashed {
-            HStack(spacing: 18) {
+            HStack(spacing: Space.s4) {
                 Text(trashed.message)
                 Button { store.undoTrash() } label: {
                     Text("ביטול")
-                        .font(.app(15.5, .semibold))
+                        .font(.app(.label, .medium))
                         .foregroundStyle(Color(red: 0.816, green: 0.773, blue: 0.984))
-                        .padding(.horizontal, 16)
-                        .frame(height: 44)
-                        .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                        .padding(.horizontal, Space.s4)
+                        .frame(height: Size.control)
+                        .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.key))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
             }
-            .font(.app(15.5, .medium))
+            .font(.app(.label, .medium))
             .foregroundStyle(.white)
-            .padding(.leading, 22)
-            .padding(.trailing, 8)
-            .frame(height: 56)
-            .background(Color(red: 0.102, green: 0.102, blue: 0.192), in: RoundedRectangle(cornerRadius: 8))
-            .shadow(color: Color.ink.opacity(0.45), radius: 15, y: 12)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .padding(.leading, Space.s6)
+            .padding(.trailing, Space.s2)
+            .frame(height: Size.toast)
+            .background(Color(red: 0.102, green: 0.102, blue: 0.192), in: RoundedRectangle(cornerRadius: Radius.surface))
+            .modifier(Lifted())
+            .transition(.opacity.combined(with: .offset(y: Motion.rise)))
             .task(id: trashed) {
                 try? await Task.sleep(for: .seconds(5))
                 if !Task.isCancelled { store.lastTrashed = nil }

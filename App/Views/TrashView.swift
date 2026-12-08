@@ -9,22 +9,22 @@ struct TrashView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("מה שנמחק נשאר כאן 30 יום. שחזור מחזיר אותו בדיוק למקומו. כדי למחוק לצמיתות, מחזיקים את המקש עד שהוא מתמלא.")
-                    .font(.app(15))
+                    .font(.app(.label))
                     .lineSpacing(4)
                     .foregroundStyle(Color.text2)
-                    .padding(.bottom, 18)
+                    .padding(.bottom, Space.s4)
                 ForEach(store.trashItems) { item in
                     row(item)
-                    Color.hair.frame(height: 1)
+                    Color.hair.frame(height: Size.hair)
                 }
             }
-            .padding(.horizontal, 36)
-            .padding(.bottom, 36)
+            .padding(.horizontal, Space.s9)
+            .padding(.bottom, Space.s9)
         }
     }
 
     private func row(_ item: TrashItem) -> some View {
-        HStack(spacing: 18) {
+        HStack(spacing: Space.s4) {
             if let cover = item.cover {
                 // One column for every picture: an upright page stands in it, a slide lies across it.
                 PageThumbnail(notebook: item.notebook.id, page: cover)
@@ -32,34 +32,34 @@ struct TrashView: View {
                     .frame(width: cover.size.height < cover.size.width ? 90 : 60)
                     .frame(width: 96)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.app(16, .medium)).foregroundStyle(Color.text)
-                Text(item.details(now: .now)).font(.app(14)).foregroundStyle(Color.text3).monospacedDigit()
+            VStack(alignment: .leading, spacing: Space.nudge) {
+                Text(item.title).font(.app(.body, .medium)).foregroundStyle(Color.text)
+                Text(item.details(now: .now)).font(.app(.note)).foregroundStyle(Color.text3).monospacedDigit()
             }
             Spacer(minLength: 12)
-            HStack(spacing: 10) {
+            HStack(spacing: Space.s2) {
                 Button { store.restore(item) } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "arrow.counterclockwise").font(.icon(18)).foregroundStyle(Color.text2)
+                    HStack(spacing: Space.s2) {
+                        Image(systemName: "arrow.counterclockwise").font(.iconSmall).foregroundStyle(Color.text2)
                         Text("שחזור")
                     }
-                    .font(.app(15, .medium))
+                    .font(.app(.label, .medium))
                     .foregroundStyle(Color.text)
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.text.opacity(0.12)) }
+                    .padding(.horizontal, Space.s4)
+                    .frame(height: Size.control)
+                    .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
                 .accessibilityIdentifier("trash.restore")
                 HoldToDelete(name: "מחיקה לצמיתות", square: true) { store.deleteForever(item) } label: {
-                    Image(systemName: "trash").font(.icon(20))
+                    Image(systemName: "trash").font(.iconRow)
                 }
                 .accessibilityIdentifier("trash.deleteForever")
             }
         }
-        .padding(.vertical, 14)
-        .padding(.horizontal, 4)
+        .padding(.vertical, Space.s4)
+        .padding(.horizontal, Space.s1)
     }
 }
 
@@ -82,10 +82,10 @@ struct HoldToDelete<Label: View>: View {
 
     var body: some View {
         label
-            .font(.app(15.5, .medium))
+            .font(.app(.label, .medium))
             .foregroundStyle(holding ? Color.danger : rest)
-            .padding(.horizontal, square ? 0 : 20)
-            .frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, square ? 0 : Space.s5)
+            .frame(minWidth: Size.control, minHeight: Size.control)
             .background(alignment: .leading) {
                 // Fills from the side the line starts at.
                 GeometryReader { key in
@@ -93,19 +93,19 @@ struct HoldToDelete<Label: View>: View {
                 }
             }
             .background(Color(.systemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(holding ? Color.danger.opacity(0.3) : Color.text.opacity(0.12)) }
+            .clipShape(RoundedRectangle(cornerRadius: Radius.key))
+            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(holding ? Color.danger.opacity(0.3) : Color.edge) }
             .contentShape(Rectangle())
             .overlay(alignment: hintBelow ? .bottomTrailing : .topTrailing) {
                 if holding {
                     Text("ממשיכים להחזיק כדי למחוק לצמיתות")
-                        .font(.app(13.5, .medium))
+                        .font(.app(.note, .medium))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .frame(height: 34)
-                        .background(Color.ink, in: RoundedRectangle(cornerRadius: 5))
+                        .padding(.horizontal, Space.s3)
+                        .frame(height: Space.s9)
+                        .background(Color.ink, in: RoundedRectangle(cornerRadius: Radius.key))
                         .fixedSize()
-                        .offset(y: hintBelow ? 44 : -44)
+                        .offset(y: hintBelow ? Size.control : -Size.control)
                         .transition(.identity) // there at once, not faded in at the pace the key fills
                 }
             }
@@ -113,7 +113,7 @@ struct HoldToDelete<Label: View>: View {
                 holding = false
                 action()
             } onPressingChanged: { pressing in
-                withAnimation(pressing ? .linear(duration: seconds) : .easeOut(duration: 0.15)) { holding = pressing }
+                withAnimation(pressing ? .linear(duration: seconds) : Motion.quick) { holding = pressing }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
