@@ -13,6 +13,11 @@
 # library on one subject, a search in progress with a pinned notebook first, and two notebooks
 # chosen with what can be done to them; then the lecture with its pages beside it, two of them
 # marked with a ribbon. A long press's menu cannot be asked for from outside.
+# Then the bar of writing tools, which pictures 2 and 14 show docked under the page, upright and
+# on the iPad's side: docked over the page; each tool in hand with its choices open; with saved
+# pens in it; in a window half an iPad wide, where the saved pens are behind its last key, and
+# with that key's panel open; the small palette a squeeze of the pencil asks for; and the page
+# with Apple's tray asked for in the settings, where the app's bar is not shown.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -59,3 +64,14 @@ shoot 16-subjects 5 subjects turned
 shoot 17-search 5 search turned
 shoot 18-notebooks-chosen 5 chosen turned
 shoot 19-bookmarks 7 bookmarks turned
+shoot 20-tools-top 7 tools-top
+shoot 21-tools-ball-pen 8 tools-ballPen
+shoot 22-tools-fountain-pen 8 tools-fountainPen
+shoot 23-tools-pencil 8 tools-pencil
+shoot 24-tools-highlighter 8 tools-highlighter
+shoot 25-tools-eraser 8 tools-eraser
+shoot 26-tools-saved-pens 7 tools-pens
+shoot 27-tools-half-width 7 tools-half turned
+shoot 28-tools-more 8 tools-more turned
+shoot 29-tools-palette 8 tools-palette
+shoot 30-apple-tray 7 tray
