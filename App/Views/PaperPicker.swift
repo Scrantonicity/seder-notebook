@@ -8,16 +8,20 @@ struct PaperPicker: View {
     private static var samples: [String: UIImage] = [:]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(alignment: .top, spacing: 10) {
+        VStack(alignment: .leading, spacing: 18) {
+            // As wide as drawn where four fit; the five there are share the row.
+            HStack(alignment: .top, spacing: 8) {
                 ForEach(Paper.allCases) { tile($0) }
             }
-            VStack(alignment: .leading, spacing: 10) {
+            .padding(.horizontal, -5)
+            VStack(alignment: .leading, spacing: 5) {
                 Text("צבע הנייר: \(color.title)")
-                    .font(.subheadline.weight(.medium))
-                HStack(spacing: 6) {
+                    .font(.app(14, .medium))
+                    .foregroundStyle(Color.text2)
+                HStack(spacing: 2) {
                     ForEach(PaperColor.allCases) { dot($0) }
                 }
+                .padding(.horizontal, -5)
             }
         }
     }
@@ -33,22 +37,22 @@ struct PaperPicker: View {
     private func tile(_ option: Paper) -> some View {
         let chosen = paper == option
         return Button { paper = option } label: {
-            VStack(spacing: 10) {
+            VStack(spacing: 5) {
                 Image(uiImage: sample(option))
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.primary.opacity(0.13)) }
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(UIColor.pageEdge)) }
                     // The frame of the chosen paper stands clear of it, so it shows on any colour.
-                    .padding(4)
-                    .overlay { if chosen { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary, lineWidth: 2.5) } }
+                    .padding(5)
+                    .overlay { if chosen { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.keyFill, lineWidth: 2) } }
                 Text(option.title)
-                    .font(.subheadline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .marked(chosen)
+                    .marked(chosen, size: 14.5)
+                    .foregroundStyle(chosen ? Color.text : Color.text2)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: 95)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -61,10 +65,10 @@ struct PaperPicker: View {
         return Button { color = option } label: {
             Circle()
                 .fill(Color(option.fill))
-                .overlay { Circle().strokeBorder(Color.primary.opacity(0.15)) }
-                .frame(width: 38, height: 38)
+                .overlay { Circle().strokeBorder(Color.edge) }
+                .frame(width: 44, height: 44)
                 .padding(5)
-                .overlay { if chosen { Circle().strokeBorder(Color.primary, lineWidth: 2) } }
+                .overlay { if chosen { Circle().strokeBorder(Color.keyFill, lineWidth: 2) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -10,7 +10,7 @@ struct UndoToast: View {
                 Text(trashed.message)
                 Button { store.undoTrash() } label: {
                     Text("ביטול")
-                        .fontWeight(.semibold)
+                        .font(.app(15.5, .semibold))
                         .foregroundStyle(Color(red: 0.816, green: 0.773, blue: 0.984))
                         .padding(.horizontal, 16)
                         .frame(height: 44)
@@ -18,13 +18,13 @@ struct UndoToast: View {
                 }
                 .buttonStyle(.plain)
             }
-            .font(.callout.weight(.medium))
+            .font(.app(15.5, .medium))
             .foregroundStyle(.white)
             .padding(.leading, 22)
-            .padding(.trailing, 6)
+            .padding(.trailing, 8)
             .frame(height: 56)
             .background(Color(red: 0.102, green: 0.102, blue: 0.192), in: RoundedRectangle(cornerRadius: 8))
-            .shadow(color: .black.opacity(0.3), radius: 15, y: 12)
+            .shadow(color: Color.ink.opacity(0.45), radius: 15, y: 12)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: trashed) {
                 try? await Task.sleep(for: .seconds(5))

@@ -139,6 +139,40 @@ extension View {
     }
 }
 
+/// The bar at the head of a sheet the app draws: its name in the middle, and a key at either end.
+struct SheetBar<Leading: View, Trailing: View>: View {
+    let title: String
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(title).font(.app(17, .semibold)).foregroundStyle(Color.text)
+                HStack {
+                    leading
+                    Spacer()
+                    trailing
+                }
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 60)
+            Color.hair.frame(height: 1)
+        }
+    }
+}
+
+extension View {
+    /// A sheet as wide as what it shows asks to be, and as tall too when `vertical`.
+    @ViewBuilder func fittedSheet(vertical: Bool = true) -> some View {
+        if #available(iOS 18.0, *) {
+            presentationSizing(.form.fitted(horizontal: true, vertical: vertical))
+        } else {
+            self
+        }
+    }
+}
+
 /// Inside a button's label: the button answers a touch anywhere in 44 points by 44, not only
 /// on its word or picture. A frame around the button itself would be room, not target.
 struct TapTarget: ViewModifier {
