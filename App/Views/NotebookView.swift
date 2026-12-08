@@ -17,6 +17,7 @@ struct NotebookView: View {
     /// Only the page: the bar and the pen tools are put away until the student asks them back.
     @State private var focused = false
     @State private var renaming: UUID?
+    @State private var settingsOpen = false
 
     var body: some View {
         if let notebook = store.notebook(notebookID) {
@@ -82,6 +83,9 @@ struct NotebookView: View {
             }
             // The pen tools belong to the canvas: back to it when what covered it is closed.
             .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ShareSheet(url: $0.url) }
+            .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
+                SettingsSheet().presented(with: store, thumbnails)
+            }
             .fullScreenCover(isPresented: $managing, onDismiss: { canvas.view?.showTools() }) {
                 // The screenshot script shows it with two pages chosen.
                 PageManager(notebookID: notebook.id, canvas: canvas,
@@ -146,6 +150,7 @@ struct NotebookView: View {
     private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
         Menu {
             Button("שינוי שם", systemImage: "pencil") { renaming = notebook.id }
+            Button("עט ואצבע", systemImage: "hand.draw") { settingsOpen = true }
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {

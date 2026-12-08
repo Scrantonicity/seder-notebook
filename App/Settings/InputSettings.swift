@@ -1,0 +1,59 @@
+import Foundation
+
+/// How the student writes and what a tap with fingers does. The choices are kept on the iPad
+/// under these keys.
+enum InputSettings {
+    /// Off: only the pencil writes, and a finger scrolls and zooms. On: a finger writes too.
+    static let fingerDraws = "input.fingerDraws"
+    /// A tap with two fingers takes back the last stroke.
+    static let twoFingerUndo = "input.twoFingerUndo"
+    /// A tap with three fingers puts back what was taken back.
+    static let threeFingerRedo = "input.threeFingerRedo"
+    /// Whether the tips of the first use are still to be shown.
+    static let showTips = "input.showTips"
+
+    /// A choice as it stands. Before the student chose, a finger does not write and
+    /// everything else is on.
+    static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? (key != fingerDraws)
+    }
+}
+
+#if canImport(UIKit)
+import PencilKit
+import UIKit
+
+extension InputSettings {
+    /// What the canvas takes ink from. With a finger not writing, the canvas is left to the
+    /// system's own rule: the pencil writes and a finger scrolls.
+    static func drawingPolicy(fingerDraws: Bool) -> PKCanvasViewDrawingPolicy {
+        fingerDraws ? .anyInput : .default
+    }
+
+    /// What a double tap on the pencil does, as the student chose in the iPad's settings.
+    /// The app reads the choice to show it, and never changes or overrides it.
+    static var doubleTap: String { words(for: UIPencilInteraction.preferredTapAction) }
+
+    /// What a squeeze of the pencil does, as chosen in the iPad's settings.
+    static var squeeze: String {
+        if #available(iOS 17.5, *) { words(for: UIPencilInteraction.preferredSqueezeAction) } else { asOnTheIPad }
+    }
+
+    private static let asOnTheIPad = "לפי הגדרות האייפד"
+
+    static func words(for action: UIPencilPreferredAction) -> String {
+        if #available(iOS 17.5, *) {
+            if action == .showContextualPalette { return "לוח הכלים" }
+            if action == .runSystemShortcut { return "קיצור דרך" }
+        }
+        return switch action {
+        case .ignore: "כבוי"
+        case .switchEraser: "מעבר למחק"
+        case .switchPrevious: "מעבר לכלי הקודם"
+        case .showColorPalette: "לוח הצבעים"
+        case .showInkAttributes: "עובי הקו"
+        default: asOnTheIPad // a choice a later system adds
+        }
+    }
+}
+#endif

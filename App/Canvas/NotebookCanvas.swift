@@ -83,10 +83,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         addSubview(canvas)
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
-        canvas.drawingPolicy = .default // the tool picker offers "draw with finger"
+        applyInputSettings()
         if Launch.isUITest {
-            // A UI test has no pencil, and reads the number of strokes from outside.
-            canvas.drawingPolicy = .anyInput
+            // A UI test reads the number of strokes from outside.
             canvas.isAccessibilityElement = true
             canvas.accessibilityIdentifier = "canvas"
         }
@@ -94,10 +93,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.delegate = self
         toolPicker.addObserver(canvas)
-        let fourFingers = UITapGestureRecognizer(target: self, action: #selector(fourFingerTap))
-        fourFingers.numberOfTouchesRequired = 4
-        fourFingers.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
-        canvas.addGestureRecognizer(fourFingers)
+        // Ink that carries the angle of a pencil rolled between the fingers. A later system may
+        // know newer inks: raise this only with a build that was tried with them.
+        if #available(iOS 17.5, *) {
+            canvas.maximumSupportedContentVersion = .version3
+            toolPicker.maximumSupportedContentVersion = .version3
+        }
+        // Taps of fingers only, so a pencil resting on the page is never one of them:
+        // two take back a stroke, three put it back, four leave only the page.
+        for (fingers, action) in [(2, #selector(twoFingerTap)), (3, #selector(threeFingerTap)), (4, #selector(fourFingerTap))] {
+            let tap = UITapGestureRecognizer(target: self, action: action)
+            tap.numberOfTouchesRequired = fingers
+            tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            canvas.addGestureRecognizer(tap)
+        }
         zoomPill.font = .systemFont(ofSize: 15, weight: .medium)
         zoomPill.textAlignment = .center
         zoomPill.backgroundColor = .systemBackground
@@ -176,8 +185,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     }
 
     /// Brings the pen tools back after a screen that covered the canvas took them away.
-    /// In focus they stay away, and the canvas still takes the pencil.
+    /// In focus they stay away, and the canvas still takes the pencil. What the student chose
+    /// in the settings meanwhile holds from here.
     func showTools() {
+        applyInputSettings()
         toolPicker.setVisible(!toolsAway, forFirstResponder: canvas)
         canvas.becomeFirstResponder()
     }
@@ -185,6 +196,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// The colour the pen writes in now; nil for a tool that has none (the eraser, the lasso).
     var inkColor: UIColor? {
         (toolPicker.selectedTool as? PKInkingTool)?.color
+    }
+
+    /// A UI test has no pencil: there a finger always writes.
+    private func applyInputSettings() {
+        canvas.drawingPolicy = InputSettings.drawingPolicy(
+            fingerDraws: Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws))
+    }
+
+    @objc private func twoFingerTap() {
+        if InputSettings.isOn(InputSettings.twoFingerUndo) { canvas.undoManager?.undo() }
+    }
+
+    @objc private func threeFingerTap() {
+        if InputSettings.isOn(InputSettings.threeFingerRedo) { canvas.undoManager?.redo() }
     }
 
     @objc private func fourFingerTap() {

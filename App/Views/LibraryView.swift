@@ -14,6 +14,7 @@ struct LibraryView: View {
     @State private var chosen: Set<UUID>?
     @State private var renaming: UUID?
     @State private var creating = false
+    @State private var settingsOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedPDF?
 
@@ -62,6 +63,9 @@ struct LibraryView: View {
                 NewNotebookSheet { path.append($0) }
                     .presented(with: store, thumbnails)
             }
+            .sheet(isPresented: $settingsOpen) {
+                SettingsSheet().presented(with: store, thumbnails)
+            }
             .modifier(RenameAlert(notebook: $renaming))
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
                                                     set: { if !$0 { store.lastError = nil } })) {
@@ -83,6 +87,9 @@ struct LibraryView: View {
             case "new":
                 try? await Task.sleep(for: .seconds(1)) // a sheet asked for before the window is up is not shown
                 creating = true
+            case "settings":
+                try? await Task.sleep(for: .seconds(1))
+                settingsOpen = true
             default: path = [lecture]
             }
         }
@@ -98,6 +105,14 @@ struct LibraryView: View {
                 .padding(.bottom, 26)
             sideBarRow(.all, "הכול", icon: "square.grid.2x2", count: store.liveNotebooks.count)
             Spacer()
+            Button {
+                settingsOpen = true
+                sideBarOpen = false
+            } label: {
+                sideBarLabel("עט ואצבע", icon: "hand.draw")
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sideBar.settings")
             sideBarRow(.trash, "סל מחזור", icon: "trash", count: store.trashItems.count)
             SaveLine()
                 .padding(.horizontal, 12)
@@ -116,24 +131,28 @@ struct LibraryView: View {
             chosen = nil
             sideBarOpen = false
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 30)
-                Text(title).marked(section == row)
-                Spacer()
-                if count > 0 {
-                    Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
-                }
-            }
-            .font(.title3)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
+            sideBarLabel(title, icon: icon, count: count, on: section == row)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(section == row ? .isSelected : [])
         .accessibilityIdentifier("sideBar.\(row.rawValue)")
+    }
+
+    private func sideBarLabel(_ title: String, icon: String, count: Int = 0, on: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .foregroundStyle(.secondary)
+                .frame(width: 30)
+            Text(title).marked(on)
+            Spacer()
+            if count > 0 {
+                Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .font(.title3)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
     }
 
     // MARK: The notebooks, or the trash
