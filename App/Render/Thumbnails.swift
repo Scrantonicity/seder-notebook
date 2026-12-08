@@ -9,8 +9,8 @@ import UIKit
 /// arrives. A save (of ink, text or pictures) or a change of paper gives the page a new revision,
 /// and with it a new picture.
 ///
-/// Pictures are kept in memory by page, revision and width, and on disk in
-/// `<notebook>/thumbs/<page>-<revision>.png`, where a newer revision replaces the older.
+/// Pictures are kept in memory by page, revision and width, and on disk under
+/// `NotebookStore.thumbnailURL`, where a newer revision replaces the older.
 /// They are drawn from the page's files, so a canvas that shows the page saves first.
 /// ponytail: the pictures in memory are never dropped; bound them if a library of many long
 /// notebooks shows up in memory.
@@ -42,7 +42,7 @@ final class Thumbnails {
         let job = Renderer.Job(page: page, width: width, scale: Self.scale,
                                files: store.files(notebook: notebook, page: id), media: store.mediaFolder(notebook),
                                source: page.background.map { store.sourceURL(notebook: notebook, source: $0.source) },
-                               file: store.thumbnailURL(notebook: notebook, page: id, revision: page.revision))
+                               file: store.thumbnailURL(notebook: notebook, page: page))
         Task {
             let image = await renderer.picture(job)
             asked.remove(key)

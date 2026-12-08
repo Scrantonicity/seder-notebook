@@ -74,7 +74,7 @@ struct RenderTests {
         let thumbnails = Thumbnails(store: store)
         let before = try await thumbnail(thumbnails, notebook: notebook, page: page, width: 384)
         let revision = try #require(store.notebook(notebook)?.pages[0].revision)
-        #expect(thumbFiles(notebook) == ["\(page.uuidString)-\(revision).png"])
+        #expect(thumbFiles(notebook) == ["\(page.uuidString)-\(revision)e0.png"])
         #expect(try darkest(in: before, near: CGPoint(x: 100, y: 310)) > 0.95)
 
         // A second line, lower on the page.
@@ -86,10 +86,10 @@ struct RenderTests {
         #expect(after !== before)
         #expect(try darkest(in: after, near: CGPoint(x: 100, y: 310)) < 0.5)
         // On disk the picture of the old revision made way for the new one.
-        #expect(thumbFiles(notebook) == ["\(page.uuidString)-\(revision + 1).png"])
+        #expect(thumbFiles(notebook) == ["\(page.uuidString)-\(revision + 1)e0.png"])
 
         // After a relaunch the picture comes from that file, not from a new drawing of the page.
-        let file = dir.appending(path: "\(notebook.uuidString)/thumbs/\(page.uuidString)-\(revision + 1).png")
+        let file = dir.appending(path: "\(notebook.uuidString)/thumbs/\(page.uuidString)-\(revision + 1)e0.png")
         let written = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.modificationDate] as? Date
         let relaunched = Thumbnails(store: NotebookStore(directory: dir))
         let again = try await thumbnail(relaunched, notebook: notebook, page: page, width: 384)
@@ -104,6 +104,36 @@ struct RenderTests {
         store.deleteForever(page: page, in: notebook)
         #expect(thumbFiles(notebook).count == 1)
         #expect(thumbFiles(notebook).allSatisfy { $0.hasPrefix(other.uuidString) })
+    }
+
+    /// Build 0.2 named a page's small picture by its revision alone, and drew it without the
+    /// page's text and pictures, which it does not know. Its file must not be taken for the
+    /// page's picture here, at the same revision.
+    @Test func aSmallPictureThatAnOlderBuildDrewIsNotShownAsThePage() async throws {
+        let (store, notebook, page) = notebookWithALine()
+        let record = try #require(store.notebook(notebook)?.pages[0])
+        let blank = UIGraphicsImageRenderer(size: CGSize(width: 384, height: 543), format: {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            return format
+        }()).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 384, height: 543))
+        }
+        let thumbs = dir.appending(path: "\(notebook.uuidString)/thumbs")
+        try FileManager.default.createDirectory(at: thumbs, withIntermediateDirectories: true)
+        try #require(blank.pngData()).write(to: thumbs.appending(path: "\(page.uuidString)-\(record.revision).png"))
+
+        let image = try await thumbnail(Thumbnails(store: store), notebook: notebook, page: page, width: 384)
+        #expect(try darkest(in: image, near: CGPoint(x: 100, y: 60)) < 0.5) // the page's line: drawn here
+        // The file's name follows what is drawn behind the ink too.
+        #expect(store.thumbnailURL(notebook: notebook, page: record).lastPathComponent == "\(page.uuidString)-\(record.revision)e0.png")
+        store.save([PageElement(frame: CGRect(x: 80, y: 120, width: 400, height: 60), kind: .text(TextBody(string: "שונות")))],
+                   notebook: notebook, page: page)
+        let typed = try #require(store.notebook(notebook)?.pages[0])
+        #expect(store.thumbnailURL(notebook: notebook, page: typed).lastPathComponent == "\(page.uuidString)-\(record.revision + 1)e1.png")
+        _ = try await thumbnail(Thumbnails(store: store), notebook: notebook, page: page, width: 384)
+        #expect(thumbFiles(notebook) == ["\(page.uuidString)-\(record.revision + 1)e1.png"]) // the older ones made way
     }
 
     @Test func cornellPaperHasACueColumnAndASummaryBand() throws {

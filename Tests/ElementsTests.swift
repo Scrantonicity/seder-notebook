@@ -467,6 +467,18 @@ struct ElementsTests {
         #expect(isFailed(store.saveState))
         #expect(store.lastError?.hasPrefix("התמונה לא נוספה") == true)
         #expect(names(notebook.id, "media").isEmpty)
+        // It is not tried again, and the words in the bar do not say that it will be.
+        #expect(store.saveState.label == "התמונה לא נוספה")
+        #expect(store.saveState.libraryLine(empty: false) == "התמונה לא נוספה")
+        #expect(!store.hasUnsaved(in: notebook.id))
+        // Whatever kept it out: the same words when there was no room for it, and the reason ends as the
+        // screen knows it, for its key that leads to the settings.
+        let noRoom = SaveState.failed(NotebookStore.pictureNotAdded(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC))))
+        #expect(noRoom.label == "התמונה לא נוספה")
+        #expect(noRoom == .failed("התמונה לא נוספה. אין מספיק מקום פנוי באייפד."))
+        // A page that did not reach disk is tried again, and says so.
+        #expect(SaveState.failed(NotebookStore.noSpace).label == "לא נשמר · ננסה שוב")
+        #expect(SaveState.failed("השמירה לא הצליחה.").label == "לא נשמר · ננסה שוב")
 
         // Once it can be written it is added, and the next save that goes through clears the line.
         unlock(store.mediaFolder(notebook.id))

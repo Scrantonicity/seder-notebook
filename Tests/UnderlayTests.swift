@@ -159,6 +159,22 @@ struct UnderlayTests {
         #expect(layers(underlay).isEmpty)
     }
 
+    /// A mark on a page is drawn by the strip, not on the page: the page's picture stays.
+    @Test func aBookmarkLeavesThePagesPictureAsItIs() async throws {
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let underlay = show(notebook.pages)
+        try await settle(underlay)
+        let before = try picture(layers(underlay)[0])
+
+        store.setBookmark(true, page: notebook.pages[0].id, in: notebook.id)
+        let pages = try #require(store.notebook(notebook.id)).livePages
+        #expect(pages[0].isBookmarked)
+        #expect(pages[0].look == notebook.pages[0].look)
+        underlay.show(pages, layout: NotebookLayout(pages: pages))
+        #expect(underlay.making.isEmpty) // nothing is drawn anew
+        #expect(try picture(#require(layers(underlay).first)) === before)
+    }
+
     /// Text and pictures lie on the page behind the ink, on the canvas as in the small pictures:
     /// drawn as the page is until its picture is made, then in the picture, and gone from it
     /// when they are taken off the page.

@@ -237,11 +237,13 @@ final class PageUnderlay: UIView {
 }
 
 extension Page {
-    /// The page as far as its background goes: its ink and its place in the trash left out.
+    /// The page as far as its background goes: its ink, its place in the trash and its mark
+    /// (which the strip draws, not the page) left out.
     nonisolated var look: Page {
         var look = self
         look.revision = 0
         look.deletedAt = nil
+        look.bookmarked = nil
         return look
     }
 }

@@ -52,7 +52,9 @@ enum SaveState: Equatable {
         case .saved(let date): "נשמר · \(Self.time(date))"
         case .saving: "שומר…"
         // What is not tried again does not say that it will be.
-        case .failed(let reason): reason == NotebookStore.notKept ? "השינוי לא נשמר" : "לא נשמר · ננסה שוב"
+        case .failed(let reason):
+            reason == NotebookStore.notKept ? "השינוי לא נשמר"
+                : reason.hasPrefix(NotebookStore.pictureNotAdded) ? "התמונה לא נוספה" : "לא נשמר · ננסה שוב"
         }
     }
 
@@ -88,7 +90,8 @@ enum Trashed: Equatable {
 ///                                           that no page names goes when the store next opens
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
-///     <directory>/<notebook>/thumbs/<page>-<revision>.png   small pictures of pages; a cache, safe to delete
+///     <directory>/<notebook>/thumbs/<page>-<revision>e<elementsRevision>.png   small pictures of pages; a
+///                                           cache, safe to delete
 ///     <directory>/.trash/                   notebooks deleted in build 0.1; left as they are, and never recovered
 ///
 /// The rule this type keeps: what the student put on a page (a stroke, a text, a picture) is
@@ -133,8 +136,11 @@ final class NotebookStore {
     /// Ink, text and pictures that did not reach disk, in the order they were saved, which is the
     /// order they are written in. Kept here and not by the screen that drew them, so that they
     /// outlive that screen.
-    /// ponytail: grows by one drawing each time the student moves to another page while saves
-    /// fail (strokes are shared, not copied); fold older entries if a long outage shows in memory.
+    /// A file that is saved again while it waits takes the place of its older save, unless
+    /// another page of its notebook was saved in between (`take`).
+    /// ponytail: so it still grows by one drawing each time the student moves to another page
+    /// while saves fail (strokes are shared, not copied). Folding those too needs to know which
+    /// strokes moved between the pages; do it if a long outage shows in memory.
     @ObservationIgnored private var unsaved: [Unsaved] = []
     @ObservationIgnored private var retry: Task<Void, Never>?
     /// How often ink that waits is tried again.
@@ -144,6 +150,8 @@ final class NotebookStore {
     @ObservationIgnored private var readable: Set<PagePart> = []
 
     nonisolated static let noSpace = "אין מספיק מקום פנוי באייפד."
+    /// Said of a picture whose file could not be written. It is not tried again.
+    nonisolated static let pictureNotAdded = "התמונה לא נוספה."
     /// Said of text and pictures that were handed over in a form no file can hold.
     nonisolated static let notKept = "השינוי האחרון בטקסט או בתמונה לא נשמר."
 
@@ -434,10 +442,17 @@ final class NotebookStore {
     }
 
     /// A copy of each live page in `ids`, with every file it has, right after its original.
-    /// The files are copied from disk: a canvas showing the page flushes first.
+    /// The files are copied from disk: a canvas showing the page flushes first. A page with
+    /// something that still waits to be written is not copied, since its files are older than
+    /// the page the student sees; `lastError` says so, and the other pages are copied.
     func duplicatePages(_ ids: [UUID], in id: UUID) {
+        retryFailedSaves()
         mutate(id) { notebook in
             for original in notebook.livePages where ids.contains(original.id) {
+                guard !unsaved.contains(where: { $0.page == original.id }) else {
+                    lastError = "הדף לא שוכפל: יש בו כתיבה שעדיין לא נשמרה."
+                    continue
+                }
                 let copy = Page(id: UUID(), size: original.size, paper: original.paper,
                                 paperColor: original.paperColor, background: original.background)
                 do {
@@ -721,8 +736,15 @@ final class NotebookStore {
     /// Puts something at the end of the line and writes what can be written. False when it
     /// still waits.
     private func take(_ item: Unsaved) -> Bool {
-        // Two saves of one file in a row are one: nothing was to be written between them.
-        if let last = unsaved.last, last.page == item.page, last.part == item.part { unsaved.removeLast() }
+        // A file saved again takes the place of its older save: nothing of it was to be written
+        // in between. Only while no other page of the notebook was saved after it, in the same
+        // kind of file. The order of those is what keeps a stroke on disk as it moves from page
+        // to page (see `save`), and the older save may be what a later one counts on. The other
+        // kind of file (ink for text, text for ink) and other notebooks share nothing with it.
+        if let last = unsaved.lastIndex(where: { $0.notebook == item.notebook && $0.part == item.part }),
+           unsaved[last].page == item.page {
+            unsaved.remove(at: last)
+        }
         unsaved.append(item)
         writeUnsaved()
         return !unsaved.contains { $0.page == item.page && $0.part == item.part }
@@ -853,7 +875,8 @@ final class NotebookStore {
     }
 
     /// Throws when the file cannot be written: the picture is then not added, and the save
-    /// state says so until the next save that goes through.
+    /// state says so, in words of its own (nothing is tried again), until the next save that
+    /// goes through.
     func addPicture(_ picture: PictureFile, notebook: UUID) throws -> String {
         guard self.notebook(notebook) != nil else { throw CocoaError(.fileNoSuchFile) }
         let url = mediaURL(notebook: notebook, file: picture.name)
@@ -864,7 +887,7 @@ final class NotebookStore {
             try picture.data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             lastError = "התמונה לא נוספה: \(error.localizedDescription)"
-            saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "התמונה לא נוספה.")
+            saveState = .failed(Self.pictureNotAdded(error))
             throw error
         }
         return picture.name
@@ -890,6 +913,12 @@ final class NotebookStore {
     /// True while ink of this notebook waits to be written.
     func hasUnsaved(in notebook: UUID) -> Bool {
         unsaved.contains { $0.notebook == notebook }
+    }
+
+    /// The reason shown when a picture's file could not be written: that it was not added,
+    /// and after it, when room is what was missing, the words a screen knows that by.
+    static func pictureNotAdded(_ error: Error) -> String {
+        isOutOfSpace(error) ? "\(pictureNotAdded) \(noSpace)" : pictureNotAdded
     }
 
     static func isOutOfSpace(_ error: Error) -> Bool {
@@ -943,9 +972,13 @@ final class NotebookStore {
         folder(notebook).appending(path: "sources").appending(path: source)
     }
 
-    /// Where the small picture of a page at one revision is kept.
-    func thumbnailURL(notebook: UUID, page: UUID, revision: Int) -> URL {
-        folder(notebook).appending(path: "thumbs").appending(path: "\(page.uuidString)-\(revision).png")
+    /// Where the small picture of a page as it is now is kept: `<page>-<revision>e<elementsRevision>.png`.
+    /// Build 0.2 kept its own under `<page>-<revision>.png`, drawn without the page's text and
+    /// pictures, which it does not know. This name is never that one, so after a return from
+    /// that build its picture is not taken for the page's.
+    func thumbnailURL(notebook: UUID, page: Page) -> URL {
+        folder(notebook).appending(path: "thumbs")
+            .appending(path: "\(page.id.uuidString)-\(page.revision)e\(page.elementsRevision ?? 0).png")
     }
 
     /// Deletes the small pictures of a page, all but the file named `except`.
