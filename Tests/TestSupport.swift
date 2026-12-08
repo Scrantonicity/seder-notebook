@@ -3,7 +3,7 @@ import PencilKit
 
 /// A fresh folder per test, so tests never share a store. Its name has a space, as the folder
 /// the app keeps its notebooks under has on a device ("Application Support").
-func tempDirectory() -> URL {
+nonisolated func tempDirectory() -> URL {
     FileManager.default.temporaryDirectory.appending(path: "Application Support \(UUID().uuidString)", directoryHint: .isDirectory)
 }
 

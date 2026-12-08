@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @testable import SederNotebook
 
 /// A picture of one colour, `width` by `height` pixels, as the bytes of a file of `type`.
-func testPicture(_ width: Int, _ height: Int, type: UTType = .png, red: CGFloat = 0.1, alpha: CGFloat = 1) throws -> Data {
+nonisolated func testPicture(_ width: Int, _ height: Int, type: UTType = .png, red: CGFloat = 0.1, alpha: CGFloat = 1) throws -> Data {
     let info = alpha < 1 ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast
     let ctx = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: info.rawValue))
@@ -21,7 +21,7 @@ func testPicture(_ width: Int, _ height: Int, type: UTType = .png, red: CGFloat 
 }
 
 /// The size in pixels of the picture in `data`.
-func pixelSize(_ data: Data) throws -> CGSize {
+nonisolated func pixelSize(_ data: Data) throws -> CGSize {
     let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
     let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
     return CGSize(width: image.width, height: image.height)

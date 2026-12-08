@@ -6,11 +6,12 @@ import UIKit
 
 /// Small pictures of pages, for wherever a page is shown small. A picture is asked for by page
 /// and width; until it is drawn the answer is nil, and the view that asked is redrawn when it
-/// arrives. A save or a change of paper gives the page a new revision, and with it a new picture.
+/// arrives. A save (of ink, text or pictures) or a change of paper gives the page a new revision,
+/// and with it a new picture.
 ///
 /// Pictures are kept in memory by page, revision and width, and on disk in
 /// `<notebook>/thumbs/<page>-<revision>.png`, where a newer revision replaces the older.
-/// They are drawn from the page's file, so a canvas that shows the page saves first.
+/// They are drawn from the page's files, so a canvas that shows the page saves first.
 /// ponytail: the pictures in memory are never dropped; bound them if a library of many long
 /// notebooks shows up in memory.
 @Observable
@@ -39,7 +40,7 @@ final class Thumbnails {
         if let image = images[key] { return image }
         guard asked.insert(key).inserted else { return nil }
         let job = Renderer.Job(page: page, width: width, scale: Self.scale,
-                               files: store.files(notebook: notebook, page: id),
+                               files: store.files(notebook: notebook, page: id), media: store.mediaFolder(notebook),
                                source: page.background.map { store.sourceURL(notebook: notebook, source: $0.source) },
                                file: store.thumbnailURL(notebook: notebook, page: id, revision: page.revision))
         Task {
@@ -88,6 +89,7 @@ private actor Renderer {
         let width: CGFloat
         let scale: CGFloat
         let files: PageFiles
+        let media: URL
         let source: URL?
         let file: URL
     }
@@ -100,6 +102,7 @@ private actor Renderer {
         }
         let ink = (try? Data(contentsOf: job.files.url(.ink))).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
         let image = PageImage.image(job.page, ink: ink, source: job.source.flatMap { PDFDocument(url: $0) },
+                                    elements: PageElements.read(job.files.url(.elements)), media: job.media,
                                     width: job.width, scale: job.scale)
         let folder = job.file.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
