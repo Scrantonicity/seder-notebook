@@ -9,6 +9,7 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.twoFingerUndo) private var twoFingerUndo = true
     @AppStorage(InputSettings.threeFingerRedo) private var threeFingerRedo = true
     @AppStorage(InputSettings.showTips) private var showTips = true
+    @AppStorage(InputSettings.systemTools) private var systemTools = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -29,6 +30,14 @@ struct SettingsSheet: View {
                     }
                     .tint(switchTint)
                     .accessibilityIdentifier("settings.fingerDraws")
+                    line
+                    Toggle(isOn: $systemTools) {
+                        SettingRow(icon: "pencil.and.outline", title: "סרגל הכלים של Apple", text: systemTools
+                            ? "פועל: כותבים עם הכלים של Apple, במקום סרגל הכלים של המחברת."
+                            : "כבוי: כותבים עם סרגל הכלים של המחברת.")
+                    }
+                    .tint(switchTint)
+                    .accessibilityIdentifier("settings.systemTools")
                     line
                     heading("Apple Pencil")
                     SettingRow(icon: "pencil", title: "הקשה כפולה על העט",

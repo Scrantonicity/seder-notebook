@@ -20,6 +20,8 @@ struct InputSettingsTests {
         #expect(InputSettings.isOn(InputSettings.twoFingerUndo, in: defaults))
         #expect(InputSettings.isOn(InputSettings.threeFingerRedo, in: defaults))
         #expect(InputSettings.isOn(InputSettings.showTips, in: defaults))
+        // The tools are the app's own bar; Apple's tray is there for whoever asks for it.
+        #expect(!InputSettings.isOn(InputSettings.systemTools, in: defaults))
     }
 
     @Test func aChoiceIsKeptUnderItsKey() throws {
@@ -28,6 +30,8 @@ struct InputSettingsTests {
         defaults.set(false, forKey: "input.twoFingerUndo")
         defaults.set(false, forKey: "input.threeFingerRedo")
         defaults.set(false, forKey: "input.showTips")
+        defaults.set(true, forKey: "input.systemTools")
+        #expect(InputSettings.isOn(InputSettings.systemTools, in: defaults))
         #expect(InputSettings.isOn(InputSettings.fingerDraws, in: defaults))
         #expect(!InputSettings.isOn(InputSettings.twoFingerUndo, in: defaults))
         #expect(!InputSettings.isOn(InputSettings.threeFingerRedo, in: defaults))

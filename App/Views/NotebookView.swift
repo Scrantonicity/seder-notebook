@@ -18,6 +18,13 @@ struct NotebookView: View {
     @State private var focused = false
     @State private var renaming = Renaming()
     @State private var settingsOpen = false
+    /// The writing tools as this notebook left them.
+    @State private var tools: ToolState
+
+    init(notebookID: UUID) {
+        self.notebookID = notebookID
+        _tools = State(initialValue: ToolState(notebook: notebookID))
+    }
 
     var body: some View {
         if let notebook = store.notebook(notebookID) {
@@ -40,7 +47,7 @@ struct NotebookView: View {
                             .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                     }
-                    NotebookCanvas(store: store, notebookID: notebook.id, pages: pages, handle: canvas,
+                    NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
                                    focused: focused, onFocusTap: { focused.toggle() }) {
                         currentPage = $0
                         jump.pageChanged(to: $0)

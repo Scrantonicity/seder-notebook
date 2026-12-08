@@ -11,11 +11,14 @@ enum InputSettings {
     static let threeFingerRedo = "input.threeFingerRedo"
     /// Whether the tips of the first use are still to be shown.
     static let showTips = "input.showTips"
+    /// On: Apple's own tray of tools in the place of the app's bar, with everything as the
+    /// tray does it.
+    static let systemTools = "input.systemTools"
 
-    /// A choice as it stands. Before the student chose, a finger does not write and
-    /// everything else is on.
+    /// A choice as it stands. Before the student chose, a finger does not write, the tools
+    /// are the app's own, and everything else is on.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? (key != fingerDraws)
+        defaults.object(forKey: key) as? Bool ?? (key != fingerDraws && key != systemTools)
     }
 }
 

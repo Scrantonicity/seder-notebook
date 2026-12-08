@@ -1,11 +1,13 @@
 import PencilKit
 import SwiftUI
 
-/// The whole notebook as one sheet to scroll: Apple's PencilKit canvas over the pages' paper,
-/// with the system tool picker (pen, pencil, marker, eraser, lasso, ruler, colours, undo and redo).
+/// The whole notebook as one sheet to scroll: Apple's PencilKit canvas over the pages' paper.
+/// It draws with the tool the app's bar has in hand (`ToolState`), or, when the student asked
+/// for it in the settings, with Apple's own tray of tools.
 struct NotebookCanvas: UIViewRepresentable {
     let store: NotebookStore
     let notebookID: UUID
+    let tools: ToolState
     /// The notebook's live pages. The canvas reads them from the store; they are here so that
     /// a change to them is what makes SwiftUI call `updateUIView`.
     let pages: [Page]
@@ -19,6 +21,8 @@ struct NotebookCanvas: UIViewRepresentable {
     func makeUIView(context: Context) -> NotebookCanvasView {
         let view = NotebookCanvasView(store: store, notebookID: notebookID)
         handle.view = view
+        view.handle = handle
+        view.tools = tools
         updateUIView(view, context: context)
         return view
     }
@@ -49,9 +53,63 @@ enum SaveTiming {
 }
 
 /// How the screen around the canvas reaches it: `flush()` before a store call that reads ink
-/// from disk or changes the pages, `scroll(to:animated:)` for a jump.
+/// from disk or changes the pages, `scroll(to:animated:)` for a jump, `undo()` and `redo()`.
+/// And what the canvas tells the bar of tools: whether there is something to take back or to
+/// put back, and whether the ruler lies on the page.
+@Observable
 final class CanvasHandle {
-    weak var view: NotebookCanvasView?
+    @ObservationIgnored weak var view: NotebookCanvasView?
+    fileprivate(set) var canUndo = false
+    fileprivate(set) var canRedo = false
+    fileprivate(set) var rulerOn = false
+}
+
+/// Watches the pencil through a stroke and never takes a touch from the canvas: all it keeps
+/// is how long the pencil had been resting when it lifted (`Rest`).
+final class RestWatcher: UIGestureRecognizer {
+    private var rest = Rest()
+    private var touch: UITouch?
+    private var rested: TimeInterval?
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    /// How long the pencil had rested when it lifted from its last stroke. While it has not
+    /// been seen to lift, how long it has rested by now.
+    var restedAtLift: TimeInterval {
+        if let rested { return rested }
+        var rest = rest
+        return rest.rested(until: ProcessInfo.processInfo.systemUptime)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard touch == nil, let first = touches.first else { return }
+        (touch, rest, rested) = (first, Rest(), nil)
+        rest.moved(to: first.location(in: nil), at: first.timestamp) // in the screen's points
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        guard let touch, touches.contains(touch) else { return }
+        rest.moved(to: touch.location(in: nil), at: touch.timestamp)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches) }
+
+    private func lift(_ touches: Set<UITouch>) {
+        guard let touch, touches.contains(touch) else { return }
+        rested = rest.rested(until: touch.timestamp)
+        self.touch = nil
+        state = .failed
+    }
+
+    override func reset() { touch = nil }
+    // It only watches: it stops no other recogniser, and none stops it.
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
 
 /// Owns the one canvas of a notebook, the pages behind it and the save cycle.
@@ -68,12 +126,40 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     var toolsAway = false {
         didSet { if toolsAway != oldValue { showTools() } }
     }
+    /// The tools of the app's bar. The canvas draws with the one in hand, as it is set.
+    var tools: ToolState? {
+        didSet { if tools !== oldValue { followTools() } }
+    }
+    /// Where the bar reads whether there is something to take back.
+    weak var handle: CanvasHandle? {
+        didSet { reportHistory() }
+    }
+    /// Where strokes are taken back and put back: the canvas' own undo manager, which is its
+    /// window's. A value, so that a test without a window can give one.
+    var history: @MainActor (PKCanvasView) -> UndoManager? = { $0.undoManager }
+    /// How long the pencil had rested at the end of the stroke it lifted from.
+    lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
 
     private let store: NotebookStore
     private let notebookID: UUID
+    /// Where the student's choices of the "pen and finger" sheet are kept.
+    private let settings: UserDefaults
     private let canvas = PKCanvasView()
     private let underlay = PageUnderlay()
-    private let toolPicker = PKToolPicker()
+    private let rest = RestWatcher(target: nil, action: nil)
+    /// Apple's tray of tools: made only when the student asks for it in the settings.
+    private var toolPicker: PKToolPicker?
+    /// True while Apple's tray sets the canvas' tool, and the app's bar is not shown.
+    private(set) var systemTools = false
+    /// Counts the times the canvas started to follow the tools: only the last one goes on.
+    private var following = 0
+    /// The strokes in the drawing when the pencil came down with a pen; nil when no stroke of
+    /// a pen is under way or waits to be finished.
+    private var strokesAtBegin: Int?
+    /// The choices of the pen the stroke under way is drawn with.
+    private var strokeStyle = ToolStyle()
+    private var lifted = false
+    private var added = false
     private let zoomPill = UILabel()
     private var pages: [Page] = []
     private var ledger = InkLedger(layout: NotebookLayout(pages: []))
@@ -96,9 +182,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// When the oldest change that has not been handed to the store was made.
     private var unsavedSince: ContinuousClock.Instant?
 
-    init(store: NotebookStore, notebookID: UUID) {
+    init(store: NotebookStore, notebookID: UUID, settings: UserDefaults = .standard) {
         self.store = store
         self.notebookID = notebookID
+        self.settings = settings
         super.init(frame: .zero)
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
@@ -124,13 +211,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         canvas.alwaysBounceVertical = true
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.delegate = self
-        toolPicker.showsDrawingPolicyControls = false // one switch for finger writing: the app's own
-        toolPicker.addObserver(canvas)
         // Ink that carries the angle of a pencil rolled between the fingers. A later system may
         // know newer inks: raise this only with a build that was tried with them.
         if #available(iOS 17.5, *) {
             canvas.maximumSupportedContentVersion = .version3
-            toolPicker.maximumSupportedContentVersion = .version3
+        }
+        useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
+        canvas.addGestureRecognizer(rest)
+        for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)
         }
         // Taps of fingers only, so a pencil resting on the page is never one of them:
         // two take back a stroke, three put it back, four leave only the page.
@@ -194,7 +283,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
                 canvas.drawing = StrokeSplitter.merge(drawings, layout: layout)
                 ledger = InkLedger(drawings, layout: layout, canvas: canvas.drawing)
                 // Undo would put strokes back where their pages no longer are.
-                canvas.undoManager?.removeAllActions()
+                history(canvas)?.removeAllActions()
+                reportHistory()
             }
             updateContentSize()
             if fitScale > 0 {
@@ -223,27 +313,98 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     /// in the settings meanwhile holds from here.
     func showTools() {
         applyInputSettings()
-        toolPicker.setVisible(!toolsAway, forFirstResponder: canvas)
+        useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
+        toolPicker?.setVisible(systemTools && !toolsAway, forFirstResponder: canvas)
         canvas.becomeFirstResponder()
     }
 
     /// The colour the pen writes in now; nil for a tool that has none (the eraser, the lasso).
     var inkColor: UIColor? {
-        (toolPicker.selectedTool as? PKInkingTool)?.color
+        (canvas.tool as? PKInkingTool)?.color
+    }
+
+    // MARK: The tools
+
+    /// Apple's tray takes the canvas over, or gives it back to the app's bar. With the tray,
+    /// everything is as it was before the app had a bar: the tray sets the tool, holds the
+    /// ruler and the colours, and no stroke is changed after the pencil lifts.
+    private func useSystemTools(_ on: Bool) {
+        guard on != systemTools else { return }
+        systemTools = on
+        strokesAtBegin = nil
+        if on {
+            let picker = toolPicker ?? PKToolPicker()
+            picker.showsDrawingPolicyControls = false // one switch for finger writing: the app's own
+            if #available(iOS 17.5, *) { picker.maximumSupportedContentVersion = .version3 }
+            picker.colorUserInterfaceStyle = canvas.overrideUserInterfaceStyle == .dark ? .dark : .light
+            toolPicker = picker
+            setRuler(false) // the tray has a ruler of its own
+            picker.addObserver(canvas) // from here the tray sets the canvas' tool
+        } else {
+            toolPicker?.setVisible(false, forFirstResponder: canvas)
+            toolPicker?.removeObserver(canvas)
+            setRuler(false)
+            followTools()
+        }
+    }
+
+    /// The canvas draws with the tool in hand, and goes on doing so through every change to
+    /// the tool or to its choices.
+    private func followTools() {
+        following += 1
+        let turn = following
+        withObservationTracking {
+            guard !systemTools, let tools else { return }
+            canvas.tool = tools.canvasTool
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.following == turn else { return }
+                self.followTools()
+            }
+        }
+    }
+
+    /// Takes back the last step, as the bar's key and a tap with two fingers do.
+    func undo() {
+        guard let history = history(canvas), history.canUndo else { return }
+        history.undo()
+    }
+
+    func redo() {
+        guard let history = history(canvas), history.canRedo else { return }
+        history.redo()
+    }
+
+    /// The ruler lies on the page, or is put away. With Apple's tray the ruler is the tray's.
+    func toggleRuler() {
+        if !systemTools { setRuler(!canvas.isRulerActive) }
+    }
+
+    private func setRuler(_ on: Bool) {
+        if canvas.isRulerActive != on { canvas.isRulerActive = on }
+        if handle?.rulerOn != on { handle?.rulerOn = on }
+    }
+
+    @objc private func reportHistory() {
+        guard let handle else { return }
+        let history = history(canvas)
+        let (undo, redo) = (history?.canUndo ?? false, history?.canRedo ?? false)
+        if handle.canUndo != undo { handle.canUndo = undo }
+        if handle.canRedo != redo { handle.canRedo = redo }
     }
 
     /// A UI test has no pencil: there a finger always writes.
     private func applyInputSettings() {
         canvas.drawingPolicy = InputSettings.drawingPolicy(
-            fingerDraws: Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws))
+            fingerDraws: Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws, in: settings))
     }
 
     @objc private func twoFingerTap() {
-        if InputSettings.isOn(InputSettings.twoFingerUndo) { canvas.undoManager?.undo() }
+        if InputSettings.isOn(InputSettings.twoFingerUndo, in: settings) { undo() }
     }
 
     @objc private func threeFingerTap() {
-        if InputSettings.isOn(InputSettings.threeFingerRedo) { canvas.undoManager?.redo() }
+        if InputSettings.isOn(InputSettings.threeFingerRedo, in: settings) { redo() }
     }
 
     @objc private func fourFingerTap() {
@@ -302,7 +463,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else {
-            toolPicker.setVisible(false, forFirstResponder: canvas)
+            toolPicker?.setVisible(false, forFirstResponder: canvas)
             return
         }
         showTools()
@@ -424,7 +585,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         let style: UIUserInterfaceStyle = dark ? .dark : .light
         guard canvas.overrideUserInterfaceStyle != style else { return }
         canvas.overrideUserInterfaceStyle = style
-        toolPicker.colorUserInterfaceStyle = style
+        toolPicker?.colorUserInterfaceStyle = style
     }
 
     private func rememberPage() {
@@ -441,6 +602,38 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         let since = unsavedSince ?? now
         unsavedSince = since
         save(after: SaveTiming.wait(alreadyWaited: now - since))
+        if let strokesAtBegin, canvas.drawing.strokes.count == strokesAtBegin + 1 { added = true }
+        finishStroke()
+        reportHistory()
+    }
+
+    // A stroke of a pen is finished once, when the pencil has lifted from it and it is in the
+    // drawing, whichever PencilKit tells of first. Only then: a change that comes from undo,
+    // from redo or from the app putting strokes in the drawing is never a stroke to finish.
+
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        (lifted, added) = (false, false)
+        strokesAtBegin = nil
+        guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
+        strokesAtBegin = canvas.drawing.strokes.count
+        strokeStyle = tools.style
+    }
+
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        // After erasing, the pen comes back to hand when the student set it so.
+        if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
+        lifted = true
+        finishStroke()
+    }
+
+    /// What the pen's choices make of the stroke the pencil just lifted from is put in its
+    /// place (`finishLastStroke`), and reaches the page's file as any ink does.
+    private func finishStroke() {
+        guard lifted, added, strokesAtBegin != nil, let tools else { return }
+        strokesAtBegin = nil
+        (lifted, added) = (false, false)
+        canvas.finishLastStroke(style: strokeStyle, rested: restedAtLift(), hold: tools.hold,
+                                pages: ledger.layout.slots.map(\.frame), undoManager: history(canvas))
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {

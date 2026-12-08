@@ -133,6 +133,119 @@ struct StrokeSwapTests {
         #expect(holds(earlier + [drawn, earlier[1]]))
     }
 
+    /// What writing with the pen does to every stroke is part of drawing it: one undo takes
+    /// the stroke away, dashes and all, and one redo brings it back as it was left.
+    @Test func aStrokeThatWritingChangedIsOneStepWithTheDrawingOfIt() async throws {
+        var style = ToolStyle()
+        style.line = .dashed
+        pencilDraws(drawn)
+        #expect(manager.groupingLevel == 1) // asked in the same event as the lift
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: 0.6, pages: pages, undoManager: manager))
+        try await turn()
+        try await turn()
+        let dashes = Array(canvas.drawing.strokes.dropFirst(2))
+        #expect(dashes.count > 5 && manager.groupingLevel == 0)
+
+        manager.undo()
+        #expect(holds(earlier)) // one undo, and the stroke is gone
+        try await turn()
+        #expect(!manager.canUndo)
+        manager.redo()
+        #expect(holds(earlier + dashes))
+        try await turn()
+        #expect(!manager.canRedo)
+        manager.undo()
+        #expect(holds(earlier))
+        try await turn()
+        manager.redo()
+        try await turn()
+
+        // Asked later, when the step of drawing it has closed: the same one step.
+        style.line = .solid
+        style.smoothing = .high
+        pencilDraws(drawn)
+        try await turn()
+        #expect(manager.groupingLevel == 0)
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: 0.6, pages: pages, undoManager: manager))
+        let steadied = try #require(canvas.drawing.strokes.last)
+        #expect(holds(earlier + dashes + [steadied]) && !same(steadied, drawn))
+        try await turn()
+        manager.undo()
+        #expect(holds(earlier + dashes))
+        try await turn()
+        manager.undo()
+        #expect(holds(earlier)) // the step before it is whole, too
+        try await turn()
+        manager.redo()
+        try await turn()
+        manager.redo()
+        #expect(holds(earlier + dashes + [steadied]))
+    }
+
+    /// Held at its end, a stroke of a pen that is steadied or dashed is still two steps: the
+    /// first undo returns it exactly as the hand drew it.
+    @Test func aHeldStrokeOfAPenThatChangesEveryStrokeStillComesBackAsDrawn() async throws {
+        var style = ToolStyle(smoothing: .high)
+        style.line = .dashed
+        pencilDraws(drawn)
+        #expect(canvas.finishLastStroke(style: style, rested: 0.7, hold: 0.6, pages: pages, undoManager: manager))
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count > 3) // a straight line, in dashes
+        manager.undo()
+        #expect(holds(earlier + [drawn]))
+        try await turn()
+        manager.undo()
+        #expect(holds(earlier))
+    }
+
+    /// The one step is made by taking back the step that drew the stroke. When the step on top
+    /// is not that one, nothing is lost: it is put back, and the swap is a step of its own.
+    @Test func whenTheStepOnTopIsNotTheStrokesTheSwapIsAStepOfItsOwn() async throws {
+        var style = ToolStyle()
+        style.line = .dashed
+        // No step at all for the stroke.
+        canvas.drawing.strokes.append(drawn)
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: nil, pages: pages, undoManager: manager))
+        let dashes = Array(canvas.drawing.strokes.dropFirst(2))
+        #expect(dashes.count > 5)
+        try await turn()
+        manager.undo()
+        #expect(holds(earlier + [drawn]))
+        try await turn()
+        #expect(!manager.canUndo)
+        manager.redo()
+        try await turn()
+
+        // The step on top is another one: the eraser took the first stroke.
+        manager.undo()
+        try await turn()
+        manager.removeAllActions()
+        #expect(holds(earlier + [drawn]))
+        canvas.drawing.strokes.removeLast()
+        erase()
+        try await turn()
+        canvas.drawing.strokes.append(drawn)
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: nil, pages: pages, undoManager: manager))
+        #expect(holds([earlier[1]] + dashes))
+        try await turn()
+        manager.undo()
+        #expect(holds([earlier[1], drawn])) // the stroke as drawn, and what was erased stays erased
+        try await turn()
+        manager.undo()
+        #expect(holds(earlier + [drawn]))
+    }
+
+    /// The eraser takes the first stroke, as a step that can be taken back and done again.
+    private func erase() {
+        let taken = canvas.drawing.strokes[0]
+        manager.registerUndo(withTarget: canvas) { [self] canvas in
+            manager.registerUndo(withTarget: canvas) { [self] _ in erase() }
+            canvas.drawing.strokes.insert(taken, at: 0)
+        }
+        canvas.drawing.strokes.remove(at: 0)
+    }
+
     @Test func theCanvasFinishesTheStrokeThePencilLiftedFromAtItsOwnZoom() async throws {
         let listener = Listener()
         canvas.delegate = listener
