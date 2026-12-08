@@ -142,6 +142,18 @@ nonisolated enum PageElements {
         return file.elements
     }
 
+    /// Whether `name` is the name of one file: not empty, not `.` or `..`, and with no path in
+    /// it. A picture is named by such a name, a file in its notebook's `media`, and by nothing else.
+    static func isFileName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.contains("/")
+    }
+
+    /// Whether the list can be written at all: every picture named by a file name, and
+    /// nothing in it that the file cannot hold (a number that is no number, or an endless one).
+    static func canBeStored(_ elements: [PageElement]) -> Bool {
+        elements.allSatisfy { $0.pictureFile.map(isFileName) ?? true } && (try? encode(elements)) != nil
+    }
+
     /// For a reader off the main actor (thumbnails): what the file holds, and nothing when
     /// it is missing or cannot be read.
     static func read(_ url: URL) -> [PageElement] {

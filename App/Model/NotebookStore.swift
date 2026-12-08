@@ -50,7 +50,8 @@ enum SaveState: Equatable {
         switch self {
         case .saved(let date): "נשמר · \(Self.time(date))"
         case .saving: "שומר…"
-        case .failed: "לא נשמר · ננסה שוב"
+        // What is not tried again does not say that it will be.
+        case .failed(let reason): reason == NotebookStore.notKept ? "השינוי לא נשמר" : "לא נשמר · ננסה שוב"
         }
     }
 
@@ -131,6 +132,8 @@ final class NotebookStore {
     @ObservationIgnored private var readable: Set<PagePart> = []
 
     nonisolated static let noSpace = "אין מספיק מקום פנוי באייפד."
+    /// Said of text and pictures that were handed over in a form no file can hold.
+    nonisolated static let notKept = "השינוי האחרון בטקסט או בתמונה לא נשמר."
 
     let directory: URL
     /// The clock, injected so tests can move it.
@@ -568,7 +571,10 @@ final class NotebookStore {
             guard let elements = storedElements(notebook: id, page: other.id) else { return }
             shown.formUnion(elements.compactMap(\.pictureFile))
         }
-        for file in pictures.subtracting(shown) { try? remove(mediaURL(notebook: id, file: file)) }
+        // Only a file in `media`: any other name would point at the folder itself or out of it.
+        for file in pictures.subtracting(shown) where PageElements.isFileName(file) {
+            try? remove(mediaURL(notebook: id, file: file))
+        }
     }
 
     /// Removes a notebook that is in the trash, with its folder. Does nothing to a live notebook.
@@ -758,8 +764,17 @@ final class NotebookStore {
     /// when they are not on disk yet: they then wait in the same line as ink, are shown to
     /// whoever asks for the page, and are tried again with it. A save that is written gives
     /// the page a new `revision` and a new `elementsRevision`.
+    ///
+    /// A list that can never be written (`PageElements.canBeStored`) is refused: it is not
+    /// kept, the page stays as it was, and the save state says so. Waiting, it would never
+    /// leave the line, and all that the notebook saves after it would wait behind it.
     @discardableResult
     func save(_ elements: [PageElement], notebook: UUID, page: UUID) -> Bool {
+        guard PageElements.canBeStored(elements) else {
+            lastError = Self.notKept
+            saveState = .failed(Self.notKept)
+            return false
+        }
         // Ink that the canvas still holds is not on disk because this was written.
         let inkOnItsWay = saveState == .saving
         let written = take(Unsaved(notebook: notebook, page: page, content: .elements(elements)))

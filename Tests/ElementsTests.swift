@@ -301,6 +301,79 @@ struct ElementsTests {
         #expect(store.saveState == .saved(store.lastSaved))
     }
 
+    // MARK: A list that cannot be kept
+
+    /// A screen can hand over a number that is no number (a size divided by a width of zero) or
+    /// a picture that has no name yet. Such a list can never be written, so it must not wait.
+    @Test func aListThatCannotBeStoredIsRefusedAndHoldsNothingBack() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let first = notebook.pages[0].id
+        let second = try #require(store.addPage(to: notebook.id))
+        let kept = [text()]
+        #expect(store.save(kept, notebook: notebook.id, page: first))
+        let name = try store.addPicture(testPicture(40, 20), notebook: notebook.id)
+        let before = try #require(store.notebook(notebook.id)).pages[0]
+
+        var lists: [[PageElement]] = [CGFloat.nan, .infinity, -.infinity].map { bad in
+            [PageElement(frame: CGRect(x: 0, y: 0, width: bad, height: 10), kind: .text(TextBody(string: "א")))]
+        }
+        lists.append([PageElement(frame: CGRect(x: CGFloat.nan, y: 0, width: 10, height: 10), kind: .picture(PictureBody(file: name)))])
+        lists.append([PageElement(frame: CGRect(x: 0, y: 0, width: 10, height: 10), kind: .text(TextBody(string: "א", size: .nan)))])
+        lists.append([PageElement(frame: CGRect(x: 0, y: 0, width: 10, height: 10), kind: .text(TextBody(string: "א", colour: [0, .infinity, 0, 1])))])
+        // A picture is named by a file in the notebook's `media`, and by nothing else.
+        lists += ["", ".", "..", "/", "a/..", "../\(name)", "media/\(name)"].map { [picture($0)] }
+
+        for (i, list) in lists.enumerated() {
+            store.lastError = nil
+            #expect(!store.save(kept + list, notebook: notebook.id, page: first), "list \(i)")
+            // The student is told, in words that promise no other try: there will be none.
+            #expect(isFailed(store.saveState), "list \(i)")
+            #expect(store.saveState.label == "השינוי לא נשמר")
+            #expect(store.lastError != nil, "list \(i)")
+            // Nothing waits, and the page is what it was.
+            #expect(!store.hasUnsaved(in: notebook.id), "list \(i)")
+            #expect(store.elements(notebook: notebook.id, page: first) == kept)
+            #expect(store.notebook(notebook.id)?.pages[0] == before)
+            // Ink of that notebook, saved after, goes to disk as on any day.
+            var ink = PKDrawing()
+            for stroke in 0...i { ink.append(testInk(at: CGPoint(x: 100, y: 100 + 20 * CGFloat(stroke)))) }
+            #expect(store.save(ink, notebook: notebook.id, page: second), "list \(i)")
+            #expect(!isFailed(store.saveState), "list \(i)")
+            #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: second).strokes.count == i + 1, "list \(i)")
+        }
+        // So do the text and pictures that can be kept, and the notebook can be copied.
+        #expect(store.save(kept + [picture(name, z: 1)], notebook: notebook.id, page: first))
+        #expect(NotebookStore(directory: dir).elements(notebook: notebook.id, page: first).count == 2)
+        #expect(store.duplicateNotebook(notebook.id) != nil)
+    }
+
+    /// A file of elements that this build did not write (another build, a hand) can name a
+    /// picture by anything. Deleting its page removes nothing for such a name: not the folder
+    /// of pictures, not the notebook's folder, not a file elsewhere.
+    @Test func deletingAPageNeverRemovesWhatIsNotAPictureOfItsNotebook() throws {
+        let store = NotebookStore(directory: dir)
+        let (id, pages, shared, own) = try threePages(store)
+        let outside = dir.appending(path: "outside.png")
+        try testPicture(40, 20).write(to: outside)
+        let named = ["", ".", "..", "/", "a/..", "../../outside.png", "../\(pages[0].uuidString).drawing"]
+        try PageElements.encode(named.map { picture($0) }).write(to: file(id, pages[2]))
+        let root = dir.path(percentEncoded: false)
+        let files = try fm.subpathsOfDirectory(atPath: root).filter { !$0.contains(pages[2].uuidString) && $0 != "notebooks.json" }.sorted()
+
+        let reopened = NotebookStore(directory: dir)
+        reopened.trashPages([pages[2]], in: id)
+        reopened.deleteForever(page: pages[2], in: id)
+        #expect(reopened.lastError == nil)
+        #expect(reopened.notebook(id)?.pages.map(\.id) == [pages[0], pages[1]])
+        #expect(try fm.subpathsOfDirectory(atPath: root).filter { $0 != "notebooks.json" }.sorted() == files)
+        #expect(names(id, "media") == [shared, own].sorted())
+        #expect(reopened.drawing(notebook: id, page: pages[0]).strokes.count == 1)
+        // And once more from a fresh start, where the trash is looked through again.
+        #expect(NotebookStore(directory: dir).lastError == nil)
+        #expect(try fm.subpathsOfDirectory(atPath: root).filter { $0 != "notebooks.json" }.sorted() == files)
+    }
+
     // MARK: Pictures
 
     @Test func aPictureIsKeptOnceUnderTheHashOfItsBytes() throws {
