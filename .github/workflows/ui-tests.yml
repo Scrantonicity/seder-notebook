@@ -1,0 +1,49 @@
+name: UI tests
+
+# Run by hand: drives the app on an iPad simulator as a student would, kills it in the middle
+# of writing and of an import and checks that everything is there at the next launch, and
+# records how long a launch takes. The result bundle, with the launch times, is attached to
+# the run. Pull requests run the unit tests and the screenshots (ci.yml), not these.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ui-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    name: UI tests on an iPad simulator
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Generate the Xcode project
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Pick an iPad simulator
+        id: sim
+        run: echo "udid=$(ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"
+
+      - name: UI tests
+        run: |
+          xcodebuild test \
+            -project SederNotebook.xcodeproj -scheme SederNotebookUITests \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -resultBundlePath ui-tests.xcresult \
+            CODE_SIGNING_ALLOWED=NO
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-tests-result
+          path: ui-tests.xcresult
+          if-no-files-found: ignore

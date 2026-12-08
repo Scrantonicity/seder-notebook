@@ -123,6 +123,26 @@ struct CanvasTests {
         #expect(abs(canvas.drawing.strokes[0].renderBounds.minY - 60) < 3) // now page 2 is first
     }
 
+    /// The app is killed a second after the pen lifts. Nobody asked the canvas to save: the
+    /// student did not leave the notebook, and the app was not told that it is going away.
+    @Test func inkIsOnDiskASecondAfterThePenLiftsWithNoOneAskingForIt() async throws {
+        do {
+            // A store and a canvas of their own, to be dropped as a kill drops them.
+            let running = NotebookStore(directory: dir)
+            let view = NotebookCanvasView(store: running, notebookID: notebook)
+            view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+            view.layoutIfNeeded()
+            let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+            draw(testInk(at: CGPoint(x: 100, y: 2220 + 300)), on: canvas, of: view)
+            #expect(strokesOnDisk(pages) == [1, 1, 0]) // not yet: the pen may still be writing
+            try await Task.sleep(for: .seconds(1))
+        }
+        #expect(strokesOnDisk(pages) == [1, 1, 1])
+        // The index went with it: the page's picture in the library is the one with the new ink.
+        let page = NotebookStore(directory: dir).notebook(notebook)?.pages.first { $0.id == pages[2] }
+        #expect(page?.revision == 1)
+    }
+
     @Test func aNotebookWithEveryPageInTheTrashOpensEmptyAndComesBack() throws {
         let (view, canvas) = try open()
         draw(testInk(at: CGPoint(x: 100, y: 500)), on: canvas, of: view)

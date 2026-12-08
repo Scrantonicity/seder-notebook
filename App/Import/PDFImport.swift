@@ -62,6 +62,9 @@ final class PDFImportJob {
 
     /// Slides added between two turns of everything else on the main actor.
     private static let batch = 5
+    /// A wait between two batches. None in the app; a UI test that closes the app in the middle
+    /// of an import sets one, to have a middle to close it in (`Launch.importForTest`).
+    static var pause = Duration.zero
 
     /// "מייבא שקפים · 12 מתוך 40"
     var progress: String {
@@ -102,6 +105,7 @@ final class PDFImportJob {
             var next = first
             while next < total {
                 await Task.yield() // a turn for the pen and the screen between batches
+                if Self.pause > .zero { try? await Task.sleep(for: Self.pause) }
                 guard let after = step(from: next, count: Self.batch) else { break }
                 next = after
             }

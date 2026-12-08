@@ -5,7 +5,8 @@ import UIKit
 /// from the app's own screens.
 enum Launch {
     /// `-uiTestDir`: the notebooks live in a new, empty folder, a finger draws, and the canvas
-    /// tells its number of strokes to the test.
+    /// tells its number of strokes to the test. With a name after it the folder is that one, so
+    /// a test can close the app and find its notebooks at the next launch.
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
@@ -18,8 +19,33 @@ enum Launch {
     static let isOrdinary = !isUITest && sample == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
 
     static var directory: URL {
-        isUITest ? FileManager.default.temporaryDirectory.appending(path: "ui-test-\(UUID().uuidString)", directoryHint: .isDirectory)
-                 : NotebookStore.defaultDirectory
+        guard isUITest else { return NotebookStore.defaultDirectory }
+        return FileManager.default.temporaryDirectory.appending(path: "ui-test-\(value(after: "-uiTestDir") ?? UUID().uuidString)",
+                                                                directoryHint: .isDirectory)
+    }
+
+    /// The argument after `flag`, unless it is another flag.
+    private static func value(after flag: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let at = arguments.firstIndex(of: flag), at + 1 < arguments.count, !arguments[at + 1].hasPrefix("-") else { return nil }
+        return arguments[at + 1]
+    }
+
+    /// `-uiTestImport 40`, in a UI test: a file of that many slides starts coming in as the app
+    /// opens, a few slides every half second, so that the test can close the app in
+    /// the middle of it.
+    static func importForTest(into store: NotebookStore) {
+        guard isUITest, let slides = value(after: "-uiTestImport").flatMap({ Int($0) }), slides > 0 else { return }
+        let url = FileManager.default.temporaryDirectory.appending(path: "ui-test-\(slides)-slides.pdf")
+        let bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
+        try? UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: url) { context in
+            for slide in 1...slides {
+                context.beginPage()
+                ("\(slide)" as NSString).draw(at: CGPoint(x: 60, y: 60), withAttributes: [.font: UIFont.systemFont(ofSize: 120, weight: .bold)])
+            }
+        }
+        PDFImportJob.pause = .milliseconds(500)
+        _ = try? store.importPDF(at: url, options: ImportOptions(title: "\(slides) שקפים", margin: .side, blankAfterEach: false))
     }
 
     static let sampleTitle = "סטטיסטיקה א · הרצאה 3"

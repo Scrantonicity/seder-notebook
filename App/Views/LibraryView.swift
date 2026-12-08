@@ -83,6 +83,7 @@ struct LibraryView: View {
         .onChange(of: path) { welcome = nil }
         .task {
             if Launch.isOrdinary { welcome = SampleNotebook.firstLaunch(store) }
+            Launch.importForTest(into: store)
             // The screenshot script: sample notebooks, and the screen it named. A screen that is
             // not one of the library's is in the lecture notebook.
             guard let screen = Launch.sample else { return }

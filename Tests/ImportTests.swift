@@ -247,6 +247,39 @@ struct ImportTests {
         #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }
 
+    /// Not a state made up for the test: an import of forty slides that the app is closed in
+    /// the middle of, and what the next launch finds and does with it.
+    @Test func anImportStoppedHalfWayGoesOnAndEverySlideArrivesOnce() async throws {
+        var store: NotebookStore? = NotebookStore(directory: dir)
+        let job = try #require(store).importPDF(at: try slides(40), options: options())
+        let id = job.notebookID
+        // The student already writes on the first slide.
+        let first = try #require(store?.notebook(id)?.pages.first)
+        #expect(store?.save(testInk(), notebook: id, page: first.id) == true)
+        while case .running(let done, _) = job.state, done < 11 { await Task.yield() }
+        // The app is gone. Nothing more is written, and nothing is tidied up.
+        store = nil
+        await job.task?.value
+
+        let relaunched = NotebookStore(directory: dir)
+        let arrived = slideIndexes(relaunched, id)
+        #expect(arrived.count >= 11 && arrived.count < 40, "\(arrived.count) slides: not stopped half way")
+        #expect(arrived == Array(0..<arrived.count))
+        #expect(relaunched.importWaits(in: id))
+
+        let resumed = relaunched.resumeImports()
+        await resumed.first?.task?.value
+        #expect(resumed.map(\.state) == [.finished(skipped: 0)])
+        #expect(slideIndexes(relaunched, id) == Array(0..<40))
+        #expect(!relaunched.importWaits(in: id))
+        #expect(names(in: folder(id).appending(path: "sources")).count == 1) // the file was copied once
+        // The slides that had arrived are the same pages, with what was written on them.
+        #expect(relaunched.notebook(id)?.pages.first?.id == first.id)
+        #expect(relaunched.drawing(notebook: id, page: first.id).strokes.count == 1)
+        // And a launch after that finds a whole notebook.
+        #expect(slideIndexes(NotebookStore(directory: dir), id) == Array(0..<40))
+    }
+
     @Test func aSlideThatCannotBeReadIsCountedAndCanBeTriedAgain() async throws {
         // The middle page has no size: there is nothing to show.
         let file = try pdf([Self.slide, .zero, Self.slide])

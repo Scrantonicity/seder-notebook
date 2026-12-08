@@ -239,6 +239,7 @@ struct ImportBanner: View {
                         .padding(.horizontal, 12)
                         .modifier(TapTarget())
                 }
+                .accessibilityIdentifier("import.action")
             }
             if close {
                 Button { store.imports[notebookID] = nil } label: {
