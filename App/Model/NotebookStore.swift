@@ -57,17 +57,21 @@ enum Trashed: Equatable {
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/notebooks.v1.json         the index build 0.1 wrote, kept when it was migrated
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page (the files of a page: `PageFiles`)
-///     <directory>/<notebook>/<page>.drawing.corrupt-<time>  a page file that could not be read, set aside
+///     <directory>/<notebook>/<page>.elements.json  the page's typed text and pictures (`PageElement`)
+///     <directory>/<notebook>/<page>.<…>.corrupt-<time>  a page file that could not be read, set aside
+///     <directory>/<notebook>/media/         the pictures on its pages, each named by its SHA-256
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
 ///     <directory>/<notebook>/thumbs/<page>-<revision>.png   small pictures of pages; a cache, safe to delete
 ///     <directory>/.trash/                   notebooks deleted in build 0.1; left as they are, and never recovered
 ///
-/// The rule this type keeps: a stroke the student wrote is never lost by the app.
+/// The rule this type keeps: what the student put on a page (a stroke, a text, a picture) is
+/// never lost by the app.
 /// A corrupt index is set aside, not overwritten, and so is a page file that cannot be read:
-/// it stays in place until something is written on that page, and is then kept beside the new
-/// ink. A save that fails is shown (`saveState`), and the store keeps the ink and tries again
-/// every few seconds until it is written, whether or not the notebook is still open.
+/// it stays in place until something of its kind is written on that page, and is then kept
+/// beside the new file. A save that fails is shown (`saveState`), and the store keeps what was
+/// to be written and tries again every few seconds until it is, whether or not the notebook
+/// is still open. Ink and elements wait in one line, and are written in the order they came.
 /// Deleting only marks the record (`deletedAt`):
 /// the page or notebook stays where it is with its ink, and a restore returns it to its place.
 /// The one permitted loss is purge: 30 days after something went to the trash, or when the
@@ -89,17 +93,18 @@ final class NotebookStore {
     var lastTrashed: Trashed?
     /// Imports under way, and those that ended with something to tell the student, by notebook.
     var imports: [UUID: PDFImportJob] = [:]
-    /// Ink that did not reach disk, in the order it was saved, which is the order it is written
-    /// in. Kept here and not by the screen that drew it, so that it outlives that screen.
+    /// Ink, text and pictures that did not reach disk, in the order they were saved, which is the
+    /// order they are written in. Kept here and not by the screen that drew them, so that they
+    /// outlive that screen.
     /// ponytail: grows by one drawing each time the student moves to another page while saves
     /// fail (strokes are shared, not copied); fold older entries if a long outage shows in memory.
     @ObservationIgnored private var unsaved: [Unsaved] = []
     @ObservationIgnored private var retry: Task<Void, Never>?
     /// How often ink that waits is tried again.
     private let retryEvery: Duration
-    /// Pages whose file is known to hold ink this build can read (or to be absent). The file of
-    /// any other page is checked before it is written over.
-    @ObservationIgnored private var readable: Set<UUID> = []
+    /// Page files known to hold what this build can read (or to be absent). Any other file is
+    /// checked before it is written over.
+    @ObservationIgnored private var readable: Set<PagePart> = []
 
     nonisolated static let noSpace = "אין מספיק מקום פנוי באייפד."
 
@@ -385,6 +390,7 @@ final class NotebookStore {
     func deleteForever(page: UUID, in id: UUID) {
         guard let notebook = notebook(id), let record = notebook.pages.first(where: { $0.id == page }),
               record.deletedAt != nil else { return }
+        let pictures = Set((storedElements(notebook: id, page: page) ?? []).compactMap(\.pictureFile))
         unsaved.removeAll { $0.page == page } // deleted for good, with whatever was still to be written
         do {
             try files(notebook: id, page: page).remove()
@@ -403,6 +409,17 @@ final class NotebookStore {
            !notebook.pages.contains(where: { $0.id != page && $0.background?.source == source }) {
             try? remove(sourceURL(notebook: id, source: source))
         }
+        // And its pictures that no other page shows, live or in the trash. When a page's
+        // elements cannot be read there is no knowing what it shows: then every picture stays.
+        // ponytail: reads every other page's elements file; keep a count per picture if
+        // emptying a large trash is slow.
+        guard !pictures.isEmpty else { return }
+        var shown: Set<String> = []
+        for other in notebook.pages where other.id != page {
+            guard let elements = storedElements(notebook: id, page: other.id) else { return }
+            shown.formUnion(elements.compactMap(\.pictureFile))
+        }
+        for file in pictures.subtracting(shown) { try? remove(mediaURL(notebook: id, file: file)) }
     }
 
     /// Removes a notebook that is in the trash, with its folder. Does nothing to a live notebook.
@@ -445,18 +462,19 @@ final class NotebookStore {
     /// cannot be read gives an empty page and stays where it is: `save` sets it aside before
     /// anything is written in its place.
     func drawing(notebook: UUID, page: UUID) -> PKDrawing {
-        if let waiting = unsaved.last(where: { $0.page == page }) { return waiting.drawing }
+        for case .ink(let waiting) in unsaved.reversed().lazy.filter({ $0.page == page }).map(\.content) { return waiting }
         let url = pageURL(notebook: notebook, page: page)
+        let part = PagePart(page: page, part: .ink)
         if let file = Self.ink(at: url) {
             // A file that holds more than it shows is not marked as read: `save` keeps it.
-            if file.whole { readable.insert(page) } else { readable.remove(page) }
+            if file.whole { readable.insert(part) } else { readable.remove(part) }
             return file.drawing
         }
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
-            readable.insert(page) // never written on
+            readable.insert(part) // never written on
             return PKDrawing()
         }
-        readable.remove(page)
+        readable.remove(part)
         lastError = "דף אחד לא נקרא. הקובץ שלו נשאר במקומו."
         return PKDrawing()
     }
@@ -486,11 +504,17 @@ final class NotebookStore {
     /// to a background writer if saves show up in traces.
     @discardableResult
     func save(_ drawing: PKDrawing, notebook: UUID, page: UUID) -> Bool {
-        // Two saves of one page in a row are one: nothing was to be written between them.
-        if unsaved.last?.page == page { unsaved.removeLast() }
-        unsaved.append(Unsaved(notebook: notebook, page: page, drawing: drawing))
+        take(Unsaved(notebook: notebook, page: page, content: .ink(drawing)))
+    }
+
+    /// Puts something at the end of the line and writes what can be written. False when it
+    /// still waits.
+    private func take(_ item: Unsaved) -> Bool {
+        // Two saves of one file in a row are one: nothing was to be written between them.
+        if let last = unsaved.last, last.page == item.page, last.part == item.part { unsaved.removeLast() }
+        unsaved.append(item)
         writeUnsaved()
-        return !unsaved.contains { $0.page == page }
+        return !unsaved.contains { $0.page == item.page && $0.part == item.part }
     }
 
     /// Writes what waits, oldest first. After a failure the rest of that notebook's ink stays
@@ -517,29 +541,113 @@ final class NotebookStore {
         }
     }
 
-    /// One page to disk. A file there that this build cannot read, or that holds more than it
-    /// shows, is first moved aside; if it cannot be moved, nothing is written.
+    /// One file of a page to disk. A file there that this build cannot read, or that holds more
+    /// than it shows, is first moved aside; if it cannot be moved, nothing is written.
     private func write(_ item: Unsaved) -> Bool {
-        let url = pageURL(notebook: item.notebook, page: item.page)
+        let url = files(notebook: item.notebook, page: item.page).url(item.part)
+        let part = PagePart(page: item.page, part: item.part)
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !readable.contains(item.page), fm.fileExists(atPath: url.path(percentEncoded: false)), Self.ink(at: url)?.whole != true {
+            if !readable.contains(part), fm.fileExists(atPath: url.path(percentEncoded: false)), !Self.reads(url, as: item.part) {
                 try fm.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
             }
-            try item.drawing.dataRepresentation().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try item.data().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             // Said once, with the system's reason, when it starts; after that the top bar keeps saying it.
             if case .failed = saveState {} else { lastError = "הדף לא נשמר: \(error.localizedDescription)" }
             saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
             return false
         }
-        readable.insert(item.page)
+        readable.insert(part)
         lastSaved = now()
         mutate(item.notebook) { notebook in
-            if let i = notebook.pages.firstIndex(where: { $0.id == item.page }) { notebook.pages[i].revision += 1 }
+            guard let i = notebook.pages.firstIndex(where: { $0.id == item.page }) else { return }
+            notebook.pages[i].revision += 1
+            if item.part == .elements { notebook.pages[i].elementsRevision = (notebook.pages[i].elementsRevision ?? 0) + 1 }
         }
         return true
+    }
+
+    /// Whether the file holds, whole, what this build reads as that part of a page.
+    private static func reads(_ url: URL, as part: PageFiles.Part) -> Bool {
+        switch part {
+        case .ink: ink(at: url)?.whole == true
+        case .elements: (try? Data(contentsOf: url)).flatMap(PageElements.decode) != nil
+        }
+    }
+
+    // MARK: Text and pictures
+
+    /// The page's text and pictures: what waits to be written if a save failed, else the file.
+    /// No file is no elements. A file that cannot be read gives none and stays where it is:
+    /// `save` sets it aside before anything is written in its place.
+    func elements(notebook: UUID, page: UUID) -> [PageElement] {
+        if let elements = storedElements(notebook: notebook, page: page) { return elements }
+        lastError = "הטקסט והתמונות של דף אחד לא נקראו. הקובץ שלהם נשאר במקומו."
+        return []
+    }
+
+    /// Nil when the page's elements file is there and cannot be read.
+    private func storedElements(notebook: UUID, page: UUID) -> [PageElement]? {
+        for case .elements(let waiting) in unsaved.reversed().lazy.filter({ $0.page == page }).map(\.content) { return waiting }
+        let url = files(notebook: notebook, page: page).url(.elements)
+        let part = PagePart(page: page, part: .elements)
+        if let elements = (try? Data(contentsOf: url)).flatMap(PageElements.decode) {
+            readable.insert(part)
+            return elements
+        }
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+            readable.insert(part) // never had any
+            return []
+        }
+        readable.remove(part)
+        return nil
+    }
+
+    /// Takes the page's text and pictures, all of them, and writes them atomically. False
+    /// when they are not on disk yet: they then wait in the same line as ink, are shown to
+    /// whoever asks for the page, and are tried again with it. A save that is written gives
+    /// the page a new `revision` and a new `elementsRevision`.
+    @discardableResult
+    func save(_ elements: [PageElement], notebook: UUID, page: UUID) -> Bool {
+        // Ink that the canvas still holds is not on disk because this was written.
+        let inkOnItsWay = saveState == .saving
+        let written = take(Unsaved(notebook: notebook, page: page, content: .elements(elements)))
+        if inkOnItsWay, case .saved = saveState { saveState = .saving }
+        if !written, let n = notebooks.firstIndex(where: { $0.id == notebook }),
+           let i = notebooks[n].pages.firstIndex(where: { $0.id == page }) {
+            // What the page shows changed though the file did not: a picture of its background
+            // is old. In memory only; the index gets the number with the write.
+            notebooks[n].pages[i].elementsRevision = (notebooks[n].pages[i].elementsRevision ?? 0) + 1
+        }
+        return written
+    }
+
+    /// Keeps a picture among the notebook's `media` and returns its name there, for a
+    /// `PictureBody`. The same picture added twice is kept once. Reads and, when it is large,
+    /// shrinks the picture here; for a large one make the `PictureFile` off the main actor
+    /// and hand it to `addPicture(_:notebook:)` below.
+    func addPicture(_ data: Data, notebook: UUID) throws -> String {
+        try addPicture(PictureFile(data), notebook: notebook)
+    }
+
+    /// Throws when the file cannot be written: the picture is then not added, and the save
+    /// state says so until the next save that goes through.
+    func addPicture(_ picture: PictureFile, notebook: UUID) throws -> String {
+        guard self.notebook(notebook) != nil else { throw CocoaError(.fileNoSuchFile) }
+        let url = mediaURL(notebook: notebook, file: picture.name)
+        let fm = FileManager.default
+        if fm.fileExists(atPath: url.path(percentEncoded: false)) { return picture.name }
+        do {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try picture.data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            lastError = "התמונה לא נוספה: \(error.localizedDescription)"
+            saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "התמונה לא נוספה.")
+            throw error
+        }
+        return picture.name
     }
 
     /// The canvas holds ink that is not on disk yet. A failure stays shown until a save goes through.
@@ -548,8 +656,8 @@ final class NotebookStore {
     }
 
     /// The canvas has nothing left to hand over. When nothing was written (a stroke drawn and
-    /// undone), the time shown is still that of the last write. While ink waits to be written,
-    /// in this notebook or another, the failure stays shown.
+    /// undone), the time shown is still that of the last write. While something waits to be
+    /// written, in this notebook or another, the failure stays shown.
     func inkSettled() {
         if unsaved.isEmpty, saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
     }
@@ -595,6 +703,17 @@ final class NotebookStore {
     /// The file of a page's ink.
     func pageURL(notebook: UUID, page: UUID) -> URL {
         files(notebook: notebook, page: page).url(.ink)
+    }
+
+    /// Where the notebook's pictures are kept.
+    func mediaFolder(_ notebook: UUID) -> URL {
+        folder(notebook).appending(path: "media", directoryHint: .isDirectory)
+    }
+
+    /// A picture's file by its name in a `PictureBody`. Only ever a file in `media`: a name
+    /// that points elsewhere is taken by its last part.
+    func mediaURL(notebook: UUID, file: String) -> URL {
+        mediaFolder(notebook).appending(path: URL(fileURLWithPath: file).lastPathComponent)
     }
 
     /// The PDF a slide page shows: `<sha256>.pdf` in the notebook's `sources`.
@@ -643,11 +762,35 @@ final class NotebookStore {
     }()
 }
 
-/// A page's ink on its way to disk.
+/// A file of a page on its way to disk.
 private struct Unsaved {
+    enum Content {
+        case ink(PKDrawing), elements([PageElement])
+    }
+
     let notebook: UUID
     let page: UUID
-    let drawing: PKDrawing
+    let content: Content
+
+    var part: PageFiles.Part {
+        switch content {
+        case .ink: .ink
+        case .elements: .elements
+        }
+    }
+
+    func data() throws -> Data {
+        switch content {
+        case .ink(let drawing): drawing.dataRepresentation()
+        case .elements(let elements): try PageElements.encode(elements)
+        }
+    }
+}
+
+/// One file of one page.
+private struct PagePart: Hashable {
+    let page: UUID
+    let part: PageFiles.Part
 }
 
 /// The index file. A bare array instead of this wrapper is build 0.1's index.

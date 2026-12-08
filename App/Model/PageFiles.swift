@@ -4,6 +4,7 @@ import Foundation
 /// the page's id:
 ///
 ///     <notebook>/<page>.drawing          the page's ink
+///     <notebook>/<page>.elements.json    its typed text and its pictures (`PageElement`)
 ///
 /// This is the one list of them. What is done to a page as a whole is done to every file
 /// listed here: a copy of the page copies them all, deleting it for good removes them all, and
@@ -16,6 +17,7 @@ nonisolated struct PageFiles: Sendable {
     /// One file of a page. The raw value is what follows the page's id in the file's name.
     enum Part: String, CaseIterable, Sendable {
         case ink = "drawing"
+        case elements = "elements.json"
     }
 
     /// The notebook's folder.
