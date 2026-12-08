@@ -112,6 +112,17 @@ struct UnderlayTests {
         #expect(Set(underlay.held.map(\.page)) == Set(pages.suffix(4).map(\.id)))
     }
 
+    /// A page that begins above the screen's top edge has a picture that begins there too.
+    /// What is around the canvas (the bar above it) is not painted over.
+    @Test func aPictureThatReachesPastTheCanvasIsCutAtItsEdge() async throws {
+        let pages = try await deck(8)
+        let underlay = show(pages, notebook: store.liveNotebooks[0].id)
+        underlay.sync(contentOffset: CGPoint(x: 0, y: 100), zoomScale: 1, fit: 1)
+        try await settle(underlay)
+        #expect(layers(underlay).first?.frame.minY == -100)
+        #expect(underlay.clipsToBounds)
+    }
+
     @Test func zoomingInShowsTheOldPictureUntilASharperOneIsMade() async throws {
         let pages = try await deck(3)
         let underlay = show(pages, notebook: store.liveNotebooks[0].id)

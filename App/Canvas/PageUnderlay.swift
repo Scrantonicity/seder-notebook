@@ -58,6 +58,8 @@ final class PageUnderlay: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         isOpaque = true
+        // A page's picture is as large as the page, and most of a page is off screen.
+        clipsToBounds = true
         backgroundColor = .secondarySystemBackground
         contentMode = .redraw
         NotificationCenter.default.addObserver(self, selector: #selector(memoryIsShort),
