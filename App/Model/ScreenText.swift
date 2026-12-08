@@ -49,6 +49,11 @@ enum Words {
         "\(title) (עותק)"
     }
 
+    /// How long the pencil is held still: "0.6 שניות", "שנייה".
+    static func seconds(_ seconds: Double) -> String {
+        abs(seconds - 1) < 0.05 ? "שנייה" : String(format: "%.1f שניות", seconds)
+    }
+
     /// The title of the page manager, by how many pages are chosen.
     static func chosenPages(_ count: Int) -> String {
         switch count {

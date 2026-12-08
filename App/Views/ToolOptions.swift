@@ -54,36 +54,18 @@ struct ToolOptions: View {
     }
 
     /// The three widths as dots, and a slider for any width between the thinnest and the
-    /// thickest. For the eraser these are its sizes, and they count only when it takes a part
-    /// of a stroke: an eraser that takes whole strokes has no size.
+    /// thickest. For the eraser these are its sizes.
     private func widths(_ kind: ToolKind) -> some View {
-        let style = tools.style
-        let counts = kind != .eraser || style.eraser == .part
+        let counts = WidthDots.count(for: tools)
         return section(kind == .eraser ? ToolWords.size : ToolWords.width) {
             HStack(spacing: Space.s2) {
-                HStack(spacing: 0) {
-                    ForEach(kind.widths.indices, id: \.self) { index in
-                        let chosen = style.customWidth == nil && style.width == index
-                        Button { tools.chooseWidth(index) } label: {
-                            Circle().fill(Color.text)
-                                .frame(width: Size.widthDots[min(index, 2)], height: Size.widthDots[min(index, 2)])
-                                .frame(width: Size.swatch + 2 * Space.s1, height: Size.swatch + 2 * Space.s1)
-                                .overlay { if chosen { Circle().strokeBorder(Color.text, lineWidth: Size.ring) } }
-                                .frame(width: Size.control, height: Size.control)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressStyle())
-                        .accessibilityLabel("\(kind == .eraser ? ToolWords.size : ToolWords.width) \(index + 1)")
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
-                        .accessibilityIdentifier("tools.width.\(index)")
-                    }
-                }
+                WidthDots(tools: tools)
                 Slider(value: Binding(get: { tools.style.width(of: kind) }, set: { tools.setWidth($0) }), in: kind.widthRange)
                     .tint(switchTint)
+                    .disabled(!counts)
+                    .opacity(counts ? 1 : 0.35)
                     .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
             }
-            .disabled(!counts)
-            .opacity(counts ? 1 : 0.35)
         }
     }
 
@@ -92,14 +74,7 @@ struct ToolOptions: View {
         let style = tools.style
         return section(ToolWords.colour) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0) {
-                ForEach(kind.colours.indices, id: \.self) { index in
-                    let chosen = style.customColour == nil && style.colour == index
-                    Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: kind.colours[index]), chosen: chosen) }
-                        .buttonStyle(PressStyle())
-                        .accessibilityLabel("\(ToolWords.colour) \(index + 1)")
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
-                        .accessibilityIdentifier("tools.colour.\(index)")
-                }
+                ColourKeys(tools: tools)
                 Button { picking = true } label: {
                     Image(systemName: "plus")
                         .font(.iconSmall)
@@ -143,6 +118,82 @@ struct ToolOptions: View {
                 Text(ToolWords.pensFull).font(.app(.note)).foregroundStyle(Color.text2)
             }
         }
+    }
+}
+
+/// The three widths of the tool in hand as dots, thin to thick; the chosen one wears a ring.
+/// For the eraser they are its sizes, and they count only when it takes a part of a stroke:
+/// an eraser that takes whole strokes has no size.
+struct WidthDots: View {
+    let tools: ToolState
+
+    static func count(for tools: ToolState) -> Bool {
+        tools.tool != .eraser || tools.style.eraser == .part
+    }
+
+    var body: some View {
+        let (kind, style) = (tools.tool, tools.style)
+        let name = kind == .eraser ? ToolWords.size : ToolWords.width
+        HStack(spacing: 0) {
+            ForEach(kind.widths.indices, id: \.self) { index in
+                let chosen = style.customWidth == nil && style.width == index
+                let dot = Size.widthDots[min(index, Size.widthDots.count - 1)]
+                Button { tools.chooseWidth(index) } label: {
+                    Circle().fill(Color.text)
+                        .frame(width: dot, height: dot)
+                        .frame(width: Size.swatch + 2 * Space.s1, height: Size.swatch + 2 * Space.s1)
+                        .overlay { if chosen { Circle().strokeBorder(Color.text, lineWidth: Size.ring) } }
+                        .frame(width: Size.control, height: Size.control)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("\(name) \(index + 1)")
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+                .accessibilityIdentifier("tools.width.\(index)")
+            }
+        }
+        .disabled(!Self.count(for: tools))
+        .opacity(Self.count(for: tools) ? 1 : 0.35)
+    }
+}
+
+/// The row of colours of the tool in hand, a key each; the chosen one wears a ring.
+struct ColourKeys: View {
+    let tools: ToolState
+
+    var body: some View {
+        let (kind, style) = (tools.tool, tools.style)
+        ForEach(kind.colours.indices, id: \.self) { index in
+            let chosen = style.customColour == nil && style.colour == index
+            Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: kind.colours[index]), chosen: chosen) }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("\(ToolWords.colour) \(index + 1)")
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+                .accessibilityIdentifier("tools.colour.\(index)")
+        }
+    }
+}
+
+/// The small palette the pencil asks for at its tip: the six tools, and the three widths and
+/// the colours of the one in hand.
+struct PencilPalette: View {
+    let tools: ToolState
+
+    var body: some View {
+        let kind = tools.tool
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(ToolKind.allCases, id: \.self) { kind in
+                    ToolKey(kind: kind, inHand: tools.tool == kind,
+                            colour: kind.inkType == nil ? nil : Color(ink: tools.style(of: kind).ink(of: kind))) { tools.tap(kind) }
+                }
+            }
+            if !kind.widths.isEmpty { WidthDots(tools: tools) }
+            if !kind.colours.isEmpty { HStack(spacing: 0) { ColourKeys(tools: tools) } }
+        }
+        .padding(Space.s2)
+        .environment(\.layoutDirection, .rightToLeft)
+        .accessibilityIdentifier("tools.palette")
     }
 }
 

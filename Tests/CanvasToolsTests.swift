@@ -207,6 +207,47 @@ struct CanvasToolsTests {
         #expect(!canvas.isRulerActive && !handle.rulerOn)
     }
 
+    /// A double tap or a squeeze of the pencil, as the iPad's settings have it.
+    @Test func thePencilSwitchesToolsAndAsksForTheChoicesOfTheToolInHand() throws {
+        let (view, canvas, _) = try open()
+        #expect(view.interactions.contains { $0 is UIPencilInteraction })
+        var asked = 0
+        view.onPencilOptions = {
+            asked += 1
+            return true
+        }
+        view.pencilAsked(.nothing)
+        #expect(tools.tool == .ballPen && asked == 0)
+        // To the eraser, and back to the pen: the canvas has the tool at once.
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .eraser && canvas.tool is PKEraserTool)
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .ballPen && (canvas.tool as? PKInkingTool)?.inkType == .pen)
+        // The last tool.
+        tools.tap(.highlighter)
+        view.pencilAsked(.lastTool)
+        #expect(tools.tool == .ballPen && (canvas.tool as? PKInkingTool)?.inkType == .pen)
+        view.pencilAsked(.lastTool)
+        #expect(tools.tool == .highlighter && (canvas.tool as? PKInkingTool)?.inkType == .marker)
+        // The choices of the tool in hand are the bar's to open.
+        view.pencilAsked(.options)
+        #expect(asked == 1 && tools.tool == .highlighter)
+        // The palette needs a screen to open on; without one nothing happens.
+        view.pencilAsked(.palette, at: CGPoint(x: 300, y: 300))
+        #expect(tools.tool == .highlighter)
+
+        // With Apple's tray the pencil's gestures are the tray's.
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(!view.interactions.contains { $0 is UIPencilInteraction })
+        view.pencilAsked(.eraser)
+        view.pencilAsked(.options)
+        #expect(tools.tool == .highlighter && asked == 1)
+        defaults.set(false, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(view.interactions.contains { $0 is UIPencilInteraction })
+    }
+
     /// The page can always be scrolled clear of the bar: the canvas keeps room for it past the
     /// last page, or before the first, where the bar is docked.
     @Test func theCanvasKeepsRoomForTheBarSoThePageScrollsClearOfIt() throws {

@@ -18,6 +18,8 @@ struct NotebookCanvas: UIViewRepresentable {
     var bar: ToolBarDock?
     /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
     var onFocusTap: () -> Void = {}
+    /// The pencil asked for the choices of the tool in hand; true when the bar opened them.
+    var onPencilOptions: () -> Bool = { false }
     let onCurrentPageChange: (UUID) -> Void
 
     func makeUIView(context: Context) -> NotebookCanvasView {
@@ -32,6 +34,7 @@ struct NotebookCanvas: UIViewRepresentable {
     func updateUIView(_ view: NotebookCanvasView, context: Context) {
         view.onCurrentPageChange = onCurrentPageChange
         view.onFocusTap = onFocusTap
+        view.onPencilOptions = onPencilOptions
         view.toolsAway = focused
         view.bar = bar
         view.reload()
@@ -120,7 +123,7 @@ final class RestWatcher: UIGestureRecognizer {
 /// keeps its own ink (`StrokeSplitter`, `InkLedger`).
 /// ponytail: opening reads the ink of every page, a file each, on the main thread; if a long
 /// notebook is slow to open, read the pages around `lastPage` first and the rest after.
-final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
+final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIPopoverPresentationControllerDelegate {
     /// Called with the page the student is on, each time it changes.
     var onCurrentPageChange: ((UUID) -> Void)?
     /// Called when four fingers tap the page.
@@ -142,6 +145,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     weak var handle: CanvasHandle? {
         didSet { reportHistory() }
     }
+    /// The pencil asked for the choices of the tool in hand: the bar opens them, and says
+    /// whether it could (in focus there is no bar).
+    var onPencilOptions: (() -> Bool)?
     /// Where strokes are taken back and put back: the canvas' own undo manager, which is its
     /// window's. A value, so that a test without a window can give one.
     var history: @MainActor (PKCanvasView) -> UndoManager? = { $0.undoManager }
@@ -155,6 +161,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
     private let canvas = PKCanvasView()
     private let underlay = PageUnderlay()
     private let rest = RestWatcher(target: nil, action: nil)
+    /// Hears the pencil's double tap and squeeze while the tools are the app's own.
+    private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
     private var toolPicker: PKToolPicker?
     /// True while Apple's tray sets the canvas' tool, and the app's bar is not shown.
@@ -227,6 +235,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
         if #available(iOS 17.5, *) {
             canvas.maximumSupportedContentVersion = .version3
         }
+        pencil.delegate = self
+        addInteraction(pencil)
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
         canvas.addGestureRecognizer(rest)
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
@@ -350,13 +360,76 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate {
             picker.colorUserInterfaceStyle = canvas.overrideUserInterfaceStyle == .dark ? .dark : .light
             toolPicker = picker
             setRuler(false) // the tray has a ruler of its own
+            removeInteraction(pencil) // and the pencil's gestures are the tray's
             picker.addObserver(canvas) // from here the tray sets the canvas' tool
         } else {
             toolPicker?.setVisible(false, forFirstResponder: canvas)
             toolPicker?.removeObserver(canvas)
             setRuler(false)
+            addInteraction(pencil)
             followTools()
         }
+    }
+
+    // MARK: The pencil's own gestures
+
+    // A double tap and a squeeze do what the student chose for them in the iPad's settings.
+    // The choice is read each time, and never changed or overridden.
+
+    func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+        pencilAsked(InputSettings.tapAsk)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        pencilAsked(InputSettings.tapAsk, at: tap.hoverPose?.location)
+    }
+
+    @available(iOS 17.5, *)
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended { pencilAsked(InputSettings.squeezeAsk, at: squeeze.hoverPose?.location) }
+    }
+
+    /// What the pencil asked of the tools; `point` is where it hovers over this view, when
+    /// the iPad tells.
+    func pencilAsked(_ ask: PencilAsk, at point: CGPoint? = nil) {
+        guard !systemTools, let tools else { return }
+        switch ask {
+        case .nothing: break
+        case .eraser:
+            tools.doubleTapForEraser()
+            followTools()
+        case .lastTool:
+            tools.doubleTapForLastTool()
+            followTools()
+        case .options:
+            if onPencilOptions?() != true { showPalette(at: point) }
+        case .palette: showPalette(at: point)
+        }
+    }
+
+    /// The small palette at the pencil's tip, or over the bar of tools when the iPad does not
+    /// tell where the pencil is. Asked for while it is open, it closes.
+    private func showPalette(at point: CGPoint?) {
+        guard let tools, let screen = sequence(first: self as UIResponder, next: \.next).compactMap({ $0 as? UIViewController }).first else { return }
+        if let open = screen.presentedViewController {
+            if open is UIHostingController<PencilPalette> { open.dismiss(animated: true) }
+            return // another screen covers the page: it is not the moment for a palette
+        }
+        let palette = UIHostingController(rootView: PencilPalette(tools: tools))
+        palette.modalPresentationStyle = .popover
+        palette.sizingOptions = .preferredContentSize
+        let room = ToolBarLayout.room(dock: bar ?? .bottom, shown: true, safeBottom: safeAreaInsets.bottom)
+        let overBar = CGPoint(x: bounds.midX, y: bar == .top ? room.top : bounds.maxY - room.bottom)
+        palette.popoverPresentationController?.sourceView = self
+        palette.popoverPresentationController?.sourceRect = CGRect(origin: point ?? overBar, size: .zero)
+        palette.popoverPresentationController?.delegate = self
+        screen.present(palette, animated: true)
+    }
+
+    /// The palette is a popover in a narrow window too.
+    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
+        .none
     }
 
     /// The canvas draws with the tool in hand, and goes on doing so through every change to

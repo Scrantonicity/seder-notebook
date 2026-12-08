@@ -104,7 +104,7 @@ struct ToolBar: View {
 }
 
 /// A writing tool in the bar. Under a tool that writes, a short line of the colour it writes in.
-private struct ToolKey: View {
+struct ToolKey: View {
     let kind: ToolKind
     let inHand: Bool
     /// Nil for the eraser and the lasso.

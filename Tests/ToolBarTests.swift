@@ -148,6 +148,12 @@ struct ToolBarTests {
         #expect(tools.saving == .full && tools.pen == nil)
     }
 
+    @Test func theTimeToHoldIsSaidInSeconds() {
+        #expect(Words.seconds(0.6) == "0.6 שניות")
+        #expect(Words.seconds(0.3) == "0.3 שניות")
+        #expect(Words.seconds(1) == "שנייה")
+    }
+
     @Test func everyToolHasAShortNameWithNoMarkAtItsEnd() {
         let names = ToolKind.allCases.map(\.name)
         #expect(names == ["עט כדורי", "עט נובע", "עיפרון", "מרקר", "מחק", "לאסו"])

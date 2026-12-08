@@ -57,7 +57,13 @@ struct NotebookView: View {
                     let barShown = !focused && !systemTools && !pages.isEmpty
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
-                                       focused: focused, bar: barShown ? dock : nil, onFocusTap: { focused.toggle() }) {
+                                       focused: focused, bar: barShown ? dock : nil, onFocusTap: { focused.toggle() },
+                                       onPencilOptions: {
+                                           // In focus there is no bar to open them from.
+                                           guard barShown else { return false }
+                                           open.showOptions(in: tools)
+                                           return open.options != nil
+                                       }) {
                             currentPage = $0
                             jump.pageChanged(to: $0)
                         }
@@ -122,7 +128,7 @@ struct NotebookView: View {
             // The pen tools belong to the canvas: back to it when what covered it is closed.
             .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ShareSheet(url: $0.url) }
             .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
-                SettingsSheet().presented(with: store, thumbnails)
+                SettingsSheet(tools: tools).presented(with: store, thumbnails)
             }
             .fullScreenCover(isPresented: $managing, onDismiss: { canvas.view?.showTools() }) {
                 // The screenshot script shows it with two pages chosen.
@@ -294,6 +300,8 @@ struct NotebookView: View {
         case "paper": paperOpen = true
         case "focus": focused = true
         case "tools-more": open.more = true
+        // As after a squeeze of the pencil over the page.
+        case "tools-palette": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
         default:
             // "tools-highlighter": that tool in hand, with its choices open.
             if screen.hasPrefix("tools-"), let kind = ToolKind(rawValue: String(screen.dropFirst(6))) {

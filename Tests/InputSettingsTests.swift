@@ -65,6 +65,26 @@ extension InputSettingsTests {
         #expect(UIPencilPreferredAction(rawValue: 99).map(InputSettings.words) == "לפי הגדרות האייפד")
     }
 
+    /// A double tap and a squeeze do what the iPad's own settings say, with the app's tools:
+    /// the setting is read and never overridden. Off, a shortcut the iPad runs itself, and a
+    /// choice this build does not know ask nothing of the tools.
+    @Test func thePencilsGesturesAskOfTheToolsWhatTheIPadsSettingsSay() {
+        #expect(InputSettings.ask(for: .switchEraser) == .eraser)
+        #expect(InputSettings.ask(for: .switchPrevious) == .lastTool)
+        #expect(InputSettings.ask(for: .showColorPalette) == .options)
+        #expect(InputSettings.ask(for: .showInkAttributes) == .options)
+        #expect(InputSettings.ask(for: .ignore) == .nothing)
+        if #available(iOS 17.5, *) {
+            #expect(InputSettings.ask(for: .showContextualPalette) == .palette)
+            #expect(InputSettings.ask(for: .runSystemShortcut) == .nothing)
+        }
+        #expect(UIPencilPreferredAction(rawValue: 99).map(InputSettings.ask) == .nothing)
+        // What each does is said in the settings in a short line with no mark at its end.
+        let lines = [PencilAsk.nothing, .eraser, .lastTool, .options, .palette].map(\.does)
+        #expect(Set(lines).count == lines.count)
+        for line in lines { #expect(!line.isEmpty && !line.hasSuffix(".") && !line.contains("!")) }
+    }
+
     @Test func theCanvasFollowsTheChoicesAndTakesThePencilsRoll() throws {
         let defaults = UserDefaults.standard
         defer { defaults.removeObject(forKey: InputSettings.fingerDraws) }

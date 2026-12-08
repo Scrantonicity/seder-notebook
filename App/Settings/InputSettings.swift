@@ -44,6 +44,25 @@ extension InputSettings {
 
     private static let asOnTheIPad = "לפי הגדרות האייפד"
 
+    /// What a gesture of the pencil asks of the app's tools when the iPad's settings give it
+    /// `action`. A shortcut is the iPad's own to run, and a choice a later system adds is not
+    /// guessed at: both ask nothing.
+    static func ask(for action: UIPencilPreferredAction) -> PencilAsk {
+        if #available(iOS 17.5, *), action == .showContextualPalette { return .palette }
+        return switch action {
+        case .switchEraser: .eraser
+        case .switchPrevious: .lastTool
+        case .showColorPalette, .showInkAttributes: .options
+        default: .nothing
+        }
+    }
+
+    /// What a double tap asks, and a squeeze, as the iPad is set now.
+    static var tapAsk: PencilAsk { ask(for: UIPencilInteraction.preferredTapAction) }
+    static var squeezeAsk: PencilAsk {
+        if #available(iOS 17.5, *) { ask(for: UIPencilInteraction.preferredSqueezeAction) } else { .nothing }
+    }
+
     static func words(for action: UIPencilPreferredAction) -> String {
         if #available(iOS 17.5, *) {
             if action == .showContextualPalette { return "לוח הכלים" }

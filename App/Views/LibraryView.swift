@@ -89,7 +89,7 @@ struct LibraryView: View {
                     .presented(with: store, thumbnails)
             }
             .sheet(isPresented: $settingsOpen) {
-                SettingsSheet().presented(with: store, thumbnails)
+                SettingsSheet(tools: ToolState(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
             }
             .modifier(RenameAlert(renaming: $renaming))
             .alert(naming.subject == nil ? "נושא חדש" : "שם הנושא", isPresented: $naming.open) {

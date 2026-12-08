@@ -146,6 +146,24 @@ extension ToolKind {
     }
 }
 
+/// What a double tap or a squeeze of the pencil asks of the tools, by what the iPad's settings
+/// say the gesture does: the eraser and back, the tool before this one, the choices of the tool
+/// in hand, a small palette at the pencil's tip, or nothing.
+enum PencilAsk: Equatable {
+    case nothing, eraser, lastTool, options, palette
+
+    /// What the gesture then does here, as the settings say it.
+    var does: String {
+        switch self {
+        case .nothing: "לא עושה כאן דבר"
+        case .eraser: "עוברת למחק, ובפעם הבאה חוזרת לכלי הקודם"
+        case .lastTool: "עוברת לכלי הקודם"
+        case .options: "פותחת את העובי והצבעים של הכלי שביד"
+        case .palette: "פותחת ליד קצה העט לוח קטן: כלים, עובי וצבעים"
+        }
+    }
+}
+
 extension LineStyle {
     var name: String {
         switch self {
