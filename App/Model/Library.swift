@@ -61,10 +61,64 @@ enum Library {
     /// Gershayim and geresh, and the quotation marks typed in their place.
     private nonisolated static let shortFormMarks: Set<Unicode.Scalar> = ["\u{05F4}", "\u{05F3}", "\"", "'", "\u{2019}", "\u{2018}", "\u{201D}", "\u{201C}"]
 
-    /// The notebooks the library shows for what was typed, in the chosen order, pinned ones
-    /// first. Give it the notebooks to choose from (the live ones).
-    static func shown(_ notebooks: [Notebook], query: String = "", sort: Sort = .recent) -> [Notebook] {
-        notebooks.filter { matches($0.title, query: query) }.sorted { a, b in
+    /// What the side bar chooses between: every notebook, those under one subject, or those under none.
+    nonisolated enum Shelf: Hashable, Sendable {
+        case all, subject(UUID), noSubject
+    }
+
+    /// One line of the side bar: "הכול · 12", "סטטיסטיקה · 4", "ללא נושא · 3".
+    nonisolated struct Row: Identifiable, Hashable, Sendable {
+        let shelf: Shelf
+        let title: String
+        /// The notebooks there that are not in the trash.
+        let count: Int
+        /// The subject's colour, by its name in `Subject.palette`. Nil: none.
+        let colour: String?
+
+        var id: Shelf { shelf }
+        var label: String { "\(title) · \(count)" }
+    }
+
+    static let everything = "הכול"
+    static let noSubject = "ללא נושא"
+
+    /// The subject a notebook is under, when that subject is still in the list.
+    static func subject(of notebook: Notebook, in subjects: [Subject]) -> Subject? {
+        notebook.subject.flatMap { id in subjects.first { $0.id == id } }
+    }
+
+    /// The notebooks on a shelf: those not in the trash, in the order they are given. A
+    /// notebook whose subject is no longer in the list is under none.
+    static func notebooks(_ notebooks: [Notebook], on shelf: Shelf, subjects: [Subject]) -> [Notebook] {
+        notebooks.filter { notebook in
+            guard notebook.deletedAt == nil else { return false }
+            switch shelf {
+            case .all: return true
+            case .subject(let id): return subject(of: notebook, in: subjects)?.id == id
+            case .noSubject: return subject(of: notebook, in: subjects) == nil
+            }
+        }
+    }
+
+    /// The side bar's lines: everything, then each subject in the student's order, then the
+    /// notebooks under none. That last line is there only when there are subjects and some
+    /// notebook is under none of them. Notebooks in the trash are not counted.
+    static func sidebar(_ notebooks: [Notebook], subjects: [Subject]) -> [Row] {
+        func count(_ shelf: Shelf) -> Int { self.notebooks(notebooks, on: shelf, subjects: subjects).count }
+        var rows = [Row(shelf: .all, title: everything, count: count(.all), colour: nil)]
+        rows += subjects.map { Row(shelf: .subject($0.id), title: $0.name, count: count(.subject($0.id)), colour: $0.colour) }
+        if !subjects.isEmpty, count(.noSubject) > 0 {
+            rows.append(Row(shelf: .noSubject, title: noSubject, count: count(.noSubject), colour: nil))
+        }
+        return rows
+    }
+
+    /// The notebooks the library shows: those on the chosen shelf that answer what was typed,
+    /// in the chosen order, pinned ones first. Give it the store's notebooks and subjects;
+    /// notebooks in the trash are left out.
+    static func shown(_ notebooks: [Notebook], on shelf: Shelf = .all, subjects: [Subject] = [], query: String = "",
+                      sort: Sort = .recent) -> [Notebook] {
+        self.notebooks(notebooks, on: shelf, subjects: subjects).filter { matches($0.title, query: query) }.sorted { a, b in
             if a.isPinned != b.isPinned { return a.isPinned }
             switch sort {
             case .recent:
