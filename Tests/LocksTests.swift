@@ -7,6 +7,8 @@ struct LocksTests {
     private let directory = tempDirectory()
     private func locks(_ now: @escaping () -> Date = Date.init) -> Locks { Locks(directory: directory, now: now, rounds: 10) }
 
+    init() throws { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+
     @Test func thePasswordIsKeptNowhereAndKnownInTheNextRun() throws {
         let locks = locks(), notebook = UUID()
         try locks.setPassword("כחול 12", hint: "צבע", face: false)
