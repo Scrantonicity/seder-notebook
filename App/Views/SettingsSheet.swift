@@ -20,7 +20,7 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.statusBar) private var statusBar = true
     @AppStorage(InputSettings.showTips) private var showTips = true
     @AppStorage(Feel.key) private var feel = true
-    @State private var arranging = false
+    @State private var arranging = Launch.sample == "order"
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
     @Environment(NotebookStore.self) private var store

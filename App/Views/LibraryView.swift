@@ -179,7 +179,7 @@ struct LibraryView: View {
             case "new":
                 try? await Task.sleep(for: .seconds(1)) // a sheet asked for before the window is up is not shown
                 creating = true
-            case "settings":
+            case "settings", "order":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into":

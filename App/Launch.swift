@@ -30,6 +30,12 @@ enum Launch {
     /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
     /// "tools-palette" the small palette a squeeze of the pencil asks for;
     /// "tray" shows the page with Apple's tray asked for in the settings.
+    /// "tools-shapes", "tools-tape" and "tools-laser" open the choices of those three, and "order"
+    /// the list the bar is arranged in.
+    /// "figures" opens a page with figures, lines that hold on to them, and strips of tape;
+    /// "figures-chosen" and "figures-half" (half an iPad wide) show a figure chosen,
+    /// "figures-line" a line, "figures-tape" a strip, "figures-open" every strip open and
+    /// "figures-strip" the page strip.
     /// "things" opens a page with typed text, a picture and a note among the writing;
     /// "things-picture", "things-note" and "things-half" (half an iPad wide) show one of them
     /// chosen, "things-crop" the picture while it is cropped, "things-text" the list while it is
@@ -168,7 +174,8 @@ enum Launch {
     /// returns the lecture, which opens on its second page.
     static func seedSample(_ store: NotebookStore) -> UUID? {
         let lecture = seedLecture(store)
-        return sample?.hasPrefix("things") == true ? seedThings(store) : lecture
+        if sample?.hasPrefix("things") == true { return seedThings(store) }
+        return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
     private static func seedLecture(_ store: NotebookStore) -> UUID? {
@@ -283,9 +290,52 @@ enum Launch {
         return notebook.id
     }
 
+    /// A page with figures of every kind, lines that hold on to them, and strips of tape over
+    /// some of the writing; and a blank one after it. Made once.
+    static func seedFigures(_ store: NotebookStore) -> UUID? {
+        let title = "מערכות מידע · תהליך"
+        if let made = store.liveNotebooks.first(where: { $0.title == title }) { return made.id }
+        let notebook = store.create(title: title)
+        let page = notebook.pages[0].id
+        store.addPage(to: notebook.id)
+        let (blue, green, red) = (ToolKind.penColours[1], ToolKind.penColours[3], ToolKind.penColours[2])
+        func figure(_ form: ShapeBody.Form, _ frame: CGRect, _ colour: [CGFloat], line: LineStyle = .solid, filled: Bool = false, z: Int) -> PageElement {
+            let fill: [CGFloat]? = filled ? Array(colour.prefix(3)) + [0.3] : nil
+            return PageElement(frame: frame, kind: .shape(ShapeBody(form: form, colour: colour, width: 2.5, line: line, fill: fill)), z: z)
+        }
+        let box = figure(.rectangle, CGRect(x: 520, y: 90, width: 170, height: 90), blue, filled: true, z: 0)
+        let choice = figure(.diamond, CGRect(x: 290, y: 200, width: 170, height: 130), red, z: 1)
+        let round = figure(.ellipse, CGRect(x: 80, y: 90, width: 160, height: 100), green, filled: true, z: 2)
+        let last = figure(.polygon, CGRect(x: 80, y: 390, width: 150, height: 130), blue, line: .dashed, z: 3)
+        func line(_ from: (PageElement, ShapeBody.Side), _ to: (PageElement, ShapeBody.Side), _ route: ShapeBody.Route, z: Int) -> PageElement {
+            var body = ShapeBody(form: .line, colour: TextBody.black, width: 2)
+            body.route = route
+            body.end.head = .arrow
+            (body.start.hold, body.end.hold) = (PageElements.hold(from.1, of: from.0), PageElements.hold(to.1, of: to.0))
+            let laid = body.laid(from: PageElements.holdPoint(from.1, of: from.0), to: PageElements.holdPoint(to.1, of: to.0))
+            return PageElement(frame: laid.frame, kind: .shape(laid.body), z: z)
+        }
+        let things: [PageElement?] = [
+            box, choice, round, last,
+            line((box, .bottom), (choice, .right), .elbow, z: 4),
+            line((choice, .left), (round, .bottom), .elbow, z: 5),
+            line((choice, .bottom), (last, .right), .curved, z: 6),
+            figure(.star, CGRect(x: 580, y: 400, width: 110, height: 105), red, filled: true, z: 7),
+            figure(.triangle, CGRect(x: 430, y: 400, width: 110, height: 100), green, z: 8),
+            TapeBody.laid(along: [CGPoint(x: 700, y: 615), CGPoint(x: 430, y: 615)], width: 26, colour: ToolKind.tapeColours[0], pattern: .stripes),
+            TapeBody.laid(along: [CGPoint(x: 380, y: 647), CGPoint(x: 160, y: 647)], width: 26, colour: ToolKind.tapeColours[1], pattern: .dots),
+        ]
+        store.save(things.compactMap(\.self), notebook: notebook.id, page: page)
+        store.save(PKDrawing(strokes: lines(from: 618, count: 5)), notebook: notebook.id, page: page)
+        return notebook.id
+    }
+
     /// The element of that page a picture of the screen is about.
     static func thing(_ screen: String, among elements: [PageElement]) -> PageElement? {
         switch screen {
+        case "figures-chosen", "figures-half": elements.first { $0.shape?.form == .diamond }
+        case "figures-line": elements.first { $0.shape?.isLine == true }
+        case "figures-tape": elements.first { $0.tape != nil }
         case "things-note": elements.first { $0.text?.note != nil }
         case "things-text": elements.first { $0.text?.string.hasPrefix("☑") == true }
         default: elements.first { $0.text == nil }
