@@ -20,6 +20,8 @@ struct SplitNotebooks: View {
     @State private var choices = false
     /// The edge that a notebook held over the pages would open at.
     @State private var edge: OpenNotebooks.Edge?
+    /// How many times a notebook was let go there.
+    @State private var landed = 0
     @State private var listed = Launch.sample == "switcher"
     /// The sides that show only their page.
     @State private var bare: Set<UUID> = []
@@ -50,7 +52,9 @@ struct SplitNotebooks: View {
         .onDrop(of: [NotebookDrag.type], delegate: EdgeDrop(size: size, edge: $edge) { notebook, edge in
             listed = false
             open.open(notebook, on: edge)
+            landed += 1
         })
+        .felt(.impact(weight: .light), landed)
         .modifier(WhileOpen())
         .background(EdgeSwipe { listed = true })
         .toolbar(.hidden, for: .navigationBar)

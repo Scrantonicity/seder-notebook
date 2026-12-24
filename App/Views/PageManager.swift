@@ -17,6 +17,8 @@ struct PageManager: View {
     /// The page a drag started on, and the page it is over.
     @State private var dragged: UUID?
     @State private var target: UUID?
+    /// How many times pages were let go in a new place.
+    @State private var landed = 0
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
     @State private var paperBefore: [Page] = []
@@ -42,6 +44,7 @@ struct PageManager: View {
             }
         }
         .background(Color.side.ignoresSafeArea())
+        .felt(.impact(weight: .light), landed)
         .overlay(alignment: .bottom) {
             VStack(spacing: Space.s3) {
                 UndoToast()
@@ -177,6 +180,7 @@ struct PageManager: View {
         }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
             store.bringPages($0, from: $1, after: page.id, in: notebookID)
+            landed += 1
         })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("עמוד \(number)")
@@ -279,6 +283,7 @@ struct PageManager: View {
         canvas.view?.flush()
         store.lastTrashed = nil
         store.movePages(Array(moving), in: notebookID, toLiveIndex: drop.index)
+        landed += 1
         remember()
     }
 

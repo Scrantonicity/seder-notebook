@@ -28,6 +28,8 @@ struct PageStrip: View {
     /// The page being dragged to another place, and the page it is over.
     @State private var dragged: UUID?
     @State private var target: UUID?
+    /// How many times a page was let go in a new place.
+    @State private var landed = 0
     /// What a page's menu asked of the templates.
     @State private var template: TemplateAsk?
 
@@ -103,6 +105,7 @@ struct PageStrip: View {
             }
         }
         .background(Color.side.ignoresSafeArea(edges: .bottom))
+        .felt(.impact(weight: .light), landed)
         // The pictures are drawn from the pages' files.
         .onAppear { canvas.view?.flush() }
         .onChange(of: shows) { findWritten() }
@@ -250,6 +253,7 @@ struct PageStrip: View {
         }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
             store.bringPages($0, from: $1, after: page.id, in: notebookID)
+            landed += 1
         })
         .id(page.id)
         .accessibilityLabel("עמוד \(number)")
@@ -262,6 +266,7 @@ struct PageStrip: View {
         guard let dragged, let drop = PageLayout.drop([dragged], on: page, in: pages.map(\.id)) else { return }
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
         store.movePages([dragged], in: notebookID, toLiveIndex: drop.index)
+        landed += 1
     }
 
     private func open(_ page: UUID) {
