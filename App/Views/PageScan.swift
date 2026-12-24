@@ -21,14 +21,21 @@ struct PageScan: ViewModifier {
                 .ignoresSafeArea()
             }
             .alert("איך להוסיף את הסריקה?", isPresented: $asks) {
-                Button(scans.count == 1 ? "כדף חדש" : "כדפים חדשים") { asPages() }
-                Button(scans.count == 1 ? "כתמונה בדף הזה" : "כתמונות בדף הזה") { asPictures() }
+                if onBoard {
+                    Button(scans.count == 1 ? "כתמונה" : "כתמונות") { asPictures() }
+                } else {
+                    Button(scans.count == 1 ? "כדף חדש" : "כדפים חדשים") { asPages() }
+                    Button(scans.count == 1 ? "כתמונה בדף הזה" : "כתמונות בדף הזה") { asPictures() }
+                }
                 Button("ככתב יד") { asInk() }
                 Button("ביטול", role: .cancel) { scans = [] }
             } message: {
-                Text("בדף חדש הסריקה היא הרקע, וכותבים עליה. ככתב יד אפשר למחוק ולהזיז כל קו.")
+                Text(onBoard ? "ככתב יד אפשר למחוק ולהזיז כל קו." : "בדף חדש הסריקה היא הרקע, וכותבים עליה. ככתב יד אפשר למחוק ולהזיז כל קו.")
             }
     }
+
+    /// A board has no pages, so none can be added to it.
+    private var onBoard: Bool { canvas.objects.layer?.layout.isBoard == true }
 
     private func take() -> [UIImage] {
         defer { scans = [] }

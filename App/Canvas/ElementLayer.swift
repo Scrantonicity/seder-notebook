@@ -124,6 +124,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
     /// The notebook is only read: nothing is pasted or dropped on its pages.
     var isReading = false
+    /// The notebook is closed: ink that comes to its canvas from now on is kept by no one.
+    var isClosed = false
     /// Whether the tool in hand takes this touch and draws with it itself (`PageDrawing`).
     var toolTakes: (UITouch) -> Bool = { _ in false }
     /// A finger that is none of the page's: it holds the ruler.
