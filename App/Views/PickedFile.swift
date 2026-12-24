@@ -115,7 +115,7 @@ struct PickedFiles: Identifiable {
     static func dropped(_ providers: [NSItemProvider]) async -> [URL] {
         var urls: [URL] = []
         for provider in providers {
-            guard let type = types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else { continue }
+            guard let type = PickedFile.types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else { continue }
             let url: URL? = await withCheckedContinuation { waiting in
                 _ = provider.loadFileRepresentation(for: type) { file, _, _ in waiting.resume(returning: file.flatMap(copy)) }
             }

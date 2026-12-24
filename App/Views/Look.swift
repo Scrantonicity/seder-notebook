@@ -91,7 +91,7 @@ struct FormLabel: View {
 /// The field that finds notebooks.
 struct SearchField: View {
     @Binding var query: String
-    private static let hint = "חיפוש לפי שם"
+    private static let hint = "חיפוש לפי שם או נושא"
 
     var body: some View {
         HStack(spacing: Space.s2) {

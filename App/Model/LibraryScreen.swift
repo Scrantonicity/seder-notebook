@@ -163,7 +163,8 @@ extension Words {
 
     /// The one line where no notebook is shown: nothing answers what was typed, or the shelf is empty.
     nonisolated static func nothingHere(on shelf: Library.Shelf, query: String = "") -> String {
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty { return "אין מחברת בשם הזה" }
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { return "לא נמצאה מחברת לפי ״\(typed)״" }
         if case .subject = shelf { return "אין עדיין מחברות בנושא הזה" }
         return "אין כאן מחברות"
     }

@@ -208,7 +208,7 @@ final class PDFImportJob {
     }
 
     /// `<notebook>/import.json`: what an import that did not finish needs to go on.
-    fileprivate struct Marker: Codable {
+    struct Marker: Codable {
         var source: String
         var options: ImportOptions
         /// The first slide not gone through yet.

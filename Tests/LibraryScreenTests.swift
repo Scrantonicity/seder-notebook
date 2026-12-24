@@ -125,8 +125,8 @@ struct LibraryScreenTests {
         #expect(Words.nothingHere(on: .subject(UUID())) == "אין עדיין מחברות בנושא הזה")
         #expect(Words.nothingHere(on: .all) == "אין כאן מחברות")
         // A search that found nothing says so, whatever the shelf; spaces alone are no search.
-        #expect(Words.nothingHere(on: .all, query: "סטט") == "אין מחברת בשם הזה")
-        #expect(Words.nothingHere(on: .subject(UUID()), query: " סטט ") == "אין מחברת בשם הזה")
+        #expect(Words.nothingHere(on: .all, query: "סטט") == "לא נמצאה מחברת לפי ״סטט״")
+        #expect(Words.nothingHere(on: .subject(UUID()), query: " סטט ") == "לא נמצאה מחברת לפי ״סטט״")
         #expect(Words.nothingHere(on: .subject(UUID()), query: "  ") == "אין עדיין מחברות בנושא הזה")
     }
 

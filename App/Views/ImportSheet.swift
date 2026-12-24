@@ -376,7 +376,7 @@ struct NotebookChooser: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: Space.nudge) {
                                     Text(notebook.title).font(.app(.body)).foregroundStyle(Color.text).lineLimit(2).multilineTextAlignment(.leading)
-                                    Text(Words.card(notebook)).font(.app(.note)).foregroundStyle(Color.text2).monospacedDigit()
+                                    Text(Words.card(notebook, now: .now)).font(.app(.note)).foregroundStyle(Color.text2).monospacedDigit()
                                 }
                                 .padding(.vertical, Space.s2)
                                 .frame(maxWidth: .infinity, minHeight: Size.field, alignment: .leading)
