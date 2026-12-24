@@ -58,7 +58,7 @@ nonisolated extension PageStyle {
 /// copy among its sources, so a template can be deleted and no page changes.
 @Observable
 final class TemplateShelf {
-    private(set) var own: [OwnTemplate] = []
+    var own: [OwnTemplate] { list.value }
     /// The names of the marked ones, in the order they were marked.
     private(set) var stars: [String]
     /// The names of the ones used last, the newest first.
@@ -66,7 +66,7 @@ final class TemplateShelf {
 
     private let folder: URL
     private let defaults: UserDefaults
-    private var list: URL { folder.appending(path: "templates.json") }
+    private let list: KeptFile<[OwnTemplate]>
     private static let starsKey = "templates.stars", recentKey = "templates.recent"
     /// How many of the last used are offered.
     static let kept = 8
@@ -74,11 +74,12 @@ final class TemplateShelf {
     /// `directory`: where the notebooks are. The folder's name is no notebook's id, so a search
     /// for lost notebooks passes over it.
     init(directory: URL, defaults: UserDefaults = .standard) {
-        folder = directory.appending(path: "templates", directoryHint: .isDirectory)
-        self.defaults = defaults
+        let folder = directory.appending(path: "templates", directoryHint: .isDirectory)
+        (self.folder, self.defaults) = (folder, defaults)
+        list = KeptFile(folder.appending(path: "templates.json"), empty: [], isoDates: true,
+                        mend: { TemplateShelf.mended($0, in: folder) })
         stars = defaults.stringArray(forKey: Self.starsKey) ?? []
         recent = defaults.stringArray(forKey: Self.recentKey) ?? []
-        read()
     }
 
     func file(_ id: String) -> URL { folder.appending(path: id + ".pdf") }
@@ -134,22 +135,20 @@ final class TemplateShelf {
         let made = OwnTemplate(id: id, title: name.isEmpty ? Self.nameless : name, color: color, created: .now)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try pdf.write(to: file(id), options: .atomic) // before the list names it
-        try write([made] + own.filter { $0.id != id })
+        try list.change { own in own = [made] + own.filter { $0.id != id } }
         return made
     }
 
     func rename(_ id: String, to title: String) throws {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        try write(own.map { one in
-            var one = one
-            if one.id == id { one.title = title }
-            return one
-        })
+        try list.change { own in
+            for i in own.indices where own[i].id == id { own[i].title = title }
+        }
     }
 
     func remove(_ id: String) throws {
-        try write(own.filter { $0.id != id })
+        try list.change { $0.removeAll { $0.id == id } }
         try? FileManager.default.removeItem(at: file(id))
         let name = Page.own + id
         star(false, name)
@@ -159,30 +158,15 @@ final class TemplateShelf {
 
     private static let nameless = "תבנית"
 
-    private func write(_ templates: [OwnTemplate]) throws {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(templates).write(to: list, options: .atomic)
-        own = templates
-    }
-
-    /// The list, and after it every template whose file is here and the list does not name: a
-    /// list that cannot be read is set aside, and loses names and not templates.
-    private func read() {
-        let fm = FileManager.default
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let data = try? Data(contentsOf: list) {
-            if let read = try? decoder.decode([OwnTemplate].self, from: data) {
-                own = read.filter { fm.fileExists(atPath: file($0.id).path(percentEncoded: false)) }
-            } else {
-                try? fm.moveItem(at: list, to: folder.appending(path: "templates.json.corrupt-\(Int(Date.now.timeIntervalSince1970))"))
-            }
-        }
-        let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let found = files.filter { $0.pathExtension == "pdf" }.map { $0.deletingPathExtension().lastPathComponent }
-        let lost = found.filter { id in id.count == 64 && !own.contains { $0.id == id } }.sorted()
-        own += lost.map { OwnTemplate(id: $0, title: Self.nameless, color: .white, created: .now) }
+    /// The list, without templates whose files are gone, and with every one whose file is here and that it does
+    /// not name: a list that cannot be read loses names and not templates. A folder that does not say what is
+    /// in it changes nothing.
+    private static func mended(_ own: [OwnTemplate], in folder: URL) -> [OwnTemplate] {
+        guard let names = try? FileManager.default.names(in: folder) else { return own }
+        let here = Set(names.filter { $0.hasSuffix(".pdf") }.map { String($0.dropLast(4)) })
+        let kept = own.filter { here.contains($0.id) }
+        let lost = here.subtracting(kept.map(\.id)).filter { $0.count == 64 }.sorted()
+        return kept + lost.map { OwnTemplate(id: $0, title: nameless, color: .white, created: .now) }
     }
 
     /// How large a page of the notebook is that shows the first page of this PDF whole.
