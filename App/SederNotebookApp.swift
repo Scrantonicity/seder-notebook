@@ -14,6 +14,11 @@ struct SederNotebookApp: App {
 
     init() {
         Launch.prepareSample()
+        // Before the store, which may find something to note as it opens.
+        if Launch.isOrdinary {
+            Troubles.shared.keep(in: URL.applicationSupportDirectory.appending(path: "troubles.json"))
+            CrashWatch.shared.start()
+        }
         let store = NotebookStore(directory: Launch.directory)
         _store = State(initialValue: store)
         _thumbnails = State(initialValue: Thumbnails(store: store))

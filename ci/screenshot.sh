@@ -290,3 +290,6 @@ shoot 231-calendar-offered 7 calendar-offered
 shoot 232-settings-typing 8 settings-typing
 shoot 233-dates 8 dates
 shoot 234-syllabus 9 syllabus
+shoot 240-backup-behind 7 backup-behind
+shoot 241-crashed 7 crashed
+shoot 242-report 8 report

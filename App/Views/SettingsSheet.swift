@@ -126,8 +126,10 @@ struct SettingsSheet: View {
                     }
                 }
                 Section {
+                    NavigationLink { ReportScreen() } label: { SettingRow(icon: "envelope", title: ReportScreen.title) }
+                        .accessibilityIdentifier("settings.report")
                     group("טיפים ואיפוס", "lightbulb", "help") { help }
-                    NavigationLink { AboutScreen() } label: { SettingRow(icon: "info.circle", title: "על האפליקציה", value: "גרסה \(AboutScreen.version)") }
+                    NavigationLink { AboutScreen() } label: { SettingRow(icon: "info.circle", title: "על האפליקציה", value: "גרסה \(Troubles.version)") }
                         .accessibilityIdentifier("settings.version")
                 }
             }
@@ -135,13 +137,14 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report"].contains(Launch.sample) { behind = Launch.sample } }
             .navigationDestination(item: $behind) { screen in
                 if screen == "copies", let copies { CopyScreen(desk: copies) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
                 if screen == "settings-writing" { page("כתיבה") { writing } }
                 if screen == "settings-typing" { TypingSettings() }
                 if screen == "move-in" { MoveInScreen {} }
+                if screen == "report" { ReportScreen() }
             }
         }
         .background(Color.ground)
