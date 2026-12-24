@@ -24,7 +24,7 @@ struct SettingsSheet: View {
     @AppStorage(Feel.key) private var feel = true
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
-    @State private var arranging = Launch.sample == "order"
+    @State private var arranging = ["order", "ruler-order"].contains(Launch.sample)
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
     @State private var startingOver = false

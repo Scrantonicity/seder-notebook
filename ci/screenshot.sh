@@ -169,3 +169,13 @@ shoot 133-lasso-ink 8 lasso-ink
 shoot 134-figure-points 8 figures-lasso-points
 shoot 135-ink-filled 8 lasso-fill
 shoot 136-eraser-ring 8 lasso-eraser
+shoot 150-ruler 8 ruler-on
+shoot 151-ruler-angle 8 ruler-angle
+shoot 152-measuring 8 ruler-measure
+shoot 153-measuring-half-width 8 ruler-measure-half
+shoot 154-pencil-arc 8 ruler-arc
+shoot 155-hover-eraser 8 ruler-hover
+shoot 156-bar-at-the-right 8 ruler-bar-right
+shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
+shoot 158-bar-second-page 8 ruler-bar-page
+shoot 159-two-pens-in-the-order 9 ruler-order
