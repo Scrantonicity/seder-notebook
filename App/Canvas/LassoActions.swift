@@ -224,8 +224,6 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
 // MARK: - A thing in another colour and width
 
 private extension PageElement {
-    var pictureFile: String? { if case .picture(let picture) = kind { picture.file } else { nil } }
-
     mutating func colour(_ colour: [CGFloat]) {
         switch kind {
         case .text(var text):
