@@ -68,6 +68,13 @@ struct InkEraseTests {
         #expect(!next.own && next.pieces[0]?.count == (whole ? 0 : 2))
     }
 
+    /// A marker no wider than the line, a little below it.
+    @Test(arguments: [true, false]) func inkHalfUnderTheMarkersEdgeStaysToo(_ whole: Bool) {
+        let strokes = [Self.line(102, ink: Self.marker), Self.line(at: 1001)]
+        let (pieces, own) = InkErase.pass(Self.across(100), over: strokes, at: strokes.indices, whole: whole)
+        #expect(own && pieces[0]?.count == (whole ? 0 : 2) && pieces[1] == nil)
+    }
+
     @Test func aLineOfDashesGoesAsOne() {
         let strokes = [Self.line(to: 40), Self.line(from: 60, to: 100), Self.line(from: 120, to: 160), Self.line(from: 120, to: 160, at: 1001)]
         let (pieces, own) = InkErase.pass(Self.across(20, width: 6), over: strokes, at: strokes.indices, whole: true)

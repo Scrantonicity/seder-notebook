@@ -185,20 +185,22 @@ nonisolated struct GraphPlot: Sendable {
 
     private static func lines(_ value: (Double) -> Double, xs: [Double], ys: [Double], height: Span) -> [[CGPoint]] {
         var lines: [[CGPoint]] = [], line: [CGPoint] = []
-        // Far outside is as good as outside, and no number a page is drawn with is endless.
-        func put(_ x: Double, _ y: Double) { line.append(CGPoint(x: x, y: min(max(y, height.from - 2 * height.length), height.to + 2 * height.length))) }
+        // Far outside is as good as outside, and no number a page is drawn with is endless. Measured
+        // so, a value taken nearly on a pole is no jump from the ones beside it.
+        func near(_ y: Double) -> Double { y.isFinite ? min(max(y, height.from - 2 * height.length), height.to + 2 * height.length) : y }
+        func put(_ x: Double, _ y: Double) { line.append(CGPoint(x: x, y: near(y))) }
         func lift() {
             if !line.isEmpty { lines.append(line) }
             line = []
         }
         for i in xs.indices {
             if i > 0 {
-                let (a, b) = (ys[i - 1], ys[i])
+                let (a, b) = (near(ys[i - 1]), near(ys[i]))
                 if a.isFinite != b.isFinite {
                     let edge = edge(value, from: a.isFinite ? xs[i - 1] : xs[i], to: a.isFinite ? xs[i] : xs[i - 1])
                     put(edge, value(edge))
                     if a.isFinite { lift() }
-                } else if a.isFinite, abs(b - a) > height.length / 60, let jump = jump(value, xs[i - 1], xs[i]) {
+                } else if a.isFinite, abs(b - a) > height.length / 60, let jump = jump({ near(value($0)) }, xs[i - 1], xs[i]) {
                     put(jump.0, value(jump.0))
                     lift()
                     put(jump.1, value(jump.1))

@@ -35,11 +35,31 @@ struct ElementTextTests {
         #expect(view.body.lines.isEmpty)
     }
 
-    @Test func aQuoteGoesOnUntilAnEmptyLine() {
-        type("> ראשונה\nשנייה")
-        #expect(view.body.string == "ראשונה\nשנייה" && view.body.lines.values.allSatisfy { $0.style == .quote } && view.body.lines.count == 2)
-        type("\n\nאחרי")
-        #expect(view.body.string == "ראשונה\nשנייה\nאחרי" && view.body.lines[2] == nil)
+    /// Shift and Return: another line of the same kind. Return alone goes on with the text.
+    @Test func aQuoteGoesOnWithShiftAndReturn() throws {
+        let row = try #require(view.keyCommands?.first { $0.input == "\r" && $0.modifierFlags == .shift }?.action)
+        type("> ראשונה")
+        view.perform(row)
+        type("שנייה")
+        #expect(view.body.string == "ראשונה\nשנייה")
+        #expect(view.body.lines == [0: TextBody.Line(style: .quote), 1: TextBody.Line(style: .quote)])
+        type("\nאחרי")
+        #expect(view.body.string == "ראשונה\nשנייה\nאחרי" && view.body.lines[1]?.style == .quote && view.body.lines[2] == nil)
+        // An empty line leaves the quote, and stays where it is.
+        view.setStyle(.quote)
+        view.perform(row)
+        #expect(view.body.lines[3]?.style == .quote)
+        type("\n")
+        #expect(view.body.string == "ראשונה\nשנייה\nאחרי\n" && view.body.lines[2]?.style == .quote && view.body.lines[3] == nil)
+    }
+
+    /// What a line has beyond its letters goes on in the next one, also while that one is empty.
+    @Test func aLineInTheMiddleIsFollowedByAnother() {
+        type("אחת")
+        view.selectedRange = NSRange(location: 3, length: 0)
+        view.dressLines { $0.alignment = .middle }
+        type("\n")
+        #expect(view.body.lines == [0: TextBody.Line(alignment: .middle), 1: TextBody.Line(alignment: .middle)])
     }
 
     @Test func tabTakesALineInAndAnEmptyLineStepsOut() {
@@ -78,7 +98,7 @@ struct ElementTextTests {
         view.selectedRange = NSRange(location: 14, length: 0)
         view.toggleBold()
         type(" ארבע")
-        #expect(view.body.look(in: NSRange(location: 14, length: 5)).bold && !view.body.look(in: NSRange(location: 10, length: 4)).bold)
+        #expect(view.body.bold == [TextBody.Span(start: 14, length: 5)] && view.caret.bold)
     }
 
     @Test func aLookIsAStepOfTheKeyboardsOwnWayBack() throws {

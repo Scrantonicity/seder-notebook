@@ -25,7 +25,9 @@ struct TextMarksTests {
         let page = try Self.page()
         let one = TextMarks.lines(from: CGPoint(x: 60, y: 110), to: CGPoint(x: 110, y: 112), on: page, Self.way)
         try #require(one.count == 1)
-        #expect(abs(one[0].minX - 50) < 3 && one[0].maxX > 110 && one[0].maxX < 170 && abs(one[0].midY - 112) < 8)
+        #expect(abs(one[0].minX - 50) < 3)
+        #expect(abs(one[0].maxX - 140) < 30)
+        #expect(abs(one[0].midY - 112) < 8)
         let two = TextMarks.lines(from: CGPoint(x: 60, y: 110), to: CGPoint(x: 80, y: 160), on: page, Self.way)
         try #require(two.count == 2)
         #expect(two[0].maxX > 180 && two[1].maxX < 120) // the first to its end, the second to its first word's

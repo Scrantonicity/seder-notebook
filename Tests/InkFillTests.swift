@@ -30,6 +30,16 @@ struct InkFillTests {
         #expect(try JSONDecoder().decode(PageElement.self, from: JSONEncoder().encode(fill)) == fill)
     }
 
+    @Test func aCornerIsOnePointWhereverItLies() throws {
+        for part in 0..<10 {
+            for width in [1.5, 3, 5.4] as [CGFloat] {
+                let square = Self.square.map { CGPoint(x: $0.x + CGFloat(part) / 10, y: $0.y + CGFloat(part) / 10) }
+                let outline = InkFill.outline(around: CGPoint(x: 100, y: 100), on: Self.page, walls: [Self.wall(square, closed: true, width: width)])
+                #expect(outline?.count == 4, "a line of \(width), \(part) tenths off")
+            }
+        }
+    }
+
     @Test func whereItIsOpenOrOnInkOrOutsideNothingIsFilled() {
         let open = [Self.wall(Self.square)], closed = [Self.wall(Self.square, closed: true)]
         #expect(InkFill.outline(around: CGPoint(x: 100, y: 100), on: Self.page, walls: open) == nil)

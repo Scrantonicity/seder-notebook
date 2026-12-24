@@ -66,7 +66,9 @@ nonisolated enum InkErase {
         }
         let markers = pieces.keys.filter { strokes[$0].ink.inkType == .marker }
         if !markers.isEmpty, markers.count < pieces.count {
-            let bare = markers.reduce(gone) { $0.subtracting(CGPath(rect: strokes[$1].renderBounds, transform: nil), using: .winding) }
+            // Ink half under a marker's edge is under it.
+            let reach = pieces.keys.filter { strokes[$0].ink.inkType != .marker }.map { InkPick.width(of: strokes[$0]) }.max() ?? 0
+            let bare = markers.reduce(gone) { $0.subtracting(CGPath(rect: strokes[$1].renderBounds.insetBy(dx: -reach, dy: -reach), transform: nil), using: .winding) }
             for at in pieces.keys where strokes[at].ink.inkType != .marker {
                 let left = bare.isEmpty ? nil : cut(strokes[at], by: bare)
                 pieces[at] = left.map { whole ? [] : $0 }

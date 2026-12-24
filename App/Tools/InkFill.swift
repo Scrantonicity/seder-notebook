@@ -41,13 +41,16 @@ nonisolated enum InkFill {
         var place = [UInt8](repeating: 0, count: wide * high), waiting = [y * wide + x]
         var reached = 0, sides = (left: false, right: false, top: false, bottom: false)
         place[waiting[0]] = 1
-        func around(_ i: Int, _ step: (Int) -> Void) {
+        func across(_ i: Int, _ step: (Int) -> Void) {
             let column = i % wide
             if column > 0 { step(i - 1) }
             if column < wide - 1 { step(i + 1) }
+        }
+        func along(_ i: Int, _ step: (Int) -> Void) {
             if i >= wide { step(i - wide) }
             if i < wide * (high - 1) { step(i + wide) }
         }
+        // The dots of the place that the ink begins beside.
         var edge: [Int] = []
         while let i = waiting.popLast() {
             reached += 1
@@ -56,20 +59,29 @@ nonisolated enum InkFill {
             if column == wide - 1 { sides.right = true }
             if i < wide { sides.top = true }
             if i >= wide * (high - 1) { sides.bottom = true }
-            around(i) { next in
-                guard place[next] == 0 else { return }
-                if ink[next] < half { place[next] = 1; waiting.append(next) } else { place[next] = 2; edge.append(next) }
+            var isEdge = false
+            func go(_ next: Int) {
+                if ink[next] >= half { isEdge = true } else if place[next] == 0 { place[next] = 1; waiting.append(next) }
             }
+            across(i, go)
+            along(i, go)
+            if isEdge { edge.append(i) }
         }
         guard reached >= least, !(sides.left && sides.right && sides.top && sides.bottom) else { return nil }
         // It goes on under the ink, to about the middle of a thin line: no paper shows between them.
-        for _ in 1..<under {
+        // Slantwise too, so a corner stays a corner.
+        for _ in 0..<under {
             var next: [Int] = []
-            for i in edge { around(i) { if place[$0] == 0, ink[$0] >= half { place[$0] = 2; next.append($0) } } }
+            func go(_ i: Int) { if place[i] == 0, ink[i] >= half { place[i] = 2; next.append(i) } }
+            for i in edge {
+                across(i, go)
+                along(i) { go($0); across($0, go) }
+            }
             edge = next
         }
         let points = border(of: place, wide: wide, high: high)
-        for slack in [0.7, 1.5, 3, 6] as [CGFloat] {
+        // One dot more or less is where the ink's edge fell between two dots, no corner.
+        for slack in [1, 1.5, 3, 6] as [CGFloat] {
             let simple = opened(points, slack: slack)
             if (3...ShapeBody.mostPoints).contains(simple.count) { return simple }
         }

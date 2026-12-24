@@ -62,8 +62,7 @@ extension PKCanvasView {
         guard !manager.isUndoing, !manager.isRedoing else { return false }
         let (drawn, asked) = (before[index], before.count)
         guard manager.groupingLevel > 0 else {
-            swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
-            more?()
+            swap(strokes, for: drawn, at: index, joined: joined, manager: manager, and: more)
             return true
         }
         nonisolated(unsafe) var waiting: (any NSObjectProtocol)?
@@ -72,8 +71,7 @@ extension PKCanvasView {
                 if let manager, manager.groupingLevel > 0 { return } // a step within the step closed
                 if let waiting { NotificationCenter.default.removeObserver(waiting) }
                 guard let self, let manager, !manager.isUndoing, !manager.isRedoing, self.drawing.strokes.count == asked, !busy() else { return }
-                self.swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
-                more?()
+                self.swap(strokes, for: drawn, at: index, joined: joined, manager: manager, and: more)
             }
         }
         return true
@@ -84,20 +82,26 @@ extension PKCanvasView {
     /// were before it, one step is registered that puts the clean ones in. When it leaves
     /// anything else, the step was not the stroke's: it is put back, and the swap is a step of
     /// its own, as it is for a held stroke. Either way no stroke is lost and every step can be
-    /// taken back.
-    private func swap(_ strokes: [PKStroke], for drawn: PKStroke, at index: Int, joined: Bool, manager: UndoManager) {
+    /// taken back. The step is closed at once: what is written in the same turn of the run loop
+    /// is not taken back with it.
+    private func swap(_ strokes: [PKStroke], for drawn: PKStroke, at index: Int, joined: Bool, manager: UndoManager, and more: (@MainActor () -> Void)?) {
+        func put(for old: [PKStroke]) {
+            manager.asOneStep {
+                exchange(old, for: strokes, at: index, manager: manager)
+                more?()
+            }
+        }
         if joined {
             var before = drawing.strokes
             before.remove(at: index)
             let took = manager.canUndo
             if took { manager.undo() }
             if Self.same(drawing.strokes, before) {
-                exchange([], for: strokes, at: index, manager: manager)
-                return
+                return put(for: [])
             }
             if took, manager.canRedo { manager.redo() }
         }
-        exchange([drawn], for: strokes, at: index, manager: manager)
+        put(for: [drawn])
     }
 
     /// Puts `new` in for `drawn`, a stroke that became a figure before the pencil lifted and so

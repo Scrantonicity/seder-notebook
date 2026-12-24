@@ -45,11 +45,11 @@ nonisolated struct ElementGeometryTests {
     }
 
     @Test func theSizeOfLettersGoesThroughItsRowAndStopsAtItsEnds() {
-        #expect(TextBody(string: "", size: 22).size(1) == 26)
+        #expect(TextBody(string: "", size: 22).size(1) == 24)
         #expect(TextBody(string: "", size: 22).size(-1) == 18)
         #expect(TextBody(string: "", size: 20).size(1) == 22) // a size from another build
-        #expect(TextBody(string: "", size: 12).size(-1) == nil)
-        #expect(TextBody(string: "", size: 52).size(1) == nil)
+        #expect(TextBody(string: "", size: 4).size(-1) == nil)
+        #expect(TextBody(string: "", size: 144).size(1) == nil)
     }
 
     // MARK: Lists

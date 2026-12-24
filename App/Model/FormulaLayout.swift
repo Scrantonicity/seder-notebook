@@ -259,8 +259,11 @@ private nonisolated struct Setter {
     }
 
     private func stacked(_ base: Formula.Node, _ below: Formula.Node?, _ above: Formula.Node?, _ style: Style) -> Box {
-        let body = box(base, style), high = above.map { box($0, style.inScript) }, low = below.map { box($0, style.inScript) }
+        var body = box(base, style)
+        let high = above.map { box($0, style.inScript) }, low = below.map { box($0, style.inScript) }
         let gap = em(style) * 0.14, width = max(body.width, high?.width ?? 0, low?.width ?? 0)
+        // An arrow is as long as what is written along it.
+        if case .sign(let sign, _) = base, "⟶⟵".contains(sign), body.width > 0 { body = body.scaled(width / body.width, 1) }
         var made = Box()
         made.add(body, x: (width - body.width) / 2)
         if let high { made.add(high, x: (width - high.width) / 2, y: body.ascent + gap + high.descent) }
