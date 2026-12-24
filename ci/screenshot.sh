@@ -21,6 +21,9 @@
 # Then a page with typed text, a picture and a note among the writing: as it is; with the
 # picture chosen, cropped, and chosen in a window half an iPad wide; with the list being typed;
 # with the note chosen; while things are arranged; and with the page strip.
+# Last, typed text: a page of its styles and formulas, the same while it is typed, on the full width
+# and on half of it; a table, code and a graph; a cell and code while they are typed; and the
+# screens that make a graph, a formula and a table, and that read English handwriting.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -105,3 +108,13 @@ shoot 70-window 8 window
 shoot 72-window-half-width 8 window-half
 shoot 73-window-left-to-right 8 window-right
 shoot 74-window-next-line 8 window-on
+shoot 100-words 8 words
+shoot 101-words-text-typed 9 words-text
+shoot 102-words-half-width 9 words-half
+shoot 103-words-blocks 8 words-blocks
+shoot 104-words-cell-typed 9 words-cell
+shoot 105-words-code-typed 9 words-code
+shoot 106-words-graph-changed 9 words-graph
+shoot 107-words-formula 9 words-formula
+shoot 108-words-table 9 words-table
+shoot 109-words-handwriting 10 words-hand
