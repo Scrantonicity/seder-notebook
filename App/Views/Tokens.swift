@@ -468,3 +468,28 @@ nonisolated enum TextLook {
         dark ? UIColor(red: 0.55, green: 0.72, blue: 1, alpha: 1) : UIColor(red: 0.11, green: 0.35, blue: 0.75, alpha: 1)
     }
 }
+
+// MARK: - The ruler
+
+/// The sizes of the ruler on the page, in the screen's points.
+nonisolated enum RulerLook {
+    /// From edge to edge. It grows with the page, and stays a ruler that can be held and seen past.
+    static func breadth(_ zoom: CGFloat) -> CGFloat { 96 * min(max(zoom, 0.9), 1.5) }
+    static let compass: CGFloat = 60
+    static let triangle = CGSize(width: 22, height: 18)
+    static let marks = (small: CGFloat(7), middle: CGFloat(11), whole: CGFloat(15))
+    /// How much of it is drawn to each side of its middle, which is always in view.
+    static let longest: CGFloat = 1500
+    /// How far beside it the second finger of a hand may land.
+    static let reach: CGFloat = 60
+    /// From how near a pen's line belongs to its edge, once the pen went as far as `settles`, and
+    /// went along it: out of it by no more than `slant` of the way.
+    static let near: CGFloat = 32
+    static let settles: CGFloat = 6
+    static let slant: CGFloat = 0.6
+}
+
+nonisolated extension UIColor {
+    /// What the ruler is made of: the page is seen through it.
+    static func rulerGround(dark: Bool) -> UIColor { UIColor(white: dark ? 0.35 : 0.96, alpha: 0.6) }
+}

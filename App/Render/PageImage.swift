@@ -76,6 +76,7 @@ nonisolated enum PageImage {
 
     /// One element, turned as it is, in the current context: its place is the page's own.
     static func draw(_ element: PageElement, on paper: PaperColor, media: URL?, packing: Packing? = nil, in ctx: CGContext) {
+        guard !element.isHidden else { return }
         let frame = element.frame
         ctx.saveGState()
         defer { ctx.restoreGState() }

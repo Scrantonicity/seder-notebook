@@ -65,6 +65,11 @@ enum Launch {
     /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
     /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
     /// and "switcher".
+    /// The ruler turned on the page, "ruler-on", and measuring an angle, "ruler-angle"; measuring to
+    /// scale, "ruler-measure" and "ruler-measure-half"; the arc around the pencil's tip, "ruler-arc";
+    /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
+    /// a side, "ruler-bar-right" and "ruler-bar-left-half", its second page, "ruler-bar-page", and
+    /// the list of its tools with the two pens, "ruler-order".
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -98,6 +103,8 @@ enum Launch {
         guard let sample else { return }
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
+        case "ruler-bar-right": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.right.rawValue])
+        case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
@@ -213,6 +220,7 @@ enum Launch {
         if sample?.hasPrefix("things") == true { return seedThings(store) }
         if sample?.hasPrefix("words") == true { return seedWords(store) }
         if sample?.hasPrefix("media") == true { return seedMedia(store) }
+        if sample?.hasPrefix("ruler-measure") == true { return seedRuler(store) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 

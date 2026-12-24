@@ -140,6 +140,8 @@ struct NotebookView: View {
                             // Under the bar of tools, when it is docked over the page.
                             .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
                         }
+                        // Beside it, when it stands upright at a side.
+                        .padding(barShown ? dock.beside(barHeight) : EdgeInsets())
                         if textOnly {
                             TextOnly(notebook: notebook, page: currentPage) { page in
                                 store.setTextOnly(false, in: notebook.id)
@@ -162,17 +164,17 @@ struct NotebookView: View {
                             .transition(.opacity)
                         } else if barShown {
                             GeometryReader { area in
-                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count, tools: tools.shown().count)
+                                let layout = ToolBarLayout(dock: dock, size: area.size, savedPens: tools.savedPens.count, tools: tools.shown().count, away: tools.away().count)
                                 ToolBar(tools: tools, canvas: canvas, layout: layout,
-                                        dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)
+                                        dock: $dock, open: $open, area: area.size) { settingsOpen = true }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock.alignment)
                                     .onChange(of: layout.height(strip: tools.tool.hasStrip), initial: true) { _, height in barHeight = height }
                             }
-                            .coordinateSpace(.named(ToolBar.area))
                             // A bar at the bottom stands on the writing window.
                             .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                             .transition(.opacity)
                         }
+                        MeasurePanel(tools: tools, canvas: canvas, top: barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0)
                         if writing, !focused, !canvas.writing.isOpen, !textOnly, pages.indices.contains(index) {
                             VStack(spacing: Space.s2) {
                                 if !reading { EmptyPageRow(notebookID: notebook.id, page: pages[index], canvas: canvas) }
@@ -214,7 +216,7 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay {
@@ -600,12 +602,15 @@ struct NotebookView: View {
             if screen == "words-hand" { canvas.objects.ask(.handwriting) }
         case _ where screen.hasPrefix("media"):
             if let view = canvas.view, let page = pages.first?.id { Launch.showMedia(screen, view, canvas.objects, on: page) }
+        case _ where screen.hasPrefix("ruler-"):
+            Launch.showRuler(screen, on: pages.first?.id, canvas, tools, open: $open)
+            if screen == "ruler-order" { settingsOpen = true }
         case _ where screen.hasPrefix("sound-"): recordings = await Launch.showSound(screen, sound, in: notebookID)
         default:
             // "tools-highlighter": that tool in hand, with its choices open.
             if screen.hasPrefix("tools-"), let kind = ToolKind(rawValue: String(screen.dropFirst(6))) {
                 tools.tap(kind)
-                open.options = kind
+                open.options = tools.hand
             }
             // "hand-eraser": that tool in hand, and nothing open.
             if screen.hasPrefix("hand-"), let kind = ToolKind(rawValue: String(screen.dropFirst(5))) { tools.tap(kind) }

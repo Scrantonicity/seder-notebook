@@ -192,3 +192,13 @@ shoot 175-night 8 night
 shoot 176-reading-only 8 reading
 shoot 177-typed-text-only 9 words-only
 shoot 178-page-for-an-audience 9 showing
+shoot 150-ruler 8 ruler-on
+shoot 151-ruler-angle 8 ruler-angle
+shoot 152-measuring 8 ruler-measure
+shoot 153-measuring-half-width 8 ruler-measure-half
+shoot 154-pencil-arc 8 ruler-arc
+shoot 155-hover-eraser 8 ruler-hover
+shoot 156-bar-at-the-right 8 ruler-bar-right
+shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
+shoot 158-bar-second-page 8 ruler-bar-page
+shoot 159-two-pens-in-the-order 9 ruler-order

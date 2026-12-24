@@ -31,6 +31,8 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     var readOnly: Bool?
     /// True while only its typed text is shown.
     var textOnly: Bool?
+    /// What a point of its pages stands for, set once by a known length. Absent: nothing was measured here.
+    var scale: Measure?
 
     nonisolated var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// How many pages the student is told of. The empty one that waits at the end is not one yet.
@@ -436,7 +438,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject, onePage: original.onePage, night: original.night)
+                              subject: original.subject, onePage: original.onePage, night: original.night, scale: original.scale)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
@@ -825,6 +827,12 @@ final class NotebookStore {
     func setTextOnly(_ on: Bool, in id: UUID) {
         guard (notebook(id)?.textOnly == true) != on else { return }
         mutate(id, touch: false) { $0.textOnly = on ? true : nil }
+    }
+
+    /// The scale the notebook is measured by. Not a change to the notebook.
+    func setScale(_ scale: Measure?, in id: UUID) {
+        guard notebook(id)?.scale != scale else { return }
+        mutate(id, touch: false) { $0.scale = scale }
     }
 
     // MARK: Clear, turn, copy and paste

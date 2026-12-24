@@ -424,27 +424,27 @@ struct ToolStateTests {
 
     @Test func theBarIsAsTheStudentArrangedIt() {
         let tools = ToolState(defaults: defaults)
-        #expect(tools.bar == ToolState.ownBar && tools.folded == [.laser, .hand] && tools.guest == nil)
+        #expect(tools.bar == ToolState.ownBar && tools.folded == slots(.laser, .hand) && tools.guest == nil)
         // A tool from behind the last key stands beside it from then on.
         tools.tap(.laser)
         tools.tap(.ballPen)
-        #expect(tools.shown() == ToolState.ownBar + [.laser] && tools.away(most: 8) == [.laser, .hand])
+        #expect(tools.shown() == ToolState.ownBar + slots(.laser) && tools.away(most: 8) == slots(.laser, .hand))
         // Where fewer fit, the one in hand is among them.
         tools.tap(.laser)
-        #expect(tools.shown(most: 5) == [.ballPen, .fountainPen, .pencil, .highlighter, .laser])
-        #expect(tools.away(most: 5) == [.eraser, .lasso, .shapes, .tape, .hand])
-        tools.setBar([.shapes, .laser, .ballPen])
-        #expect(tools.shown() == [.shapes, .laser, .ballPen] && tools.guest == nil && tools.folded.count == 7)
+        #expect(tools.shown(most: 5) == slots(.ballPen, .fountainPen, .pencil, .highlighter, .laser))
+        #expect(tools.away(most: 5) == slots(.eraser, .lasso, .shapes, .tape, .hand))
+        tools.setBar(slots(.shapes, .laser, .ballPen))
+        #expect(tools.shown() == slots(.shapes, .laser, .ballPen) && tools.guest == nil && tools.folded.count == 7)
         // Neither none nor one twice.
         tools.setBar([])
-        tools.setBar([.hand, .hand])
-        #expect(tools.bar == [.shapes, .laser, .ballPen])
+        tools.setBar(slots(.hand, .hand))
+        #expect(tools.bar == slots(.shapes, .laser, .ballPen))
         let next = ToolState(defaults: defaults)
-        #expect(next.bar == [.shapes, .laser, .ballPen] && ToolState.keptBar(in: defaults) == next.bar)
+        #expect(next.bar == slots(.shapes, .laser, .ballPen) && ToolState.keptBar(in: defaults) == next.bar)
         // The tool in hand is folded away: it stays beside the last key while it is in hand.
         next.tap(.shapes)
-        next.setBar([.ballPen])
-        #expect(next.shown() == [.ballPen, .shapes])
+        next.setBar(slots(.ballPen))
+        #expect(next.shown() == slots(.ballPen, .shapes))
     }
 
     @Test func aToolsRowOfColoursIsTheStudentsUpToEight() {

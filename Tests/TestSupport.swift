@@ -23,6 +23,9 @@ nonisolated func tempDirectory() -> URL {
     testInk(at: CGPoint(x: left, y: 100), to: CGPoint(x: right, y: 100))
 }
 
+/// The tools of the bar, one of each of these kinds.
+@MainActor func slots(_ kinds: ToolKind...) -> [ToolSlot] { kinds.map { ToolSlot($0) } }
+
 /// How many times longer than on the machines of an iPad's own kind a piece of work may take here.
 /// The limits in the tests are for those; the Intel ones that share the building are far slower,
 /// and no iPad is one.

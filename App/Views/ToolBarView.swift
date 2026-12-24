@@ -4,60 +4,78 @@ import SwiftUI
 /// in it as the things they are, the quick strip of the tool in hand (its first colours and
 /// its widths, a tap each), the saved pens, and a key for what is used less. The tool in hand
 /// stands higher than the others, on a step of the surface; a second tap on it opens all its
-/// choices. The student drags the bar to the top or the bottom of the page, and it stays there.
+/// choices. The student drags the bar to any side of the page, and it stays there: at the right
+/// and the left it stands upright. An arrow turns it to the tools that do not stand in it.
 struct ToolBar: View {
-    /// The name of the page area's coordinate space, in which the bar is dragged.
-    static let area = "tools.area"
-
     let tools: ToolState
     let canvas: CanvasHandle
     let layout: ToolBarLayout
     @Binding var dock: ToolBarDock
     @Binding var open: ToolBarOpen
-    /// How high the page area is: the bar docks in the half it is let go in.
-    let areaHeight: CGFloat
+    /// How large the page area is: the bar docks at the side it is let go nearest to.
+    let area: CGSize
     let onSettings: () -> Void
     /// How far the bar has been dragged from where it is docked.
-    @GestureState private var dragged: CGFloat = 0
+    @GestureState private var dragged = CGSize.zero
 
     var body: some View {
         // Under 900 points the strip is a row of its own, at the bar's side towards the page.
-        let stripRow = layout.strip != .inRow && tools.tool.hasStrip
-        VStack(spacing: ToolBarLayout.gap) {
-            if stripRow, dock == .bottom { strip }
+        let stripRow = layout.strip != .inRow && layout.strip != .away && tools.tool.hasStrip
+        let stripFirst = dock == .bottom || dock == .left
+        let across = layout.upright ? AnyLayout(HStackLayout(spacing: ToolBarLayout.gap)) : AnyLayout(VStackLayout(spacing: ToolBarLayout.gap))
+        across {
+            if stripRow, stripFirst { strip }
             row
-            if stripRow, dock == .top { strip }
+            if stripRow, !stripFirst { strip }
         }
-        .offset(y: dragged)
+        .environment(\.layoutDirection, .rightToLeft)
+        .offset(dragged)
         // Before the keys': a drag that starts on a key moves the bar and is no tap on the key.
         .highPriorityGesture(drag)
-        .onChange(of: tools.tool) { _, tool in open.toolChanged(to: tool) }
-        .padding(.vertical, ToolBarLayout.margin)
+        // The finger's way to the right is to the right.
+        .environment(\.layoutDirection, .leftToRight)
+        .onChange(of: tools.hand) { _, tool in open.toolChanged(to: tool) }
+        .padding(layout.upright ? .horizontal : .vertical, ToolBarLayout.margin)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.bar")
     }
 
     private var row: some View {
-        HStack(spacing: 0) {
+        let upright = layout.upright, pages = tools.pages(most: layout.tools), page = open.page % pages.count
+        let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        return along {
             if layout.undo {
-                BigKey(title: ToolWords.undo, icon: "arrow.uturn.left") { canvas.view?.undo() }
+                BigKey(title: ToolWords.undo, icon: "arrow.uturn.left", upright: upright) { canvas.view?.undo() }
                     .disabled(!canvas.canUndo)
                     .accessibilityIdentifier("tools.undo")
-                BigKey(title: ToolWords.redo, icon: "arrow.uturn.right") { canvas.view?.redo() }
+                BigKey(title: ToolWords.redo, icon: "arrow.uturn.right", upright: upright) { canvas.view?.redo() }
                     .disabled(!canvas.canRedo)
                     .accessibilityIdentifier("tools.redo")
                 divider
             }
-            ForEach(tools.shown(most: layout.tools), id: \.self) { kind in
-                ToolKey(kind: kind, inHand: tools.tool == kind,
-                        colour: kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) {
-                    open.tap(kind, in: tools)
+            ForEach(pages[page], id: \.self) { slot in
+                let kind = slot.kind
+                ToolKey(kind: kind, inHand: tools.hand == slot,
+                        colour: kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: slot).ink(of: kind))),
+                        name: slot.name, id: slot.rawValue, upright: upright) {
+                    open.tap(slot, in: tools)
                 }
-                .popover(isPresented: Binding(get: { open.options == kind }, set: { if !$0, open.options == kind { open.options = nil } })) {
+                .popover(isPresented: Binding(get: { open.options == slot }, set: { if !$0, open.options == slot { open.options = nil } })) {
                     ToolOptions(tools: tools, canvas: canvas)
                         .presentationCompactAdaptation(.popover)
                         .environment(\.layoutDirection, .rightToLeft)
                 }
+            }
+            // A page with fewer tools keeps the bar's size: no key moves under the hand.
+            let empty = CGFloat(pages[0].count - pages[page].count)
+            if empty > 0 { Color.clear.frame(width: upright ? ToolBarLayout.height : empty * ToolBarLayout.key, height: upright ? empty * ToolBarLayout.step : ToolBarLayout.height) }
+            if layout.turns {
+                let last = page == pages.count - 1
+                BigKey(title: last ? ToolWords.mainTools : ToolWords.otherTools, icon: upright ? (last ? "chevron.up" : "chevron.down") : (last ? "chevron.right" : "chevron.left"),
+                       on: page > 0, upright: upright) {
+                    withAnimation(Motion.quick) { open.turn(of: pages.count) }
+                }
+                .accessibilityIdentifier("tools.page")
             }
             if layout.strip == .inRow {
                 // With the lasso in hand its room stays, empty: no key moves under the hand.
@@ -80,8 +98,8 @@ struct ToolBar: View {
                     .accessibilityLabel(ToolWords.savePen)
                     .accessibilityIdentifier("tools.savePen.bar")
             }
-            if layout.undo { divider }
-            BigKey(title: ToolWords.more, icon: "ellipsis", on: open.more) {
+            if layout.undo || upright { divider }
+            BigKey(title: ToolWords.more, icon: "ellipsis", on: open.more, upright: upright) {
                 let wasOpen = open.more
                 open.close()
                 open.more = !wasOpen
@@ -93,8 +111,8 @@ struct ToolBar: View {
                     .environment(\.layoutDirection, .rightToLeft)
             }
         }
-        .padding(.horizontal, layout.padding)
-        .frame(height: ToolBarLayout.height)
+        .padding(upright ? .vertical : .horizontal, layout.padding)
+        .frame(width: upright ? ToolBarLayout.height : nil, height: upright ? nil : ToolBarLayout.height)
         .modifier(BarSurface())
         // The whole row takes a touch: none falls through between its keys onto the page. Beside
         // a strip that is narrower than the bar the page shows, and the pencil writes there.
@@ -110,28 +128,55 @@ struct ToolBar: View {
 
     /// The quick strip as a row of its own.
     private var strip: some View {
-        ToolStrip(tools: tools, widths: layout.strip != .short) { open.showOptions(in: tools) }
-            .padding(.horizontal, layout.padding)
-            .frame(height: ToolBarLayout.stripHeight)
+        let upright = layout.upright
+        return ToolStrip(tools: tools, widths: layout.strip != .short, upright: upright) { open.showOptions(in: tools) }
+            .padding(upright ? .vertical : .horizontal, layout.padding)
+            .frame(width: upright ? ToolBarLayout.stripHeight : nil, height: upright ? nil : ToolBarLayout.stripHeight)
             .modifier(BarSurface())
             .contentShape(Rectangle().inset(by: -ToolBarLayout.gap)) // and the gap between it and the bar
     }
 
-    private var divider: some View {
-        Color.hair
-            .frame(width: Size.hair, height: Space.s8)
-            .padding(.horizontal, (ToolBarLayout.divider - Size.hair) / 2)
-    }
+    private var divider: some View { BarLine(upright: layout.upright) }
 
-    /// The bar follows the finger up and down, and docks in the half of the page area it is
-    /// let go in, or thrown towards.
+    /// The bar follows the finger, and docks at the side of the page area it is let go nearest
+    /// to, or thrown towards.
     private var drag: some Gesture {
-        DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.area))
-            .updating($dragged) { value, dragged, _ in dragged = value.translation.height }
+        DragGesture(minimumDistance: Space.s3, coordinateSpace: .global)
+            .updating($dragged) { value, dragged, _ in dragged = value.translation }
             .onEnded { value in
-                let to = ToolBarDock.after(dragEndingAt: value.predictedEndLocation.y, in: areaHeight)
+                let to = dock.after(value.predictedEndTranslation, in: area)
                 withAnimation(Motion.calm) { dock = to }
             }
+    }
+}
+
+extension ToolBarDock {
+    /// Where the bar stands in a page area that reads from right to left.
+    var alignment: Alignment {
+        switch self {
+        case .bottom: .bottom
+        case .top: .top
+        case .right: .leading
+        case .left: .trailing
+        }
+    }
+
+    /// The side of the page an upright bar `width` wide takes for itself. The page lies beside
+    /// it, so nothing that is written is ever under it.
+    func beside(_ width: CGFloat) -> EdgeInsets {
+        let room = width + 2 * ToolBarLayout.margin
+        return EdgeInsets(top: 0, leading: self == .right ? room : 0, bottom: 0, trailing: self == .left ? room : 0)
+    }
+}
+
+/// A line between two groups of keys of the bar.
+private struct BarLine: View {
+    var upright = false
+
+    var body: some View {
+        Color.hair
+            .frame(width: upright ? Space.s8 : Size.hair, height: upright ? Size.hair : Space.s8)
+            .padding(upright ? .vertical : .horizontal, (ToolBarLayout.divider - Size.hair) / 2)
     }
 }
 
@@ -146,11 +191,13 @@ private struct BarSurface: ViewModifier {
     }
 }
 
-/// A key of the bar that is no tool: a picture, a key wide and as high as the bar.
+/// A key of the bar that is no tool: a picture, a key wide and as high as the bar (in an upright
+/// bar, a key high and as wide as it).
 private struct BigKey: View {
     let title: String
     let icon: String
     var on = false
+    var upright = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
@@ -160,9 +207,9 @@ private struct BigKey: View {
                 .labelStyle(.iconOnly)
                 .font(.iconTool)
                 .foregroundStyle(on ? Color.text : Color.text2)
-                .frame(width: ToolBarLayout.key, height: ToolBarLayout.height)
+                .frame(width: upright ? ToolBarLayout.height : ToolBarLayout.key, height: upright ? ToolBarLayout.key : ToolBarLayout.height)
                 .background {
-                    if on { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(.vertical, Space.s2).padding(.horizontal, Space.nudge) }
+                    if on { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(upright ? .horizontal : .vertical, Space.s2).padding(upright ? .vertical : .horizontal, Space.nudge) }
                 }
                 .contentShape(Rectangle())
                 .opacity(isEnabled ? 1 : 0.35)
@@ -214,25 +261,31 @@ struct ToolKey: View {
     let inHand: Bool
     /// Nil for a tool that has no colour.
     let colour: Color?
+    /// What it is called where there is more than one of its kind.
+    var name: String?
+    var id: String?
+    /// In an upright bar a key is lower, and the foot of the tool is cut off.
+    var upright = false
     let action: () -> Void
 
     var body: some View {
+        let cut = upright ? ToolBarLayout.height - ToolBarLayout.step : 0
         Button(action: action) {
             ToolPicture(kind: kind, colour: colour)
                 .opacity(inHand ? 1 : 0.7)
-                .offset(y: inHand ? 0 : Size.toolRise)
-                .frame(width: ToolBarLayout.key, height: ToolBarLayout.height, alignment: .bottom)
+                .offset(y: cut + (inHand ? 0 : Size.toolRise))
+                .frame(width: upright ? ToolBarLayout.height : ToolBarLayout.key, height: ToolBarLayout.height - cut, alignment: .bottom)
                 .background {
-                    if inHand { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(.top, Space.s1).padding(.horizontal, Space.nudge) }
+                    if inHand { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(.top, upright ? Space.nudge : Space.s1).padding(.horizontal, upright ? Space.s2 : Space.nudge) }
                 }
                 .clipped()
                 .contentShape(Rectangle())
                 .animation(Motion.quick, value: inHand)
         }
         .buttonStyle(PressStyle())
-        .accessibilityLabel(kind.name)
+        .accessibilityLabel(name ?? kind.name)
         .accessibilityAddTraits(inHand ? .isSelected : [])
-        .accessibilityIdentifier("tools.\(kind.rawValue)")
+        .accessibilityIdentifier("tools.\(id ?? kind.rawValue)")
     }
 }
 
@@ -242,27 +295,28 @@ struct ToolStrip: View {
     @Bindable var tools: ToolState
     /// Without them where there is no room: they are in the tool's panel.
     var widths = true
+    /// Beside a bar that is upright: a key under a key. What the eraser takes is then in its panel.
+    var upright = false
     /// The key after the colours: opens the tool's panel, where the rest of them are.
     let more: () -> Void
 
     var body: some View {
         let kind = tools.tool
-        HStack(spacing: 0) {
-            if kind == .eraser {
+        let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        along {
+            if kind == .eraser, !upright {
                 Choice(values: EraserMode.allCases, name: \.name, selection: $tools.style.eraser)
                     .frame(width: ToolBarLayout.shortStrip)
             } else {
                 ColourKeys(tools: tools, first: tools.style.quickColours(of: kind))
                 Button(action: more) { PlusMark(chosen: tools.style.usesOtherColour(of: kind)) }
                     .buttonStyle(PressStyle())
-                    .accessibilityLabel(ToolWords.otherColour)
+                    .accessibilityLabel(kind == .eraser ? ToolWords.eraserMode : ToolWords.otherColour)
                     .accessibilityIdentifier("tools.strip.more")
             }
             if widths {
-                Color.hair
-                    .frame(width: Size.hair, height: Space.s8)
-                    .padding(.horizontal, (ToolBarLayout.divider - Size.hair) / 2)
-                WidthDots(tools: tools)
+                BarLine(upright: upright)
+                WidthDots(tools: tools, upright: upright)
             }
         }
         .accessibilityElement(children: .contain)
@@ -339,14 +393,15 @@ private struct MorePanel: View {
     @State private var toSettings = false
 
     var body: some View {
-        let folded = tools.away(most: layout.tools)
+        // Where the bar has an arrow to them they are behind that.
+        let folded = layout.turns ? [] : tools.away(most: layout.tools)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(folded, id: \.self) { kind in
-                row(kind.name, kind.icon) {
+            ForEach(folded, id: \.self) { slot in
+                row(slot.name, slot.kind.icon) {
                     open.close()
-                    tools.tap(kind)
+                    tools.tap(slot)
                 }
-                .accessibilityIdentifier("tools.more.\(kind.rawValue)")
+                .accessibilityIdentifier("tools.more.\(slot.rawValue)")
             }
             if !folded.isEmpty { line }
             if layout.pensFolded {
@@ -370,6 +425,11 @@ private struct MorePanel: View {
             }
             row(ToolWords.ruler, "ruler", on: canvas.rulerOn) { canvas.view?.toggleRuler() }
                 .accessibilityIdentifier("tools.ruler")
+            row(MeasureWords.title, "ruler.fill", on: tools.measuring != nil) {
+                open.close()
+                if tools.measuring == nil { canvas.measures.begin(with: tools) } else { tools.stopMeasuring() }
+            }
+            .accessibilityIdentifier("tools.measure")
             row(WindowWords.title, "rectangle.and.pencil.and.ellipsis", on: canvas.writing.isOpen) {
                 open.close()
                 withAnimation(Motion.calm) {
@@ -377,11 +437,15 @@ private struct MorePanel: View {
                 }
             }
             .accessibilityIdentifier("tools.window")
-            row(dock.other.moveName, dock == .top ? "arrow.down.to.line" : "arrow.up.to.line") {
-                open.close()
-                withAnimation(Motion.calm) { dock = dock.other }
-            }
-            .accessibilityIdentifier("tools.dock")
+            Choice(title: ToolWords.place, values: [ToolBarDock.right, .top, .bottom, .left], name: \.moveName,
+                   selection: Binding(get: { dock }, set: { side in
+                       open.close()
+                       withAnimation(Motion.calm) { dock = side }
+                   }))
+                .padding(.horizontal, Space.s4)
+                .padding(.vertical, Space.s1)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("tools.dock")
             row(ToolWords.settings, "gearshape") {
                 toSettings = true
                 open.close()

@@ -40,7 +40,7 @@ struct AppKey: Identifiable {
     static let notebook = [AppKey(.switcher, "מעבר למחברת אחרת", "s", [.command, .shift]), AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.print, "הדפסה", "p"), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
     /// The tools as they stand in the bar, and after them the pens the student saved.
     static var tools: [AppKey] { tools(ToolState.keptBar()) }
-    static func tools(_ kinds: [ToolKind]) -> [AppKey] { (0..<9).map { place in
+    static func tools(_ kinds: [ToolSlot]) -> [AppKey] { (0..<9).map { place in
          AppKey(.tool(place), place < kinds.count ? kinds[place].name : "עט שמור \(place - kinds.count + 1)", digit(place + 1))
     } }
     static let otherTools = [AppKey(.lastTool, "הכלי הקודם"), AppKey(.eraser, "למחק")]

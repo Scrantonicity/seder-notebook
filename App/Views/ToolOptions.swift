@@ -177,6 +177,7 @@ struct ToolOptions: View {
 /// an eraser that takes whole strokes has no size.
 struct WidthDots: View {
     let tools: ToolState
+    var upright = false
 
     static func count(for tools: ToolState) -> Bool {
         tools.tool != .eraser || tools.style.eraser == .part
@@ -185,7 +186,8 @@ struct WidthDots: View {
     var body: some View {
         let (kind, style) = (tools.tool, tools.style)
         let name = kind == .eraser ? ToolWords.size : ToolWords.width
-        HStack(spacing: 0) {
+        let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        along {
             ForEach(kind.widths.indices, id: \.self) { index in
                 let chosen = style.customWidth == nil && style.width == index
                 let dot = Size.widthDots[min(index, Size.widthDots.count - 1)]
@@ -248,30 +250,6 @@ private struct WidthLine: View {
             .overlay { Capsule().strokeBorder(Color.edge) }
             .frame(width: Size.control, height: min(max(width, 1), Size.swatch))
             .frame(width: Size.control, height: Size.control)
-    }
-}
-
-/// The small palette the pencil asks for at its tip: the tools of the bar, and the three widths and
-/// the colours of the one in hand.
-struct PencilPalette: View {
-    let tools: ToolState
-
-    var body: some View {
-        let kind = tools.tool
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(tools.shown(most: 9), id: \.self) { kind in
-                    ToolKey(kind: kind, inHand: tools.tool == kind,
-                            colour: kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) { tools.tap(kind) }
-                }
-            }
-            if !kind.widths.isEmpty { WidthDots(tools: tools) }
-            if !kind.colours.isEmpty { HStack(spacing: 0) { ColourKeys(tools: tools) } }
-            if kind == .shapes { HStack(spacing: 0) { FigureKeys(tools: tools) } }
-        }
-        .padding(Space.s2)
-        .environment(\.layoutDirection, .rightToLeft)
-        .accessibilityIdentifier("tools.palette")
     }
 }
 

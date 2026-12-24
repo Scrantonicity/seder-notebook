@@ -143,6 +143,21 @@ nonisolated enum Figure: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// What a line or a box drawn with the shapes tool is for, while the student measures: the line
+/// whose true length is known, a length, an area.
+nonisolated enum Measuring: Sendable {
+    case scale, length, area
+
+    /// The tool's look, as this is drawn: in its colour and width, whatever figure it was on.
+    func style(over style: ToolStyle) -> ToolStyle {
+        var own = style
+        (own.figure, own.line, own.outlined, own.fill) = (self == .area ? .rectangle : .line, .solid, true, nil)
+        if self == .area { own.fill = Array(style.ink(of: .shapes).prefix(3)) + [Measure.ground] }
+        if self == .scale { (own.line, own.customColour, own.opacity) = (.dashed, Measure.blue, 1) }
+        return own
+    }
+}
+
 /// What the student chose for one tool. A tool reads the choices that are its own: the eraser
 /// its size (`width`), its mode and `backToPen`; the highlighter `alwaysStraight`; the lasso none.
 nonisolated struct ToolStyle: Codable, Equatable, Sendable {
@@ -223,6 +238,36 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     }
 }
 
+/// A tool that stands in the bar: a kind of tool, or one more of a kind that stands there already,
+/// with a colour, a width and a line of its own.
+nonisolated struct ToolSlot: Hashable, Sendable {
+    /// So many more of one kind there can be.
+    static let mostCopies = 4
+
+    let kind: ToolKind
+    /// 0 for the tool itself; from 1 on, one more like it.
+    let copy: Int
+
+    init(_ kind: ToolKind, copy: Int = 0) { (self.kind, self.copy) = (kind, copy) }
+
+    /// Its name in what is kept: "ballPen", "ballPen.1". A build that knows no copies reads the
+    /// first and passes over the second.
+    var rawValue: String { copy == 0 ? kind.rawValue : "\(kind.rawValue).\(copy)" }
+
+    init?(rawValue: String) {
+        let parts = rawValue.split(separator: ".", omittingEmptySubsequences: false)
+        guard let kind = ToolKind(rawValue: String(parts[0])) else { return nil }
+        guard parts.count > 1 else { self.init(kind); return }
+        guard parts.count == 2, kind.canBeCopied, let copy = Int(parts[1]), (1...Self.mostCopies).contains(copy) else { return nil }
+        self.init(kind, copy: copy)
+    }
+}
+
+extension ToolKind {
+    /// The bar can hold it more than once: the pens and the eraser.
+    nonisolated var canBeCopied: Bool { isCanvasTool }
+}
+
 /// The writing tools as the student left them: the tool in hand and the one before it, each
 /// tool's choices, the last colours picked, the saved pens, and whether holding the pencil
 /// still at the end of a stroke straightens it.
@@ -233,10 +278,12 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
 @Observable
 final class ToolState {
     static let stylesKey = "tools.styles"
+    static let copiesKey = "tools.copies"
     static let notebooksKey = "tools.notebooks"
     static let recentColoursKey = "tools.recentColours"
     static let holdKey = "tools.hold"
     static let barKey = "tools.bar"
+    static let arcKey = "tools.arc"
     /// The version written with every value. A build that changes a value's shape raises it
     /// and reads the lower ones.
     static let version = 1
@@ -244,20 +291,32 @@ final class ToolState {
     /// The shortest and the longest the pencil must rest for a stroke to be straightened.
     static let dwellRange: ClosedRange<TimeInterval> = 0.3...1
 
-    private(set) var tool = ToolKind.ballPen
-    /// The tool that was in hand before this one.
-    private(set) var before = ToolKind.ballPen
-    private(set) var styles: [ToolKind: ToolStyle]
+    /// The tool in hand, as it stands in the bar.
+    private(set) var hand = ToolSlot(.ballPen)
+    /// The one that was in hand before it.
+    private(set) var last = ToolSlot(.ballPen)
+    var tool: ToolKind { hand.kind }
+    var before: ToolKind { last.kind }
+    /// The choices of every tool there is: one of each kind, and those the student added.
+    private(set) var styles: [ToolSlot: ToolStyle]
+    /// Which tool of a kind was in hand last, where there is more than one.
+    private var recent: [ToolKind: ToolSlot] = [:]
     /// The colours picked outside the rows, the last one first.
     private(set) var recentColours: [[CGFloat]]
     private(set) var savedPens: [FavouritePen]
     /// The tools that stand in the bar, in their order. The others are behind its last key.
-    private(set) var bar: [ToolKind]
+    private(set) var bar: [ToolSlot]
     /// The tool last taken from behind the last key: it stands in the bar beside that key.
-    private(set) var guest: ToolKind?
+    private(set) var guest: ToolSlot?
+    /// The arc around the pencil's tip.
+    var arc: PencilArc { didSet { if arc != oldValue { Self.write(arc.kept, Self.arcKey, to: defaults) } } }
     /// Whether resting the pencil at the end of a stroke straightens it or makes it a figure.
     var snapsOnHold: Bool { didSet { keepHold() } }
     private(set) var dwell: TimeInterval
+    /// What the shapes tool measures, while it does. Not kept: a notebook opens to be written in.
+    private(set) var measuring: Measuring?
+    /// The tool that comes back when the measuring is over.
+    @ObservationIgnored private var beforeMeasuring: ToolKind?
     /// The page is dark: PencilKit draws each ink in the colour that reads there (`shown`). The
     /// canvas tells; it is not kept.
     var darkPaper = false
@@ -282,13 +341,15 @@ final class ToolState {
     init(defaults: UserDefaults = .standard, notebook: UUID? = nil) {
         (self.defaults, self.notebook) = (defaults, notebook)
         let stored = Self.read(Self.stylesKey, from: defaults) as? [String: Any] ?? [:]
-        var styles: [ToolKind: ToolStyle] = [:]
-        for kind in ToolKind.allCases {
+        let copies = Self.read(Self.copiesKey, from: defaults) as? [String: Any] ?? [:]
+        var styles: [ToolSlot: ToolStyle] = [:]
+        for slot in ToolKind.allCases.map({ ToolSlot($0) }) + copies.keys.compactMap(ToolSlot.init(rawValue:)) {
+            let kind = slot.kind
             // A stored style lies over the tool's own, so a choice it does not hold (a build
             // before the choice existed) is the tool's own. One that cannot be read at all is too.
             let own = Self.object(kind.defaultStyle) as? [String: Any] ?? [:]
-            let merged = own.merging(stored[kind.rawValue] as? [String: Any] ?? [:]) { $1 }
-            styles[kind] = (Self.decode(ToolStyle.self, merged) ?? kind.defaultStyle).fitted(to: kind)
+            let merged = own.merging((slot.copy == 0 ? stored : copies)[slot.rawValue] as? [String: Any] ?? [:]) { $1 }
+            styles[slot] = (Self.decode(ToolStyle.self, merged) ?? kind.defaultStyle).fitted(to: kind)
         }
         self.styles = styles
         recentColours = Array(((Self.read(Self.recentColoursKey, from: defaults) as? [[Double]]) ?? [])
@@ -297,74 +358,134 @@ final class ToolState {
         let hold = Self.read(Self.holdKey, from: defaults) as? [String: Any] ?? [:]
         snapsOnHold = hold["on"] as? Bool ?? true
         dwell = Self.fitted(dwell: hold["dwell"] as? Double ?? 0.6)
-        bar = Self.keptBar(in: defaults)
+        let kept = Self.keptBar(in: defaults).filter { styles[$0] != nil }
+        bar = kept.isEmpty ? Self.ownBar : kept
+        arc = PencilArc(kept: Self.read(Self.arcKey, from: defaults))
 
         let records = Self.read(Self.notebooksKey, from: defaults) as? [String: Any] ?? [:]
         if let notebook, let record = Self.decode(InHand.self, records[notebook.uuidString]) {
-            tool = ToolKind(rawValue: record.tool) ?? .ballPen
-            before = ToolKind(rawValue: record.before) ?? .ballPen
-            var style = self.styles[tool] ?? tool.defaultStyle
+            func slot(_ name: String, _ copy: Int?) -> ToolSlot {
+                let kind = ToolKind(rawValue: name) ?? .ballPen, slot = ToolSlot(kind, copy: copy ?? 0)
+                return styles[slot] == nil ? ToolSlot(kind) : slot
+            }
+            (hand, last) = (slot(record.tool, record.copy), slot(record.before, record.beforeCopy))
+            var style = style
             (style.width, style.customWidth) = (record.width ?? style.width, record.customWidth)
             (style.colour, style.customColour) = (record.colour ?? style.colour, record.customColour)
-            self.styles[tool] = style.fitted(to: tool)
-            if !bar.contains(tool) { guest = tool }
+            self.styles[hand] = style.fitted(to: tool)
+            if !bar.contains(hand) { guest = hand }
         }
     }
 
     // MARK: Which tools stand in the bar
 
-    static let ownBar: [ToolKind] = [.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape]
+    static let ownBar = [ToolKind.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape].map { ToolSlot($0) }
 
     /// The bar as it was left.
-    static func keptBar(in defaults: UserDefaults = .standard) -> [ToolKind] {
-        let kept = (read(barKey, from: defaults) as? [String])?.compactMap(ToolKind.init(rawValue:)) ?? []
+    static func keptBar(in defaults: UserDefaults = .standard) -> [ToolSlot] {
+        let kept = (read(barKey, from: defaults) as? [String])?.compactMap(ToolSlot.init(rawValue:)) ?? []
         return kept.isEmpty ? ownBar : kept.enumerated().filter { kept.firstIndex(of: $1) == $0 }.map(\.element)
     }
 
     /// The tools that are behind the last key when `most` fit in the bar.
-    func away(most: Int) -> [ToolKind] {
+    func away(most: Int = .max) -> [ToolSlot] {
         let shown = shown(most: most)
         return (bar + folded).filter { !shown.contains($0) }
     }
 
     /// The tools the student took out of the bar.
-    var folded: [ToolKind] { ToolKind.allCases.filter { !bar.contains($0) } }
+    var folded: [ToolSlot] {
+        ToolKind.allCases.flatMap { kind in (0...ToolSlot.mostCopies).map { ToolSlot(kind, copy: $0) } }
+            .filter { styles[$0] != nil && !bar.contains($0) }
+    }
 
     /// The tools to show where `most` fit: the bar's, and the guest. The one in hand is always there.
-    func shown(most: Int = .max) -> [ToolKind] {
+    func shown(most: Int = .max) -> [ToolSlot] {
         let all = bar + (guest.map { [$0] } ?? [])
         guard all.count > most else { return all }
         let first = Array(all.prefix(max(most, 1)))
-        return first.contains(tool) ? first : first.dropLast() + [tool]
+        return first.contains(hand) ? first : first.dropLast() + [hand]
+    }
+
+    /// The kinds of tools in the bar, each once.
+    var kinds: [ToolKind] {
+        var kinds: [ToolKind] = []
+        for slot in shown() where !kinds.contains(slot.kind) { kinds.append(slot.kind) }
+        return kinds
+    }
+
+    /// The bar's pages where `most` tools fit in it: first those that stand in it, then the others.
+    func pages(most: Int) -> [[ToolSlot]] {
+        let away = away(most: most), most = max(most, 1)
+        return [shown(most: most)] + stride(from: 0, to: away.count, by: most).map { Array(away.dropFirst($0).prefix(most)) }
     }
 
     /// The bar as the student arranged it. One tool always stays.
-    func setBar(_ new: [ToolKind]) {
-        guard !new.isEmpty, Set(new).count == new.count else { return }
+    func setBar(_ new: [ToolSlot]) {
+        guard !new.isEmpty, Set(new).count == new.count, new.allSatisfy({ styles[$0] != nil }) else { return }
         bar = new
-        guest = guest.flatMap { new.contains($0) ? nil : $0 } ?? (new.contains(tool) ? nil : tool)
+        guest = guest.flatMap { new.contains($0) ? nil : $0 } ?? (new.contains(hand) ? nil : hand)
         Self.write(new.map(\.rawValue), Self.barKey, to: defaults)
+    }
+
+    /// One more tool like this can be added.
+    func canCopy(_ slot: ToolSlot) -> Bool {
+        slot.kind.canBeCopied && styles.keys.count { $0.kind == slot.kind } <= ToolSlot.mostCopies
+    }
+
+    /// One more tool like this one, with its choices as they are now, beside it in the bar. From
+    /// here on each has its own. Nil when there are as many as there can be.
+    @discardableResult
+    func copy(_ slot: ToolSlot) -> ToolSlot? {
+        guard slot.kind.canBeCopied, let style = styles[slot],
+              let new = (1...ToolSlot.mostCopies).map({ ToolSlot(slot.kind, copy: $0) }).first(where: { styles[$0] == nil }) else { return nil }
+        styles[new] = style
+        keepStyles()
+        var bar = bar
+        bar.insert(new, at: bar.firstIndex(of: slot).map { $0 + 1 } ?? bar.count)
+        setBar(bar)
+        return new
+    }
+
+    /// One that was added goes for good; the first of a kind never does. What was in hand is then
+    /// the first of its kind.
+    func remove(_ slot: ToolSlot) {
+        guard slot.copy > 0, styles[slot] != nil else { return }
+        let first = ToolSlot(slot.kind)
+        if hand == slot { (hand, guest) = (first, bar.contains(first) ? nil : first) }
+        if last == slot { last = first }
+        if guest == slot { guest = nil }
+        recent[slot.kind] = nil
+        let bar = bar.filter { $0 != slot }
+        setBar(bar.isEmpty ? [first] : bar)
+        styles[slot] = nil
+        keepStyles()
+        keepHand()
     }
 
     /// The tools as on a new iPad, once what was kept of them was cleared (`StartOver`).
     func startOver() {
         let new = ToolState(defaults: defaults, notebook: notebook)
-        (tool, before, styles) = (new.tool, new.before, new.styles)
+        (hand, last, styles, recent) = (new.hand, new.last, new.styles, [:])
         (recentColours, savedPens, dwell) = (new.recentColours, new.savedPens, new.dwell)
         (bar, guest) = (new.bar, new.guest)
-        snapsOnHold = new.snapsOnHold
+        (snapsOnHold, arc) = (new.snapsOnHold, new.arc)
     }
 
     // MARK: What a view reads
 
-    func style(of kind: ToolKind) -> ToolStyle { styles[kind] ?? kind.defaultStyle }
+    func style(of slot: ToolSlot) -> ToolStyle { styles[slot] ?? slot.kind.defaultStyle }
+    func style(of kind: ToolKind) -> ToolStyle { style(of: slot(of: kind)) }
+
+    /// The tool of a kind: the one in hand, or the one of them that was in hand last.
+    private func slot(of kind: ToolKind) -> ToolSlot { hand.kind == kind ? hand : recent[kind] ?? ToolSlot(kind) }
 
     /// The choices of the tool in hand. Setting it keeps them; the simple ones (opacity, line,
     /// smoothing, the eraser's mode, the two switches) are set through it.
     var style: ToolStyle {
-        get { style(of: tool) }
+        get { style(of: hand) }
         set {
-            styles[tool] = newValue.fitted(to: tool)
+            styles[hand] = newValue.fitted(to: tool)
             keepStyles()
             keepHand()
         }
@@ -385,12 +506,36 @@ final class ToolState {
     /// A tap on a tool of the bar. It comes to hand. True when it was in hand already: then
     /// the bar opens its options.
     @discardableResult
-    func tap(_ kind: ToolKind) -> Bool {
-        guard kind != tool else { return kind.hasOptions }
-        (before, tool) = (tool, kind)
-        if !bar.contains(kind) { guest = kind }
+    func tap(_ kind: ToolKind) -> Bool { tap(slot(of: kind)) }
+
+    @discardableResult
+    func tap(_ slot: ToolSlot) -> Bool {
+        if measuring != nil {
+            // The shapes tool, tapped while it measures, draws figures again.
+            (measuring, beforeMeasuring) = (nil, nil)
+            if slot == hand { return false }
+        }
+        guard slot != hand else { return slot.kind.hasOptions }
+        (last, hand) = (hand, slot)
+        recent[slot.kind] = slot
+        if !bar.contains(slot) { guest = slot }
         keepHand()
         return false
+    }
+
+    /// The shapes tool comes to hand to measure with.
+    func measure(_ what: Measuring) {
+        let was = measuring == nil && tool != .shapes ? tool : beforeMeasuring
+        if tool != .shapes { tap(.shapes) }
+        (measuring, beforeMeasuring) = (what, was)
+    }
+
+    /// The measuring is over, and the tool that was in hand before it is again.
+    func stopMeasuring() {
+        guard measuring != nil else { return }
+        let was = beforeMeasuring
+        (measuring, beforeMeasuring) = (nil, nil)
+        if let was { tap(was) }
     }
 
     /// One of the three widths of the tool in hand (or sizes, for the eraser).
@@ -471,7 +616,7 @@ final class ToolState {
     @discardableResult
     func liftedAfterErasing() -> ToolKind? {
         guard tool == .eraser, style.backToPen, before != .eraser else { return nil }
-        tap(before == .lasso || before == .hand ? .ballPen : before)
+        tap(before == .lasso || before == .hand ? slot(of: .ballPen) : last)
         return tool
     }
 
@@ -479,14 +624,14 @@ final class ToolState {
     /// to hand, and from the eraser the tool before it. Returns the tool now in hand.
     @discardableResult
     func doubleTapForEraser() -> ToolKind {
-        tap(tool != .eraser ? .eraser : before != .eraser ? before : .ballPen)
+        tap(tool != .eraser ? slot(of: .eraser) : before != .eraser ? last : slot(of: .ballPen))
         return tool
     }
 
     /// A double tap on the pencil, set on the iPad to switch to the last tool.
     @discardableResult
     func doubleTapForLastTool() -> ToolKind {
-        tap(before)
+        tap(last)
         return tool
     }
 
@@ -536,10 +681,17 @@ final class ToolState {
         var customWidth: CGFloat?
         var colour: Int?
         var customColour: [CGFloat]?
+        /// Which of the tools of that kind, where the student added one.
+        var copy: Int?
+        var beforeCopy: Int?
     }
 
+    /// The tools the student added are kept beside the others: a build that knows none reads its own.
     private func keepStyles() {
-        Self.write(Self.object(Dictionary(uniqueKeysWithValues: styles.map { ($0.key.rawValue, $0.value) })), Self.stylesKey, to: defaults)
+        for (key, copies) in [(Self.stylesKey, false), (Self.copiesKey, true)] {
+            let kept = styles.filter { ($0.key.copy > 0) == copies }.map { ($0.key.rawValue, $0.value) }
+            Self.write(Self.object(Dictionary(uniqueKeysWithValues: kept)), key, to: defaults)
+        }
     }
 
     // ponytail: a deleted notebook's line stays in the list (some hundred bytes); clear them
@@ -548,7 +700,8 @@ final class ToolState {
         guard let notebook else { return }
         var records = Self.read(Self.notebooksKey, from: defaults) as? [String: Any] ?? [:]
         let record = InHand(tool: tool.rawValue, before: before.rawValue, width: style.width, customWidth: style.customWidth,
-                            colour: style.colour, customColour: style.customColour)
+                            colour: style.colour, customColour: style.customColour,
+                            copy: hand.copy == 0 ? nil : hand.copy, beforeCopy: last.copy == 0 ? nil : last.copy)
         records[notebook.uuidString] = Self.object(record)
         Self.write(records, Self.notebooksKey, to: defaults)
     }

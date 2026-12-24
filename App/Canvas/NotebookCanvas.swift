@@ -90,6 +90,8 @@ final class CanvasHandle {
     @ObservationIgnored let objects = PageObjects()
     /// The strip at the bottom that shows part of the page enlarged, to write in.
     let writing = WritingWindow()
+    /// Measuring to scale.
+    let measures = Measures()
 }
 
 /// What was done on one canvas and can be taken back. While the notebook is only read the steps
@@ -179,7 +181,7 @@ final class RestWatcher: UIGestureRecognizer {
 /// keeps its own ink (`StrokeSplitter`, `InkLedger`).
 /// ponytail: opening reads the ink of every page, a file each, on the main thread; if a long
 /// notebook is slow to open, read the pages around `lastPage` first and the rest after.
-final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIPopoverPresentationControllerDelegate {
+final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate {
     /// Called with the page the student is on, each time it changes.
     var onCurrentPageChange: ((UUID) -> Void)?
     /// Called when four fingers tap the page.
@@ -229,6 +231,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     weak var handle: CanvasHandle? {
         didSet {
             things.objects = handle?.objects
+            handle?.measures.follow(things, drawing)
             reportHistory()
         }
     }
@@ -281,7 +284,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     let held: HeldFigure
     let lasso: LassoLayer
     let eraser: EraserLayer
+    let hover: HoverLayer
     let wordMarks: TextMarks
+    let ruler: RulerLayer
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -360,6 +365,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         lasso = LassoLayer(things: things, canvas: canvas, underlay: underlay, media: store.mediaFolder(notebookID), feeler: drawing.feeler)
         eraser = EraserLayer(things: things, canvas: canvas, feeler: drawing.feeler)
         wordMarks = TextMarks(canvas: canvas, over: drawing, feeler: drawing.feeler)
+        ruler = RulerLayer(things: things, canvas: canvas, feeler: drawing.feeler, settings: settings)
+        hover = HoverLayer(things: things, canvas: canvas, settings: settings)
         super.init(frame: .zero)
         things.isNight = night
         things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
@@ -384,6 +391,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addSubview(drawing)
         addSubview(eraser)
         addSubview(lasso)
+        addSubview(ruler)
+        addSubview(hover)
+        hover.isBusy = { [weak self] in self?.writing ?? true }
+        followRuler()
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
         backgroundColor = .desk
         // The underlay is put inside the canvas, whose look follows the paper (`applyStyle`); its own stays the screen's.
@@ -417,10 +428,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             if rubbing { eraser.canvasWent(to: $0.preciseLocation(in: canvas)) { [weak self] in self?.rest.steps.map(\.place) ?? [] } }
             if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
             if wordMarks.isOn, let last = rest.steps.last { wordMarks.go(to: last.place) }
+            if ruler.follows { ruler.penWent(rest.steps) }
         }
         rest.onLift = { [weak self] in
             self?.held.finish()
             self?.wordMarks.finish()
+            self?.ruler.penLifted()
             // A pencil that is gone fills nothing: no lift would come to let the next one write.
             self?.filling?.cancel()
             if self?.filled == true { self?.putInPlace([]) }
@@ -564,6 +577,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             picker.colorUserInterfaceStyle = canvas.overrideUserInterfaceStyle == .dark ? .dark : .light
             toolPicker = picker
             setRuler(false) // the tray has a ruler of its own
+            closeArc()
             handle?.writing.close() // and its tools do not reach the writing window
             removeInteraction(pencil) // and the pencil's gestures are the tray's
             picker.addObserver(canvas) // from here the tray sets the canvas' tool
@@ -595,6 +609,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let phase: Squeezed = switch squeeze.phase { case .began: .began; case .ended: .ended; case .cancelled: .cancelled; default: .goesOn }
         pencilSqueezed(phase, asks: InputSettings.squeezeAsk, at: squeeze.hoverPose?.location)
     }
+
+    /// The tools around the pencil's tip, while they are open.
+    private(set) var arc: ArcLayer?
 
     enum Squeezed { case began, goesOn, ended, cancelled }
 
@@ -660,28 +677,25 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         return over != nil
     }
 
-    /// The small palette at the pencil's tip, or over the bar of tools when the iPad does not
-    /// tell where the pencil is. Asked for while it is open, it closes.
+    /// The arc around the pencil's tip, or over the bar of tools when the iPad does not tell where
+    /// the pencil is. Asked for while it is open, it closes; in the middle of a stroke, nothing.
     private func showPalette(at point: CGPoint?) {
-        guard let tools, let screen else { return }
-        if let open = screen.presentedViewController {
-            if open is UIHostingController<PencilPalette> { open.dismiss(animated: true) }
-            return // a panel of the bar is open: it holds what the palette would
-        }
-        let palette = UIHostingController(rootView: PencilPalette(tools: tools))
-        palette.modalPresentationStyle = .popover
-        palette.sizingOptions = .preferredContentSize
-        let room = ToolBarLayout.room(dock: bar ?? .bottom, height: barHeight, safeBottom: safeAreaInsets.bottom)
-        let overBar = CGPoint(x: bounds.midX, y: bar == .top ? room.top : bounds.maxY - room.bottom)
-        palette.popoverPresentationController?.sourceView = self
-        palette.popoverPresentationController?.sourceRect = CGRect(origin: point ?? overBar, size: .zero)
-        palette.popoverPresentationController?.delegate = self
-        screen.present(palette, animated: true)
+        guard let tools, !writing else { return }
+        guard arc == nil else { return closeArc() }
+        guard screen?.presentedViewController == nil else { return } // a panel of the bar is open: it holds what the arc would
+        let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
+        let free = bounds.inset(by: UIEdgeInsets(top: room.top, left: 0, bottom: room.bottom, right: 0))
+        let overBar = CGPoint(x: bounds.midX, y: bar == .top ? free.minY : free.maxY)
+        let layer = ArcLayer(tools: tools, canvas: handle, around: point ?? overBar, in: free) { [weak self] in self?.closeArc() }
+        layer.frame = bounds
+        addSubview(layer)
+        arc = layer
+        UIAccessibility.post(notification: .screenChanged, argument: layer)
     }
 
-    /// The palette is a popover in a narrow window too.
-    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
-        .none
+    func closeArc() {
+        arc?.removeFromSuperview()
+        arc = nil
     }
 
     /// The canvas draws with the tool in hand, and goes on doing so through every change to
@@ -693,6 +707,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard !systemTools, let tools else { return nil }
             canvas.tool = tools.canvasTool
             _ = tools.style // a figure that was just drawn follows it
+            _ = tools.measuring
             return tools.tool
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -717,6 +732,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         lasso.tools = kind == nil ? nil : tools
         lasso.toolChanged()
         eraser.tools = kind == nil ? nil : tools
+        hover.tools = kind == nil ? nil : tools
+        hover.leave()
         if kind != .highlighter { wordMarks.toolChanged() }
     }
 
@@ -755,12 +772,46 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The ruler lies on the page, or is put away. With Apple's tray the ruler is the tray's.
     func toggleRuler() {
-        if !systemTools { setRuler(!canvas.isRulerActive) }
+        if !systemTools { setRuler(!ruler.isOn) }
     }
 
     private func setRuler(_ on: Bool) {
-        if canvas.isRulerActive != on { canvas.isRulerActive = on }
+        ruler.show(on)
         if handle?.rulerOn != on { handle?.rulerOn = on }
+    }
+
+    /// What the ruler asks of the canvas.
+    private func followRuler() {
+        things.isTaken = { [weak ruler] in ruler?.has($0) ?? false }
+        ruler.onClose = { [weak self] in self?.handle?.rulerOn = false }
+        ruler.moreChoices = { [weak self] in
+            [UIAction(title: MeasureWords.title, image: UIImage(systemName: "ruler.fill")) { [weak self] _ in
+                guard let self, let tools else { return }
+                handle?.measures.begin(with: tools)
+            }]
+        }
+        ruler.onBegan = { [weak self] in
+            self?.held.stopWatching()
+            self?.wordMarks.stopWatching()
+            self?.filling?.cancel()
+        }
+        ruler.onMade = { [weak self] in self?.mark($0) }
+        ruler.pen = { [weak self] in
+            guard let tools = self?.tools else { return nil }
+            let kind = [tools.tool, tools.before, .ballPen].first { $0.inkType != nil } ?? .ballPen
+            return ToolState.canvasTool(kind, tools.style(of: kind)) as? PKInkingTool
+        }
+        ruler.onStamp = { [weak self] stroke in
+            guard let self, let tools else { return }
+            let kind = [tools.tool, tools.before, .ballPen].first { $0.inkType != nil } ?? .ballPen
+            let count = canvas.drawing.strokes.count, new = StrokeProcessor.dashed(stroke, line: tools.style(of: kind).line) ?? [stroke]
+            canvas.change(InkChange(out: [], put: new.enumerated().map { (count + $0, $1) }), undoManager: history(canvas))
+        }
+        ruler.paperWidth = { [weak self] in
+            let page = self?.live.first { $0.id == self?.current }
+            let sheet = page.flatMap { PaperSize.of($0.size, named: $0.sheet.flatMap(PaperSize.init)) }.map { $0.sheet.millimetres(sideways: $0.sideways) } ?? PaperSize.a4.millimetres(sideways: false)
+            return Double(sheet.width) / 1000
+        }
     }
 
     @objc private func reportHistory() {
@@ -980,7 +1031,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.frame = bounds
         things.frame = bounds
         drawing.frame = bounds
+        if arc.map({ $0.frame.size != bounds.size }) == true { closeArc() } // its places are of the room there was
         lasso.frame = bounds
+        ruler.frame = bounds
+        hover.frame = bounds
         eraser.frame = bounds
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
@@ -1046,6 +1100,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         held.show()
         wordMarks.show()
         lasso.follow()
+        if ruler.isOn { ruler.follow(fit: fitScale) }
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
         handle?.writing.follow()
@@ -1285,6 +1340,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         dirty = true
         eraser.inkChanged()
+        hover.inkChanged()
         reportStrokes()
         store.inkChanged()
         let now = now()
@@ -1329,6 +1385,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         strokeSince = Date().addingTimeInterval(-Self.early)
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
+        ruler.penBegan(at: rest.steps.first)
         if tools.tool == .highlighter, tools.style.followsText { wordMarks.watch { [weak self] in self?.rest.steps ?? [] } }
         watchForFill()
         if let hold = tools.hold {
@@ -1539,7 +1596,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
-    private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn || filled }
+    private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn || ruler.isDrawing || filled }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()

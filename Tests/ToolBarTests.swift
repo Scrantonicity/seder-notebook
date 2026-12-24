@@ -50,7 +50,7 @@ struct ToolBarTests {
     @Test func theBarIsNeverWiderThanThePageArea() {
         for width in stride(from: CGFloat(320), through: 1400, by: 7) {
             for (pens, tools) in (0...Favourites.limit).flatMap({ pens in [1, 6, 8, 10].map { (pens, $0) } }) {
-                let bar = ToolBarLayout(width: width, savedPens: pens, tools: tools)
+                let bar = ToolBarLayout(width: width, savedPens: pens, tools: tools, away: pens % 3)
                 #expect(bar.width <= width, "\(width) wide with \(pens) pens: the bar is \(bar.width)")
                 // Every key is whole: five tools of those asked for and the last key at the least.
                 #expect(bar.width >= CGFloat(min(tools, 5) + 1) * ToolBarLayout.key && bar.tools <= tools)
@@ -98,28 +98,78 @@ struct ToolBarTests {
         let tools = try tools()
         var open = ToolBarOpen()
         open.showOptions(in: tools)
-        #expect(open.options == .ballPen)
-        open.toolChanged(to: .ballPen)
-        #expect(open.options == .ballPen)
-        open.toolChanged(to: .eraser)
+        #expect(open.options?.kind == .ballPen)
+        open.toolChanged(to: ToolSlot(.ballPen))
+        #expect(open.options?.kind == .ballPen)
+        open.toolChanged(to: ToolSlot(.eraser))
         #expect(open == ToolBarOpen())
         // A tap on the bar opens the options of the tool it has just taken: they stay.
         tools.tap(.highlighter)
         open.showOptions(in: tools)
-        open.toolChanged(to: .highlighter)
-        #expect(open.options == .highlighter)
+        open.toolChanged(to: ToolSlot(.highlighter))
+        #expect(open.options?.kind == .highlighter)
     }
 
-    @Test func theBarDocksInTheHalfItIsLetGoInAndStartsAtTheBottom() throws {
-        #expect(ToolBarDock.after(dragEndingAt: 100, in: 800) == .top)
-        #expect(ToolBarDock.after(dragEndingAt: 399, in: 800) == .top)
-        #expect(ToolBarDock.after(dragEndingAt: 400, in: 800) == .bottom)
-        #expect(ToolBarDock.after(dragEndingAt: 900, in: 800) == .bottom) // flicked past the edge
-        #expect(ToolBarDock.after(dragEndingAt: -50, in: 800) == .top)
+    @Test func theBarDocksAtTheSideItIsLetGoNearestTo() throws {
+        let page = CGSize(width: 1180, height: 800)
+        #expect(ToolBarDock.bottom.after(CGSize(width: 0, height: -600), in: page) == .top)
+        #expect(ToolBarDock.bottom.after(CGSize(width: 0, height: -300), in: page) == .bottom)
+        #expect(ToolBarDock.top.after(CGSize(width: 0, height: 2000), in: page) == .bottom) // flicked past the edge
+        // To the right and the left of the screen, whatever way the words run.
+        #expect(ToolBarDock.bottom.after(CGSize(width: 500, height: -200), in: page) == .right)
+        #expect(ToolBarDock.bottom.after(CGSize(width: -500, height: -200), in: page) == .left)
+        #expect(ToolBarDock.right.after(CGSize(width: -1000, height: 40), in: page) == .left)
+        #expect(ToolBarDock.left.after(CGSize(width: 480, height: 330), in: page) == .bottom)
+        // Let go where it stood it stays.
+        for dock in ToolBarDock.allCases { #expect(dock.after(.zero, in: page) == dock) }
         // Where it was left is kept under one key, by these names.
         #expect(ToolBarDock.key == "tools.dock")
-        #expect(ToolBarDock.allCases.map(\.rawValue) == ["bottom", "top"])
-        #expect(ToolBarDock.top.other == .bottom && ToolBarDock.bottom.other == .top)
+        #expect(ToolBarDock.allCases.map(\.rawValue) == ["bottom", "top", "right", "left"])
+        #expect(Set(ToolBarDock.allCases.map(\.moveName)).count == 4)
+    }
+
+    /// Upright at a side it is never longer than the page area is high, and what does not fit is
+    /// behind its arrow.
+    @Test func atASideTheBarStandsUprightAndFits() {
+        for height in stride(from: CGFloat(320), through: 1300, by: 13) {
+            for (tools, away) in [(1, 0), (8, 2), (12, 0), (3, 7)] {
+                let bar = ToolBarLayout(dock: .right, size: CGSize(width: 1180, height: height), savedPens: 3, tools: tools, away: away)
+                #expect(bar.upright && bar.length <= height - 2 * ToolBarLayout.margin, "\(height), \(tools), \(away)")
+                #expect(bar.tools >= 1 && bar.tools <= tools && bar.turns == (away > 0 || bar.tools < tools))
+                // The saved pens are behind the last key.
+                #expect(bar.pens == 0 && !bar.saves && bar.pensFolded)
+            }
+        }
+        // An iPad on its side: all eight tools, undo and redo, the arrow; the strip in a column beside it.
+        let side = ToolBarLayout(dock: .left, size: CGSize(width: 1180, height: 750), savedPens: 0, tools: 8, away: 2)
+        #expect(side == ToolBarLayout(undo: true, strip: .row, pens: 0, saves: false, pensFolded: false, tools: 8, turns: true, upright: true))
+        // Its width is the same with every tool, so the page beside it does not move.
+        #expect(side.height(strip: true) == 120 && side.height(strip: false) == 120)
+        // On a narrow page the choices are in the tool's panel, and the page has the room.
+        let narrow = ToolBarLayout(dock: .left, size: CGSize(width: 590, height: 750), savedPens: 0, tools: 8, away: 2)
+        #expect(narrow.strip == .away && narrow.height(strip: true) == 64)
+        #expect(ToolBarLayout.room(dock: .right, height: 120, safeBottom: 20) == (top: 0, bottom: 0))
+    }
+
+    @Test func theArrowTurnsTheBarToTheToolsThatDoNotStandInIt() throws {
+        let tools = try tools()
+        #expect(tools.pages(most: 8) == [ToolState.ownBar, slots(.laser, .hand)])
+        #expect(tools.pages(most: 3) == [slots(.ballPen, .fountainPen, .pencil), slots(.highlighter, .eraser, .lasso),
+                                         slots(.shapes, .tape, .laser), slots(.hand)])
+        var open = ToolBarOpen()
+        open.showOptions(in: tools)
+        open.turn(of: 2)
+        #expect(open == ToolBarOpen(page: 1))
+        // A tool of the second page comes to hand, and the bar is back at the first, with it in it.
+        open.tap(ToolSlot(.laser), in: tools)
+        #expect(open.page == 0 && tools.tool == .laser && tools.pages(most: 8)[0].last == ToolSlot(.laser))
+        open.turn(of: 2)
+        open.turn(of: 2)
+        #expect(open.page == 0)
+        // There is an arrow where there is something behind it, and room for it.
+        #expect(ToolBarLayout(width: 1180, savedPens: 0, tools: 8, away: 2).turns)
+        #expect(!ToolBarLayout(width: 1180, savedPens: 0, tools: 8, away: 0).turns)
+        #expect(!ToolBarLayout(width: 320, savedPens: 0, tools: 8, away: 2).turns)
     }
 
     /// The page can always be scrolled clear of the bar: the canvas leaves room for the bar,
@@ -143,33 +193,33 @@ struct ToolBarTests {
         var open = ToolBarOpen()
         // Another tool: it comes to hand, and nothing opens.
         for kind in ToolKind.allCases where kind != tools.tool {
-            open.tap(kind, in: tools)
+            open.tap(ToolSlot(kind), in: tools)
             #expect(tools.tool == kind && open.options == nil, "\(kind)")
         }
         // The tool in hand: its options open; the hand has none.
         for kind in ToolKind.allCases {
-            open.tap(kind, in: tools)
-            open.tap(kind, in: tools)
-            #expect(open.options == (kind == .hand ? nil : kind), "\(kind)")
+            open.tap(ToolSlot(kind), in: tools)
+            open.tap(ToolSlot(kind), in: tools)
+            #expect(open.options?.kind == (kind == .hand ? nil : kind), "\(kind)")
             // Once more: they close.
-            open.tap(kind, in: tools)
+            open.tap(ToolSlot(kind), in: tools)
             #expect(open.options == nil && tools.tool == kind, "\(kind)")
         }
         // Options open, and another tool is tapped: it comes to hand and they close.
-        open.tap(.ballPen, in: tools)
-        open.tap(.ballPen, in: tools)
-        #expect(open.options == .ballPen)
-        open.tap(.highlighter, in: tools)
+        open.tap(ToolSlot(.ballPen), in: tools)
+        open.tap(ToolSlot(.ballPen), in: tools)
+        #expect(open.options?.kind == .ballPen)
+        open.tap(ToolSlot(.highlighter), in: tools)
         #expect(tools.tool == .highlighter && open.options == nil)
         // A saved pen is taken: whatever was open closes.
-        open.tap(.highlighter, in: tools)
-        #expect(open.options == .highlighter)
+        open.tap(ToolSlot(.highlighter), in: tools)
+        #expect(open.options?.kind == .highlighter)
         open.more = true
         open.close()
         #expect(open == ToolBarOpen())
         // The pencil asks for the options of the tool in hand; the hand has none to show.
         open.showOptions(in: tools)
-        #expect(open.options == .highlighter)
+        #expect(open.options?.kind == .highlighter)
         tools.tap(.hand)
         open.showOptions(in: tools)
         #expect(open.options == nil)
