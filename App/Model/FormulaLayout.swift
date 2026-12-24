@@ -45,7 +45,7 @@ private nonisolated struct Box {
     }
 
     func scaled(_ x: CGFloat, _ y: CGFloat) -> Box {
-        var box = Box(width: width * x, ascent: ascent * y, descent: descent * y, lean: lean * x)
+        let box = Box(width: width * x, ascent: ascent * y, descent: descent * y, lean: lean * x)
         box.path.addPath(path, transform: CGAffineTransform(scaleX: x, y: y))
         return box
     }

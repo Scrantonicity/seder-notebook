@@ -39,9 +39,9 @@ struct GraphExpressionTests {
     }
 
     @Test func twoValuesInBracketsAreAPoint() throws {
-        guard case .point(let x, let y) = try GraphBody.read("(2, -3/2)") else { return Issue.record("no point") }
+        guard case .point(let x, let y) = try GraphBody.read("(2, -3/2)") else { Issue.record("no point"); return }
         #expect(x.value() == 2 && y.value() == -1.5)
-        guard case .curve = try GraphBody.read("(x+1)(x-1)") else { return Issue.record("no function") }
+        guard case .curve = try GraphBody.read("(x+1)(x-1)") else { Issue.record("no function"); return }
     }
 }
 
