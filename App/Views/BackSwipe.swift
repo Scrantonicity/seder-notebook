@@ -11,8 +11,9 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
         interactivePopGestureRecognizer?.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
     }
 
-    /// Only where there is a screen to go back to.
+    /// Only where there is a screen to go back to. Over an open notebook it draws in the list of
+    /// notebooks, unless the student chose that it goes back there too.
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
+        viewControllers.count > 1 && !EdgeSwipe.answered(in: view)
     }
 }

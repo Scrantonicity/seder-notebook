@@ -37,24 +37,58 @@ struct PageActions {
     }
 }
 
+/// A page on its way to another place in its notebook, or to a notebook that is open beside it.
+enum PageDrag {
+    static let mark = "study.seder.notebook.page"
+
+    static func provider(_ pages: [UUID], in notebook: UUID) -> NSItemProvider {
+        let provider = NSItemProvider(object: (pages.first ?? notebook).uuidString as NSString)
+        let data = Data(Library.dragText([notebook] + pages).utf8)
+        provider.registerDataRepresentation(forTypeIdentifier: mark, visibility: .ownProcess) { done in
+            done(data, nil)
+            return nil
+        }
+        return provider
+    }
+
+    static func holds(_ providers: [NSItemProvider]) -> Bool { providers.contains { $0.registeredTypeIdentifiers.contains(mark) } }
+
+    /// The pages that were let go, and the notebook they come from.
+    static func take(_ providers: [NSItemProvider], then bring: @escaping @MainActor ([UUID], _ from: UUID) -> Void) -> Bool {
+        guard let provider = providers.first(where: { $0.registeredTypeIdentifiers.contains(mark) }) else { return false }
+        _ = provider.loadDataRepresentation(forTypeIdentifier: mark) { data, _ in
+            let ids = Library.notebooks(inDrag: String(decoding: data ?? Data(), as: UTF8.self))
+            guard ids.count > 1 else { return }
+            Task { @MainActor in
+                NotebookCanvasView.flushAll() // a page is copied from its file
+                bring(Array(ids.dropFirst()), ids[0])
+            }
+        }
+        return true
+    }
+}
+
 /// A page as a place to drop dragged pages on.
 struct PageDrop: DropDelegate {
     let page: UUID
     @Binding var dragged: UUID?
     @Binding var target: UUID?
     let move: () -> Void
+    /// Pages that come from the strip of the other notebook on the screen.
+    let bring: @MainActor ([UUID], _ from: UUID) -> Void
 
-    func validateDrop(info: DropInfo) -> Bool { dragged != nil }
+    func validateDrop(info: DropInfo) -> Bool { dragged != nil || PageDrag.holds(info.itemProviders(for: [.text])) }
     func dropEntered(info: DropInfo) { target = page }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: dragged == nil ? .copy : .move) }
 
     func dropExited(info: DropInfo) {
         if target == page { target = nil }
     }
 
     func performDrop(info: DropInfo) -> Bool {
+        defer { (dragged, target) = (nil, nil) }
+        guard dragged != nil else { return PageDrag.take(info.itemProviders(for: [.text]), then: bring) }
         move()
-        (dragged, target) = (nil, nil)
         return true
     }
 }

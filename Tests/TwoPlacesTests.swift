@@ -141,6 +141,21 @@ struct TwoPlacesTests {
         return pages.map { fresh.drawing(notebook: notebook, page: $0).strokes.count }
     }
 
+    @Test func aPageOfAnotherNotebookIsCopiedAndOneOfItsOwnMoves() throws {
+        let other = store.create(title: "כלכלה")
+        store.save(testInk(at: CGPoint(x: 50, y: 50)), notebook: other.id, page: other.pages[0].id)
+        store.copyPages([pages[0]], in: notebook) // what the student copied before stays copied
+        let kept = store.clipboard?.pages.map(\.id)
+        store.bringPages([other.pages[0].id], from: other.id, after: pages[0], in: notebook)
+        let now = try #require(store.notebook(notebook)?.livePages.map(\.id))
+        #expect(now.count == 3 && now[0] == pages[0] && now[2] == pages[1])
+        #expect(store.drawing(notebook: notebook, page: now[1]).strokes.count == 1)
+        #expect(store.drawing(notebook: other.id, page: other.pages[0].id).strokes.count == 1)
+        #expect(store.clipboard?.pages.map(\.id) == kept)
+        store.bringPages([now[1]], from: notebook, after: pages[1], in: notebook)
+        #expect(store.notebook(notebook)?.livePages.map(\.id) == [pages[0], pages[1], now[1]])
+    }
+
     @Test func strokesOfBothPlacesReachTheFileInAnyOrder() throws {
         let (one, two) = (try open(), try open())
         one.write(100)
@@ -216,6 +231,39 @@ struct TwoPlacesTests {
         #expect(three.undoManager != nil && three.undoManager !== four.undoManager)
         let canvas = try #require(three.subviews.compactMap { $0 as? PKCanvasView }.first)
         #expect(canvas.undoManager === three.undoManager)
+    }
+
+    /// What the app does for each stroke, alone and with another place open beside it. What is
+    /// added is held to a hundredth of the time between two pictures on the fastest screen.
+    @Test func writingInOneOfTwoCostsWhatItCostsAlone() throws {
+        let one = try open()
+        let clock = ContinuousClock()
+        var row = 0.0
+        /// The quickest of several rounds, in seconds for a stroke.
+        func each() -> Double {
+            (0..<6).map { _ in
+                var spent = Duration.zero
+                for i in 0..<40 {
+                    row += 1
+                    var drawing = one.canvas.drawing
+                    drawing.strokes.append(testInk(at: CGPoint(x: 80 + Double(i), y: 100 + row.truncatingRemainder(dividingBy: 800))).strokes[0])
+                    one.canvas.drawing = drawing
+                    spent += clock.measure { one.view.canvasViewDrawingDidChange(one.canvas) }
+                }
+                return spent / .seconds(1) / 40
+            }.min() ?? .infinity
+        }
+        _ = each() // the first strokes pay for what is read once
+        let alone = each()
+        let other = NotebookCanvasView(store: store, notebookID: store.create(title: "כלכלה").id)
+        let besideAnother = each()
+        let same = try open()
+        let besideItself = each()
+        let after = max(alone, each()) // the drawing grew: what that costs is not the other place's
+        print("a stroke: \(alone * 1e6) µs alone, \(besideAnother * 1e6) beside another notebook, \(besideItself * 1e6) beside itself, \(after * 1e6) at the end")
+        #expect(besideAnother - after < 1.0 / 12_000)
+        #expect(besideItself - after < 1.0 / 12_000)
+        withExtendedLifetime((other, same)) {}
     }
 
     @Test func thingsPutOnThePageInBothPlacesStay() throws {

@@ -236,11 +236,13 @@ struct PageStrip: View {
         }
         .onDrag {
             dragged = page.id
-            return NSItemProvider(object: page.id.uuidString as NSString)
+            return PageDrag.provider([page.id], in: notebookID)
         } preview: {
             DragPicture(image: picture, count: 1)
         }
-        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
+        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
+            store.bringPages($0, from: $1, after: page.id, in: notebookID)
+        })
         .id(page.id)
         .accessibilityLabel("עמוד \(number)")
         .accessibilityValue(page.isBookmarked ? "עם סימנייה" : "")

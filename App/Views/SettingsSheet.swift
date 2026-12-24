@@ -18,6 +18,8 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.turnAnimation) private var turnAnimation = true
     @AppStorage(InputSettings.stayAwake) private var stayAwake = false
     @AppStorage(InputSettings.statusBar) private var statusBar = true
+    @AppStorage(InputSettings.switcher) private var switcher = true
+    @AppStorage(InputSettings.tabs) private var tabs = true
     @AppStorage(InputSettings.showTips) private var showTips = true
     @AppStorage(Feel.key) private var feel = true
     @State private var arranging = Launch.sample == "order"
@@ -147,6 +149,8 @@ struct SettingsSheet: View {
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
+            toggle($switcher, "switcher", "rectangle.righthalf.inset.filled.arrow.right", "החלקה מהקצה: רשימת המחברות", switcher
+                ? "אצבע שנכנסת מהקצה הימני פותחת את המחברות האחרונות." : "אצבע שנכנסת מהקצה הימני חוזרת לספרייה.")
         }
     }
 
@@ -182,6 +186,8 @@ struct SettingsSheet: View {
 
     private var view: some View {
         Section("תצוגה") {
+            toggle($tabs, "tabs", "menubar.rectangle", "לשוניות", tabs
+                ? "המחברות הפתוחות מופיעות מעל הדף, כשיש יותר מאחת." : "עוברים בין מחברות ברשימת המחברות.")
             toggle($onePage, "onePage", "rectangle.portrait", "דף אחד בכל פעם", onePage
                 ? "מדפדפים הצידה, דף אחרי דף." : "כל הדפים בגלילה אחת.")
             toggle($turnAnimation, "turnAnimation", "book.pages", "תנועה בדפדוף", turnAnimation

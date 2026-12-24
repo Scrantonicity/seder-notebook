@@ -54,6 +54,8 @@ enum Launch {
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
     /// "words-graph", "words-formula", "words-table" and "words-hand" open the screen of each.
+    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
+    /// and "switcher".
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample

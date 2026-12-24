@@ -33,6 +33,8 @@
 # Last, typed text: a page of its styles and formulas, the same while it is typed, on the full width
 # and on half of it; a table, code and a graph; a cell and code while they are typed; and the
 # screens that make a graph, a formula and a table, and that read English handwriting.
+# Pictures 140 to 149 are of how notebooks are shown: two beside each other, one notebook on two of
+# its pages, one above the other, the tabs, and the list of notebooks over the page.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -159,3 +161,8 @@ shoot 106-words-graph-changed 9 words-graph
 shoot 107-words-formula 9 words-formula
 shoot 108-words-table 9 words-table
 shoot 109-words-handwriting 10 words-hand
+shoot 140-two-notebooks 9 split
+shoot 141-one-notebook-twice 9 split-same
+shoot 142-one-above-the-other 9 split-column
+shoot 143-tabs 8 tabs
+shoot 144-list-of-notebooks 8 switcher

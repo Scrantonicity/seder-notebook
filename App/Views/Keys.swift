@@ -8,7 +8,7 @@ nonisolated enum KeyAsk: Hashable, Sendable {
     case newPage, nextPage, previousPage, firstPage, lastPage, manager
     case zoomIn, zoomOut, fit, focus
     case tool(Int), lastTool, eraser, colour(Int), nextColour, previousColour, width(Int)
-    case share, print, library
+    case share, print, library, switcher
 }
 
 /// One key: its name in the menu and in the list that holding ⌘ shows.
@@ -36,7 +36,7 @@ struct AppKey: Identifiable {
                         AppKey(.manager, "כל הדפים", "p", [.command, .option])]
     static let view = [AppKey(.zoomIn, "הגדלה", "+"), AppKey(.zoomOut, "הקטנה", "-"), AppKey(.fit, "לרוחב המסך", "0", .control),
                        AppKey(.focus, "רק הדף", "f", [.command, .shift])]
-    static let notebook = [AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.print, "הדפסה", "p"), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
+    static let notebook = [AppKey(.switcher, "מעבר למחברת אחרת", "s", [.command, .shift]), AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.print, "הדפסה", "p"), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
     /// The tools as they stand in the bar, and after them the pens the student saved.
     static var tools: [AppKey] { tools(ToolState.keptBar()) }
     static func tools(_ kinds: [ToolKind]) -> [AppKey] { (0..<9).map { place in
@@ -80,9 +80,11 @@ extension ToolState {
 nonisolated struct KeyAnswer: Equatable {
     /// The notebook on screen, or nil for the library.
     let notebook: UUID?
+    /// The half of the window it is in: the same notebook may be in both.
+    var side: UUID?
     let answer: @MainActor (KeyAsk) -> Void
 
-    static func == (one: KeyAnswer, other: KeyAnswer) -> Bool { one.notebook == other.notebook }
+    static func == (one: KeyAnswer, other: KeyAnswer) -> Bool { one.notebook == other.notebook && one.side == other.side }
 }
 
 extension FocusedValues {

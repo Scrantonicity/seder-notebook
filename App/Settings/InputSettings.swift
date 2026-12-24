@@ -28,6 +28,11 @@ enum InputSettings {
     /// The time and the battery at the top of an open notebook.
     static let statusBar = "view.statusBar"
 
+    /// A finger drawn in from the edge opens the list of notebooks. Off: it goes back to the library.
+    static let switcher = "input.switcher"
+    /// The notebooks that are open, as tabs over the page.
+    static let tabs = "view.tabs"
+
     /// What is off until the student turns it on: everything else is on.
     static let offAtFirst: Set<String> = [fingerDraws, systemTools, onePage, stayAwake]
 

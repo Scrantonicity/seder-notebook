@@ -117,7 +117,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The figure that last took a choice of its tool, and when: many choices in a row are one step back.
     var restyled: (id: UUID, at: TimeInterval)?
 
-    var chosen: Chosen?
+    var chosen: Chosen? {
+        // On the page only while there is a thing to drag: a touch that writes waits for nothing.
+        didSet { if (chosen == nil) != (oldValue == nil) { chosen == nil ? canvas.removeInteraction(carrying) : canvas.addInteraction(carrying) } }
+    }
+    private lazy var carrying: UIDragInteraction = {
+        let carrying = UIDragInteraction(delegate: self)
+        carrying.isEnabled = true
+        return carrying
+    }()
     private var drag: Drag?
     private var typing: Typing?
     private var crop: Crop?

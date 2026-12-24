@@ -173,11 +173,13 @@ struct LockGate<Content: View>: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
     let notebook: UUID
+    /// What giving up the password does, when it is not the way back to the library.
+    var cancel: (() -> Void)?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         if store.isLocked(notebook) {
-            LockScreen(title: "„\(store.notebook(notebook)?.title ?? "")” נעולה", cancel: { dismiss() }) {
+            LockScreen(title: "„\(store.notebook(notebook)?.title ?? "")” נעולה", cancel: cancel ?? { dismiss() }) {
                 store.locks.open(store.closed(notebooks: [notebook]))
             }
             .toolbar(.hidden, for: .navigationBar)

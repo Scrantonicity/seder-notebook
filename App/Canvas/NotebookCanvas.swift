@@ -12,6 +12,8 @@ struct NotebookCanvas: UIViewRepresentable {
     /// a change to them is what makes SwiftUI call `updateUIView`.
     let pages: [Page]
     let handle: CanvasHandle
+    /// The page it opens on; nil for the one the student left.
+    var startAt: UUID?
     /// Only the page: the pen tools are put away, as the bars around the canvas are.
     var focused = false
     /// One page on screen at a time, turned sideways, in the place of one long scroll.
@@ -27,7 +29,7 @@ struct NotebookCanvas: UIViewRepresentable {
     let onCurrentPageChange: (UUID) -> Void
 
     func makeUIView(context: Context) -> NotebookCanvasView {
-        let view = NotebookCanvasView(store: store, notebookID: notebookID)
+        let view = NotebookCanvasView(store: store, notebookID: notebookID, startAt: startAt)
         handle.view = view
         view.handle = handle
         view.tools = tools
@@ -299,7 +301,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The ink of pages that another canvas gave the store, and that this one does not show yet.
     private(set) var waiting: [UUID: PKDrawing] = [:]
 
-    init(store: NotebookStore, notebookID: UUID, settings: UserDefaults = .standard) {
+    init(store: NotebookStore, notebookID: UUID, startAt: UUID? = nil, settings: UserDefaults = .standard) {
         self.store = store
         self.notebookID = notebookID
         self.settings = settings
@@ -382,7 +384,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         _ = links
         // Opens on the page the student left, and a diary on today.
         let live = store.notebook(notebookID)?.livePages ?? []
-        let last = store.notebook(notebookID)?.opens()
+        let last = startAt ?? store.notebook(notebookID)?.opens()
         current = live.first { $0.id == last }?.id ?? live.first?.id
         openAt = current
         Self.open.add(self)
@@ -756,6 +758,22 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The other canvases this notebook is open on.
     private var others: [NotebookCanvasView] {
         Self.open.allObjects.filter { $0 !== self && $0.notebookID == notebookID && $0.store === store }
+    }
+
+    /// Every canvas gives the store what it has: before something is read that another one may hold.
+    static func flushAll() { open.allObjects.forEach { $0.flush() } }
+
+    /// The half of the window this canvas is in was taken in use: the keys and Apple's tray are
+    /// for it. Not under the touch that chose it, which may be a stroke.
+    func comeForward() {
+        guard !writing, !penStroke else {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.comeForward()
+            }
+            return
+        }
+        if things.doing != .typing { showTools() }
     }
 
     private func take(_ ink: PKDrawing, on page: UUID) {

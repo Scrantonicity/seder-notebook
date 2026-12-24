@@ -180,16 +180,22 @@ struct SmallPage: View {
 /// Notebooks on their way to a subject. What is carried is their ids, which no other app is shown.
 enum NotebookDrag {
     static let type = UTType.utf8PlainText
+    /// What tells a notebook of this app from any other text, wherever it is held.
+    static let mark = "study.seder.notebook.drag"
 
     static func provider(_ ids: [UUID]) -> NSItemProvider {
         let provider = NSItemProvider()
         let data = Data(Library.dragText(ids).utf8)
-        provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .ownProcess) { done in
-            done(data, nil)
-            return nil
+        for type in [type.identifier, mark] {
+            provider.registerDataRepresentation(forTypeIdentifier: type, visibility: .ownProcess) { done in
+                done(data, nil)
+                return nil
+            }
         }
         return provider
     }
+
+    static func holds(_ providers: [NSItemProvider]) -> Bool { providers.contains { $0.registeredTypeIdentifiers.contains(mark) } }
 
     /// Reads the notebooks that were let go. Text from another app holds none, and nothing happens.
     static func take(_ providers: [NSItemProvider], then move: @escaping @MainActor ([UUID]) -> Void) -> Bool {

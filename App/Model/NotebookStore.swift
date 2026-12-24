@@ -1036,6 +1036,21 @@ final class NotebookStore {
         return copies.map(\.id)
     }
 
+    /// Pages that were dragged here from another place where a notebook is open: this notebook's own
+    /// move, and those of another are copied, so that none is ever missing there. What was copied
+    /// for a paste stays copied.
+    func bringPages(_ pages: [UUID], from other: UUID, after page: UUID, in id: UUID) {
+        let live = notebook(id)?.livePages.map(\.id) ?? []
+        guard other != id else {
+            if let drop = PageLayout.drop(Set(pages), on: page, in: live) { movePages(pages, in: id, toLiveIndex: drop.index) }
+            return
+        }
+        let kept = clipboard
+        copyPages(pages, in: other)
+        pastePages(after: page, in: id)
+        clipboard = kept
+    }
+
     /// The files of a page to a page of another notebook, or of the same one. What the page
     /// shows from elsewhere in its folder (its slide's PDF, its pictures) goes first, so that a
     /// failure leaves a spare file and never a page without them.

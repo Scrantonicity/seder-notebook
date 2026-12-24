@@ -6,6 +6,9 @@ struct NotebookView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     let notebookID: UUID
+    private let place: NotebookPlace
+    /// Told when only the page is left, and when the bars come back.
+    private let onFocus: (Bool) -> Void
     private let newNotebook: () -> Void
     private let openNotebook: (UUID) -> Void
     /// The page the student is on, as the canvas reports it. Nil until it first does.
@@ -41,13 +44,19 @@ struct NotebookView: View {
     /// One page at a time, for a notebook with no choice of its own.
     @AppStorage(InputSettings.onePage) private var onePage = false
 
+    /// How wide this notebook is on the screen: the whole window, or its side of it.
+    @State private var width: CGFloat = 0
+
     /// The search in this notebook.
     @State private var find: FindSession
 
     /// `finding`: the words of the search in the library the notebook was opened from.
     /// `newNotebook`: makes a notebook and opens it instead of this one. `openNotebook`: opens one there is.
-    init(notebookID: UUID, finding: String = "", newNotebook: @escaping () -> Void = {}, openNotebook: @escaping (UUID) -> Void = { _ in }) {
+    init(notebookID: UUID, finding: String = "", place: NotebookPlace = NotebookPlace(), onFocus: @escaping (Bool) -> Void = { _ in },
+         newNotebook: @escaping () -> Void = {}, openNotebook: @escaping (UUID) -> Void = { _ in }) {
         (self.notebookID, self.newNotebook, self.openNotebook) = (notebookID, newNotebook, openNotebook)
+        (self.place, self.onFocus) = (place, onFocus)
+        _currentPage = State(initialValue: place.page)
         _find = State(initialValue: FindSession(query: finding))
         _tools = State(initialValue: ToolState.held(defaults: Launch.toolDefaults, notebook: notebookID))
     }
@@ -71,7 +80,7 @@ struct NotebookView: View {
                     if stripOpen {
                         PageStrip(notebookID: notebook.id, pages: pages, current: pages.isEmpty ? nil : pages[index].id,
                                   canvas: canvas, jump: $jump, find: find, openContents: { contentsOpen = true }) { managing = true }
-                            .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
+                            .frame(width: PageLayout.stripWidth(in: width))
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                     }
                     // The bar of tools floats over the page, and goes with the bars in focus.
@@ -83,7 +92,7 @@ struct NotebookView: View {
                     // bar of that stands in its place, and the page keeps the room it had.
                     let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
                     ZStack {
-                        NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
+                        NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page,
                                        focused: focused || trayAway, onePage: notebook.onePage ?? onePage, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
                                        onPencilOptions: {
                                            // In focus there is no bar to open them from.
@@ -93,6 +102,7 @@ struct NotebookView: View {
                                        }) {
                             currentPage = $0
                             jump.pageChanged(to: $0)
+                            place.onPage($0)
                         }
                         .id(notebook.id)
                         .ignoresSafeArea(edges: .bottom)
@@ -152,16 +162,18 @@ struct NotebookView: View {
                     if let sound, recordings.words {
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                         TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.words = false }
-                            .containerRelativeFrame(.horizontal) { width, _ in min(Size.transcript, width * 0.45) }
+                            .frame(width: min(Size.transcript, width * 0.45))
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // The strip's ground runs to the top of the screen, behind the bar.
             .background(alignment: .topLeading) {
                 if stripOpen {
                     Color.side
                         .overlay(alignment: .trailing) { Color.hair.frame(width: Size.hair) }
-                        .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) + 1 }
+                        .frame(width: PageLayout.stripWidth(in: width) + 1)
                         .ignoresSafeArea()
                 }
             }
@@ -173,11 +185,18 @@ struct NotebookView: View {
                 if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusChip }
             }
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
-            .modifier(WhileOpen())
-            .focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID) { answer($0) })
+            // The keys are for the side in use, and there may be two.
+            .background {
+                if place.isActive {
+                    Color.clear.focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID, side: place.side) { answer($0) })
+                }
+            }
+            .onChange(of: place.isActive) { _, active in
+                if active, !covered { canvas.view?.comeForward() }
+            }
             // Over the bar of tools, when it lies at the bottom.
             .overlay(alignment: .bottom) {
-                if !managing {
+                if !managing, place.isActive {
                     UndoToast(before: { canvas.view?.flush() })
                         .padding(.bottom, Space.s4 + (!focused && !systemTools && dock == .bottom ? barHeight + ToolBarLayout.margin : 0))
                         .animation(Motion.calm, value: store.lastTrashed)
@@ -186,6 +205,7 @@ struct NotebookView: View {
             // Only the page means only the page: what stood open beside it closes too.
             .onChange(of: focused) { _, on in
                 if on { stripOpen = false }
+                onFocus(on)
             }
             .task { await showSampleScreen(pages) }
             // The bar is the screen's own: the way home is its first key.
@@ -302,6 +322,7 @@ struct NotebookView: View {
     private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
         let page = pages.indices.contains(index) ? pages[index] : nil
         return Menu {
+            Button("מעבר למחברת אחרת", systemImage: "rectangle.on.rectangle", action: place.onList)
             Button("חיפוש במחברת", systemImage: "magnifyingglass") { openFind() }
             Button("תוכן וסימניות", systemImage: "list.bullet.indent") { contentsOpen = true }
             Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
@@ -426,6 +447,7 @@ struct NotebookView: View {
             }
         case .print: startPrinting()
         case .library: dismiss()
+        case .switcher: place.onList()
         case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
         case .newNotebook: newNotebook()
         case .choosePage: break // the library's
