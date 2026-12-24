@@ -67,7 +67,7 @@ extension LassoLayer {
         case .duplicate:
             let copies = copies(of: selection, strokes, all)
             put(copies.ink, copies.things, from: selection.box, aside: CGPoint(x: ElementLayer.aside, y: ElementLayer.aside), on: page)
-        case .copy: copy()
+        case .copy: _ = copy() as Bool // not the copy every object has
         case .cut: if copy() { perform(.delete) }
         case .picture:
             things.pasteboard.image = look(of: selection, strokes, scale: 3).image()
