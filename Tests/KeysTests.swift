@@ -34,7 +34,7 @@ struct KeysTests {
         #expect(tools.style.colour == last)
         // A place with no pen saved in it, and a colour that is not there, change nothing.
         let (tool, style) = (tools.tool, tools.style)
-        tools.answer(.tool(8)) // the first after the eight tools: no pen is saved
+        tools.answer(.tool(8)) // past the tools of the bar: no pen is saved
         tools.answer(.colour(99))
         #expect(tools.tool == tool && tools.style == style)
     }

@@ -379,7 +379,7 @@ final class ToolState {
 
     // MARK: Which tools stand in the bar
 
-    static let ownBar = [ToolKind.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape].map { ToolSlot($0) }
+    static let ownBar = [ToolKind.ballPen, .pencil, .highlighter, .eraser, .lasso, .shapes].map { ToolSlot($0) }
 
     /// The bar as it was left.
     static func keptBar(in defaults: UserDefaults = .standard) -> [ToolSlot] {

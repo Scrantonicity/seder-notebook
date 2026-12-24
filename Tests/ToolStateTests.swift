@@ -424,15 +424,15 @@ struct ToolStateTests {
 
     @Test func theBarIsAsTheStudentArrangedIt() {
         let tools = ToolState(defaults: defaults)
-        #expect(tools.bar == ToolState.ownBar && tools.folded == slots(.laser, .hand) && tools.guest == nil)
+        #expect(tools.bar == ToolState.ownBar && tools.folded == slots(.fountainPen, .tape, .laser, .hand) && tools.guest == nil)
         // A tool from behind the last key stands beside it from then on.
         tools.tap(.laser)
         tools.tap(.ballPen)
-        #expect(tools.shown() == ToolState.ownBar + slots(.laser) && tools.away(most: 8) == slots(.laser, .hand))
+        #expect(tools.shown() == ToolState.ownBar + slots(.laser) && tools.away(most: 6) == slots(.fountainPen, .tape, .laser, .hand))
         // Where fewer fit, the one in hand is among them.
         tools.tap(.laser)
-        #expect(tools.shown(most: 5) == slots(.ballPen, .fountainPen, .pencil, .highlighter, .laser))
-        #expect(tools.away(most: 5) == slots(.eraser, .lasso, .shapes, .tape, .hand))
+        #expect(tools.shown(most: 5) == slots(.ballPen, .pencil, .highlighter, .eraser, .laser))
+        #expect(tools.away(most: 5) == slots(.lasso, .shapes, .fountainPen, .tape, .hand))
         tools.setBar(slots(.shapes, .laser, .ballPen))
         #expect(tools.shown() == slots(.shapes, .laser, .ballPen) && tools.guest == nil && tools.folded.count == 7)
         // Neither none nor one twice.
