@@ -101,7 +101,7 @@ extension OfficeFile {
 }
 
 /// An A4 page with a margin all round, for the system's own printing.
-private final class PrintedSheet: UIPrintPageRenderer {
+private nonisolated final class PrintedSheet: UIPrintPageRenderer {
     static let (paper, margin) = (CGSize(width: 595, height: 842), CGFloat(40))
     static let writing = paper.width - margin * 2
     private let scale: CGFloat
