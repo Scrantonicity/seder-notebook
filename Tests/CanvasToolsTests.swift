@@ -404,9 +404,9 @@ struct CanvasToolsTests {
         #expect(handle.canUndo && !handle.canRedo && canvas.drawing.strokes.count == 1)
 
         view.toggleRuler()
-        #expect(canvas.isRulerActive && handle.rulerOn)
+        #expect(view.ruler.isOn && handle.rulerOn && !canvas.isRulerActive) // the app's own, not the system's
         view.toggleRuler()
-        #expect(!canvas.isRulerActive && !handle.rulerOn)
+        #expect(!view.ruler.isOn && !handle.rulerOn)
     }
 
     /// A short squeeze changes the tool; one that is held lends it until the fingers let go.

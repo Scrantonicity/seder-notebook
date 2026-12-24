@@ -102,6 +102,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var isHand = false { didSet { if isHand, !oldValue { letGo() } } }
     /// Whether the tool in hand takes this touch and draws with it itself (`PageDrawing`).
     var toolTakes: (UITouch) -> Bool = { _ in false }
+    /// A finger that is none of the page's: it holds the ruler.
+    var isTaken: (UITouch) -> Bool = { _ in false }
     /// The student asked to change the look of the chosen figure.
     var onStyle: (PageElement) -> Void = { _ in }
     /// What is felt when a thing the finger holds comes to lie on a line; the place is in this view.
@@ -155,6 +157,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The box the pencil draws for a new text: where it came down, and the box so far.
     private var boxing: (from: Spot, box: CGRect)?
     private var penDown = false
+    var penIsDown: Bool { penDown }
     /// The pencil came down on a strip that covers the page.
     private var opensTape = false
     /// The pencil that writes came down on a handle of the chosen thing.
@@ -807,7 +810,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// A hand that rests on the page while its pencil writes, or has just written, chooses and
     /// moves nothing.
     /// ponytail: the radius is read off a finger's and a palm's usual size; set it from a real iPad.
-    func isPalm(_ touch: UITouch) -> Bool {
+    func isPalm(_ touch: UITouch) -> Bool { rests(touch) || isTaken(touch) }
+
+    func rests(_ touch: UITouch) -> Bool {
         penDown || ProcessInfo.processInfo.systemUptime - penLiftedAt < Self.afterPen || touch.majorRadius > Self.palm
     }
 
