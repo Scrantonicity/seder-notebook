@@ -7,9 +7,7 @@ import SwiftUI
 struct FloatingSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
     }
 }
 

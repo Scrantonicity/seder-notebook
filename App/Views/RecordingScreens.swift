@@ -50,8 +50,7 @@ struct RecordingRows: View {
         }
         .padding(.leading, Space.s4)
         .padding(.vertical, Space.s1)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(FloatBox())
         .padding(.horizontal, Space.s4)
         .padding(.bottom, Space.s3)
         .accessibilityElement(children: .contain)

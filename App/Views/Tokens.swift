@@ -25,11 +25,13 @@ nonisolated enum Space {
 /// Corners. A corner inside another is the outer one less the space between them, and never under `small`.
 enum Radius {
     /// A tag, a small picture of a page, a key inside a bar.
-    static let small: CGFloat = 4
-    /// A key, a field, a card.
-    static let key: CGFloat = 6
-    /// A bar, a popover's card, a tile.
-    static let surface: CGFloat = 8
+    static let small: CGFloat = 6
+    /// A key, a field, a row.
+    static let key: CGFloat = 10
+    /// A box that floats, a popover's card, a notebook's card.
+    static let surface: CGFloat = 14
+    /// A sheet the app draws itself.
+    static let sheet: CGFloat = 28
 }
 
 /// The sizes controls share.
@@ -45,6 +47,9 @@ nonisolated enum Size {
     static let sentence: CGFloat = 560
     /// A door of the empty library: narrowest, widest, and least high.
     static let door = (least: CGFloat(320), most: CGFloat(380), high: CGFloat(184))
+    /// A picture in a bar, and the short line of its ink's colour under the tool in hand.
+    static let glyph: CGFloat = 24
+    static let under = CGSize(width: 21, height: 2.5)
     /// The least a control is high or wide to tap.
     static let control: CGFloat = 44
     /// A field to type in, and a key in a bar of actions.
@@ -134,8 +139,18 @@ extension Color {
     /// The highlighter's stroke under the one current thing: the chosen row of the side bar, the
     /// page on screen in the strip. On a dark screen it is dimmed, so the light word over it reads.
     static let marker = Color(UIColor { UIColor(red: 0.863, green: 0.996, blue: 0.329, alpha: $0.userInterfaceStyle == .dark ? 0.35 : 1) })
-    /// The ground of the one key that acts on a screen: dark blue, and white where the screen is dark.
-    static let keyFill = Color(UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) })
+    /// The one colour of the interface: the key that acts, the ring of what is chosen, a sheet's tick.
+    static let accent = Color(red: 0.294, green: 0.463, blue: 0.961)
+    /// A picture on a key: at rest, on, and the body of a tool that is in hand.
+    static let icon = Color(UIColor.pair(0x464E5E, 0xC3C8D2))
+    static let iconOn = Color(UIColor.pair(0x14161C, 0xFFFFFF))
+    static let iconBody = Color(UIColor.pair(0xD9DCE3, 0x5A606C))
+    /// A box that floats over a page.
+    static let box = Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .white })
+    /// The ground of the chosen row of a list.
+    static let chosen = Color(UIColor.pair(0xE8EBEF, 0x3A3A3E))
+    /// The ground of the one key that acts on a screen; what is written on it is white.
+    static let keyFill = accent
     /// For what can be taken back but is worth a second look: moving to the trash.
     static let caution = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1) : UIColor(red: 0.478, green: 0.306, blue: 0, alpha: 1) })
@@ -157,7 +172,7 @@ extension Color {
     /// The ground of a bar beside the content: the library's side bar, the page strip.
     static let side = Color(UIColor.side)
     /// A step up from the surface: a field to type in, a key that is on, a small picture's box.
-    static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
+    static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.941, green: 0.945, blue: 0.961, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?, shade: Int? = nil) -> Color { Color(UIColor.subject(name, shade: shade)) }
     /// The ground of a row that what is dragged would land on.
@@ -171,9 +186,8 @@ extension Color {
         self.init(.sRGB, red: part(0), green: part(1), blue: part(2), opacity: part(3))
     }
 
-    /// A word that is a key: as dark as the filled key's ground, and white where the screen is dark.
-    /// Weight and place say that it can be tapped; colour is kept for subjects and for ink.
-    static let link = keyFill
+    /// A word that is a key: the accent, a step darker where the screen is light, so that it reads.
+    static let link = Color(UIColor.pair(0x3B63DB, 0x8FAAFF))
     /// Over what is behind a bar or a card that was opened over it.
     static let scrim = Color.black.opacity(0.25)
     /// The band a slide has at its head, in the small drawing that offers to bring slides in.
@@ -181,11 +195,19 @@ extension Color {
 }
 
 extension UIColor {
-    static let text = UIColor { $0.userInterfaceStyle == .dark ? .label : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 1) }
-    static let text2 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.290, green: 0.275, blue: 0.408, alpha: 1) }
-    static let text3 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.380, green: 0.361, blue: 0.451, alpha: 1) }
-    static let desk = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.925, green: 0.925, blue: 0.945, alpha: 1) }
-    static let side = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.957, green: 0.953, blue: 0.973, alpha: 1) }
+    /// One colour on a light screen and another on a dark one, as 0xRRGGBB.
+    nonisolated static func pair(_ light: Int, _ dark: Int) -> UIColor {
+        UIColor {
+            let hex = $0.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+    }
+
+    static let text = UIColor { $0.userInterfaceStyle == .dark ? .label : UIColor(red: 0.090, green: 0.098, blue: 0.122, alpha: 1) }
+    static let text2 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.275, green: 0.306, blue: 0.369, alpha: 1) }
+    static let text3 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.357, green: 0.392, blue: 0.455, alpha: 1) }
+    static let desk = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.929, green: 0.933, blue: 0.949, alpha: 1) }
+    static let side = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.965, green: 0.965, blue: 0.973, alpha: 1) }
     /// The line around a page on the desk.
     static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
     /// What a search found, marked on the page: light blue, over white slides and dark paper alike.
@@ -234,7 +256,7 @@ enum TextStep {
 
     var size: CGFloat {
         switch self {
-        case .title: 30
+        case .title: 28
         case .heading: 17
         case .body: 16
         case .label: 15
@@ -308,39 +330,69 @@ extension UIFont {
     }
 }
 
-/// How things move: one curve and two lengths. With Reduce Motion on, nothing moves.
+/// How things move. What answers a hand springs, and can be turned midway; what only comes and
+/// goes fades. With Reduce Motion on nothing moves: it fades.
 enum Motion {
     /// An answer to a touch.
     static var quick: Animation? { curve(0.15) }
     /// Something that arrives or leaves.
     static var calm: Animation? { curve(0.25) }
+    /// A key under a finger: it gives, and comes back a little past itself.
+    static var give: Animation? { spring(0.25, 0.7) }
+    /// A box that grows, a line that slides from one tool to another, cards that make room.
+    static var move: Animation? { spring(0.32, 0.82) }
+    /// What opens from the pencil's tip or from under a finger.
+    static var open: Animation? { spring(0.3, 0.72) }
     /// How far a thing that arrives rises as it fades in.
     static let rise: CGFloat = Space.s2
-    /// How much a pressed control gives.
-    static let press: CGFloat = 0.98
+    /// How much a pressed row or card gives, and a small key.
+    static var press: CGFloat { isStill ? 1 : 0.97 }
+    static var pressKey: CGFloat { isStill ? 1 : 0.88 }
+    /// How small a thing is when it starts to open.
+    static var seed: CGFloat { isStill ? 1 : 0.6 }
+
+    static var isStill: Bool { UIAccessibility.isReduceMotionEnabled }
 
     private static func curve(_ seconds: Double) -> Animation? {
-        UIAccessibility.isReduceMotionEnabled ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: seconds)
+        isStill ? .easeOut(duration: 0.15) : .timingCurve(0.22, 1, 0.36, 1, duration: seconds)
+    }
+
+    private static func spring(_ response: Double, _ damping: Double) -> Animation? {
+        isStill ? .easeOut(duration: 0.15) : .spring(response: response, dampingFraction: damping)
     }
 }
 
-/// What floats over the page for a moment: a soft, colourless shadow on a light screen, and on
-/// a dark one only its line, since there depth is a step of the surface.
+/// What floats over the page: a soft, colourless shadow on a light screen, and on a dark one only
+/// its line, since there depth is a step of the surface.
 struct Lifted: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        content.shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.08), radius: 12, y: 8)
+        content.shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.13), radius: 7, y: 3)
     }
 }
 
-/// A control the app draws answers a touch by giving a hair and dimming.
+/// The white box everything that floats stands in: the tools, a bar of keys, a line of words.
+struct FloatBox: ViewModifier {
+    var corner = Radius.surface
+
+    func body(content: Content) -> some View {
+        content
+            .background(Color.box, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Color.edge, lineWidth: 0.5) }
+            .modifier(Lifted())
+    }
+}
+
+/// A control the app draws answers a touch: it gives, and springs back. A small key gives more.
 struct PressStyle: ButtonStyle {
+    var isKey = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? Motion.press : 1)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .animation(Motion.quick, value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? (isKey ? Motion.pressKey : Motion.press) : 1)
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .animation(Motion.give, value: configuration.isPressed)
     }
 }
 

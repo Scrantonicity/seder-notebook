@@ -29,9 +29,7 @@ struct WelcomeCard: View {
         .padding(.top, Space.s6)
         .padding(.bottom, Space.s4)
         .frame(maxWidth: 420, alignment: .leading)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-        .modifier(Lifted())
+        .modifier(FloatBox())
         .padding(Space.s6)
         .accessibilityElement(children: .contain)
     }

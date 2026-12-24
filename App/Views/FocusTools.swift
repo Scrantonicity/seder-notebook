@@ -90,8 +90,7 @@ struct FocusTools: View {
             .foregroundStyle(Color.text)
             .padding(.horizontal, Space.s3)
             .frame(height: Size.control)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+            .modifier(FloatBox())
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -204,9 +203,7 @@ struct PassingWords: View {
                 .padding(.horizontal, Space.s4)
                 .padding(.vertical, Space.s2)
                 .frame(minHeight: Size.control)
-                .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-                .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-                .modifier(Lifted())
+                .modifier(FloatBox())
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("notebook.passing")
                 .task(id: words) {
@@ -236,9 +233,7 @@ struct NotWriting: View {
             .foregroundStyle(Color.text)
             .padding(.horizontal, Space.s4)
             .frame(height: Size.control)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
         }
         .buttonStyle(PressStyle())
         .accessibilityIdentifier("notebook.write")

@@ -153,9 +153,7 @@ struct FindBar: View {
         }
         .padding(.horizontal, Space.s1)
         .frame(maxWidth: 520)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-        .modifier(Lifted())
+        .modifier(FloatBox())
         .padding(.horizontal, Space.s4)
         .onAppear { if find.query.isEmpty { typing = true } }
         .onChange(of: find.hits.count) { _, count in

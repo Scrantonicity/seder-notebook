@@ -654,9 +654,7 @@ struct NotebookView: View {
         }
         .padding(.horizontal, Space.s4)
         .frame(height: Size.control)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-        .modifier(Lifted())
+        .modifier(FloatBox())
     }
 
     /// After a jump through the strip: one tap back to where the student was.
@@ -675,9 +673,7 @@ struct NotebookView: View {
                     .monospacedDigit()
                     .padding(.horizontal, Space.s4)
                     .frame(height: Size.control)
-                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-                    .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-                    .modifier(Lifted())
+                    .modifier(FloatBox())
             }
             .buttonStyle(PressStyle())
             .accessibilityIdentifier("notebook.wayBack")
@@ -717,8 +713,7 @@ struct BarBox: ViewModifier {
         content
             .frame(height: Size.control)
             .padding(.horizontal, Space.s1)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+            .modifier(FloatBox())
     }
 }
 

@@ -92,8 +92,7 @@ private struct BannerCard: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, Space.s4)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+            .modifier(FloatBox())
             .shadow(color: Color.ink.opacity(lifted ? 0.2 : 0), radius: 14, y: 10)
     }
 }
