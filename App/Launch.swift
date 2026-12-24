@@ -58,6 +58,8 @@ enum Launch {
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
     /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
     /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,
+    /// "settings-typing" how a new text looks, "move-in" how notebooks come from another app, "calendar-offered" the first screen offering the calendar,
+    /// "dates" the first screen with exams that are near and "syllabus" what was found in a syllabus,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
     /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
     /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet.
@@ -119,7 +121,7 @@ enum Launch {
         case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
-        case "lesson-new", "lessons-link": seedTimetable()
+        case "lesson-new", "lessons-link", "dates": seedTimetable()
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":

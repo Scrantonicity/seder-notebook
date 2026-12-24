@@ -7,34 +7,52 @@ struct BackupLine: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
-    @AppStorage("told.backup") private var told = false
+    @AppStorage(Self.key) private var told = false
     @State private var open = false
+
+    static let key = "told.backup"
 
     /// More than a page was written in one of the student's own notebooks.
     static func isDue(_ notebooks: [Notebook]) -> Bool { notebooks.contains { !$0.isSample && $0.pageCount > 1 } }
 
     var body: some View {
         if let copies, copies.place == nil, !told, Launch.isOrdinary || Launch.sample == "backup", Self.isDue(store.liveNotebooks) || open {
-            HStack(spacing: Space.s3) {
-                Text("המחברות נמצאות רק באייפד הזה.")
-                    .font(.app(.label))
-                    .foregroundStyle(Color.text)
-                Spacer(minLength: Space.s2)
-                Button { open = true } label: { Text("גיבוי ל־iCloud Drive").modifier(LinkLook()) }
-                    .buttonStyle(PressStyle())
-                    .accessibilityIdentifier("library.backup")
-                RoundKey("לא עכשיו", "xmark") { told = true }
-            }
-            .padding(.leading, Space.s4)
-            .frame(minHeight: Size.control)
-            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
-            .padding(.horizontal, LibraryView.margin)
-            .padding(.bottom, Space.s5)
-            .transition(.opacity)
+            OfferLine(text: "המחברות נמצאות רק באייפד הזה.", way: "גיבוי ל־iCloud Drive", key: "library.backup") { open = true } close: { told = true }
             .sheet(isPresented: $open) {
                 NavigationStack { CopyScreen(desk: copies) }.presented(with: store, thumbnails)
             }
         }
+    }
+}
+
+/// One line over the notebooks that offers something once: what it is about, the way to it, and a key
+/// that puts it away.
+struct OfferLine: View {
+    let text: String
+    let way: String
+    /// What a test calls the way by.
+    let key: String
+    let act: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: Space.s3) {
+            Text(text)
+                .font(.app(.label))
+                .foregroundStyle(Color.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.s2)
+            Button(action: act) { Text(way).modifier(LinkLook()) }
+                .buttonStyle(PressStyle())
+                .accessibilityIdentifier(key)
+            RoundKey("לא עכשיו", "xmark", action: close)
+        }
+        .padding(.leading, Space.s4)
+        .frame(minHeight: Size.control)
+        .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
+        .padding(.horizontal, LibraryView.margin)
+        .padding(.bottom, Space.s5)
+        .transition(.opacity)
     }
 }
 
@@ -87,7 +105,7 @@ struct CopyScreen: View {
             } header: {
                 Text("גיבוי אוטומטי")
             } footer: {
-                Text("כל מחברת שהשתנתה מועתקת לתיקייה כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. אפשר לבחור תיקייה באייפד, ב־iCloud Drive או בכל ענן שמופיע באפליקציית הקבצים. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
+                Text("כל מחברת שהשתנתה מועתקת לתיקייה כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. אפשר לבחור תיקייה באייפד, או ב־iCloud Drive. עננים אחרים לרוב לא נותנים לאפליקציה לבחור בהם תיקייה. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
             }
             Section {
                 Button("עותק של כל המחברות") { pick(.copy) }
@@ -312,7 +330,13 @@ struct KeepsCopy: ViewModifier {
 }
 
 extension CopyDesk {
-    /// How the automatic copy stands, in one line.
+    /// How the automatic copy stands, in a word or two for the end of a row.
+    var brief: String {
+        guard place != nil else { return "כבוי" }
+        return failure == nil ? last.map(Words.moment) ?? "פועל" : "לא הושלם"
+    }
+
+    /// The same in one line.
     var standing: String {
         guard let place else { return "אין גיבוי. אפשר לבחור תיקייה, והמחברות יגובו אליה מעצמן." }
         if let failure { return failure }

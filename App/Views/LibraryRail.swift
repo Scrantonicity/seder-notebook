@@ -112,8 +112,10 @@ struct LibraryRail: View {
                 Text(subject.name)
                     .font(.app(.small, on ? .medium : .regular))
                     .foregroundStyle(on ? Color.onFrame : .onFrame2)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
+                    .lineLimit(subject.name.contains(" ") ? 2 : 1)
+                    // Large words come out smaller here, and a long one is not cut in its middle.
+                    .minimumScaleFactor(0.6)
+                    .allowsTightening(true)
                     .multilineTextAlignment(.center)
             }
             .frame(width: Size.railKey.width)

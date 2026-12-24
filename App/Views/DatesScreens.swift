@@ -1,0 +1,281 @@
+import PDFKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The dates of the student in the settings of the calendar: exams and what is to be handed in, each
+/// one to change, one to add, and the way to bring all of them from a syllabus.
+struct DatesSection: View {
+    let desk: LessonDesk
+    @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    @State private var changing: OwnDate?
+    @State private var picking = false
+    @State private var syllabus: SyllabusFile?
+
+    /// Paper with letters in it. A picture of a page has none.
+    private static let kinds: [UTType] = [.pdf] + OfficeFile.document.types + OfficeFile.text.types
+
+    var body: some View {
+        Section {
+            ForEach(desk.dates) { date in
+                Button { changing = date } label: {
+                    VStack(alignment: .leading, spacing: Space.nudge) {
+                        Text(Words.name(date)).foregroundStyle(Color.text)
+                        Text("\(Words.when(date)) · \(Words.until(desk.days(to: date)))").font(.app(.note)).foregroundStyle(Color.text2)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: Size.control, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityHint("עריכת המועד")
+            }
+            Button("מועדים מתוך סילבוס", icon: "doc.text") { picking = true }
+                .accessibilityIdentifier("dates.syllabus")
+                .fileImporter(isPresented: $picking, allowedContentTypes: Self.kinds) { result in
+                    if case .success(let url) = result { syllabus = SyllabusFile(url: url) }
+                }
+                .sheet(item: $syllabus) { SyllabusSheet(desk: desk, file: $0).presented(with: store, thumbnails) }
+            Button("הוספת מועד", icon: "plus") { changing = OwnDate(day: (Day(of: .now) + 7).name, remind: 1) }
+                .accessibilityIdentifier("dates.add")
+                .sheet(item: $changing) { OwnDateSheet(desk: desk, date: $0).presented(with: store, thumbnails) }
+        } header: {
+            Text("מבחנים והגשות")
+        } footer: {
+            Text("בוחרים קובץ של סילבוס, והתאריכים שכתובים בו מופיעים לבדיקה לפני שמירה. הקובץ נקרא באייפד ולא נשלח לשום מקום.")
+        }
+        .task {
+            if Launch.sample == "syllabus" { syllabus = SyllabusFile(url: URL(filePath: "/סילבוס סטטיסטיקה א.pdf"), text: Launch.syllabus) }
+        }
+    }
+}
+
+struct SyllabusFile: Identifiable {
+    let id = UUID()
+    let url: URL
+    /// What it says, when that is known without reading it: for a picture of this screen.
+    var text: String?
+
+    /// Nil: the file cannot be opened, or its pages are pictures.
+    func read() async -> String? {
+        if let text { return text }
+        guard let file = try? await PickedFile.open(url) else { return nil }
+        defer { file.release() }
+        guard !file.isLocked else { return nil }
+        var text = ""
+        // ponytail: a page at a time on the main actor, up to a hundred pages. A syllabus has five.
+        for at in 0..<min(file.document.pageCount, 100) {
+            text += (file.document.page(at: at)?.string ?? "") + "\n"
+            await Task.yield()
+        }
+        return text.count { $0.isLetter } < 20 ? nil : text
+    }
+}
+
+/// What was found in a syllabus, to go over before it is kept: which are right, what each is called and its day.
+private struct SyllabusSheet: View {
+    let desk: LessonDesk
+    let file: SyllabusFile
+    @Environment(\.dismiss) private var dismiss
+    @State private var course = ""
+    @State private var found: [SyllabusDates.Found] = []
+    @State private var chosen: Set<UUID> = []
+    @State private var past = 0
+    @State private var remind: Int? = 1
+    @State private var state = Reading.busy
+
+    private enum Reading { case busy, done, unread }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetBar(title: "מועדים מהסילבוס") {
+                RoundKey("ביטול", "xmark", raised: true) { dismiss() }
+            } trailing: {
+                RoundKey("שמירה", "checkmark", filled: true) { keep() }
+                    .disabled(chosen.isEmpty)
+                    .accessibilityIdentifier("syllabus.save")
+            }
+            switch state {
+            case .busy: ProgressView("קורא את הקובץ…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .unread: nothing("אי אפשר לקרוא את הקובץ", "כנראה שהעמודים סרוקים כתמונה, או שהקובץ נעול בסיסמה. אפשר להוסיף את המועדים ביד.")
+            case .done where found.isEmpty:
+                nothing("לא נמצאו מועדים", past > 0 ? "כל התאריכים שבקובץ כבר עברו. אולי זה סילבוס של שנה קודמת." : "בקובץ אין תאריכים של מבחנים או הגשות. אפשר להוסיף אותם ביד.")
+            case .done: list
+            }
+        }
+        .background(Color.ground)
+        .frame(idealWidth: Space.steps(145), idealHeight: Space.steps(180))
+        .fittedSheet()
+        .task {
+            course = SyllabusDates.course(of: file.url.deletingPathExtension().lastPathComponent)
+            guard let text = await file.read() else { return state = .unread }
+            let read = SyllabusDates.read(text, today: Day(of: .now))
+            (found, past) = (read.coming, read.past)
+            chosen = Set(found.filter { $0.isLikely && !$0.title.isEmpty }.map(\.id))
+            state = .done
+        }
+    }
+
+    private var list: some View {
+        Form {
+            Section {
+                LabeledContent("קורס") {
+                    TextField("שם הקורס", text: $course).multilineTextAlignment(.trailing).accessibilityIdentifier("syllabus.course")
+                }
+                ReminderPicker(remind: $remind)
+            }
+            Section {
+                ForEach($found) { $date in row($date) }
+            } header: {
+                Text(chosen.count == 1 ? "מועד אחד יישמר" : "\(chosen.count) מועדים יישמרו")
+            } footer: {
+                Text("כדאי להשוות לסילבוס: הקריאה היא לפי תאריכים ומילים, ויכולה לפספס." + (past > 0 ? " תאריכים שכבר עברו לא מופיעים." : ""))
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func row(_ date: Binding<SyllabusDates.Found>) -> some View {
+        let found = date.wrappedValue, on = chosen.contains(found.id)
+        return HStack(spacing: Space.s2) {
+            Button { chosen.formSymmetricDifference([found.id]) } label: { SelectionMark(on: on).modifier(TapTarget()) }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(found.title.isEmpty ? "מועד בלי שם" : found.title)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            VStack(alignment: .leading, spacing: 0) {
+                TextField("שם המועד", text: date.title)
+                if let minute = found.minute { Text("בשעה \(SaveState.time(AppLook.date(at: minute)))").font(.app(.note)).foregroundStyle(Color.text2) }
+            }
+            DatePicker("תאריך", selection: DayBinding.date(date.day), displayedComponents: .date).labelsHidden()
+        }
+        .opacity(on ? 1 : 0.6)
+    }
+
+    private func nothing(_ title: String, _ text: String) -> some View {
+        ContentUnavailableView(title, icon: "doc.text", description: Text(text)).frame(maxHeight: .infinity)
+    }
+
+    private func keep() {
+        let name = course.trimmingCharacters(in: .whitespacesAndNewlines), desk = desk
+        let dates = found.filter { chosen.contains($0.id) }.map { OwnDate(title: $0.title, course: name, day: $0.day.name, minute: $0.minute, remind: remind) }
+        Task { await desk.keep(dates) }
+        dismiss()
+    }
+}
+
+/// One date by hand: what it is, of which course, when, and whether a reminder comes.
+struct OwnDateSheet: View {
+    let desk: LessonDesk
+    @State var date: OwnDate
+    @Environment(\.dismiss) private var dismiss
+    /// As it was when the sheet opened: saving does not change its words on the way out.
+    @State private var isNew = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetBar(title: isNew ? "מועד חדש" : "עריכת המועד") {
+                RoundKey("ביטול", "xmark", raised: true) { dismiss() }
+            } trailing: {
+                RoundKey("שמירה", "checkmark", filled: true) {
+                    let desk = desk, date = date
+                    Task { await desk.keep([date]) }
+                    dismiss()
+                }
+                .disabled(!date.isReady)
+                .accessibilityIdentifier("date.save")
+            }
+            Form {
+                Section {
+                    TextField("מה יש, למשל מבחן מועד א", text: $date.title).accessibilityIdentifier("date.title")
+                    TextField("קורס, אם רוצים", text: $date.course)
+                }
+                Section {
+                    DatePicker("תאריך", selection: DayBinding.date(Binding(get: { Day(name: date.day) ?? Day(of: .now) }, set: { date.day = $0.name })), displayedComponents: .date)
+                    Toggle("בשעה מסוימת", isOn: Binding(get: { date.minute != nil }, set: { date.minute = $0 ? 9 * 60 : nil }))
+                    if let minute = date.minute {
+                        DatePicker("שעה", selection: Binding(get: { AppLook.date(at: minute) }, set: { date.minute = AppLook.minute(of: $0) }), displayedComponents: .hourAndMinute)
+                    }
+                    ReminderPicker(remind: $date.remind)
+                }
+                if !isNew {
+                    Section {
+                        Button("מחיקת המועד", role: .destructive) {
+                            desk.remove(date: date.id)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+        }
+        .background(Color.ground)
+        .frame(idealWidth: Size.smallSheet)
+        .presentationDetents([.large])
+        .fittedSheet(vertical: false)
+        .onAppear { isNew = !desk.dates.contains { $0.id == date.id } }
+    }
+}
+
+private struct ReminderPicker: View {
+    @Binding var remind: Int?
+
+    var body: some View {
+        Picker("תזכורת", selection: $remind) {
+            ForEach([nil, 1, 3, 7] as [Int?], id: \.self) { Text(Words.daysBefore($0)).tag($0) }
+        }
+        .accessibilityIdentifier("date.remind")
+    }
+}
+
+/// A day, for the system's date picker: noon of it where the student is.
+private enum DayBinding {
+    static func date(_ day: Binding<Day>) -> Binding<Date> {
+        Binding(get: {
+            let parts = day.wrappedValue.parts
+            return Calendar(identifier: .gregorian).date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12)) ?? .now
+        }, set: { day.wrappedValue = Day(of: $0) })
+    }
+}
+
+/// On the first screen: the exams and hand-ins of the next three weeks, the nearest first.
+struct ComingDates: View {
+    let desk: LessonDesk
+    @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    @State private var changing: OwnDate?
+
+    var body: some View {
+        let coming = desk.coming()
+        if !coming.isEmpty {
+            VStack(alignment: .leading, spacing: Space.s3) {
+                Text("מועדים קרובים").font(.appTitle(.heading)).foregroundStyle(Color.text).padding(.horizontal, LibraryView.margin)
+                    .accessibilityAddTraits(.isHeader)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: Space.s3) { ForEach(coming) { card($0) } }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, LibraryView.margin)
+                        .padding(.vertical, Space.s2) // for the shadows
+                }
+            }
+            .padding(.bottom, Space.steps(9))
+            .sheet(item: $changing) { OwnDateSheet(desk: desk, date: $0).presented(with: store, thumbnails) }
+        }
+    }
+
+    private func card(_ date: OwnDate) -> some View {
+        Button { changing = date } label: {
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text(Words.until(desk.days(to: date))).font(.app(.label, .medium)).foregroundStyle(Color.text)
+                Text(date.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2).multilineTextAlignment(.leading)
+                if !date.course.isEmpty { Text(date.course).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1) }
+                Text(Words.when(date)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1)
+            }
+            .padding(Space.s4)
+            .frame(width: Space.steps(52), alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background { RoundedRectangle(cornerRadius: Radius.surface, style: .continuous).fill(Color.box).modifier(Lifted(high: false)) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("library.date")
+    }
+}

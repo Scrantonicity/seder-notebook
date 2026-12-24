@@ -92,6 +92,12 @@ final class LessonDesk {
     /// Those whose sites did not answer the last time. What they gave before is still shown.
     private(set) var silent: Set<UUID> = []
 
+    /// Lessons come from somewhere: the iPad's calendar, a timetable's link, or the student's own hand.
+    var isInUse: Bool { isOn || !own.isEmpty || !timetables.isEmpty }
+
+    /// Exams and what is to be handed in, by their days: from a syllabus, or added by hand.
+    private(set) var dates: [OwnDate] = []
+
     /// How many minutes before a lesson a reminder comes. 0: none do.
     private(set) var before: Int
     /// Reminders were chosen, and the iPad does not show them for this app.
@@ -113,6 +119,8 @@ final class LessonDesk {
         var version = 1
         var own: [OwnLesson]
         var links: [TimetableLink]
+        /// Not there in a file of an earlier build.
+        var dates: [OwnDate]?
     }
 
     init(store: NotebookStore, source: LessonSource, bell: Bell = .silent, settings: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
@@ -129,7 +137,7 @@ final class LessonDesk {
         links = (try? JSONDecoder().decode([String: UUID].self, from: Data(contentsOf: url))) ?? [:]
         if let data = Data.kept(at: keptURL) {
             if let kept = try? JSONDecoder().decode(Kept.self, from: data) {
-                (own, timetables) = (kept.own, kept.links)
+                (own, timetables, dates) = (kept.own, kept.links, kept.dates ?? [])
             } else {
                 // What the student wrote in is set aside, not written over.
                 try? FileManager.default.moveItem(at: keptURL, to: keptURL.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
@@ -214,11 +222,43 @@ final class LessonDesk {
         arrange()
     }
 
+    // MARK: Exams, and what is to be handed in
+
+    /// Adds them, or changes those that have their ids. One that is there already, with the same name on the same day, is not added twice.
+    func keep(_ new: [OwnDate]) async {
+        for date in new where date.isReady {
+            if let i = dates.firstIndex(where: { $0.id == date.id }) {
+                dates[i] = date
+            } else if !dates.contains(where: { $0.day == date.day && $0.course == date.course && Library.folded($0.title) == Library.folded(date.title) }) {
+                dates.append(date)
+            }
+        }
+        dates.sort { ($0.day, $0.minute ?? 0, $0.title) < ($1.day, $1.minute ?? 0, $1.title) }
+        save()
+        plan()
+        if new.contains(where: { $0.remind != nil }) { await askBell() }
+    }
+
+    func remove(date: UUID) {
+        dates.removeAll { $0.id == date }
+        save()
+        plan()
+    }
+
+    /// The ones of the next days, today's with them.
+    func coming(within days: Int = 21) -> [OwnDate] {
+        let today = Day(of: now()), last = today + days
+        return dates.filter { date in Day(name: date.day).map { $0 >= today && $0 <= last } ?? false }
+    }
+
+    /// How many days there are to it.
+    func days(to date: OwnDate) -> Int { (Day(name: date.day)?.number ?? 0) - Day(of: now()).number }
+
     private var keptURL: URL { store.directory.appending(path: "timetable.json") }
 
     private func save() {
         do {
-            try JSONEncoder().encode(Kept(own: own, links: timetables)).write(to: keptURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try JSONEncoder().encode(Kept(own: own, links: timetables, dates: dates)).write(to: keptURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             store.lastError = error.localizedDescription
         }
@@ -301,7 +341,7 @@ final class LessonDesk {
         if minutes > 0 { await askBell() } else { await listenForBell() }
     }
 
-    private var wantsBell: Bool { before > 0 || own.contains { ($0.remind ?? 0) > 0 } }
+    private var wantsBell: Bool { before > 0 || own.contains { ($0.remind ?? 0) > 0 } || dates.contains { ($0.reminder() ?? .distantPast) > now() } }
 
     private func askBell() async {
         isMuted = !(await bell.ask())
@@ -323,7 +363,12 @@ final class LessonDesk {
             guard minutes > 0, at > from else { return nil }
             return Reminder(at: at, title: lesson.title.isEmpty ? "שיעור" : lesson.title, body: Words.reminder(lesson))
         }
-        bell.set(Array(all.sorted { $0.at < $1.at }.prefix(60)))
+        let days = dates.compactMap { date -> Reminder? in
+            guard let at = date.reminder(), at > from else { return nil }
+            return Reminder(at: at, title: Words.name(date), body: Words.when(date))
+        }
+        // A lesson comes every week and an exam once: the days are never pushed out by the lessons.
+        bell.set(Array((days.sorted { $0.at < $1.at }.prefix(20) + all.sorted { $0.at < $1.at }).prefix(60)))
     }
 
     // MARK: The notebook of a lesson
@@ -365,6 +410,37 @@ extension Words {
     static func reminder(_ lesson: Lesson) -> String {
         let hour = SaveState.time(lesson.start)
         return [lesson.isMoment ? "בשעה \(hour)" : "מתחיל ב־\(hour)", lesson.place ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// "מבחן, סטטיסטיקה"
+    static func name(_ date: OwnDate) -> String { [date.title, date.course].filter { !$0.isEmpty }.joined(separator: ", ") }
+
+    /// "יום חמישי, 14 בינואר, 9:00"
+    static func when(_ date: OwnDate) -> String {
+        guard let day = Day(name: date.day) else { return "" }
+        let hour = date.minute.map { SaveState.time(AppLook.date(at: $0)) }
+        return ["יום \(Day.weekdays[day.weekday])".replacing("יום שבת", with: "שבת"), day.title, hour ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// "היום", "מחר", "בעוד 5 ימים", "עבר"
+    static func until(_ days: Int) -> String {
+        switch days {
+        case ..<0: "עבר"
+        case 0: "היום"
+        case 1: "מחר"
+        case 2: "בעוד יומיים"
+        default: "בעוד \(days) ימים"
+        }
+    }
+
+    /// "יום לפני, בערב"
+    static func daysBefore(_ days: Int?) -> String {
+        switch days {
+        case nil: "ללא"
+        case 1: "יום לפני, בערב"
+        case 7: "שבוע לפני, בערב"
+        case let days?: "\(days) ימים לפני, בערב"
+        }
     }
 
     static func trouble(_ trouble: Timetable.Trouble) -> String {

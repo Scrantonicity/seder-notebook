@@ -287,3 +287,8 @@ shoot 220-backup-offered 7 backup
 shoot 221-low-room-on-a-page 8 low-room-page
 shoot 222-pencil-menu-width 8 tools-palette-width
 shoot 223-pencil-menu-colours 8 tools-palette-colours
+shoot 230-move-in 8 move-in
+shoot 231-calendar-offered 7 calendar-offered
+shoot 232-settings-typing 8 settings-typing
+shoot 233-dates 8 dates
+shoot 234-syllabus 9 syllabus
