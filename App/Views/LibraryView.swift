@@ -420,7 +420,8 @@ struct LibraryView: View {
             left = nil // the notebook that came is the one that opens
             Task {
                 let made = await files.bring(into: store)
-                if !made.isEmpty { land(made, open: files.files.isEmpty && made.count == 1 ? made[0] : nil) }
+                if !made.isEmpty { land(made.map(\.id), open: files.files.isEmpty && made.count == 1 ? made[0].id : nil) }
+                for one in made { store.goInside(one.folders, notebook: one.id) }
             }
         }
         if files.files.isEmpty {

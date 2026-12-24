@@ -205,3 +205,10 @@ shoot 159-two-pens-in-the-order 9 ruler-order
 export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/lecture.docx:$PWD/Tests/Files/slides.pptx:$PWD/Tests/Files/grades.xlsx"
 shoot 179-office-files-in 12 import-files
 shoot 180-notebook-as-a-file 7 export -export.kind notebook
+folder="$(mktemp -d)/מיקרו כלכלה"
+mkdir -p "$folder/תרגולים"
+cp Tests/Files/lecture.docx "$folder/הרצאה 1.docx"
+cp Tests/Files/slides.pptx "$folder/הרצאה 2.pptx"
+for n in 1 2 3 4 5 6; do cp Tests/Files/notes.rtf "$folder/תרגולים/תרגול $n.rtf"; done
+export SIMCTL_CHILD_SEDER_FILES="$folder"
+shoot 181-folder-in 15 import-files
