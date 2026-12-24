@@ -393,17 +393,17 @@ struct LassoLayerTests {
         write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
         let page = try TextMarksTests.page()
         try await take(.highlighter)
-        view.marks.slide = { _ in (page, TextMarksTests.way) }
-        #expect(!view.marks.begin(at: CGPoint(x: 500, y: 700)) && !view.marks.isOn)
-        #expect(view.marks.begin(at: CGPoint(x: 60, y: 110)) && view.marks.goesOn)
-        view.marks.go(to: CGPoint(x: 80, y: 160))
+        view.wordMarks.slide = { _ in (page, TextMarksTests.way) }
+        #expect(!view.wordMarks.begin(at: CGPoint(x: 500, y: 700)) && !view.wordMarks.isOn)
+        #expect(view.wordMarks.begin(at: CGPoint(x: 60, y: 110)) && view.wordMarks.goesOn)
+        view.wordMarks.go(to: CGPoint(x: 80, y: 160))
         #expect(canvas.drawing.strokes.count == 1)
-        view.marks.finish()
+        view.wordMarks.finish()
         #expect(saved().map(\.ink.inkType) == [.pen, .marker, .marker] && canvas.drawingGestureRecognizer.isEnabled)
         manager.undo()
-        #expect(saved().count == 1 && view.marks.goesOn)
+        #expect(saved().count == 1 && view.wordMarks.goesOn)
         try await take(.ballPen)
-        #expect(!view.marks.goesOn)
+        #expect(!view.wordMarks.goesOn)
     }
 }
 #endif

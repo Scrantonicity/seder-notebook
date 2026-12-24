@@ -238,7 +238,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     let held: HeldFigure
     let lasso: LassoLayer
     let eraser: EraserLayer
-    let marks: TextMarks
+    let wordMarks: TextMarks
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -304,13 +304,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         lasso = LassoLayer(things: things, canvas: canvas, underlay: underlay, media: store.mediaFolder(notebookID), feeler: drawing.feeler)
         eraser = EraserLayer(things: things, canvas: canvas, feeler: drawing.feeler)
-        marks = TextMarks(canvas: canvas, over: drawing, feeler: drawing.feeler)
+        wordMarks = TextMarks(canvas: canvas, over: drawing, feeler: drawing.feeler)
         super.init(frame: .zero)
         things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
         things.pasteFirst = { [weak lasso] in lasso?.paste() ?? false }
-        marks.onBegan = { [weak self] in self?.held.stopWatching() }
-        marks.slide = { [weak self] in self?.slide(at: $0) }
-        marks.onMade = { [weak self] in self?.mark($0) }
+        wordMarks.onBegan = { [weak self] in self?.held.stopWatching() }
+        wordMarks.slide = { [weak self] in self?.slide(at: $0) }
+        wordMarks.onMade = { [weak self] in self?.mark($0) }
         eraser.lifted = { [weak self] in self?.backToPen() }
         held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
@@ -358,11 +358,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             erase(with: $0, $1)
             if rubbing { eraser.canvasWent(to: $0.preciseLocation(in: canvas)) { [weak self] in self?.rest.steps.map(\.place) ?? [] } }
             if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
-            if marks.isOn, let last = rest.steps.last { marks.go(to: last.place) }
+            if wordMarks.isOn, let last = rest.steps.last { wordMarks.go(to: last.place) }
         }
         rest.onLift = { [weak self] in
             self?.held.finish()
-            self?.marks.finish()
+            self?.wordMarks.finish()
         }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)
@@ -650,7 +650,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         lasso.tools = kind == nil ? nil : tools
         lasso.toolChanged()
         eraser.tools = kind == nil ? nil : tools
-        if kind != .highlighter { marks.toolChanged() }
+        if kind != .highlighter { wordMarks.toolChanged() }
     }
 
     /// With the hand every touch scrolls, one finger's and the pencil's.
@@ -909,7 +909,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
         held.show()
-        marks.show()
+        wordMarks.show()
         lasso.follow()
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
@@ -1192,7 +1192,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         strokeSince = Date().addingTimeInterval(-Self.early)
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
-        if tools.tool == .highlighter, tools.style.followsText { marks.watch { [weak self] in self?.rest.steps ?? [] } }
+        if tools.tool == .highlighter, tools.style.followsText { wordMarks.watch { [weak self] in self?.rest.steps ?? [] } }
         if let hold = tools.hold {
             held.watch(hold: hold, rested: { [weak self] in self?.restedAtLift() ?? 0 }, steps: { [weak self] in self?.rest.steps ?? [] },
                        pages: ledger.layout.slots.map(\.frame))
@@ -1202,7 +1202,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         penDown = false
         held.stopWatching()
-        marks.stopWatching()
+        wordMarks.stopWatching()
         things.penLifted()
         erasing = false
         if rubbing { eraser.canvasLifted(rest.steps.map(\.place)) { [weak self] in self?.writing ?? true } }
@@ -1327,7 +1327,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
-    private var writing: Bool { penDown || rest.pencilDown || held.isOn || marks.isOn }
+    private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()
