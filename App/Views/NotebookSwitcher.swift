@@ -12,6 +12,8 @@ struct NotebookSwitcher: View {
     /// The room the notebooks have: beside each other where it is wide, one over the other where it is tall.
     let size: CGSize
     @AppStorage(Library.openedKey) private var openedLast = ""
+    @Environment(\.supportsMultipleWindows) private var supportsWindows
+    @Environment(\.openWindow) private var openWindow
 
     /// Those opened last, and after them the others as the library has them.
     private var notebooks: [Notebook] {
@@ -91,6 +93,12 @@ struct NotebookSwitcher: View {
         } else {
             beside(notebook, .bottom, "פתיחה למטה", "rectangle.bottomhalf.filled")
             beside(notebook, .top, "פתיחה למעלה", "rectangle.tophalf.filled")
+        }
+        if supportsWindows {
+            Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") {
+                isOpen = false
+                openWindow(value: WindowStart(notebook: notebook))
+            }
         }
         if open.isSplit, let side = open.sides.first(where: { $0.notebook == notebook }) {
             Divider()

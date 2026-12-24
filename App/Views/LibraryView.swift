@@ -10,8 +10,15 @@ struct LibraryView: View {
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     @Environment(Doorway.self) private var doorway: Doorway?
+    /// What a window that was asked for opens on; nil in the first one.
+    var start: WindowStart?
     /// The notebooks open in this window: one, or two beside each other, and their tabs.
     @State private var open = OpenNotebooks()
+    /// The same, as the system keeps it with the window, to put back when the app starts again.
+    @SceneStorage("open") private var kept: Data?
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.supportsMultipleWindows) private var supportsWindows
+    @Environment(\.openWindow) private var openWindow
     /// The shelf the student chose in the side bar. What is shown is `shelf`.
     @State private var chosenShelf = Library.Shelf.all
     @State private var inTrash = false
@@ -201,8 +208,9 @@ struct LibraryView: View {
             }
         })
         // Shortcuts or Siri asked for a notebook, maybe before this screen was up.
-        .onChange(of: doorway?.asked, initial: true) {
-            guard let asked = doorway?.asked else { return }
+        .onChange(of: DoorwayAsk(notebook: doorway?.asked, inFront: phase == .active), initial: true) {
+            // Of several windows, the one in front answers.
+            guard phase == .active, let asked = doorway?.asked else { return }
             doorway?.asked = nil
             guard store.liveNotebooks.contains(where: { $0.id == asked }), path != [asked] else { return }
             unlocked([asked]) { path = [asked] }
@@ -219,8 +227,10 @@ struct LibraryView: View {
                 Task { await copies?.run() }
             }
         }
+        .onChange(of: open) { kept = open.kept }
         .task {
-            if Launch.isOrdinary { welcome = SampleNotebook.firstLaunch(store) }
+            putBack()
+            if Launch.isOrdinary, start == nil { welcome = SampleNotebook.firstLaunch(store) }
             Launch.importForTest(into: store)
             // The screenshot script: sample notebooks, and the screen it named. A screen that is
             // not one of the library's is in the lecture notebook.
@@ -293,6 +303,24 @@ struct LibraryView: View {
             default: if let made = Launch.openNotebooks(screen, store, lecture: lecture) { open = made } else { path = [lecture] }
             }
         }
+    }
+
+    /// A window that comes back shows what it showed, and a new one what it was asked for. Not
+    /// for a picture of a screen, which starts from the same place each time.
+    private func putBack() {
+        guard Launch.sample == nil, open.sides.isEmpty else { return }
+        if let kept, Launch.isOrdinary || Launch.putsWindowsBack {
+            var was = OpenNotebooks(kept: kept)
+            was.keep(only: Set(store.liveNotebooks.map(\.id)))
+            open = was
+        } else if let notebook = start?.notebook, store.liveNotebooks.contains(where: { $0.id == notebook }) {
+            open.open(notebook, at: start?.page)
+        }
+    }
+
+    private struct DoorwayAsk: Equatable {
+        let notebook: UUID?
+        let inFront: Bool
     }
 
     /// Something stands over the library, and the keys are its own.
@@ -760,6 +788,9 @@ struct LibraryView: View {
                         count: Library.dragged(notebook.id, chosen: chosen, order: order).count)
         }
         .contextMenu {
+            if supportsWindows {
+                Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebook.id)) }
+            }
             ForEach(Library.cardMenu(for: notebook, locked: store.locks.isOn(notebook.id)), id: \.self) { action in
                 switch action {
                 case .move:

@@ -450,7 +450,7 @@ struct NotebookView: View {
         case .switcher: place.onList()
         case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
         case .newNotebook: newNotebook()
-        case .choosePage: break // the library's
+        case .choosePage, .newWindow: break // the library's, and the menu's own
         }
     }
 

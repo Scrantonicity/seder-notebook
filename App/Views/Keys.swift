@@ -3,7 +3,7 @@ import UIKit
 
 /// What a key of a keyboard asks for.
 nonisolated enum KeyAsk: Hashable, Sendable {
-    case newNotebook, choosePage, settings
+    case newNotebook, choosePage, newWindow, settings
     case find, findNext, findPrevious
     case newPage, nextPage, previousPage, firstPage, lastPage, manager
     case zoomIn, zoomOut, fit, focus
@@ -27,6 +27,7 @@ struct AppKey: Identifiable {
     static let newNotebook = AppKey(.newNotebook, "מחברת חדשה", "n")
     /// The sheet that asks for a name and a page first.
     static let choosePage = AppKey(.choosePage, "מחברת חדשה, עם בחירת דף", "n", [.command, .option])
+    static let newWindow = AppKey(.newWindow, "חלון חדש", "n", [.command, .shift])
     static let settings = AppKey(.settings, "הגדרות", ",")
     static let search = [AppKey(.find, "חיפוש במחברת", "f"), AppKey(.findNext, "התוצאה הבאה", "g"),
                          AppKey(.findPrevious, "התוצאה הקודמת", "g", [.command, .shift])]
@@ -48,7 +49,7 @@ struct AppKey: Identifiable {
     static let colours = (0..<8).map { AppKey(.colour($0), "צבע \($0 + 1)", digit($0 + 1), [.command, .option]) }
     static let nextColours = [AppKey(.previousColour, "הצבע הקודם", "9", [.command, .option]),
                               AppKey(.nextColour, "הצבע הבא", "0", [.command, .option])]
-    static var all: [AppKey] { [newNotebook, choosePage, settings] + search + pages + view + notebook + tools + otherTools + widths + colours + nextColours }
+    static var all: [AppKey] { [newNotebook, choosePage, newWindow, settings] + search + pages + view + notebook + tools + otherTools + widths + colours + nextColours }
 
     private static func digit(_ number: Int) -> KeyEquivalent { KeyEquivalent(Character("\(number)")) }
 }
@@ -107,11 +108,13 @@ extension FocusedValues {
 struct AppKeys: Commands {
     @FocusedValue(\.notebookKeys) private var notebook
     @FocusedValue(\.libraryKeys) private var library
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             button(AppKey.newNotebook, notebook ?? library)
             button(AppKey.choosePage, library)
+            Button(AppKey.newWindow.title) { openWindow(value: WindowStart()) }.keyboardShortcut(AppKey.newWindow.keys)
         }
         CommandGroup(replacing: .appSettings) { button(AppKey.settings, notebook ?? library) }
         CommandMenu("מחברת") {

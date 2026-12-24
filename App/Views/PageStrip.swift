@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct PageStrip: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
+    @Environment(\.supportsMultipleWindows) private var supportsWindows
+    @Environment(\.openWindow) private var openWindow
     let notebookID: UUID
     let pages: [Page]
     /// The page on screen.
@@ -110,6 +112,9 @@ struct PageStrip: View {
     @ViewBuilder private func menu(for page: Page) -> some View {
         actions.buttons(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), on: [page.id])
         PaperButtons(page: page.id, on: [page.id], notebookID: notebookID, ask: $template)
+        if supportsWindows {
+            Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebookID, page: page.id)) }
+        }
     }
 
     /// A key under the page on screen. The small box is the picture; its half of the row answers.

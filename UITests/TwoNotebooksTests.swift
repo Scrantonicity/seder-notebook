@@ -51,4 +51,20 @@ final class TwoNotebooksTests: XCTestCase {
         wait(first, for: 2, "undo took more or less than one stroke")
         wait(last, for: 2, "the undo did not reach the other half")
     }
+
+    /// The app is closed behind the student's back while a notebook is open: it opens on it.
+    @MainActor func testAWindowComesBackOnItsNotebook() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDir", "windows-\(UUID().uuidString)", "-uiTestWindows"]
+        app.launch()
+        element("library.new", in: app).tap()
+        XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home) // a window's state is kept when it leaves the screen
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+        sleep(2)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10), "the window came back on the library")
+    }
 }

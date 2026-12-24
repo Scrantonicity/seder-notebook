@@ -11,6 +11,10 @@ enum Launch {
     /// a space, as the folder the notebooks are kept under on a device has.
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
+    /// `-uiTestWindows`: the window shows again what it showed when the app was closed, as for a
+    /// student. The other UI tests start from the library.
+    static let putsWindowsBack = ProcessInfo.processInfo.arguments.contains("-uiTestWindows")
+
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
     /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import";
     /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "search"

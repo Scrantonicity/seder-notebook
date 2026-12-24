@@ -28,8 +28,8 @@ struct SederNotebookApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            LibraryView()
+        WindowGroup(for: WindowStart.self) { start in
+            LibraryView(start: start.wrappedValue)
                 .modifier(RecordingArrival(desk: sound))
                 .modifier(KeepsCopy(desk: copies))
                 .modifier(ClosesLocks(locks: store.locks, desk: sound))
