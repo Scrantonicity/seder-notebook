@@ -71,6 +71,8 @@ enum SaveState: Equatable {
 /// trash, or another change to a notebook's pages.
 enum Trashed: Equatable {
     case pages([UUID], in: UUID), notebook(UUID), notebooks([UUID]), changed(PageChange)
+    /// A notebook that was made out of another, and what is said about it.
+    case made(UUID, String)
 
     var message: String {
         switch self {
@@ -78,6 +80,7 @@ enum Trashed: Equatable {
         case .notebook: "המחברת הועברה לסל"
         case .notebooks(let ids): "\(ids.count) מחברות הועברו לסל"
         case .changed(let change): change.message
+        case .made(_, let message): message
         }
     }
 }
@@ -116,6 +119,7 @@ struct PageClipboard: Equatable {
 ///     <directory>/<notebook>/media/         the pictures on its pages, each named by its SHA-256; one
 ///                                           that no page names goes when the store next opens
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
+///     <directory>/<notebook>/history/       earlier versions of the notebook (`History`)
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
 ///     <directory>/<notebook>/thumbs/<page>-<revision>e<elementsRevision>.png   small pictures of pages; a
 ///                                           cache, safe to delete
@@ -591,14 +595,12 @@ final class NotebookStore {
 
     // MARK: Clear, turn, copy and paste
 
-    /// Whether something is written, typed or put on the page. By the size of its files alone:
-    /// an emptied page leaves a file of ink of 42 bytes, and one of elements of 44.
+    /// Whether something is written, typed or put on the page. By the size of its files alone.
     func isWritten(_ page: UUID, in id: UUID) -> Bool {
         let page = files(notebook: id, page: page)
-        func holds(_ part: PageFiles.Part, over empty: Int) -> Bool {
-            ((try? page.url(part).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > empty
+        return unsaved.contains { $0.page == page.page } || PageFiles.Part.allCases.contains { part in
+            ((try? page.url(part).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > part.empty
         }
-        return unsaved.contains { $0.page == page.page } || holds(.ink, over: 128) || holds(.elements, over: 64)
     }
 
     /// Takes everything the student put on the pages off them; the paper and the slide stay. The
@@ -670,6 +672,41 @@ final class NotebookStore {
         }
         lastTrashed = .changed(PageChange(notebook: id, message: message, gone: pages.map(\.old.id),
                                           made: Dictionary(uniqueKeysWithValues: pages.map { ($0.new.id, $0.new.revision) })))
+    }
+
+    /// Makes the notebook show these pages in this order. One it shows already stays as it is, one
+    /// that is not here goes to the trash beside where it was, and the rest are new, with their
+    /// files written before. One step takes it all back.
+    func arrange(_ wanted: [Page], in id: UUID, saying message: String) {
+        guard let before = notebook(id) else { return }
+        let there = before.livePages.map(\.id), kept = Set(there).intersection(wanted.map(\.id))
+        let gone = there.filter { !kept.contains($0) }, made = wanted.filter { !kept.contains($0.id) }
+        guard !wanted.isEmpty, there != wanted.map(\.id) else { return }
+        let date = now()
+        mutate(id) { notebook in
+            // A page in the trash stays behind the page it was behind.
+            var first: [Page] = [], behind: [UUID: [Page]] = [:], last: UUID?
+            for var page in notebook.pages {
+                if kept.contains(page.id) { last = page.id; continue }
+                page.deletedAt = page.deletedAt ?? date
+                if let last { behind[last, default: []].append(page) } else { first.append(page) }
+            }
+            let now = Dictionary(uniqueKeysWithValues: notebook.livePages.map { ($0.id, $0) })
+            notebook.pages = first + wanted.flatMap { [now[$0.id] ?? $0] + (behind[$0.id] ?? []) }
+            if let page = notebook.lastPage, let at = there.firstIndex(of: page), !kept.contains(page) {
+                notebook.lastPage = wanted[min(at, wanted.count - 1)].id
+            }
+        }
+        lastTrashed = .changed(PageChange(notebook: id, message: message, gone: gone,
+                                          made: Dictionary(uniqueKeysWithValues: made.map { ($0.id, $0.revision) }), order: there))
+    }
+
+    /// Puts a notebook whose folder is already written in the list, behind `other` or at the end.
+    func add(_ notebook: Notebook, after other: UUID? = nil) {
+        guard self.notebook(notebook.id) == nil else { return }
+        notebooks.insert(notebook, at: notebooks.firstIndex { $0.id == other }.map { $0 + 1 } ?? notebooks.endIndex)
+        persistIndex()
+        if notebook.subject != nil { persistSubjects() }
     }
 
     /// Remembers the pages for a paste, in the order they have in the notebook.
@@ -805,6 +842,7 @@ final class NotebookStore {
         case .notebook(let id): restoreNotebook(id)
         case .notebooks(let ids): ids.forEach(restoreNotebook)
         case .changed(let change): takeBack(change)
+        case .made(let id, _): mutate(id, touch: false) { $0.deletedAt = now() }
         }
     }
 
@@ -876,7 +914,7 @@ final class NotebookStore {
     }
 
     /// What a notebook's folder holds beside the files of its pages, by name.
-    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json", "audio"]
+    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json", "audio", "history"]
 
     /// Removes the pictures that no page of their notebook names: taken off a page, left by a
     /// page that was deleted for good, or added and never put on a page. Runs when the store

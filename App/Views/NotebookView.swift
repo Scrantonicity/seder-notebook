@@ -7,12 +7,14 @@ struct NotebookView: View {
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     let notebookID: UUID
     private let newNotebook: () -> Void
+    private let openNotebook: (UUID) -> Void
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
     @State private var export: ExportRequest?
     @State private var stripOpen = false
     @State private var managing = false
+    @State private var historyOpen = false
     @State private var paperOpen = false
     @State private var contentsOpen = false
     /// The way back after a jump through the page strip.
@@ -40,9 +42,9 @@ struct NotebookView: View {
     @State private var find: FindSession
 
     /// `finding`: the words of the search in the library the notebook was opened from.
-    /// `newNotebook`: makes a notebook and opens it instead of this one.
-    init(notebookID: UUID, finding: String = "", newNotebook: @escaping () -> Void = {}) {
-        (self.notebookID, self.newNotebook) = (notebookID, newNotebook)
+    /// `newNotebook`: makes a notebook and opens it instead of this one. `openNotebook`: opens one there is.
+    init(notebookID: UUID, finding: String = "", newNotebook: @escaping () -> Void = {}, openNotebook: @escaping (UUID) -> Void = { _ in }) {
+        (self.notebookID, self.newNotebook, self.openNotebook) = (notebookID, newNotebook, openNotebook)
         _find = State(initialValue: FindSession(query: finding))
         _tools = State(initialValue: ToolState.held(defaults: Launch.toolDefaults, notebook: notebookID))
     }
@@ -73,7 +75,7 @@ struct NotebookView: View {
                     let barShown = !focused && !systemTools && !pages.isEmpty
                     // Another screen over the page puts Apple's tray away: it floats over every
                     // screen, and would lie on that screen's own keys.
-                    let trayAway = managing || settingsOpen || export != nil || recordings.list
+                    let trayAway = managing || historyOpen || settingsOpen || export != nil || recordings.list
                     // While a text is typed, or the page is in another mode than the pen's, the
                     // bar of that stands in its place, and the page keeps the room it had.
                     let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
@@ -203,6 +205,10 @@ struct NotebookView: View {
                             chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
                     .presented(with: store, thumbnails)
             }
+            .fullScreenCover(isPresented: $historyOpen, onDismiss: { canvas.view?.showTools() }) {
+                HistoryScreen(notebookID: notebook.id, open: openNotebook).presented(with: store, thumbnails)
+            }
+            .modifier(KeepsHistory(notebookID: notebook.id) { canvas.view?.flush() })
             .onChange(of: paperOpen || contentsOpen) { _, open in
                 if !open { canvas.view?.showTools() }
             }
@@ -287,6 +293,10 @@ struct NotebookView: View {
                 Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
             }
             ViewMenu(notebook: notebook, canvas: canvas) { focused = true }
+            Button("היסטוריה", systemImage: "clock.arrow.circlepath") {
+                canvas.view?.flush() // the version of now is read from disk
+                historyOpen = true
+            }
             Button("הגדרות", systemImage: "gearshape") { settingsOpen = true }
         } label: {
             VStack(alignment: .leading, spacing: Space.nudge) {
@@ -369,7 +379,7 @@ struct NotebookView: View {
     // MARK: The keyboard
 
     /// Something stands over the notebook, and the keys are its own.
-    private var covered: Bool { managing || settingsOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
+    private var covered: Bool { managing || historyOpen || settingsOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
 
     private func answer(_ key: KeyAsk) {
         guard let notebook = store.notebook(notebookID) else { return }
