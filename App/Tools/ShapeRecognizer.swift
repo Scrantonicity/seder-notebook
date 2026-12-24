@@ -81,6 +81,8 @@ nonisolated enum ShapeRecognizer {
     /// The same for a figure told by its corners. Tighter: a round drawn by an unsteady hand has
     /// eight corners too when one looks for them, and lies further than this from its sides.
     static let cornersStray: CGFloat = 0.0145
+    /// Two corners nearer to each other than this part of the figure's size are one.
+    static let oneCorner: CGFloat = 0.12
     /// A figure turned less than this from upright is upright.
     static let upright: CGFloat = 8 * .pi / 180
     /// An ellipse whose sides differ by less than this part is a circle.
@@ -237,6 +239,8 @@ nonisolated enum ShapeRecognizer {
         let size = hypot(frame.width, frame.height) / 2.0.squareRoot()
         let corners = corners(of: points, size: size)
         guard (4...8).contains(corners.count) || corners.count == 10 else { return nil }
+        // A corner passed twice is a way there and back, no side of a figure.
+        guard corners.indices.allSatisfy({ i in corners[(i + 1)...].allSatisfy { distance($0, corners[i]) >= oneCorner * size } }) else { return nil }
         let sides = corners + [corners[0]]
         guard (0.85...1.25).contains(length / Self.length(sides)),
               mean(points.map { distance($0, toPath: sides) }) <= cornersStray * size else { return nil }
@@ -254,7 +258,7 @@ nonisolated enum ShapeRecognizer {
         while i < corners.count, corners.count > 3 {
             let before = (i + corners.count - 1) % corners.count
             let (a, b, c) = (corners[before], corners[i], corners[(i + 1) % corners.count])
-            if distance(a, b) < 0.12 * size { // the two ends of one corner cut round
+            if distance(a, b) < oneCorner * size { // the two ends of one corner cut round
                 corners[i] = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
                 corners.remove(at: before)
                 i = 0
@@ -289,7 +293,8 @@ nonisolated enum ShapeRecognizer {
             var start = atan2(mean(starts.map { sin($0) }), mean(starts.map { cos($0) }))
             let notch = abs(step) / (radii.count == drawn.count ? 2 : 1)
             let still = ((start + .pi / 2) / notch).rounded() * notch - .pi / 2
-            if abs(start - still) <= upright { start = still }
+            // Many sides look alike at many angles: only what is near one of them, and not between two, was meant to stand.
+            if abs(start - still) <= min(upright, notch / 5) { start = still }
             return radii.enumerated().map { CGPoint(x: centre.x + $1 * cos(start + CGFloat($0) * step), y: centre.y + $1 * sin(start + CGFloat($0) * step)) }
         }
 
