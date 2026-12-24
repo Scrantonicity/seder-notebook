@@ -2,25 +2,61 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Over the notebooks, once there is something to lose and no copy of it: where they are, and the way
-/// to a copy. Put away, it does not come back.
+/// to a copy. Put away, it comes back after two weeks. Where there is a copy that has not kept up it
+/// says so, at every launch until it does.
 struct BackupLine: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @AppStorage(Self.key) private var told = false
+    @AppStorage(Self.dateKey) private var toldAt = 0.0
     @State private var open = false
+    /// The line about a copy that is behind was put away, in this run.
+    @State private var seen = false
 
-    static let key = "told.backup"
+    static let key = "told.backup", dateKey = "told.backup.at"
 
     /// More than a page was written in one of the student's own notebooks.
     static func isDue(_ notebooks: [Notebook]) -> Bool { notebooks.contains { !$0.isSample && $0.pageCount > 1 } }
 
+    /// Whether it may be offered: never put away, or long enough ago.
+    static func isOffered(told: Bool, at: Double, now: Date = .now) -> Bool { !told || now.timeIntervalSince1970 - at > 14 * 24 * 3600 }
+
     var body: some View {
-        if let copies, copies.place == nil, !told, Launch.isOrdinary || Launch.sample == "backup", Self.isDue(store.liveNotebooks) || open {
-            OfferLine(text: "המחברות נמצאות רק באייפד הזה.", way: "גיבוי ל־iCloud Drive", key: "library.backup") { open = true } close: { told = true }
+        if let copies, Launch.isOrdinary || Launch.sample == "backup" || Launch.sample == "backup-behind" {
+            Group {
+                if copies.place == nil, Launch.sample != "backup-behind" {
+                    if Self.isOffered(told: told, at: toldAt), Self.isDue(store.liveNotebooks) || open {
+                        OfferLine(text: "המחברות נמצאות רק באייפד הזה.", way: "גיבוי ל־iCloud Drive", key: "library.backup") { open = true } close: {
+                            (told, toldAt) = (true, Date.now.timeIntervalSince1970)
+                        }
+                    }
+                } else if !seen || open, copies.isBehind() || open || Launch.sample == "backup-behind" {
+                    OfferLine(text: copies.behind, way: "לבדוק", key: "library.backupBehind") { open = true } close: { seen = true }
+                }
+            }
             .sheet(isPresented: $open) {
                 NavigationStack { CopyScreen(desk: copies) }.presented(with: store, thumbnails)
             }
+        }
+    }
+}
+
+/// For who comes with a backup from another iPad: the way to bring the notebooks back from it.
+struct RestoreLink: View {
+    @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    @Environment(CopyDesk.self) private var copies: CopyDesk?
+    @State private var open = false
+
+    var body: some View {
+        if let copies {
+            Button { open = true } label: { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
+                .buttonStyle(PressStyle())
+                .accessibilityIdentifier("library.restore")
+                .sheet(isPresented: $open) {
+                    NavigationStack { CopyScreen(desk: copies) }.presented(with: store, thumbnails)
+                }
         }
     }
 }
@@ -87,6 +123,12 @@ struct CopyScreen: View {
                     LabeledContent("הגיבוי האחרון", value: desk.last.map(Words.moment) ?? "עוד לא הסתיים")
                     if let failure = desk.failure {
                         Text(failure).foregroundStyle(Color.caution).accessibilityIdentifier("copies.failure")
+                    }
+                    switch desk.cloud {
+                    case .none: EmptyView()
+                    case .sent: LabeledContent("ב־iCloud", value: "הכול עלה")
+                    case .waiting(let files): LabeledContent("ב־iCloud", value: files == 1 ? "קובץ אחד עוד בדרך" : "\(files) קבצים עוד בדרך")
+                    case .full: Text(CopyDesk.cloudFull).foregroundStyle(Color.caution).accessibilityIdentifier("copies.cloudFull")
                     }
                     if !store.subjects.isEmpty {
                         NavigationLink { SubjectsToCopy(desk: desk) } label: {
@@ -333,13 +375,22 @@ extension CopyDesk {
     /// How the automatic copy stands, in a word or two for the end of a row.
     var brief: String {
         guard place != nil else { return "כבוי" }
-        return failure == nil ? last.map(Words.moment) ?? "פועל" : "לא הושלם"
+        return failure == nil && cloud != .full ? last.map(Words.moment) ?? "פועל" : "לא הושלם"
+    }
+
+    static let cloudFull = "אין מספיק מקום ב־iCloud, ולכן הגיבוי נשאר רק באייפד. אפשר לפנות מקום ב־iCloud או לבחור תיקייה אחרת."
+
+    /// What is said over the notebooks of a copy that has not kept up.
+    var behind: String {
+        if cloud == .full { return "אין מספיק מקום ב־iCloud, והגיבוי לא עולה." }
+        return last.map { "המחברות לא גובו מאז \(Words.moment($0))." } ?? "הגיבוי של המחברות עוד לא הסתיים."
     }
 
     /// The same in one line.
     var standing: String {
         guard let place else { return "אין גיבוי. אפשר לבחור תיקייה, והמחברות יגובו אליה מעצמן." }
         if let failure { return failure }
+        if cloud == .full { return Self.cloudFull }
         return last.map { "הגיבוי האחרון ל„\(place)”: \(Words.moment($0))." } ?? "הגיבוי הראשון ל„\(place)” עוד לא הסתיים."
     }
 }
