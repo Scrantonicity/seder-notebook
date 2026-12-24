@@ -46,7 +46,7 @@ final class RecordingShelf {
             return
         }
         var book = RecordingBook()
-        if let data = try? Data(contentsOf: listURL(notebook)) {
+        if let data = Data.kept(at: listURL(notebook)) {
             if let read = try? JSONDecoder().decode(RecordingBook.self, from: data), read.version == RecordingBook.current {
                 book = read
             } else {
