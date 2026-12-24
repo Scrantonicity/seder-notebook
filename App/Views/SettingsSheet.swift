@@ -18,6 +18,8 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.pinchZoom) private var pinchZoom = true
     @AppStorage(InputSettings.twoFingerUndo) private var twoFingerUndo = true
     @AppStorage(InputSettings.threeFingerRedo) private var threeFingerRedo = true
+    @AppStorage(InputSettings.tapsTwice) private var tapsTwice = false
+    @AppStorage(InputSettings.restOpensWindow) private var restOpensWindow = false
     @AppStorage(InputSettings.fourFingerFocus) private var fourFingerFocus = true
     @AppStorage(InputSettings.onePage) private var onePage = false
     @AppStorage(InputSettings.turnAnimation) private var turnAnimation = true
@@ -30,8 +32,9 @@ struct SettingsSheet: View {
     @AppStorage(AppLook.key) private var look = AppLook.system
     @AppStorage(AppLook.from) private var darkFrom = AppLook.usual.from
     @AppStorage(AppLook.to) private var darkTo = AppLook.usual.to
-    @AppStorage(InputSettings.pageNight) private var pageNight = false
-    @AppStorage(InputSettings.showTips) private var showTips = true
+    @AppStorage(InputSettings.pageNight) private var pageNight = true
+    /// Some of the tips were said already, and can be asked for again.
+    @State private var told = Tip.anyTold()
     @AppStorage(Feel.key) private var feel = true
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
@@ -39,6 +42,9 @@ struct SettingsSheet: View {
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
     @State private var startingOver = false
+    /// The steadying of all the pens, and the one that was asked for while some have their own.
+    @State private var steadying = Smoothing.off
+    @State private var asksSteadying: Smoothing?
     /// The screen behind a row that the screenshot script asked for.
     @State private var behind: String?
     @Environment(NotebookStore.self) private var store
@@ -120,11 +126,14 @@ struct SettingsSheet: View {
 
     @ViewBuilder private var help: some View {
         Section {
-            Button { showTips = true } label: {
+            Button {
+                Tip.startAgain()
+                told = false
+            } label: {
                 SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",
-                           titleStyle: showTips ? AnyShapeStyle(Color.text) : AnyShapeStyle(Color.link), tick: showTips)
+                           titleStyle: told ? AnyShapeStyle(Color.link) : AnyShapeStyle(Color.text), tick: !told)
             }
-            .disabled(showTips) // they are already on their way
+            .disabled(!told) // they are already on their way
             .accessibilityIdentifier("settings.showTips")
             NavigationLink { AboutScreen() } label: {
                 SettingRow(icon: "info.circle", title: "על האפליקציה", text: "גרסה \(AboutScreen.version)")
@@ -145,11 +154,18 @@ struct SettingsSheet: View {
         }
     }
 
+    private func steady(_ level: Smoothing, resets: Bool) {
+        tools.setSteadying(level, resets: resets)
+        steadying = level
+    }
+
     private func startOver() {
         StartOver.clear(.standard)
         if Launch.toolDefaults != .standard { StartOver.clear(Launch.toolDefaults) }
         tools.startOver()
         fresh = NewNotebook.saved()
+        told = false
+        steadying = tools.steadying
     }
 
     // MARK: Sections
@@ -170,6 +186,18 @@ struct SettingsSheet: View {
                     ForEach(RulerUnits.allCases, id: \.self) { Text(RulerWords.name(of: $0)).tag($0) }
                 } label: { SettingRow(icon: "ruler", title: RulerWords.unitsTitle, text: RulerWords.unitsText) }
                     .accessibilityIdentifier("settings.rulerUnits")
+                Picker(selection: Binding(get: { steadying }, set: { level in
+                    if tools.hasOwnSteadying { asksSteadying = level } else { steady(level, resets: false) }
+                })) {
+                    ForEach(Smoothing.allCases, id: \.self) { Text($0.name).tag($0) }
+                } label: { SettingRow(icon: "scribble.variable", title: ToolWords.smoothing, text: "לכל העטים. אפשר לשנות גם לכל עט בנפרד.") }
+                    .accessibilityIdentifier("settings.steadying")
+                    .onAppear { steadying = tools.steadying }
+                    .alert("לכמה עטים יש ייצוב משלהם", isPresented: Binding(get: { asksSteadying != nil }, set: { if !$0 { asksSteadying = nil } }), presenting: asksSteadying) { level in
+                        Button("לשנות את כולם") { steady(level, resets: true) }
+                        Button("להשאיר אותם") { steady(level, resets: false) }
+                        Button("ביטול", role: .cancel) {}
+                    }
                 toggle($inkFills, "inkFills", "paintbrush.pointed", "מילוי בהחזקה", inkFills
                     ? "מחזיקים את העט בתוך צורה סגורה, והיא מתמלאת בצבע." : "החזקה בתוך צורה סגורה לא צובעת אותה.")
                 toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases
@@ -212,6 +240,10 @@ struct SettingsSheet: View {
                 ? "הקשה מבטלת את הקו האחרון." : "ביטול רק בכפתור.")
             toggle($threeFingerRedo, "threeFingerRedo", "arrow.uturn.right", "הקשה בשלוש אצבעות: חזרה", threeFingerRedo
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
+            toggle($tapsTwice, "tapsTwice", "hand.tap", "ביטול וחזרה בהקשה כפולה", tapsTwice
+                ? "צריך להקיש פעמיים, כך שהקשה בטעות לא מבטלת." : "הקשה אחת מספיקה.")
+            toggle($restOpensWindow, "restOpensWindow", "rectangle.bottomhalf.inset.filled", "אצבע שנחה על הדף: חלון כתיבה", restOpensWindow
+                ? "החלון נפתח במקום שבו האצבע נחה." : "אצבע שנחה פותחת תפריט, ובו גם חלון הכתיבה.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
             toggle($focusHelp, "focusHelp", "questionmark", "עזרה כשרואים רק את הדף", focusHelp

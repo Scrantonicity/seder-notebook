@@ -76,6 +76,39 @@ nonisolated enum Contents {
         return lines
     }
 
+    /// The headings the student typed, page after page and down each page, as lines beside those of
+    /// the PDFs. Their ids are below zero, so that none is one of a PDF's.
+    @concurrent static func headings(of pages: [(id: UUID, file: URL)]) async -> [ContentsLine] {
+        let found = pages.enumerated().flatMap { index, page in
+            headings(in: PageElements.read(page.file)).map { (title: $0.title, level: $0.level, page: page.id, number: index + 1) }
+        }
+        return found.enumerated().map { index, line in
+            ContentsLine(id: -1 - index, title: line.title, page: line.page, number: line.number, level: line.level,
+                         hasLines: index + 1 < found.count && found[index + 1].level > line.level)
+        }
+    }
+
+    static func headings(in elements: [PageElement]) -> [(title: String, level: Int)] {
+        elements.filter { $0.text != nil }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }.flatMap { element -> [(title: String, level: Int)] in
+            guard let text = element.text, text.lines.values.contains(where: { step(of: $0.style) != nil }) else { return [] }
+            return text.string.components(separatedBy: "\n").enumerated().compactMap { place, words in
+                let title = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                guard !title.isEmpty, let level = step(of: text.lines[place]?.style) else { return nil }
+                return (title, level)
+            }
+        }
+    }
+
+    /// How deep a heading stands; nil for a line that is not one.
+    private static func step(of style: TextBody.Line.Style?) -> Int? {
+        switch style {
+        case .title: 0
+        case .heading: 1
+        case .subheading: 2
+        default: nil
+        }
+    }
+
     /// The lines on screen: those under a line in `closed` are put away.
     static func shown(_ lines: [ContentsLine], closed: Set<Int>) -> [ContentsLine] {
         var under: Int?

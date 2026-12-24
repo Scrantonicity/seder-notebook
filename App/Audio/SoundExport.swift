@@ -15,6 +15,63 @@ nonisolated enum SoundExport {
         try await write(await SoundTrack.joined(clips, files: files), to: file)
     }
 
+    /// The recordings as files with their names, in `folder`. `sounds`: where each sound is.
+    @concurrent static func files(of recordings: [RecordingBook.Recording], sounds: [UUID: URL], in folder: URL) async throws -> [URL] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var made: [URL] = []
+        for recording in recordings {
+            try Task.checkCancellation()
+            var name = Self.name(recording.title)
+            // Two of one name do not write over each other.
+            if made.contains(where: { $0.lastPathComponent == name + ".m4a" }) { name += " \(made.count + 1)" }
+            let file = folder.appending(path: name + ".m4a")
+            try await write(recording.clips, files: sounds, to: file)
+            made.append(file)
+        }
+        return made
+    }
+
+    /// The folder of a notebook's recordings in a ZIP.
+    static let inZip = "הקלטות"
+
+    /// `file` and the recordings of the notebook whose sounds are in `audio`, in one ZIP of the
+    /// file's name, in its place. The file as it is when there are no recordings.
+    @concurrent static func pack(_ file: URL, withSoundOf audio: URL) async throws -> URL {
+        let fm = FileManager.default
+        guard let book = RecordingBook.sent(from: audio) else { return file }
+        let folder = file.deletingPathExtension()
+        try await recordings(of: book, from: audio, in: folder.appending(path: inZip, directoryHint: .isDirectory))
+        try fm.moveItem(at: file, to: folder.appending(path: file.lastPathComponent))
+        return try zip(folder)
+    }
+
+    /// The recordings of that notebook in a ZIP that may be thrown away after. Nil: it has none.
+    @concurrent static func zip(soundOf audio: URL) async throws -> URL? {
+        guard let book = RecordingBook.sent(from: audio) else { return nil }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "recordings-\(UUID().uuidString)").appending(path: inZip, directoryHint: .isDirectory)
+        try await recordings(of: book, from: audio, in: folder)
+        return try zip(folder)
+    }
+
+    @concurrent private static func recordings(of book: RecordingBook, from audio: URL, in folder: URL) async throws {
+        let sounds = Dictionary(book.sounds.map { ($0.id, audio.appending(path: $0.file)) }) { first, _ in first }
+        _ = try await files(of: book.recordings, sounds: sounds, in: folder)
+    }
+
+    /// `folder` as a ZIP beside it, and the folder goes. The system makes one of a folder that is
+    /// to be sent, and takes it back when the reading ends.
+    private static func zip(_ folder: URL) throws -> URL {
+        let fm = FileManager.default, zip = folder.deletingLastPathComponent().appending(path: folder.lastPathComponent + ".zip")
+        var failure: NSError?, result: Result<Void, any Error>?
+        NSFileCoordinator().coordinate(readingItemAt: folder, options: .forUploading, error: &failure) { made in
+            result = Result { try fm.moveItem(at: made, to: zip) }
+        }
+        try? fm.removeItem(at: folder)
+        guard let result else { throw failure ?? CocoaError(.fileWriteUnknown) }
+        try result.get()
+        return zip
+    }
+
     /// A title is free text, and a file's name is not.
     static func name(_ title: String) -> String {
         let clean = title.components(separatedBy: CharacterSet(charactersIn: "/\\:?*\"<>|\n")).joined(separator: " ").trimmingCharacters(in: .whitespaces)
@@ -26,17 +83,7 @@ extension RecordingShelf {
     /// The recordings as files with their names, in a folder of their own that the system clears.
     func files(of recordings: [RecordingBook.Recording], in notebook: UUID) async throws -> [URL] {
         let folder = FileManager.default.temporaryDirectory.appending(path: "recordings-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var made: [URL] = []
-        for recording in recordings {
-            var name = SoundExport.name(recording.title)
-            // Two of one name do not write over each other.
-            if made.contains(where: { $0.lastPathComponent == name + ".m4a" }) { name += " \(made.count + 1)" }
-            let file = folder.appending(path: name + ".m4a")
-            let sounds = Dictionary(uniqueKeysWithValues: Set(recording.clips.map(\.sound)).compactMap { id in url(of: id, in: notebook).map { (id, $0) } })
-            try await SoundExport.write(recording.clips, files: sounds, to: file)
-            made.append(file)
-        }
-        return made
+        let sounds = Dictionary(uniqueKeysWithValues: Set(recordings.flatMap(\.clips).map(\.sound)).compactMap { id in url(of: id, in: notebook).map { (id, $0) } })
+        return try await SoundExport.files(of: recordings, sounds: sounds, in: folder)
     }
 }

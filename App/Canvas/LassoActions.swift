@@ -13,7 +13,10 @@ extension LassoLayer {
             selection.things.isSubset(of: group.things) && selection.ink.allSatisfy { group.holds(PageGroup.moment(of: strokes[$0])) }
         }
         menu.groups = lines + elements.count > 1
-        menu.hasThings = !elements.isEmpty
+        (menu.hasThings, menu.hasInk) = (!elements.isEmpty, !selection.ink.isEmpty)
+        menu.hasTape = elements.contains { if case .tape = $0.kind { true } else { false } }
+        let ink = selection.ink.first.map { strokes[$0] }.map { ToolKind(inkType: $0.ink.inkType.rawValue).share(of: InkPick.width(of: $0)) }
+        menu.width = ink ?? elements.lazy.compactMap(\.widthShare).first ?? 0
         menu.seen = { [weak tools] in tools?.shown($0) ?? $0 }
     }
 
@@ -34,8 +37,15 @@ extension LassoLayer {
         case .colour(let colour):
             apply(.remake(ink, of: strokes) { $0.map { InkRestyle.coloured($0, colour) } }, changed { $0.colour(colour) }, box: selection.box)
         case .otherColour: pickColour()
-        case .width(let index):
-            apply(.remake(ink, of: strokes) { $0.map { InkRestyle.wide($0, ToolKind(inkType: $0.ink.inkType.rawValue).widths[index]) } }, changed { $0.widen(index) })
+        case .width(let share):
+            apply(.remake(ink, of: strokes) { $0.map { InkRestyle.wide($0, ToolKind(inkType: $0.ink.inkType.rawValue).width(at: share)) } }, changed { $0.widen(share) })
+        case .steady: apply(.remake(ink, of: strokes) { $0.map { StrokeProcessor.smoothed($0, level: .high, zoom: 1) ?? $0 } }, all)
+        case .pattern(let pattern):
+            apply(InkChange(), changed { element in
+                guard case .tape(var tape) = element.kind else { return }
+                tape.pattern = pattern
+                element.kind = .tape(tape)
+            })
         case .line(let line):
             apply(.remake(ink, of: strokes) { InkRestyle.lined($0, line) }, changed { element in
                 guard case .shape(var shape) = element.kind else { return }
@@ -72,6 +82,10 @@ extension LassoLayer {
         case .picture:
             things.pasteboard.image = look(of: selection, strokes, scale: 3).image()
             UIAccessibility.post(notification: .announcement, argument: "התמונה הועתקה")
+        case .words:
+            letGo() // the writing goes from under it when it is replaced
+            things.reads = ink.map { strokes[$0] }
+            things.objects?.ask(.handwriting)
         case .sticker:
             let look = look(of: selection, strokes)
             things.makeSticker(of: look.things, ink: look.ink)
@@ -208,6 +222,7 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
     func offer(at place: CGPoint) {
         guard let spot = things.spot(here(place)) else { return }
         feeler.made(at: place)
+        if restOpensWindow, tools?.tool.inkType != nil { return onWindow(spot) }
         pastesAt = spot
         pasting.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: place))
     }
@@ -237,9 +252,17 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
                 things.addNote(.yellow)
                 things.aim = nil
             },
+            // The screen that asks what is in it is open meanwhile: the place is kept until it closes.
+            UIAction(title: "נוסחה…") { [weak self] _ in self?.ask(.formula(""), at: spot) },
+            UIAction(title: "גרף…") { [weak self] _ in self?.ask(.graph(GraphBody()), at: spot) },
             UIAction(title: WindowWords.title) { [weak self] _ in self?.onWindow(spot) },
         ]
         return UIMenu(children: actions)
+    }
+
+    private func ask(_ sheet: BlockSheet, at spot: ElementLayer.Spot) {
+        things.objects?.ask(sheet)
+        things.aim = spot
     }
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {
@@ -269,14 +292,22 @@ private extension PageElement {
         }
     }
 
-    /// One of the three widths of the tool that made it.
-    mutating func widen(_ index: Int) {
+    /// How wide its line is among the widths of the tool that made it; nil for what has no line.
+    var widthShare: Double? {
+        switch kind {
+        case .shape(let shape): ToolKind.shapes.share(of: shape.width)
+        case .tape(let tape): ToolKind.tape.share(of: tape.width)
+        case .text, .picture, .unknown: nil
+        }
+    }
+
+    mutating func widen(_ share: Double) {
         switch kind {
         case .shape(var shape):
-            shape.width = ToolKind.shapes.widths[index]
+            shape.width = ToolKind.shapes.width(at: share)
             kind = .shape(shape)
         case .tape(var tape):
-            tape.width = ToolKind.tape.widths[index]
+            tape.width = ToolKind.tape.width(at: share)
             kind = .tape(tape)
         case .text, .picture, .unknown: break
         }

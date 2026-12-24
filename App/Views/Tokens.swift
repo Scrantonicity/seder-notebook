@@ -38,8 +38,7 @@ enum Radius {
 
 /// The sizes controls share.
 nonisolated enum Size {
-    /// A line that offers one notebook to go on with, at its widest, and the page drawn in it.
-    static let lastNotebook: CGFloat = 480
+    /// The page drawn beside the words of a notebook.
     static let facePicture = CGSize(width: 44, height: 56)
     /// The columns of the library's list, at the usual text size.
     static let columns = (subject: CGFloat(150), age: CGFloat(100), pages: CGFloat(84))
@@ -47,8 +46,6 @@ nonisolated enum Size {
     static let dragged: CGFloat = 150
     /// A sentence that explains a screen, at its widest.
     static let sentence: CGFloat = 560
-    /// A door of the empty library: narrowest, widest, and least high.
-    static let door = (least: CGFloat(320), most: CGFloat(380), high: CGFloat(184))
     /// A picture in a bar, and the short line of its ink's colour under the tool in hand.
     static let glyph: CGFloat = 24
     static let under = CGSize(width: 21, height: 2.5)
@@ -203,8 +200,6 @@ extension Color {
     static let link = Color(UIColor.pair(0x3B63DB, 0x8FAAFF))
     /// Over what is behind a bar or a card that was opened over it.
     static let scrim = Color.black.opacity(0.25)
-    /// The band a slide has at its head, in the small drawing that offers to bring slides in.
-    static let slideHead = Color(red: 0.06, green: 0.23, blue: 0.36)
 }
 
 extension UIColor {

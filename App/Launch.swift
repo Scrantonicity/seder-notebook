@@ -24,6 +24,7 @@ enum Launch {
     /// name; "export" opens the choices for a notebook on its way out, and "import-several",
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
+    /// "import-files" asks about the files whose paths are in `SEDER_FILES`, with colons between.
     /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
     /// one that is not, "find-kinds" for one that is also typed and said, "find-heard" only where it
     /// was said (`LaunchLessons.swift`), "contents" opens its contents, and "one-page" shows one page at a time.
@@ -395,6 +396,13 @@ enum Launch {
             let locked = folder.appending(path: "מבחן לדוגמה 2025.pdf")
             PDFDocument(url: deck)?.write(to: locked, withOptions: [.userPasswordOption: "1234", .ownerPasswordOption: "1234"])
             return [locked]
+        case "import-files":
+            // Real files, copied as another app would hand them over.
+            return (ProcessInfo.processInfo.environment["SEDER_FILES"] ?? "").split(separator: ":").compactMap { path in
+                let file = URL(filePath: String(path)), copy = folder.appending(path: file.lastPathComponent)
+                try? FileManager.default.removeItem(at: copy)
+                return (try? FileManager.default.copyItem(at: file, to: copy)).map { copy }
+            }
         default: return [deck]
         }
     }

@@ -15,8 +15,10 @@ enum InputSettings {
     static let twoFingerUndo = "input.twoFingerUndo"
     /// A tap with three fingers puts back what was taken back.
     static let threeFingerRedo = "input.threeFingerRedo"
-    /// Whether the tips of the first use are still to be shown.
-    static let showTips = "input.showTips"
+    /// Taking back and putting back ask for two taps, one after the other, and not for one.
+    static let tapsTwice = "input.tapsTwice"
+    /// A finger that rests on the page opens the writing window there, and not the menu.
+    static let restOpensWindow = "input.restOpensWindow"
     /// On: Apple's own tray of tools in the place of the app's bar, with everything as the
     /// tray does it.
     static let systemTools = "input.systemTools"
@@ -48,7 +50,7 @@ enum InputSettings {
     static let pageNight = "view.pageNight"
 
     /// What is off until the student turns it on: everything else is on.
-    static let offAtFirst: Set<String> = [scribbleErases, inkToDots, fingerDraws, systemTools, onePage, stayAwake, pageNight]
+    static let offAtFirst: Set<String> = [scribbleErases, inkToDots, fingerDraws, systemTools, onePage, stayAwake, statusBar, tapsTwice, restOpensWindow]
 
     /// A choice as it stands. Before the student chose, a finger does not write, the tools
     /// are the app's own, the pages are one scroll and the iPad locks as it is set to.

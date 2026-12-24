@@ -19,16 +19,30 @@ struct InputSettingsTests {
         #expect(!InputSettings.isOn(InputSettings.fingerDraws, in: defaults))
         #expect(InputSettings.isOn(InputSettings.twoFingerUndo, in: defaults))
         #expect(InputSettings.isOn(InputSettings.threeFingerRedo, in: defaults))
-        #expect(InputSettings.isOn(InputSettings.showTips, in: defaults))
         // The tools are the app's own bar; Apple's tray is there for whoever asks for it.
         #expect(!InputSettings.isOn(InputSettings.systemTools, in: defaults))
         // The pages are one scroll, a pinch zooms, and the iPad locks as it is set to.
         #expect(!InputSettings.isOn(InputSettings.onePage, in: defaults))
         #expect(!InputSettings.isOn(InputSettings.stayAwake, in: defaults))
         #expect(InputSettings.isOn(InputSettings.pinchZoom, in: defaults))
+        // One tap takes back, and a finger that rests opens the menu.
+        #expect(!InputSettings.isOn(InputSettings.tapsTwice, in: defaults) && !InputSettings.isOn(InputSettings.restOpensWindow, in: defaults))
         #expect(InputSettings.isOn(InputSettings.fourFingerFocus, in: defaults))
         #expect(InputSettings.isOn(InputSettings.turnAnimation, in: defaults))
-        #expect(InputSettings.isOn(InputSettings.statusBar, in: defaults))
+        #expect(!InputSettings.isOn(InputSettings.statusBar, in: defaults))
+    }
+
+    @Test func aTipIsSaidOnceUntilItIsAskedForAgain() throws {
+        let defaults = try scratch()
+        #expect(!Tip.anyTold(in: defaults))
+        #expect(Tip.text.first(in: defaults) != nil)
+        #expect(Tip.text.first(in: defaults) == nil)
+        #expect(Tip.anyTold(in: defaults))
+        // Two fingers are not told of when their tap is off.
+        defaults.set(false, forKey: InputSettings.twoFingerUndo)
+        #expect(Tip.undo.first(in: defaults) == nil)
+        Tip.startAgain(in: defaults)
+        #expect(Tip.text.first(in: defaults) != nil)
     }
 
     @Test func aChoiceIsKeptUnderItsKey() throws {
@@ -36,13 +50,11 @@ struct InputSettingsTests {
         defaults.set(true, forKey: "input.fingerDraws")
         defaults.set(false, forKey: "input.twoFingerUndo")
         defaults.set(false, forKey: "input.threeFingerRedo")
-        defaults.set(false, forKey: "input.showTips")
         defaults.set(true, forKey: "input.systemTools")
         #expect(InputSettings.isOn(InputSettings.systemTools, in: defaults))
         #expect(InputSettings.isOn(InputSettings.fingerDraws, in: defaults))
         #expect(!InputSettings.isOn(InputSettings.twoFingerUndo, in: defaults))
         #expect(!InputSettings.isOn(InputSettings.threeFingerRedo, in: defaults))
-        #expect(!InputSettings.isOn(InputSettings.showTips, in: defaults))
     }
 }
 

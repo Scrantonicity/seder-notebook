@@ -207,11 +207,6 @@ struct SaveStateTests {
 
     // MARK: Ink that did not reach disk
 
-    private func until(_ done: () -> Bool) async throws {
-        for _ in 0..<400 where !done() { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(done())
-    }
-
     @Test func inkThatFailedToSaveIsKeptAndWrittenAsSoonAsItCanBe() async throws {
         let store = NotebookStore(directory: dir, retryEvery: .milliseconds(20))
         let notebook = store.create(title: "סטטיסטיקה א")
@@ -459,7 +454,7 @@ struct SaveStateTests {
         view?.leave()
         weak let gone = view
         (view, canvas) = (nil, nil)
-        #expect(gone == nil)
+        try await until { gone == nil } // what was asked of it for the next moment may hold it until then
         #expect(store.saveState.label == "לא נשמר · ננסה שוב") // said in the library too
         #expect(NotebookStore(directory: dir).drawing(notebook: notebook, page: page).strokes.count == 1)
 

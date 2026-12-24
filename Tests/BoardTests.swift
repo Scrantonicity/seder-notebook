@@ -132,7 +132,7 @@ struct BoardTests {
     @Test func aBoardTakesNoPages() throws {
         let store = again(), (id, page) = try made(store)
         store.save(testInk(), notebook: id, page: page)
-        store.keepPageWaiting(in: id)
+        store.addWaitingPage(to: id)
         store.addPage(to: id)
         let other = store.create(title: "חשבון").id
         store.copyPages(store.notebook(other)?.pages.map(\.id) ?? [], in: other)
@@ -449,7 +449,8 @@ struct BoardCanvasTests {
         store.save(ink, notebook: notebook, page: page)
         store.save([figure], notebook: notebook, page: page)
         let made = try await ExportJob([try #require(store.notebook(notebook))], store: store).files()
-        let file = try #require(PDFDocument(url: try #require(made.urls.first)))
+        let url = try #require(made.urls.first)
+        let file = try #require(PDFDocument(url: url))
         let part = Board.part(ink: ink, elements: [figure]), size = try #require(file.page(at: 0)).bounds(for: .mediaBox).size
         #expect(file.pageCount == 1 && made.unread.isEmpty)
         #expect(abs(size.width - part.width) < 2 && abs(size.height - part.height) < 2, "\(size) \(part)")

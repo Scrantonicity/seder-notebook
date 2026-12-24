@@ -241,6 +241,7 @@ struct LibraryView: View {
             default: break
             }
         })
+        .onContinueUserActivity(Doorway.open) { doorway?.asked = Doorway.notebook(in: $0) }
         // Shortcuts or Siri asked for a notebook, maybe before this screen was up.
         .onChange(of: DoorwayAsk(notebook: doorway?.asked, inFront: phase == .active), initial: true) {
             // Of several windows, the one in front answers.
@@ -326,7 +327,7 @@ struct LibraryView: View {
             case "settings", "order", "copies", "lessons-settings", "settings-writing":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
-            case "import", "import-several", "import-locked", "import-some", "import-into":
+            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
                 // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
                 picked = await PickedFiles.open(Launch.files(for: screen), ours: false)
@@ -460,8 +461,16 @@ struct LibraryView: View {
 
     /// Shows what can be done with the files, or says that none of them can be read.
     private func show(_ files: PickedFiles) {
+        if files.hasNotebooks {
+            left = nil // the notebook that came is the one that opens
+            Task {
+                let made = await files.bring(into: store)
+                if !made.isEmpty { land(made.map(\.id), open: files.files.isEmpty && made.count == 1 ? made[0].id : nil) }
+                for one in made { store.goInside(one.folders, notebook: one.id) }
+            }
+        }
         if files.files.isEmpty {
-            store.lastError = files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF או תמונה." : "הקבצים לא נפתחו. אפשר לייבא PDF או תמונות."
+            if files.unread > 0 { store.lastError = files.refusal ?? (files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel." : "הקבצים לא נפתחו. אפשר לייבא PDF, תמונות וקובצי Word, PowerPoint ו-Excel.") }
         } else {
             picked = files
         }

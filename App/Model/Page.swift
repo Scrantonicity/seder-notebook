@@ -16,6 +16,13 @@ nonisolated enum PageGeometry {
         switch margin {
         case .none:
             return (CGRect(x: 0, y: 0, width: width, height: height(width)), CGSize(width: width, height: height(width)))
+        case .left, .right, .both:
+            // The page grows to the side: it is as high as its slide, and wider by the room. Every
+            // page is as wide as the canvas counts, so the page and its slide are drawn to that width.
+            let part: CGFloat = margin == .both ? 0.3 : 0.5 // of the slide's width, at each side that has room
+            let across = width / (1 + (margin == .both ? 2 : 1) * part)
+            return (CGRect(x: margin == .right ? 0 : margin == .left ? width - across : (width - across) / 2, y: 0, width: across, height: height(across)),
+                    CGSize(width: width, height: height(across)))
         case .side:
             // The slide is at the right, where a right-to-left page starts, and the writing room
             // to its left. A wide slide would leave a strip too low to write in: 432 at least.
@@ -150,4 +157,11 @@ nonisolated struct PageBackground: Codable, Hashable {
 }
 
 /// Where the writing room goes when slides are imported.
-nonisolated enum Margin: String, Codable, CaseIterable { case none, side, bottom }
+nonisolated enum Margin: String, Codable {
+    case none, left, right, both
+    /// The rooms of an earlier build. Only an import it did not finish asks for them.
+    case side, bottom
+
+    /// What can be chosen, from the right.
+    static let choices: [Margin] = [.none, .right, .left, .both]
+}

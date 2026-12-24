@@ -42,8 +42,7 @@ struct ShowingTests {
         #expect(abs(stage.canvas.bounds.width / zoom - seen.width) < 0.5)
 
         view.paper.drawing.strokes.append(stroke())
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(stage.canvas.drawing.strokes.count == 1)
+        try await until { stage.canvas.drawing.strokes.count == 1 }
     }
 
     /// A second notebook is the student's own until they choose to show it.

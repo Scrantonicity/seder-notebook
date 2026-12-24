@@ -13,6 +13,19 @@ import SwiftUI
 final class Doorway {
     /// The notebook that was asked for. The library takes it and sets it back to nil.
     var asked: UUID?
+
+    /// What is open now, told to the iPad, so that "remind me of this" leads back to the notebook.
+    static let open = "study.seder.notebook.open"
+
+    static func notebook(in activity: NSUserActivity) -> UUID? {
+        (activity.userInfo?["notebook"] as? String).flatMap(UUID.init(uuidString:))
+    }
+
+    static func tell(_ notebook: Notebook, in activity: NSUserActivity) {
+        activity.title = notebook.title
+        activity.addUserInfoEntries(from: ["notebook": notebook.id.uuidString])
+        activity.requiredUserInfoKeys = ["notebook"]
+    }
 }
 
 /// What was asked for could not be done, and why.

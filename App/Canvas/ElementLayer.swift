@@ -134,6 +134,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var pasteFirst: () -> Bool = { false }
     /// Where what is pasted lands, when the student pointed at a place.
     var aim: Spot?
+    /// The strokes that were asked to be read as letters, until the screen that reads them takes them.
+    var reads: [PKStroke]?
     /// The places a line can hold on to, while one is drawn or an end of it is dragged.
     let holds = CAShapeLayer()
     /// The lines that hold on to what a finger moves, drawn anew at each of its steps.
@@ -641,6 +643,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let new = PageElements.joined(chosen.element, by: held.hold, line: line, page: size(of: spot.page))
         put(new, on: spot.page)
         return !new.isEmpty
+    }
+
+    /// Chooses what lies at `point`; false when nothing does.
+    func chooses(at point: CGPoint) -> Bool {
+        guard !isHand, mode == .ink, let spot = spot(point), let hit = element(at: spot) else { return false }
+        choose(hit, on: spot.page)
+        return true
     }
 
     func element(at spot: Spot) -> PageElement? {

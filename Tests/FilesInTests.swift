@@ -201,7 +201,7 @@ struct FilesInTests {
         #expect(right)
         #expect(!file.isLocked && file.password == "1234")
         #expect(file.details.hasPrefix("קובץ PDF · 2 עמודים · "))
-        #expect(file.previews.count == Margin.allCases.count)
+        #expect(file.previews.count == Margin.choices.count)
     }
 
     @Test func aFileThatCannotBeReadIsCountedAndTheOthersCome() async throws {

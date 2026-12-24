@@ -44,6 +44,12 @@ final class LibraryFlowTests: XCTestCase {
         row.tap()
     }
 
+    /// Takes a tool in hand: from the box, or from behind the box's arrow.
+    @MainActor private func take(_ tool: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<4 where !element("tools.\(tool)", in: app).waitForExistence(timeout: 2) { tap("tools.page", in: app, file: file, line: line) }
+        tap("tools.\(tool)", in: app, file: file, line: line)
+    }
+
     /// The page strip, then "בחירה": every page with its number and its paper.
     @MainActor private func openManager(in app: XCUIApplication) {
         if !element("strip.choose", in: app).exists { tap("notebook.pages", in: app) }
@@ -93,6 +99,46 @@ final class LibraryFlowTests: XCTestCase {
         waitFor("canvas", value: "strokes: 1", in: app)
     }
 
+    /// Another page always waits past the last one. Scrolled to, it is not a page of the notebook
+    /// yet; a line written on it makes it one, and it is there when the notebook is opened again.
+    @MainActor func testThePageThatWaitsPastTheEndBecomesAPageOnceWrittenOn() {
+        let app = launch()
+        createNotebook(in: app)
+        tap("notebook.pages", in: app)
+        XCTAssertTrue(element("strip.page.1", in: app).waitForExistence(timeout: 5))
+        let canvas = element("canvas", in: app)
+        func write() {
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25))
+                .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.35)))
+        }
+        waitFor("canvas", value: "strokes: 0", in: app)
+        write()
+        waitFor("canvas", value: "strokes: 1", in: app)
+
+        // Here a finger writes, so the page is moved with the hand: up by more than the whole of the
+        // first page. The finger rests before it lifts, so that the page does not run on.
+        take("hand", in: app)
+        for _ in 0..<2 {
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+                .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
+                       withVelocity: .slow, thenHoldForDuration: 0.5)
+        }
+        waitFor("canvas", value: "strokes: 1", in: app)
+        XCTAssertFalse(element("strip.page.2", in: app).waitForExistence(timeout: 2), "a page that nothing is on is counted")
+
+        take("ballPen", in: app)
+        write()
+        waitFor("canvas", value: "strokes: 2", in: app)
+        XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5), "the page that was written on is not in the strip")
+        XCTAssertFalse(element("strip.page.3", in: app).exists, "the page that waits after it is counted too")
+
+        tap("notebook.home", in: app)
+        tap("library.notebook", in: app)
+        waitFor("canvas", value: "strokes: 2", in: app)
+        tap("notebook.pages", in: app)
+        XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5), "the page is gone once the notebook was closed")
+    }
+
     /// Apple's tray floats over every screen. While the page manager is open it is put away, or
     /// it would lie on the keys at the bottom.
     @MainActor func testApplesTrayLeavesThePageManagersKeysFree() {
@@ -122,7 +168,8 @@ final class LibraryFlowTests: XCTestCase {
 
         // Dragged onto the first page, it takes its place and the others move on. Held there for as
         // long as a slow machine needs to show where the page will land: a hand lets go when it sees that.
-        element("manager.page.3", in: app).press(forDuration: 1, thenDragTo: element("manager.page.1", in: app),
+        // Pressed long enough for the page to lift before the hand moves, there too.
+        element("manager.page.3", in: app).press(forDuration: 3, thenDragTo: element("manager.page.1", in: app),
                                                withVelocity: .slow, thenHoldForDuration: 3)
         waitFor("manager.page.1", value: "משבצות", in: app)
         waitFor("manager.page.2", value: "שורות", in: app)

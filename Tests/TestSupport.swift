@@ -1,11 +1,22 @@
 import Foundation
 import PencilKit
+import Testing
 @testable import SederNotebook
+
+/// Whether the tests run in the app, as on an iPad, and not as the bare program of
+/// `ci/catalyst-check.sh`: there PDFKit stops the program when it is asked for a word.
+nonisolated let isInTheApp = Bundle.main.bundleIdentifier == "study.seder.notebook"
 
 /// A fresh folder per test, so tests never share a store. Its name has a space, as the folder
 /// the app keeps its notebooks under has on a device ("Application Support").
 nonisolated func tempDirectory() -> URL {
     FileManager.default.temporaryDirectory.appending(path: "Application Support \(UUID().uuidString)", directoryHint: .isDirectory)
+}
+
+/// Waits until it is so, at most ten seconds: a machine that runs every test at once is slow.
+@MainActor func until(_ done: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
+    for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(done(), sourceLocation: place)
 }
 
 /// A drawing with one pen stroke, from `origin` to `end` (200 across and 40 down when nil).

@@ -21,7 +21,7 @@ struct TextMarksTests {
     /// From the file's space, from the bottom up, to the page's.
     static let way = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 800)
 
-    @Test func aMarkGoesFromTheFirstWordToTheLast() throws {
+    @Test(.enabled(if: isInTheApp)) func aMarkGoesFromTheFirstWordToTheLast() throws {
         let page = try Self.page()
         let one = TextMarks.lines(from: CGPoint(x: 60, y: 110), to: CGPoint(x: 110, y: 112), on: page, Self.way)
         try #require(one.count == 1)

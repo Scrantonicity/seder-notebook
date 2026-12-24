@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The library's side bar: the settings alone at its top, the field that finds, every notebook, and
 /// the subjects in the student's order.

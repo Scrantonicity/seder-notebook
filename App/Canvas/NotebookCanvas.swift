@@ -463,11 +463,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
         // Taps of fingers only, so a pencil resting on the page is never one of them:
         // two take back a stroke, three put it back, four leave only the page.
-        for (fingers, action) in [(2, #selector(twoFingerTap)), (3, #selector(threeFingerTap)), (4, #selector(fourFingerTap))] {
+        for (fingers, action) in [(2, #selector(twoFingersTapped)), (3, #selector(threeFingerTap)), (4, #selector(fourFingerTap))] {
             let tap = UITapGestureRecognizer(target: self, action: action)
             tap.numberOfTouchesRequired = fingers
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             canvas.addGestureRecognizer(tap)
+            if fingers < 4 { stepTaps.append(tap) }
         }
         zoomPill.font = .app(.label, .medium)
         zoomPill.textColor = .text
@@ -871,6 +872,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if handle.canRedo != redo { handle.canRedo = redo }
     }
 
+    /// The taps of fingers that take back and put back.
+    private var stepTaps: [UITapGestureRecognizer] = []
+
     /// A UI test has no pencil: there a finger always writes.
     private func applyInputSettings() {
         let fingerDraws = Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws, in: settings)
@@ -878,6 +882,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         applyHand()
         turning.set(on: onePage, fingerDraws: fingerDraws && !things.isHand)
         applyPinch()
+        for tap in stepTaps { tap.numberOfTapsRequired = InputSettings.isOn(InputSettings.tapsTwice, in: settings) ? 2 : 1 }
+        lasso.restOpensWindow = InputSettings.isOn(InputSettings.restOpensWindow, in: settings)
         handle?.writing.toolChanged()
     }
 
@@ -887,7 +893,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.pinchGestureRecognizer?.isEnabled = InputSettings.isOn(InputSettings.pinchZoom, in: settings)
     }
 
-    @objc private func twoFingerTap() {
+    /// Where a finger writes, two of them on a thing choose it, as one does beside a pencil.
+    @objc private func twoFingersTapped(_ tap: UITapGestureRecognizer) {
+        if canvas.drawingPolicy == .anyInput, things.chooses(at: tap.location(in: things)) { return }
+        twoFingerTap()
+    }
+
+    private func twoFingerTap() {
         if InputSettings.isOn(InputSettings.twoFingerUndo, in: settings) { undo() }
     }
 
@@ -1421,7 +1433,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// A box that is being typed in keeps its keys, and Space is the player's while it is open.
     override var keyCommands: [UIKeyCommand]? {
         guard canvas.isFirstResponder else { return super.keyCommands }
-        return veil == nil ? Self.pageKeys : Self.pageKeys.filter { $0.input != " " }
+        return (veil == nil ? Self.pageKeys : Self.pageKeys.filter { $0.input != " " }) + (hasChosen ? Self.chosenKeys : [])
     }
 
     // MARK: PKCanvasViewDelegate

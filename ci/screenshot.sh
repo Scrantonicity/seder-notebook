@@ -41,6 +41,8 @@
 # Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
 # back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
 # spread too far for a screen; an empty one; and the library with the boards in it.
+# Pictures 190 to 196 are of files on their way in and out; the pages made of the office files
+# in Tests/Files are beside them, written by Tests/OfficeTests.swift.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -54,10 +56,12 @@ xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 || true
 xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
-# shoot <file> <seconds to wait> [screen]
+# shoot <file> <seconds to wait> [screen] [settings as launch arguments...]
+# With SHOTS set, a pattern of names, the others are passed over.
 shoot() {
+  [[ -z ${SHOTS:-} || $1 =~ $SHOTS ]] || return 0
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE"
+  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE" "${@:4}"
   sleep "$2"
   xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
 }
@@ -203,6 +207,22 @@ shoot 156-bar-at-the-right 8 ruler-bar-right
 shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
 shoot 158-bar-second-page 8 ruler-bar-page
 shoot 159-two-pens-in-the-order 9 ruler-order
+export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/lecture.docx:$PWD/Tests/Files/slides.pptx:$PWD/Tests/Files/grades.xlsx"
+shoot 190-office-files-in 12 import-files
+shoot 191-notebook-as-a-file 7 export -export.kind notebook
+folder="$(mktemp -d)/מיקרו כלכלה"
+mkdir -p "$folder/תרגולים"
+cp Tests/Files/lecture.docx "$folder/הרצאה 1.docx"
+cp Tests/Files/slides.pptx "$folder/הרצאה 2.pptx"
+for n in 1 2 3 4 5 6; do cp Tests/Files/notes.rtf "$folder/תרגולים/תרגול $n.rtf"; done
+export SIMCTL_CHILD_SEDER_FILES="$folder"
+shoot 192-folder-in 15 import-files
+export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/summary.md"
+shoot 193-markdown-in 10 import-files
+shoot 194-text-out 7 export -export.kind text
+shoot 195-pdf-with-a-border 7 export -export.kind pdf -export.edges YES
+shoot 196-copies-kept 8 copies -copy.place Notes
+unset SIMCTL_CHILD_SEDER_FILES
 shoot 179-new-subject 8 new-subject
 shoot 180-settings-writing 7 settings-writing
 # The library with sixty notebooks and the longest names: as it is, in the dark, and with very large
