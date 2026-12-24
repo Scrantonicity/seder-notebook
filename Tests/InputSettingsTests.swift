@@ -29,7 +29,7 @@ struct InputSettingsTests {
         #expect(!InputSettings.isOn(InputSettings.tapsTwice, in: defaults) && !InputSettings.isOn(InputSettings.restOpensWindow, in: defaults))
         #expect(InputSettings.isOn(InputSettings.fourFingerFocus, in: defaults))
         #expect(InputSettings.isOn(InputSettings.turnAnimation, in: defaults))
-        #expect(InputSettings.isOn(InputSettings.statusBar, in: defaults))
+        #expect(!InputSettings.isOn(InputSettings.statusBar, in: defaults))
     }
 
     @Test func aTipIsSaidOnceUntilItIsAskedForAgain() throws {

@@ -32,7 +32,7 @@ struct SettingsSheet: View {
     @AppStorage(AppLook.key) private var look = AppLook.system
     @AppStorage(AppLook.from) private var darkFrom = AppLook.usual.from
     @AppStorage(AppLook.to) private var darkTo = AppLook.usual.to
-    @AppStorage(InputSettings.pageNight) private var pageNight = false
+    @AppStorage(InputSettings.pageNight) private var pageNight = true
     /// Some of the tips were said already, and can be asked for again.
     @State private var told = Tip.anyTold()
     @AppStorage(Feel.key) private var feel = true

@@ -45,7 +45,7 @@ struct NotebookView: View {
     @AppStorage(InputSettings.onePage) private var onePage = false
 
     /// Light pages are shown dark while the app is dark, for a notebook with no choice of its own.
-    @AppStorage(InputSettings.pageNight) private var pageNight = false
+    @AppStorage(InputSettings.pageNight) private var pageNight = true
     @Environment(\.colorScheme) private var look
     @AppStorage(InputSettings.pageCounter) private var countsPages = true
     /// What just happened, over the page for a few seconds.

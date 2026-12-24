@@ -50,7 +50,7 @@ enum InputSettings {
     static let pageNight = "view.pageNight"
 
     /// What is off until the student turns it on: everything else is on.
-    static let offAtFirst: Set<String> = [scribbleErases, inkToDots, fingerDraws, systemTools, onePage, stayAwake, pageNight, tapsTwice, restOpensWindow]
+    static let offAtFirst: Set<String> = [scribbleErases, inkToDots, fingerDraws, systemTools, onePage, stayAwake, statusBar, tapsTwice, restOpensWindow]
 
     /// A choice as it stands. Before the student chose, a finger does not write, the tools
     /// are the app's own, the pages are one scroll and the iPad locks as it is set to.
