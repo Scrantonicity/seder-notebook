@@ -113,6 +113,19 @@ nonisolated struct Ruler: Equatable {
         return (place(within(a), off: off), place(within(b), off: off))
     }
 
+    /// A line out of the ruler's way by no more than this many degrees was meant to be along it.
+    static let alike: CGFloat = 15
+
+    /// Where a line that was drawn and held lies on the edge, however far from the ruler it began:
+    /// when it goes much as the ruler does, and somewhere comes as near to it as `near`.
+    func takes(_ a: CGPoint, _ b: CGPoint, near: CGFloat, width: CGFloat) -> (CGPoint, CGPoint)? {
+        let (from, to) = (read(a), read(b))
+        guard atan2(abs(to.off - from.off), abs(to.x - from.x)) * 180 / .pi <= Self.alike,
+              from.off * to.off < 0 || min(abs(from.off), abs(to.off)) <= half + near,
+              max(from.x, to.x) > -reach, min(from.x, to.x) < reach else { return nil }
+        return line(from.x, to.x, side: from.off + to.off < 0 ? -1 : 1, width: width)
+    }
+
     /// The line between the triangles.
     func stamp(width: CGFloat) -> (CGPoint, CGPoint) { line(from, to, side: 1, width: width) }
 

@@ -739,6 +739,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             self?.wordMarks.stopWatching()
             self?.filling?.cancel()
         }
+        held.settled = { [weak self] in self?.ruler.settled($0) ?? $0 }
         ruler.onMade = { [weak self] in self?.mark($0) }
         ruler.pen = { [weak self] in
             guard let tools = self?.tools else { return nil }

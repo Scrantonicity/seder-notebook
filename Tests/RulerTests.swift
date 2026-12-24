@@ -58,6 +58,16 @@ struct RulerTests {
         #expect(near(stamp.0, CGPoint(x: 300, y: 259)) && near(stamp.1, CGPoint(x: 500, y: 259)))
     }
 
+    @Test func aHeldLineBegunFarFromItIsPutOnTheEdgeAnyway() throws {
+        // It comes near the ruler on its way, and goes much as the ruler does.
+        let line = try #require(ruler.takes(CGPoint(x: 250, y: 160), CGPoint(x: 550, y: 215), near: 60, width: 2))
+        #expect(near(line.0, CGPoint(x: 250, y: 259)) && near(line.1, CGPoint(x: 550, y: 259)))
+        #expect(try #require(ruler.takes(CGPoint(x: 550, y: 380), CGPoint(x: 250, y: 370), near: 60, width: 2)).0.y == 341) // the nearer edge
+        #expect(ruler.takes(CGPoint(x: 300, y: 180), CGPoint(x: 400, y: 245), near: 60, width: 2) == nil) // too steep to be meant so
+        #expect(ruler.takes(CGPoint(x: 250, y: 100), CGPoint(x: 550, y: 110), near: 60, width: 2) == nil) // nowhere near it
+        #expect(ruler.takes(CGPoint(x: 710, y: 250), CGPoint(x: 900, y: 250), near: 60, width: 2) == nil) // past its end
+    }
+
     @Test func itIsSeenOrNot() {
         let screen = CGRect(x: 0, y: 0, width: 800, height: 600)
         #expect(ruler.crosses(screen))
