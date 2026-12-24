@@ -101,9 +101,61 @@ struct ElementTextTests {
         view.paste(nil)
         #expect(view.body.look(in: NSRange(location: 12, length: 3)).bold) // the other way keeps its own
         // With nothing chosen the row is there; the system's own row is not doubled.
-        #expect(try #require(view.menu(over: view.selectedRange, [])).children.count == 1)
+        #expect(try rows([]).filter { $0.hasPrefix("הדבקה") }.count == 1)
         let own = UICommand(title: "", action: #selector(UIResponderStandardEditActions.pasteAndMatchStyle(_:)))
-        #expect(try #require(view.menu(over: view.selectedRange, [UIMenu(children: [own])])).children.count == 1)
+        #expect(try rows([UIMenu(children: [own])]).filter { $0.hasPrefix("הדבקה") }.isEmpty)
+    }
+
+    /// The titles in the menu over the chosen letters, or over the caret.
+    private func rows(_ suggested: [UIMenuElement] = []) throws -> [String] {
+        try #require(view.menu(over: view.selectedRange, suggested)).children.map(\.title)
+    }
+
+    @Test func aLinkIsOfTheChosenLettersOrComesWithItsName() {
+        type("ראו כאן ")
+        choose("כאן")
+        view.link(to: "https://example.com", named: "אתר")
+        #expect(view.body.string == "ראו כאן ")
+        #expect(view.body.link(at: 5) == URL(string: "https://example.com"))
+        view.selectedRange = NSRange(location: 8, length: 0)
+        view.link(to: "https://example.org", named: "פיזיקה")
+        type(" ועוד")
+        #expect(view.body.string == "ראו כאן פיזיקה ועוד")
+        #expect(view.body.link(at: 9) == URL(string: "https://example.org"))
+        #expect(view.body.link(at: 15) == nil)
+    }
+
+    @Test func aFormulaIsMadeOfTheChosenLettersInTheirPlace() throws {
+        type("אז 1+1=2 וזהו")
+        choose("1+1=2")
+        #expect(try rows().contains { $0.hasPrefix("נוסחה") })
+        #expect(view.chosenLatex == "1+1=2")
+        view.putFormula(view.chosenLatex)
+        #expect(view.body.string == "אז \(Formula.mark) וזהו")
+
+        view.setCode(.last)
+        #expect(try !rows().contains { $0.hasPrefix("נוסחה") })
+    }
+
+    @Test func readingAloudIsLineByLineAtTheChosenPace() throws {
+        let said = ReadingAloud.said("שלום לכולם\n\n—\nThe demand curve", .slow)
+        #expect(said.map(\.speechString) == ["שלום לכולם", "The demand curve"])
+        #expect(said.allSatisfy { $0.rate == ReadingAloud.Pace.slow.rate })
+        type("א")
+        #expect(try !rows().contains { $0.hasPrefix("הקראה") }) // nothing is left after the caret
+        view.selectedRange = NSRange(location: 0, length: 0)
+        #expect(try rows().contains { $0.hasPrefix("הקראה") })
+        let name = "aloud-\(UUID().uuidString)"
+        let settings = try #require(UserDefaults(suiteName: name))
+        defer { settings.removePersistentDomain(forName: name) }
+        #expect(ReadingAloud.pace(settings) == .usual)
+        #expect(ReadingAloud.minutes(settings) == nil)
+        ReadingAloud.keep(.fast, settings)
+        ReadingAloud.keep(minutes: 10, settings)
+        #expect(ReadingAloud.pace(settings) == .fast)
+        #expect(ReadingAloud.minutes(settings) == 10)
+        ReadingAloud.keep(minutes: nil, settings)
+        #expect(ReadingAloud.minutes(settings) == nil)
     }
 
     @Test func looksAreOfTheLettersChosenAndGoOnAsTheyAreTyped() {

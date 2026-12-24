@@ -8,6 +8,8 @@ struct TextBar: View {
     static let height: CGFloat = Size.toolStrip
     static let margin: CGFloat = Space.s2
 
+    @Environment(NotebookStore.self) private var store: NotebookStore?
+    @Environment(Thumbnails.self) private var thumbnails: Thumbnails?
     let objects: PageObjects
     /// The colours in the place of the keys, until one is chosen.
     @State var choosingColour = false
@@ -15,6 +17,7 @@ struct TextBar: View {
     @State private var pickingFont = false
     @State private var sortingStyles = false
     @State private var linking = false
+    @State private var linkingInside = false
     @State private var link = ""
 
     var body: some View {
@@ -35,11 +38,21 @@ struct TextBar: View {
                 }
                 .ignoresSafeArea()
             }
+            .sheet(isPresented: $linkingInside, onDismiss: goOn) {
+                if let store, let thumbnails {
+                    NotebookLinkSheet { place, name in
+                        if let place { objects.write { $0.link(to: place.address, named: name) } }
+                        linkingInside = false
+                    }
+                    .presented(with: store, thumbnails)
+                }
+            }
             .alert("לאן הקישור מוביל?", isPresented: $linking) {
                 TextField("כתובת של אתר", text: $link).keyboardType(.URL).textInputAutocapitalization(.never)
                 Button("שמירה") {
                     let address = Self.address(link)
-                    objects.write { $0.dress { $0.link = address } }
+                    // With no letters chosen the address itself is what is read, as it was typed.
+                    if let address { objects.write { $0.link(to: address, named: link.trimmingCharacters(in: .whitespacesAndNewlines)) } }
                     goOn()
                 }
                 Button("ביטול", role: .cancel) { goOn() }
@@ -287,11 +300,16 @@ struct TextBar: View {
         Button("נוסחה…", systemImage: "function") { objects.write { objects.ask(.formula($0.chosenLatex)) } }
             .accessibilityIdentifier("text.formula")
         if look.link == nil {
-            Button("קישור…", systemImage: "link") {
+            Button("קישור לאתר…", systemImage: "link") {
                 link = ""
                 objects.asksOfText = true
                 linking = true
             }
+            Button("קישור למחברת או לעמוד…", systemImage: "book.closed") {
+                objects.asksOfText = true
+                linkingInside = true
+            }
+            .accessibilityIdentifier("text.link.inside")
         } else {
             Button("להסיר את הקישור", systemImage: "link") { objects.write { $0.dress { $0.link = nil } } }
         }

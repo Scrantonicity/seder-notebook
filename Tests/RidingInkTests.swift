@@ -128,6 +128,55 @@ struct RidingInkTests {
         #expect(handle.objects.chosen?.carriesInk == true)
     }
 
+    /// Two rows of two, with a line of ink in the first cell and in the last one. The caret is in the first.
+    private func writtenTable() async throws -> PageElement {
+        handle.objects.insert(.table(rows: 2, columns: 2, header: false))
+        try await turn()
+        things.flush()
+        let element = try #require(store.elements(notebook: notebook, page: page).first), layout = TableLayout(try #require(element.text?.table))
+        let origin = try #require(view.layout.frame(of: page)?.origin)
+        let strokes = [TableBody.Place(row: 0, column: 0), .init(row: 1, column: 1)].enumerated().map { at, place in
+            let cell = layout.frame(of: place).offsetBy(dx: element.frame.minX, dy: element.frame.minY)
+            return InkEraseTests.line(cell.midY, from: cell.midX - 15, to: cell.midX + 15, at: Double(1000 * (at + 1)))
+        }
+        canvas.drawing = PKDrawing(strokes: strokes).transformed(using: CGAffineTransform(translationX: origin.x, y: origin.y))
+        return element
+    }
+
+    @Test func inkInATableGoesWithIt() async throws {
+        let table = TableBody(rows: 2, columns: 2, width: 200, header: false)
+        let element = PageElement(frame: CGRect(origin: CGPoint(x: 100, y: 100), size: TableLayout(table).size), kind: .text(TextBody(.table(table))))
+        try write()
+        let before = try lines()
+        things.put([element], on: page)
+        try await turn()
+        // Held inside a cell: on a line between two it is the line that moves.
+        try drag(CGPoint(x: 150, y: 118), by: CGPoint(x: 130, y: 170))
+        let by = try way(element), after = try lines()
+        #expect(by.y > 100)
+        #expect(abs(after[0].x - before[0].x - by.x) <= 1 && abs(after[0].y - before[0].y - by.y) <= 1)
+        #expect(after[1] == before[1])
+        manager.undo()
+        #expect(try lines() == before && way(element) == .zero)
+    }
+
+    @Test func inkInACellGoesWithItsRow() async throws {
+        let element = try await writtenTable(), high = element.frame.height / 2
+        let before = try lines().sorted { $0.x < $1.x }
+        things.moveTyped(true, to: 1)
+        try await turn()
+        #expect(handle.objects.cell?.place == .init(row: 1, column: 0))
+        things.letGo()
+        let after = try lines().sorted { $0.x < $1.x }
+        try #require(after.count == 2)
+        // The rows changed places: the ink of the last cell went up, and that of the first one down.
+        #expect(abs(after[0].y - before[0].y + high) <= 1 && after[0].x == before[0].x)
+        #expect(abs(after[1].y - before[1].y - high) <= 1 && after[1].x == before[1].x)
+        #expect(try saved().sorted { $0.x < $1.x } == after)
+        manager.undo()
+        #expect(try lines().sorted { $0.x < $1.x } == before)
+    }
+
     @Test func onlyWhatLiesOnItIsTaken() {
         let turned = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 40), kind: .picture(PictureBody(file: "a.png")), angle: 90)
         let strokes = [InkEraseTests.line(120, from: 110, to: 160), // beside it, now that it stands

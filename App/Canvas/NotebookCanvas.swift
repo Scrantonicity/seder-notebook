@@ -1091,6 +1091,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func close() {
         closed = true
         leave()
+        ReadingAloud.stop() // nothing is left on the screen to stop it with
         Showing.shared.closed(self)
         Self.open.remove(self)
         // Beside another view of the same notebook its empty pages stay: that one shows them.

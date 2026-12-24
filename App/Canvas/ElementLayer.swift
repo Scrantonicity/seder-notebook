@@ -180,7 +180,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var lifted: LiftedElement?
     private var liftedPage: UUID?
     private let guides = CAShapeLayer()
-    private let around = ElementFrame()
+    let around = ElementFrame()
     private var bar: UIView?
     private var kept: [UUID: (revision: Int?, elements: [PageElement])] = [:]
     /// The page as it is with the lines a loop took out of its text, until something is done with them.
@@ -195,6 +195,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var held: (grip: ElementGeometry.Grip, at: CGPoint)?
     /// The line of the chosen table it holds, and not the table.
     private var rule: TableBody.Rule?
+    /// The row or the column of the table that a finger moves to another place.
+    var tableMove: TableMove?
+    private(set) lazy var tableGrips = [false, true].map { isRow in TableGrip(isRow: isRow) { [weak self] in self?.dragTable(isRow, $0) } }
     /// The box the pencil draws for a new text: where it came down, and the box so far.
     private var boxing: (from: Spot, box: CGRect)?
     private(set) var penDown = false
@@ -760,8 +763,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let own = ElementGeometry.local(spot.at, in: element)
         guard let letter = lines.layout.letter(at: CGPoint(x: own.x - lines.at.x, y: own.y - lines.at.y)), let link = text.link(at: letter) else { return false }
         letGo()
-        openLink(link)
+        open(link)
         return true
+    }
+
+    /// Where letters or a picture lead: a notebook here, or a place out of the app.
+    func open(_ link: URL) {
+        guard let place = NotebookLink(link), let objects else { return openLink(link) }
+        letGo() // what was typed is kept before its page is left
+        objects.goTo(place)
     }
 
     /// What a finger at `point` of this view holds of the chosen element. The reach of a handle
@@ -811,7 +821,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if drag == nil {
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
-            if crop == nil { takeInk(held.grip) }
+            if crop == nil, rule == nil { takeInk(held.grip) }
         }
         let two = pair.map { (self.point($0, on: chosen.page), self.point($1, on: chosen.page)) }
         if let now = drag, (now.pair == nil) != (two == nil) {
@@ -891,7 +901,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             return arrange()
         }
         if !keeps { chosen?.element = drag.before ?? drag.element }
-        if !landInk() { keepChosen() }
+        if !landInk() {
+            // A line of a table that moved, or a table made wider: its ink goes with the cells.
+            let now = chosen
+            if let now, withCells(drag.element, to: now.element, on: now.page, and: { [self] in keepChosen() }) {} else { keepChosen() }
+        }
         settleDown()
     }
 
@@ -916,7 +930,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard !windowIsOpen() else { return false }
+        guard !windowIsOpen(), !(touch.view is TableGrip) else { return false }
         let point = touch.location(in: self)
         if touch.type == .pencil {
             // It writes, whatever lies under it; but where a strip covers the page its tap opens it.
@@ -1049,6 +1063,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The keyboard comes up with the caret where the finger was; a formula under it is opened.
     private func start(_ view: ElementTextView, at point: CGPoint?) {
         view.onFormula = { [weak self] in self?.objects?.ask(.formula($0)) }
+        view.onLink = { [weak self] in self?.open($0) }
         let at = point.map { convert($0, to: view) }
         if let at { view.selectedTextRange = view.closestPosition(to: at).flatMap { view.textRange(from: $0, to: $0) } }
         view.becomeFirstResponder()
@@ -1174,12 +1189,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// The cell is done, as a step to take back, and the typing goes on in another one.
     /// `changing`: what else the table becomes on the way.
-    private func go(to cell: TableBody.Place, at point: CGPoint? = nil, changing change: ((inout TableBody) -> Void)? = nil) {
+    func go(to cell: TableBody.Place, at point: CGPoint? = nil, changing change: ((inout TableBody) -> Void)? = nil) {
         guard let typing, var element = chosen?.element, let page = chosen?.page else { return }
         saving?.cancel()
         saving = nil
         element = linked(element, typing)
+        var places: [TableBody.Place: TableBody.Place]?
         if let change, var text = element.text, var table = text.table {
+            places = table.places(after: change)
             change(&table)
             text.set(.table(table))
             element.kind = .text(text)
@@ -1190,11 +1207,23 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         typing.view.delegate = nil
         typing.view.onChange = {}
         self.typing = nil
-        set(new, on: page, from: typing.before)
+        keep(new, of: typing, places, on: page)
         // The next cell takes the keyboard before this one gives it up, so it stays where it is.
         type(in: cell, at: point)
         typing.view.removeFromSuperview()
     }
+
+    /// What was typed is the page's, as one step to take back. The rows of a table may be higher
+    /// by it, or lie elsewhere: what was written in them goes along.
+    private func keep(_ new: [PageElement], of typing: Typing, _ places: [TableBody.Place: TableBody.Place]? = nil, on page: UUID) {
+        let id = chosen?.element.id
+        if typing.cell != nil, let old = typing.before.first(where: { $0.id == id }), let now = new.first(where: { $0.id == id }),
+           withCells(old, to: now, places, on: page, and: { [self] in set(new, on: page, from: typing.before) }) { return }
+        set(new, on: page, from: typing.before)
+    }
+
+    /// The cell that is typed in.
+    var typedCell: TableBody.Place? { typing?.cell }
 
     /// Tab, and Shift-Tab: past the last cell there is a new row.
     private func go(by step: Int) {
@@ -1207,7 +1236,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func perform(_ action: TableAction) {
         guard let cell = typing?.cell, let table = chosen?.element.text?.table, table.allows(action, at: cell) else { return }
         let after = table.after(action, at: cell)
-        go(to: after.place) { $0 = after.table }
+        go(to: after.place) { $0 = $0.after(action, at: cell).table }
     }
 
     var textStyle: TextStyle { TextStyle(settings) }
@@ -1290,7 +1319,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         close(typing)
         self.typing = nil
         self.chosen = chosen
-        set(new, on: chosen.page, from: typing.before)
+        keep(new, of: typing, on: chosen.page)
         let stays = new.first { $0.id == chosen.element.id }
         if let stays { self.chosen?.element = stays } else { self.chosen = nil }
         // The page's picture has the letters in a moment; until then they are held here.
@@ -1767,7 +1796,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     /// Everything here where the page now is. A step of a scroll costs this and no more.
-    private func arrange() {
+    func arrange() {
         arrangeTapes()
         showInk()
         if let lifted, let liftedPage, let frame = layout.frame(of: liftedPage) {
@@ -1787,6 +1816,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let chosen else {
             around.isHidden = true
             bar?.isHidden = true
+            hideTableGrips()
             return
         }
         let shown = crop?.whole ?? chosen.element, page = chosen.page
@@ -1813,6 +1843,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         // Around letters that are typed the line stands a little away, so it is not taken for one.
         let line = typing != nil && !shown.hasGround ? own(shown.frame).insetBy(dx: -Space.s1, dy: -Space.s1) : own(crop?.part ?? shown.frame)
         around.show(line, whole: crop.map { own($0.whole.frame) }, grips: grips, locked: shown.locked, dark: isDark(page))
+        placeTableGrips(on: shown, centre: centre, turn: turn, dark: isDark(page))
         placeBar(around: shown, on: page)
     }
 

@@ -102,6 +102,8 @@ final class PageObjects {
     /// What went wrong, in the words the student is shown.
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?
+    /// Goes to a notebook or a page that letters lead to: the screen of the notebook knows how.
+    @ObservationIgnored var goTo: (NotebookLink) -> Void = { _ in }
 
     /// The cell being typed in, and what it holds.
     var cell: Cell?

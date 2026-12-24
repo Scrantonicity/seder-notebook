@@ -1,10 +1,10 @@
 import PencilKit
 import UIKit
 
-/// What was written on a picture or on a note goes where it goes.
+/// What was written on a picture, on a note or in a table goes where it goes.
 nonisolated extension PageElement {
     /// A picture that was sent back leaves the ink where it is, until it is brought forward again.
-    var carriesInk: Bool { picture.map { $0.alone != true } ?? (text?.note != nil) }
+    var carriesInk: Bool { picture.map { $0.alone != true } ?? (text?.note != nil || text?.table != nil) }
 
     /// The strokes most of which lie on it, by their places. `page` is where its page begins in the canvas.
     func carried(of strokes: [PKStroke], page: CGPoint) -> [Int] {
@@ -116,6 +116,39 @@ extension ElementLayer {
         }
         if done { refreshChosen() }
         return done
+    }
+
+    /// The table `old` becomes `new`, and the ink in each cell goes with the cell, in one step back
+    /// with `change`. `places`: where each cell now is, when they changed places. False, and
+    /// nothing was done, when no ink has to move.
+    func withCells(_ old: PageElement, to new: PageElement, _ places: [TableBody.Place: TableBody.Place]? = nil, on page: UUID,
+                   and change: @escaping @MainActor () -> Void) -> Bool {
+        guard !penDown, let was = old.text?.table, let now = new.text?.table, let origin = layout.origin(of: page) else { return false }
+        let strokes = canvas.drawing.strokes, written = old.carried(of: strokes, page: origin)
+        guard !written.isEmpty else { return false }
+        let (from, to) = (TableLayout(was), TableLayout(now))
+        /// The corner a cell is read from, on the page.
+        func corner(_ cell: CGRect, of table: PageElement) -> CGPoint {
+            let middle = ElementGeometry.centre(of: table.frame)
+            let aside = ElementGeometry.turned(CGPoint(x: (now.rightToLeft ? cell.maxX : cell.minX) - table.frame.width / 2, y: cell.minY - table.frame.height / 2), by: table.angle)
+            return CGPoint(x: middle.x + aside.x, y: middle.y + aside.y)
+        }
+        var (moved, ink) = ([Int](), [PKStroke]())
+        for at in written {
+            var stroke = strokes[at]
+            let box = stroke.renderBounds
+            let own = ElementGeometry.local(CGPoint(x: box.midX - origin.x, y: box.midY - origin.y), in: old)
+            let cell = from.place(at: CGPoint(x: own.x - old.frame.minX, y: own.y - old.frame.minY))
+            // The ink of a cell that was deleted stays where it was written.
+            guard let goes = places == nil ? cell : places?[cell], now.has(goes) else { continue }
+            let (a, b) = (corner(from.frame(of: cell), of: old), corner(to.frame(of: goes), of: new))
+            guard abs(a.x - b.x) > 0.01 || abs(a.y - b.y) > 0.01 else { continue }
+            stroke.transform = stroke.transform.concatenating(CGAffineTransform(translationX: b.x - a.x, y: b.y - a.y))
+            moved.append(at)
+            ink.append(stroke)
+        }
+        guard !moved.isEmpty else { return false }
+        return canvas.change(.swap(moved, of: strokes, for: ink), undoManager: history(), and: change)
     }
 
     /// The ink goes back to where it was taken from. Not under a pencil that writes: what it

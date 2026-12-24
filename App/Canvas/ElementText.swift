@@ -1,5 +1,3 @@
-import AVFoundation
-import NaturalLanguage
 import SwiftUI
 import UIKit
 
@@ -29,6 +27,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     var overEdge: (Int) -> Void = { _ in }
     /// Asks for a formula to be written again: this is what was typed for it.
     var onFormula: (String) -> Void = { _ in }
+    /// Goes where the letters at the caret lead.
+    var onLink: (URL) -> Void = { _ in }
     /// The formula that is asked about, until the screen that asks is closed.
     private var asked: Int?
 
@@ -669,35 +669,74 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { gesture.name == Self.formulaTap }
 
-    // MARK: The menu over chosen letters
+    // MARK: Links
 
-    private static let voice = AVSpeechSynthesizer()
+    /// The chosen letters lead to `address`; with none chosen its name is put, and what is typed
+    /// after it leads nowhere.
+    func link(to address: String, named name: String) {
+        guard selectedRange.length == 0 else { return dress { $0.link = address } }
+        var (text, look) = (TextBody(string: name), nextLook)
+        look.link = address
+        text.take([TextBody.Run(start: 0, length: name.utf16.count, look: look)])
+        put(text)
+        look.link = nil
+        setTyping(look)
+        onChange()
+    }
+
+    // MARK: The menu over the letters
 
     func menu(over range: NSRange, _ suggested: [UIMenuElement]) -> UIMenu? {
         var suggested = suggested
         if board.hasStrings, !Self.has(#selector(pasteAndMatchStyle(_:)), in: suggested) {
             suggested.append(UIAction(title: "הדבקה בעיצוב של המקום", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.pasteAndMatchStyle(nil) })
         }
-        guard range.length > 0 else { return UIMenu(children: suggested) }
-        let words = (body.string as NSString).substring(with: range)
-        let marked = body.look(in: range).behind != nil
-        let mark = UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage(systemName: "highlighter")) { [weak self] _ in
-            self?.dress { $0.behind = marked ? nil : TextLook.marker }
+        if let link = body.link(at: range.location) {
+            suggested.append(UIAction(title: "לפתוח את הקישור", image: UIImage(systemName: "link")) { [weak self] _ in self?.onLink(link) })
         }
-        let speak = UIAction(title: "הקראה", image: UIImage(systemName: "speaker.wave.2")) { _ in Self.speak(words) }
-        return UIMenu(children: suggested + [mark, speak])
+        if range.length > 0 {
+            let marked = body.look(in: range).behind != nil
+            suggested.append(UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage(systemName: "highlighter")) { [weak self] _ in
+                self?.dress { $0.behind = marked ? nil : TextLook.marker }
+            })
+        }
+        if body.code == nil {
+            // Of the letters that were chosen, which it takes the place of, or a new one at the caret.
+            suggested.append(UIAction(title: "נוסחה…", image: UIImage(systemName: "function")) { [weak self] _ in
+                guard let self else { return }
+                onFormula(chosenLatex)
+            })
+        }
+        return UIMenu(children: suggested + readings(range))
+    }
+
+    /// Reading aloud: the chosen letters, or from the caret on; and while it reads, the way to stop.
+    private func readings(_ range: NSRange) -> [UIMenuElement] {
+        if ReadingAloud.isReading {
+            return [UIAction(title: "לעצור את ההקראה", image: UIImage(systemName: "stop.fill")) { _ in ReadingAloud.stop() }]
+        }
+        let letters = body.string as NSString, chosen = range.length > 0
+        let words = chosen ? letters.substring(with: range) : letters.substring(from: min(range.location, letters.length))
+        guard words.contains(where: { $0.isLetter || $0.isNumber }) else { return [] }
+        let paces = ReadingAloud.Pace.allCases.map { pace in
+            UIAction(title: pace.title, state: pace == ReadingAloud.pace() ? .on : .off) { _ in ReadingAloud.keep(pace) }
+        }
+        let ends = ([nil] + ReadingAloud.times.map(Optional.some)).map { (minutes: Int?) in
+            UIAction(title: minutes.map { "אחרי \($0) דקות" } ?? "בסוף הטקסט", state: minutes == ReadingAloud.minutes() ? .on : .off) { _ in
+                ReadingAloud.keep(minutes: minutes)
+            }
+        }
+        return [
+            UIAction(title: chosen ? "הקראה" : "הקראה מכאן", image: UIImage(systemName: "speaker.wave.2")) { _ in ReadingAloud.read(words) },
+            UIMenu(title: "קצב ההקראה וסיומה", image: UIImage(systemName: "timer"), children: [
+                UIMenu(title: "קצב", options: .displayInline, children: paces),
+                UIMenu(title: "ההקראה נעצרת", options: .displayInline, children: ends),
+            ]),
+        ]
     }
 
     /// Whether the system's own menu already has a row that does `action`.
     private static func has(_ action: Selector, in menus: [UIMenuElement]) -> Bool {
         menus.contains { ($0 as? UICommand)?.action == action || ($0 as? UIMenu).map { has(action, in: $0.children) } == true }
-    }
-
-    /// Reads `words` aloud in the language they are in; asked again, it stops.
-    static func speak(_ words: String) {
-        if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }
-        let said = AVSpeechUtterance(string: words)
-        said.voice = NLLanguageRecognizer.dominantLanguage(for: words).flatMap { AVSpeechSynthesisVoice(language: $0.rawValue) }
-        voice.speak(said)
     }
 }
