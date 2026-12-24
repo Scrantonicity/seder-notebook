@@ -366,6 +366,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rest.onLift = { [weak self] in
             self?.held.finish()
             self?.wordMarks.finish()
+            // A pencil that is gone fills nothing: no lift would come to let the next one write.
+            self?.filling?.cancel()
             if self?.filled == true { self?.putInPlace([]) }
         }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {

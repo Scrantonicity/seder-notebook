@@ -389,6 +389,65 @@ struct LassoLayerTests {
 
     // MARK: The highlighter along words
 
+    // MARK: Filling
+
+    /// Four lines of ink around `box`, each a stroke.
+    private func fence(_ box: CGRect, open: Bool = false) {
+        let corners = [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY)]
+        write((corners[0], corners[1]), (corners[1], corners[2]), (corners[2], corners[3]))
+        if !open { write((corners[3], corners[0])) }
+    }
+    private func fill(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        let origin = lasso.origin(of: page)
+        return view.fill(at: CGPoint(x: x + origin.x, y: y + origin.y))
+    }
+
+    @Test func aPlaceClosedInInkIsFilledInOneStepAndTakesAnotherColour() async throws {
+        fence(CGRect(x: 100, y: 100, width: 200, height: 120))
+        try await take(.ballPen)
+        #expect(fill(200, 160))
+        let made = try #require(elements().first?.shape)
+        #expect(elements().count == 1 && !made.outlined && made.fill == tools.style.ink(of: .ballPen) && saved().count == 4)
+        #expect(abs(elements()[0].frame.width - 200) < 6 && abs(elements()[0].frame.height - 120) < 6)
+        try await take(.highlighter)
+        #expect(fill(200, 160))
+        #expect(elements().count == 1 && elements()[0].shape?.fill == tools.style.ink(of: .highlighter))
+        manager.undo()
+        #expect(elements().count == 1 && elements()[0].shape?.fill == tools.style.ink(of: .ballPen))
+        manager.undo()
+        #expect(elements().isEmpty && saved().count == 4)
+    }
+
+    @Test func anOpenPlaceOrTheInkItselfIsNotFilled() async throws {
+        fence(CGRect(x: 100, y: 100, width: 200, height: 120), open: true)
+        try await take(.ballPen)
+        #expect(!fill(200, 160) && !fill(200, 100) && elements().isEmpty && !manager.canUndo)
+        try await take(.eraser)
+        #expect(!fill(200, 160))
+    }
+
+    @Test func aFigureOnThePageIsFilledItself() async throws {
+        put(PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 120), kind: .shape(ShapeBody(form: .ellipse, width: 3))))
+        try await take(.pencil)
+        #expect(fill(200, 160) && elements().count == 1 && elements()[0].shape?.fill == tools.style.ink(of: .pencil) && elements()[0].shape?.outlined == true)
+    }
+
+    @Test func aFigureShowsItsPointsWithAPenAndItsBoxOtherwise() async throws {
+        let figure = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 120), kind: .shape(ShapeBody(form: .rectangle, width: 3)))
+        put(figure)
+        try await take(.ballPen)
+        things.choose(figure, on: page)
+        #expect(things.pointing)
+        things.perform(.box)
+        #expect(!things.pointing)
+        things.letGo()
+        try await take(.lasso)
+        things.choose(figure, on: page)
+        #expect(!things.pointing)
+        things.perform(.points)
+        #expect(things.pointing && elements() == [figure])
+    }
+
     @Test func marksAlongWordsAreInkInOneStepAndTheNextGoOnAtOnce() async throws {
         write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
         let page = try TextMarksTests.page()
