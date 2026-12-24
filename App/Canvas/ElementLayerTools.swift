@@ -91,6 +91,15 @@ extension ElementLayer {
         return line
     }
 
+    /// Whether a line can start at `point` of this view, on a side of the chosen thing.
+    func startsLine(at point: CGPoint) -> Bool {
+        guard let chosen, chosen.element.canBeHeld else { return false }
+        return ShapeBody.Side.allCases.contains { side in
+            let at = onScreen(PageElements.holdPoint(side, of: chosen.element), of: chosen.page)
+            return hypot(at.x - point.x, at.y - point.y) <= Thing.handleReach / 2
+        }
+    }
+
     /// The places a line can hold on to, around the end that is dragged; none with `page` nil.
     func showHolds(_ page: UUID?, near place: CGPoint = .zero) {
         let dots = UIBezierPath()

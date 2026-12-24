@@ -70,8 +70,10 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         guard draws, things.isWriting else { return false }
         // The laser is for a finger as well; the rest is where the student writes with.
         if touch.type != .pencil, canvas.drawingPolicy != .anyInput && kind != .laser || things.isPalm(touch) { return false }
-        // The chosen thing is moved and sized by what holds it, not drawn over.
-        return !things.holdsChosen(at: touch.location(in: things))
+        // The chosen thing is moved and sized by what holds it, not drawn over; but a line that
+        // holds on starts at its sides.
+        let point = touch.location(in: things)
+        return !things.holdsChosen(at: point) || kind == .shapes && tools?.style.figure == .connector && things.startsLine(at: point)
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
@@ -132,10 +134,25 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         guard let spot = things.spot(here(place)) else { return }
         if things.toggleTape(at: spot) { return }
         guard kind == .shapes, let style = tools?.style else { return }
+        if style.figure == .connector, addCopy(at: spot, style) { return }
         // A tap on a figure takes it; on the bare page it puts one there.
         if things.doing == .chosen { return things.letGo() }
         if let there = things.element(at: spot) { return things.choose(there, on: spot.page) }
         put(Self.figure(at: spot.at, style: style, on: things.size(of: spot.page)), on: spot.page)
+    }
+
+    /// A tap on a place a line can hold puts a copy of that thing beside it, joined to it. The
+    /// copy is the chosen one, so that the next tap goes on from there.
+    private func addCopy(at spot: ElementLayer.Spot, _ style: ToolStyle) -> Bool {
+        let around = things.elements(on: spot.page), reach = Thing.handleReach / 2 / things.zoom
+        guard let held = PageElements.hold(at: spot.at, in: around, reach: reach), hypot(held.at.x - spot.at.x, held.at.y - spot.at.y) <= reach,
+              let thing = around.first(where: { $0.id == held.hold.id }) else { return false }
+        let new = PageElements.joined(thing, by: held.hold, line: Self.body(style), page: things.size(of: spot.page))
+        guard !new.isEmpty else { return false }
+        things.put(new, on: spot.page)
+        styled = nil
+        feeler.made(at: touch.location(in: canvas))
+        return true
     }
 
     private func put(_ element: PageElement, on page: UUID) {

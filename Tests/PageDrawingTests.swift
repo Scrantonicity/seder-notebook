@@ -153,6 +153,25 @@ struct PageDrawingTests {
 
     // MARK: Lines that hold on
 
+    @Test func aTapOnASideAddsACopyJoinedToIt() async throws {
+        let box = PageElement(frame: CGRect(x: 80, y: 300, width: 120, height: 80), kind: .shape(ShapeBody(form: .diamond, fill: [1, 0, 0, 1])))
+        store.save([box], notebook: notebook, page: page)
+        view.reload()
+        try await take(.shapes) { $0.figure = .connector }
+        tap(201, 341)
+        let all = onPage()
+        try #require(all.count == 3)
+        let line = try #require(all[1].shape), copy = all[2]
+        #expect(copy.shape == box.shape && copy.frame.size == box.frame.size && copy.frame.minY == box.frame.minY && copy.frame.minX > box.frame.maxX)
+        #expect(line.start.hold?.id == box.id && line.start.hold?.side == .right && line.end.hold?.id == copy.id && line.end.hold?.side == .left)
+        #expect(things.chosen?.element.id == copy.id)
+        // One step to take back, and no copy where the page ends.
+        try await turn()
+        manager.undo()
+        #expect(onPage() == [box])
+        #expect(PageElements.joined(box, by: PageElements.hold(.left, of: box), line: line, page: CGSize(width: 794, height: 1123)).isEmpty)
+    }
+
     @Test func aConnectorHoldsWhatItIsDrawnBetweenAndGoesWithIt() async throws {
         let boxes = [CGRect(x: 80, y: 100, width: 120, height: 80), CGRect(x: 400, y: 400, width: 120, height: 80)]
             .enumerated().map { PageElement(frame: $1, kind: .shape(ShapeBody(form: .rectangle)), z: $0) }

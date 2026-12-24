@@ -406,6 +406,27 @@ nonisolated extension PageElements {
         return best.map { ($0.hold, $0.at) }
     }
 
+    /// How far a copy put beside a thing stands from it, and the least when the page ends there.
+    static let copyGap: CGFloat = 96
+    static let leastGap: CGFloat = 32
+
+    /// A copy of a thing on the side `hold` is on, after the line that joins the two; nothing when
+    /// the page has no room for it there.
+    static func joined(_ thing: PageElement, by hold: ShapeBody.Hold, line: ShapeBody, page: CGSize) -> [PageElement] {
+        let box = ElementGeometry.bounds(of: thing), way = hold.way.way
+        let own = way.x == 0 ? box.height : box.width
+        let there = box.offsetBy(dx: way.x * (own + copyGap), dy: way.y * (own + copyGap))
+        let kept = ElementGeometry.onPage(there, page: page)
+        let far = (kept.midX - box.midX) * way.x + (kept.midY - box.midY) * way.y
+        guard far >= own + leastGap else { return [] }
+        let copy = PageElement(frame: thing.frame.offsetBy(dx: kept.minX - box.minX, dy: kept.minY - box.minY), kind: thing.kind, angle: thing.angle)
+        let facing: ShapeBody.Side = switch hold.side { case .top: .bottom; case .bottom: .top; case .left: .right; case .right: .left }
+        var line = line
+        (line.start.hold, line.end.hold) = (hold, self.hold(facing, of: copy))
+        let laid = line.laid(from: holdPoint(hold.side, of: thing), to: holdPoint(facing, of: copy))
+        return [PageElement(frame: laid.frame, kind: .shape(laid.body)), copy]
+    }
+
     /// The elements with every line that holds something drawn to where that now is. An end whose
     /// thing is gone stays where it was and holds nothing.
     static func followed(_ elements: [PageElement]) -> [PageElement] {
