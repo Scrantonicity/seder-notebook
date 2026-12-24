@@ -43,7 +43,8 @@ struct RecordingBookTests {
 
     @Test func aSplitGivesEachPartItsInk() throws {
         var book = paused
-        let rest = try #require(book.split(book.recordings[0].id, at: 70))
+        let split = book.split(book.recordings[0].id, at: 70)
+        let rest = try #require(split)
         #expect(book.recordings.map(\.seconds) == [70, 90])
         #expect(book.recordings[1].id == rest)
         #expect(second(book, after: 40, in: 0) == 40)
