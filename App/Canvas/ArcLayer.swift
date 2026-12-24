@@ -10,6 +10,8 @@ final class ArcLayer: UIView {
     final class Shown {
         /// The key whose choices took the arc's place.
         var look: ArcLook?
+        /// The pages of colours are open in it.
+        var picks = false
     }
 
     let plan: ArcPlan
@@ -19,7 +21,9 @@ final class ArcLayer: UIView {
         plan = ArcPlan(count: PencilArc.own.count + 3, linesAfter: [0, PencilArc.own.count], around: tip, in: room)
         (self.room, self.close) = (room, close)
         super.init(frame: .zero)
-        let arc = PencilArcView(tools: tools, canvas: canvas, plan: plan, panel: plan.panel(ArcLook.size, in: room), shown: shown, close: close)
+        // For the pictures: its panel open, and the pages of colours in it.
+        if Launch.sample?.hasPrefix("tools-palette-") == true { (shown.look, shown.picks) = (.width, Launch.sample == "tools-palette-colours") }
+        let arc = PencilArcView(tools: tools, canvas: canvas, plan: plan, room: room, shown: shown, close: close)
         let view = UIHostingConfiguration { arc }.margins(.all, 0).makeContentView()
         view.backgroundColor = .clear
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -30,7 +34,7 @@ final class ArcLayer: UIView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        shown.look == nil ? plan.takes(point) : plan.panel(ArcLook.size, in: room).contains(point)
+        shown.look == nil ? plan.takes(point) : plan.panel(ArcLook.size(picks: shown.picks), in: room).contains(point)
     }
 
     /// Back into the pencil's tip, and gone. From here on it takes no touch.

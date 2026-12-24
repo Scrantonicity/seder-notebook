@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The choices of the tool in hand that its row has no room for, in the panel the last key of the row
-/// opens: what `ToolKind.panel` names, from the top down. A colour, a width and a fill open alone, each
+/// opens: what `ToolKind.panel` names, from the top down. A colour and a fill open alone, each
 /// from its own key. Every choice is kept by the tools themselves as it is made.
 struct ToolOptions: View {
     /// As wide as a row of eight colours; narrower where the window is, and the row then runs on to
@@ -11,7 +11,7 @@ struct ToolOptions: View {
     @Bindable var tools: ToolState
     /// The pages, for what is done to all the tape on them.
     var canvas: CanvasHandle?
-    /// Its colours alone, the chosen one of its widths alone, or the fill alone.
+    /// Its colours alone, or the fill alone.
     var only: ToolOption?
     /// The pages of colours are open under a row of colours that stands among other choices.
     @State private var picks = false
@@ -34,7 +34,7 @@ struct ToolOptions: View {
                 case .width: widths(kind)
                 case .colour: colours(kind)
                 case .line: LineChoice(tools: tools)
-                case .smoothing: Choice(title: ToolWords.smoothing, values: Smoothing.allCases, name: \.name, selection: $tools.style.smoothing)
+                case .smoothing: Choice(title: ToolWords.smoothing, values: Smoothing.allCases, name: \.name, selection: $tools.style.smoothing) { AnyView(SmoothMark(level: $0)) }
                 case .eraserMode: Choice(title: ToolWords.eraserMode, values: EraserMode.allCases, name: \.name, selection: $tools.style.eraser)
                 case .opacity:
                     section(ToolWords.opacity) {
@@ -85,17 +85,9 @@ struct ToolOptions: View {
         }
     }
 
-    /// The three widths, and how wide the chosen one is. For the eraser these are its sizes.
+    /// For the eraser it is its size.
     private func widths(_ kind: ToolKind) -> some View {
-        section(kind == .eraser ? ToolWords.size : ToolWords.width) {
-            if only != .width { WidthDots(tools: tools) }
-            if kind != .eraser { WidthSetter(tools: tools) }
-            if tools.style.sizes != nil {
-                Button(ToolWords.ownWidths) { tools.resetWidths() }
-                    .buttonStyle(KeyStyle(wide: true))
-                    .accessibilityIdentifier("tools.width.reset")
-            }
-        }
+        section(kind == .eraser ? ToolWords.size : ToolWords.width) { WidthSlider(tools: tools) }
     }
 
     /// The tool's row of colours with a key for one more, and under it the pages of colours: a tap
@@ -154,56 +146,61 @@ struct ToolOptions: View {
     }
 }
 
-/// The three widths of the tool in hand, each a dot as large as it is; the chosen one wears a ring.
-/// A second tap on it asks how wide it is. For the eraser they are its sizes, and they count only when
-/// it takes a part of a stroke: an eraser that takes whole strokes has no size.
-struct WidthDots: View {
+/// How wide the tool in hand draws: a track that grows from thin to thick, and a knob with a dot of
+/// the ink, as large as the width is. Thin is at the right, or at the top. For the eraser it is its size, which
+/// counts only when it takes a part of a stroke: an eraser that takes whole strokes has none.
+struct WidthSlider: View {
     let tools: ToolState
     var upright = false
-    /// Whether the setter stands open from the chosen dot. Nil where a second tap does nothing.
-    var setting: Binding<Bool>?
-    /// The room of each.
-    var cell = CGSize(width: Size.control, height: Size.control)
-
-    static func count(for tools: ToolState) -> Bool {
-        tools.tool != .eraser || tools.style.eraser == .part
-    }
+    /// How long the track is; nil for all the room there is.
+    var length: CGFloat?
+    /// Felt only under the finger that drags it: a width also changes with the tool.
+    @State private var drags = false
 
     var body: some View {
-        let (kind, style) = (tools.tool, tools.style)
-        let name = kind == .eraser ? ToolWords.size : ToolWords.width
-        let widths = style.widths(of: kind), sets = kind != .eraser
-        let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        along {
-            ForEach(widths.indices, id: \.self) { index in
-                let chosen = style.customWidth == nil && style.width == index
-                let dot = Self.dot(widths[index], of: kind)
-                Button { if chosen, sets { setting?.wrappedValue = true } else { tools.chooseWidth(index) } } label: {
-                    Circle().fill(Color.icon)
+        let kind = tools.tool, width = tools.style.width(of: kind), share = kind.sliding(width)
+        let counts = kind != .eraser || tools.style.eraser == .part
+        GeometryReader { room in
+            let size = room.size, knob = Size.widthKnob, long = max((upright ? size.height : size.width) - knob, 1)
+            let along = knob / 2 + long * (upright ? share : 1 - share)
+            WidthTrack(upright: upright).fill(Color.field)
+                .overlay { WidthTrack(upright: upright).stroke(Color.edge, lineWidth: 0.5) }
+            Circle().fill(Color.box)
+                .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
+                .modifier(Lifted(high: false))
+                .overlay {
+                    let dot = Self.dot(width, of: kind)
+                    Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(tools.style.ink(of: kind))))
+                        .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) } // yellow on white is seen too
                         .frame(width: dot, height: dot)
-                        .frame(width: Size.swatch, height: Size.swatch)
-                        .background(Color.field, in: Circle())
-                        .modifier(ChosenRing(on: chosen))
-                        .frame(width: cell.width, height: cell.height)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle(isKey: true))
-                .popover(isPresented: Binding(get: { chosen && setting?.wrappedValue == true }, set: { if !$0 { setting?.wrappedValue = false } })) {
-                    ToolOptions(tools: tools, only: .width)
-                        .presentationCompactAdaptation(.popover)
-                        .environment(\.layoutDirection, .rightToLeft)
-                }
-                .accessibilityLabel("\(name) \(index + 1)")
-                .accessibilityAddTraits(chosen ? .isSelected : [])
-                .accessibilityIdentifier("tools.width.\(index)")
-            }
+                .frame(width: knob, height: knob)
+                .scaleEffect(drags && !Motion.isStill ? 1.15 : 1)
+                .position(x: upright ? size.width / 2 : along, y: upright ? along : size.height / 2)
+                .animation(Motion.quick, value: drags)
+            Color.clear.contentShape(Rectangle())
+                .highPriorityGesture(DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        drags = true
+                        let share = ((upright ? drag.location.y : drag.location.x) - knob / 2) / long
+                        tools.setWidth(kind.width(sliding: upright ? share : 1 - share))
+                    }
+                    .onEnded { _ in drags = false })
         }
-        .disabled(!Self.count(for: tools))
-        .opacity(Self.count(for: tools) ? 1 : 0.35)
-        .animation(Motion.move, value: self.widths(tools))
+        .environment(\.layoutDirection, .leftToRight) // the places are the finger's: from the left
+        .frame(width: upright ? Size.control : length, height: upright ? length : Size.control)
+        .disabled(!counts)
+        .opacity(counts ? 1 : 0.35)
+        .felt(.selection, Int(share * Double(max(kind.allWidths.count - 1, 1)))) { _, _ in drags }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
+        .accessibilityValue(Double(width).formatted(.number.precision(.fractionLength(0...1))))
+        .accessibilityAdjustableAction { way in
+            let step = 1 / Double(max(kind.allWidths.count - 1, 1))
+            tools.setWidth(kind.width(sliding: share + (way == .increment ? step : -step)))
+        }
+        .accessibilityIdentifier("tools.width")
     }
-
-    private func widths(_ tools: ToolState) -> [CGFloat] { tools.style.widths(of: tools.tool) }
 
     /// How large the dot of a width is: from the thinnest the tool has to the thickest, by how many
     /// times thicker, as the eye tells lines apart.
@@ -215,47 +212,65 @@ struct WidthDots: View {
     }
 }
 
-/// How wide the chosen one of the three widths is: a line as it will be drawn, and a slider that
-/// goes from step to step.
-struct WidthSetter: View {
-    let tools: ToolState
-    /// Felt only under the finger that drags it: a width also changes with the tool.
-    @State private var drags = false
+/// Thin at one end and thick at the other.
+private struct WidthTrack: Shape {
+    let upright: Bool
 
-    var body: some View {
-        let kind = tools.tool, steps = kind.allWidths, width = tools.style.width(of: kind)
-        let place = steps.indices.min { abs(steps[$0] - width) < abs(steps[$1] - width) } ?? 0
-        HStack(spacing: Space.s3) {
-            WidthLine(width: width, colour: Color(ink: tools.shown(kind.colours.isEmpty ? [0, 0, 0, 1] : tools.style.ink(of: kind))))
-            Slider(value: Binding(get: { Double(place) }, set: { tools.setWidth(steps[min(max(Int($0.rounded()), 0), steps.count - 1)]) }),
-                   in: 0...Double(max(steps.count - 1, 1)), step: 1) { drags = $0 }
-                .tint(.accent)
-                .accessibilityLabel(ToolWords.width)
-                .accessibilityValue(name(width))
-                .accessibilityIdentifier("tools.width.slider")
-            Text(name(width))
-                .font(.app(.note, .medium)).monospacedDigit()
-                .foregroundStyle(Color.text2)
-                .frame(width: Space.s7)
-                .accessibilityHidden(true)
-        }
-        .frame(minHeight: Size.control)
-        .felt(.selection, place) { _, _ in drags }
+    func path(in rect: CGRect) -> Path {
+        let (thin, thick, inset) = (CGFloat(1.5), CGFloat(5), Size.widthKnob / 2)
+        var path = Path()
+        // Lying, from its thick end at the left to its thin one at the right.
+        let long = upright ? rect.height : rect.width, middle = (upright ? rect.width : rect.height) / 2
+        path.addArc(center: CGPoint(x: inset, y: middle), radius: thick, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
+        path.addArc(center: CGPoint(x: long - inset, y: middle), radius: thin, startAngle: .degrees(270), endAngle: .degrees(90), clockwise: false)
+        path.closeSubpath()
+        // Standing, thin is at the top.
+        return upright ? path.applying(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: long)) : path
     }
-
-    private func name(_ width: CGFloat) -> String { Double(width).formatted(.number.precision(.fractionLength(0...1))) }
 }
 
-/// What the tool's line is: for the pen by the pencil's pressure, or one width all along; dashes; dots.
+/// What the tool's line is, each as it looks: for the pen by the pencil's pressure, or one width all along; dashes; dots.
 struct LineChoice: View {
     @Bindable var tools: ToolState
 
     var body: some View {
         if tools.tool == .ballPen {
-            Choice(title: ToolWords.line, values: PenLine.allCases, name: \.name, selection: $tools.style.penLine)
+            Choice(title: ToolWords.line, values: PenLine.allCases, name: \.name, selection: $tools.style.penLine) { line in
+                switch line {
+                case .pressed: AnyView(LineMark(line: .solid))
+                case .even: AnyView(LineMark(line: .solid, even: true))
+                case .dashed: AnyView(LineMark(line: .dashed))
+                case .dotted: AnyView(LineMark(line: .dotted))
+                }
+            }
         } else {
-            Choice(title: ToolWords.line, values: LineStyle.allCases, name: \.name, selection: $tools.style.line)
+            Choice(title: ToolWords.line, values: LineStyle.allCases, name: \.name, selection: $tools.style.line) { AnyView(LineMark(line: $0, even: !tools.tool.thickens)) }
         }
+    }
+}
+
+/// A line of an unsteady hand, as each step of the smoothing leaves it.
+private struct SmoothMark: View {
+    let level: Smoothing
+
+    var body: some View {
+        let shakes: CGFloat = switch level {
+        case .off: 2.6
+        case .low: 1.5
+        case .medium: 0.7
+        case .high: 0
+        }
+        Path { path in
+            let hand: [CGFloat] = [0, 1, -0.8, 0.6, -1, 0.9, -0.5, 1, -0.9, 0.4, -1, 0.7, 0]
+            let points = hand.indices.map { CGPoint(x: 3 + 46 * CGFloat($0) / CGFloat(hand.count - 1), y: 10 - 5 * sin(CGFloat($0) / CGFloat(hand.count - 1) * 2 * .pi) + hand[$0] * shakes) }
+            path.move(to: points[0])
+            for (a, b) in zip(points, points.dropFirst()) { path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a) }
+            path.addLine(to: points[points.count - 1])
+        }
+        .stroke(Color.icon, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        .frame(width: 52, height: 20)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
     }
 }
 
@@ -305,19 +320,6 @@ struct ColourKeys: View {
     }
 }
 
-/// A line as wide as the tool draws, within the room of a key.
-private struct WidthLine: View {
-    let width: CGFloat
-    let colour: Color
-
-    var body: some View {
-        Capsule().fill(colour)
-            .overlay { Capsule().strokeBorder(Color.edge) }
-            .frame(width: Size.control, height: min(max(width, 1), Size.swatch))
-            .frame(width: Size.control, height: Size.control)
-    }
-}
-
 private struct Heading: View {
     let title: String
 
@@ -329,13 +331,15 @@ private struct Heading: View {
     }
 }
 
-/// One of a few, side by side, each said in a word: the chosen one stands on the surface.
+/// One of a few, side by side, each said in a word or drawn: the chosen one stands on the surface.
 struct Choice<Value: Hashable>: View {
     /// Said over the choice; nil where the place it stands in says it.
     var title: String?
     let values: [Value]
     let name: (Value) -> String
     @Binding var selection: Value
+    /// Each as it looks, in place of its word.
+    var mark: ((Value) -> AnyView)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s1) {
@@ -344,10 +348,14 @@ struct Choice<Value: Hashable>: View {
                 ForEach(values, id: \.self) { value in
                     let chosen = value == selection
                     Button { selection = value } label: {
-                        Text(name(value))
-                            .font(.app(.label, chosen ? .medium : .regular))
-                            .foregroundStyle(chosen ? Color.text : Color.text2)
-                            .lineLimit(1)
+                        Group {
+                            if let mark { mark(value) } else {
+                                Text(name(value))
+                                    .font(.app(.label, chosen ? .medium : .regular))
+                                    .foregroundStyle(chosen ? Color.text : Color.text2)
+                                    .lineLimit(1)
+                            }
+                        }
                             .frame(maxWidth: .infinity, minHeight: Size.control)
                             .background {
                                 if chosen {
@@ -359,6 +367,7 @@ struct Choice<Value: Hashable>: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressStyle(isKey: true))
+                    .accessibilityLabel(name(value))
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }

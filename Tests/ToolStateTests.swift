@@ -117,6 +117,18 @@ struct ToolStateTests {
         #expect(again.steadying == .medium && again.style(of: .pencil).smoothing == .medium && again.style(of: .shapes).smoothing == .off)
     }
 
+    /// Where the slider's knob stands and what it gives are the same width, at the steps and between them.
+    @Test func theSliderHasEveryWidth() {
+        for kind in ToolKind.allCases where !kind.widths.isEmpty {
+            let all = kind.allWidths
+            #expect(kind.width(sliding: 0) == all.first && kind.width(sliding: 1) == all.last && kind.width(sliding: 7) == all.last, "\(kind)")
+            for width in all { #expect(abs(kind.width(sliding: kind.sliding(width)) - width) < 0.06, "\(kind) \(width)") }
+            let some = stride(from: 0.0, through: 1, by: 0.01).map(kind.width(sliding:))
+            #expect(some == some.sorted() && Set(some).count > all.count, "\(kind)")
+        }
+        #expect(ToolKind.ballPen.sliding(0.1) == 0 && ToolKind.ballPen.sliding(900) == 1)
+    }
+
     @Test func aWidthAndAColourAreChosenForTheToolInHandAlone() {
         let tools = ToolState(defaults: defaults)
         tools.chooseWidth(2)
@@ -142,8 +154,6 @@ struct ToolStateTests {
         tools.chooseWidth(2)
         #expect(tools.style.width(of: .ballPen) == ToolKind.ballPen.widthRange.upperBound)
         #expect(ToolState(defaults: defaults).style(of: .ballPen) == tools.style)
-        tools.resetWidths()
-        #expect(tools.style.sizes == nil && tools.style.width(of: .ballPen) == ToolKind.ballPen.widths[2])
 
         // The highlighter has its own row and its own choices.
         tools.tap(.highlighter)
@@ -572,7 +582,7 @@ struct ToolStateTests {
         // The fountain pen is set to something else, and the saved one is taken.
         tools.tap(.fountainPen)
         tools.chooseColour(0)
-        tools.resetWidths()
+        tools.setWidth(4)
         tools.style.line = .solid
         tools.tap(.ballPen)
         tools.take(pen)

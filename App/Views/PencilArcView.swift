@@ -5,7 +5,10 @@ enum ArcLook: CaseIterable {
     case width, line
 
     /// The panel that takes the arc's place while a choice is made.
-    static let size = CGSize(width: 8 * Size.control + 2 * Space.s2, height: 3 * Size.control + 2 * Space.s2)
+    /// With the pages of colours open (`picks`) it is higher.
+    static func size(picks: Bool) -> CGSize {
+        CGSize(width: 8 * Size.control + 2 * Space.s2, height: (picks ? 7 : 3) * Size.control + 2 * Space.s2)
+    }
 
     /// Whether the tool has a choice of this kind.
     func isOf(_ kind: ToolKind) -> Bool {
@@ -18,14 +21,15 @@ enum ArcLook: CaseIterable {
 
 /// The arc a squeeze of the pencil opens around its tip, one white band: undo, set apart by a line;
 /// the five tools of the student's choice; and the width, with the colour, and the kind of line of the
-/// one in hand. A tool, a width or a line that was chosen closes it; undo leaves it open for the next one.
+/// one in hand. A tool, a colour or a line that was chosen closes it; undo leaves it open for the next one, and
+/// so do the slider of widths and the pages of colours.
 /// A tip that passes over the keys, in the air or along the band, feels each, and where it lifts is chosen;
 /// lifted off the band, the arc goes back into the tip.
 struct PencilArcView: View {
     @Bindable var tools: ToolState
     let canvas: CanvasHandle?
     let plan: ArcPlan
-    let panel: CGRect
+    let room: CGRect
     let shown: ArcLayer.Shown
     let close: () -> Void
     @State private var isOpen = false
@@ -36,7 +40,7 @@ struct PencilArcView: View {
     private var slots: [ToolKind?] { tools.arc.shown(bar: tools.kinds) }
 
     var body: some View {
-        let slots = slots
+        let slots = slots, panel = plan.panel(ArcLook.size(picks: shown.picks), in: self.room)
         GeometryReader { room in
             ZStack(alignment: .topLeading) {
                 Color.clear
@@ -107,6 +111,7 @@ struct PencilArcView: View {
         // The places are the screen's: from the left, whatever the language.
         .environment(\.layoutDirection, .leftToRight)
         .animation(Motion.move, value: shown.look)
+        .animation(Motion.move, value: shown.picks)
         .animation(Motion.give, value: under)
         .felt(.selection, under) { $1 != nil }
         .onAppear { withAnimation(Motion.open) { isOpen = true } }
@@ -182,29 +187,38 @@ struct PencilArcView: View {
     }
 
     private func dot(_ style: ToolStyle) -> CGFloat {
-        WidthDots.dot(style.width(of: tools.tool), of: tools.tool)
+        WidthSlider.dot(style.width(of: tools.tool), of: tools.tool)
     }
 
-    /// A choice closes the arc: the pencil goes on with it.
+    /// A colour of the row or a line closes the arc: the pencil goes on with it. A width is slid, and one of
+    /// the pages' colours is tried, so they leave it open.
     @ViewBuilder private func choices(_ look: ArcLook) -> some View {
-        let before = tools.style
         VStack(spacing: 0) {
             if look == .line {
                 LineChoice(tools: tools)
             } else {
-                if !tools.tool.colours.isEmpty { HStack(spacing: 0) { ColourKeys(tools: tools, first: 8) } }
-                if !tools.tool.widths.isEmpty { WidthDots(tools: tools) }
+                if !tools.tool.widths.isEmpty { WidthSlider(tools: tools) }
+                if !tools.tool.colours.isEmpty {
+                    HStack(spacing: 0) {
+                        ColourKeys(tools: tools, first: 7, onAgain: { shown.picks.toggle() })
+                        Button { shown.picks.toggle() } label: { PlusMark(chosen: shown.picks) }
+                            .buttonStyle(PressStyle(isKey: true))
+                            .accessibilityLabel(ToolWords.otherColour)
+                            .accessibilityIdentifier("arc.colours")
+                    }
+                    if shown.picks { ColourGrid(tools: tools).frame(height: 4 * Size.control, alignment: .top) }
+                }
             }
             HStack {
                 Spacer()
-                Button(ArcWords.back) { shown.look = nil }
+                Button(shown.picks ? ArcWords.done : ArcWords.back) { if shown.picks { close() } else { shown.look = nil } }
                     .font(.app(.label, .medium)).foregroundStyle(Color.text2)
                     .frame(minWidth: Size.control, minHeight: Size.control)
                     .accessibilityIdentifier("arc.back")
             }
         }
         .padding(.horizontal, Space.s2)
-        .onChange(of: tools.style) { if $1 != before { close() } }
+        .onChange(of: tools.style) { if !shown.picks, $1.sizes == $0.sizes, $1.customWidth == $0.customWidth { close() } }
     }
 }
 

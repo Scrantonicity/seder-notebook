@@ -33,6 +33,12 @@ struct ToolBar: View {
         across {
             if isOpen, first { choices }
             row
+                .environment(\.layoutDirection, .rightToLeft)
+                // Before the keys': a drag that starts on a key moves the box and is no tap on the key.
+                // One in the choices is not of the box: it may be on the slider.
+                .highPriorityGesture(drag)
+                // The finger's way to the right is to the right.
+                .environment(\.layoutDirection, .leftToRight)
             if isOpen, !first { choices }
         }
         // The choices come in as the box makes room for them, and not over its edge.
@@ -44,12 +50,8 @@ struct ToolBar: View {
         .offset(dragged)
         // Let go, it springs to its place.
         .animation(dragged == .zero ? Motion.move : Motion.held, value: dragged)
-        // Before the keys': a drag that starts on a key moves the box and is no tap on the key.
-        .highPriorityGesture(drag)
-        // The finger's way to the right is to the right.
-        .environment(\.layoutDirection, .leftToRight)
         .animation(Motion.move, value: open)
-        .animation(Motion.move, value: tools.hand)
+        .animation(Motion.quick, value: tools.hand)
         .onChange(of: tools.hand) { _, tool in open.toolChanged(to: tool) }
         .sheet(isPresented: $arranging, onDismiss: { canvas.view?.showTools() }) {
             ToolOrderSheet(tools: tools).environment(\.layoutDirection, .rightToLeft)
@@ -240,7 +242,7 @@ struct GlyphKey: View {
                 .offset(x: upright ? drawn : 0, y: upright ? 0 : drawn)
                 // To the left in every language.
                 .environment(\.layoutDirection, .leftToRight)
-                .animation(Motion.move, value: on)
+                .animation(Motion.quick, value: on)
                 .modifier(BarPlace(upright: upright))
                 .opacity(isEnabled ? 1 : 0.38)
         }
@@ -347,9 +349,9 @@ struct ToolStrip: View {
                         .modifier(StripPanel(panel: .colours, tools: tools, canvas: canvas, open: $open))
                 }
                 divide
-                group { WidthDots(tools: tools, upright: upright, setting: opens(.width), cell: cell) }
+                group { slider }
             case .eraser:
-                group { WidthDots(tools: tools, upright: upright, cell: cell) }
+                group { slider }
                 divide
                 group {
                     pill(EraserMode.whole.name, "scribble", style.eraser == .whole) { tools.style.eraser = .whole }
@@ -387,6 +389,8 @@ struct ToolStrip: View {
         }
         .frame(minWidth: upright ? ToolBarLayout.stripHeight : nil, minHeight: upright ? nil : ToolBarLayout.stripHeight)
     }
+
+    private var slider: some View { WidthSlider(tools: tools, upright: upright, length: (tight ? 3 : 4) * Size.choice) }
 
     private func opens(_ panel: ToolBarOpen.Panel) -> Binding<Bool> {
         Binding(get: { open.panel == panel }, set: { if $0 { open.panel = panel } else if open.panel == panel { open.panel = nil } })

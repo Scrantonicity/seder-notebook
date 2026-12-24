@@ -131,5 +131,6 @@ enum ArcWords {
     static let empty = "ריק"
     static let look = "צבע ועובי"
     static let back = "חזרה"
+    static let done = "סיום"
     static func place(_ index: Int, of count: Int) -> String { "\(index) מתוך \(count)" }
 }

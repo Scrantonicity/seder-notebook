@@ -716,7 +716,7 @@ struct NotebookView: View {
             if screen == "window-on" { canvas.writing.newLine(); canvas.writing.advance() }
         // As after a squeeze of the pencil over the page.
         case "what-writes": canvas.asksWhatWrites = true
-        case "tools-palette": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
+        case "tools-palette", "tools-palette-width", "tools-palette-colours": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
         case _ where screen.hasPrefix("words"):
             let page = Launch.wordsPage(screen)
             guard let view = canvas.view, pages.indices.contains(page) else { return }

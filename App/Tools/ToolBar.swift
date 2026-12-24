@@ -159,7 +159,7 @@ extension ToolStyle {
 struct ToolBarOpen: Equatable {
     /// What a tool has to choose and its row does not show; its colours, from the key after them or
     /// from the one in hand; how wide the chosen one of its widths is; and what fills a figure.
-    enum Panel { case all, colours, colour, width, fill }
+    enum Panel { case all, colours, colour, fill }
 
     /// The tool whose choices are open, in a row of the box.
     var options: ToolSlot?
@@ -434,7 +434,7 @@ enum ToolWords {
     static let colour = "צבע"
     static let otherColour = "צבע אחר"
     static let line = "סוג הקו"
-    static let smoothing = "ייצוב הקו"
+    static let smoothing = "החלקת הקו"
     static let opacity = "עוצמת הצבע"
     static let eraserMode = "מה נמחק"
     static let alwaysStraight = "תמיד ישר"
@@ -471,7 +471,6 @@ enum ToolWords {
     static let readyColours = "צבעים"
     static let myColours = "הצבעים שלי"
     static let newColour = "צבע חדש"
-    static let ownWidths = "חזרה לעוביים הרגילים"
     static let ownColours = "חזרה לצבעים הרגילים"
     static let arrange = "סידור הכלים"
     static let arrangeHint = "גוררים כדי לסדר. הסימן עם הפלוס מוסיף עוד כלי כמו זה, עם צבע ועובי משלו. כלי שמוסתר נמצא מאחורי החץ."

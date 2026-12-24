@@ -195,10 +195,10 @@ struct SettingsSheet: View {
                     if tools.hasOwnSteadying { asksSteadying = level } else { steady(level, resets: false) }
                 })) {
                     ForEach(Smoothing.allCases, id: \.self) { Text($0.name).tag($0) }
-                } label: { SettingRow(icon: "scribble.variable", title: ToolWords.smoothing, text: "לכל העטים. אפשר לשנות גם לכל עט בנפרד.") }
+                } label: { SettingRow(icon: "scribble.variable", title: ToolWords.smoothing, text: "מחליק רעידות של היד. לכל העטים, ואפשר גם לכל עט בנפרד.") }
                     .accessibilityIdentifier("settings.steadying")
                     .onAppear { steadying = tools.steadying }
-                    .alert("לכמה עטים יש ייצוב משלהם", isPresented: Binding(get: { asksSteadying != nil }, set: { if !$0 { asksSteadying = nil } }), presenting: asksSteadying) { level in
+                    .alert("לכמה עטים יש החלקה משלהם", isPresented: Binding(get: { asksSteadying != nil }, set: { if !$0 { asksSteadying = nil } }), presenting: asksSteadying) { level in
                         Button("לשנות את כולם") { steady(level, resets: true) }
                         Button("להשאיר אותם") { steady(level, resets: false) }
                         Button("ביטול", role: .cancel) {}

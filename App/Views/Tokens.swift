@@ -98,6 +98,8 @@ nonisolated enum Size {
     static let toolStrip: CGFloat = 52
     /// The dot that stands for a width of a tool, from its thinnest to its thickest.
     static let widthDots: ClosedRange<CGFloat> = 3...18
+    /// The knob of the slider of widths: the largest dot, with a rim around it.
+    static let widthKnob: CGFloat = 26
     /// The short line that what can be pulled is held by.
     static let grip = CGSize(width: 28, height: 3)
     /// The writing window's strip, until the student pulls it to another height.
@@ -418,8 +420,8 @@ enum Motion {
     static var calm: Animation? { curve(0.2) }
     /// A key under a finger: it gives at once, and comes back.
     static var give: Animation? { spring(0.22, 0.8) }
-    /// A box that grows, a line that slides from one tool to another, cards that make room.
-    static var move: Animation? { spring(0.34, 0.9) }
+    /// A box that grows, cards that make room.
+    static var move: Animation? { spring(0.26, 0.9) }
     /// What opens from the pencil's tip or from under a finger.
     static var open: Animation? { spring(0.28, 0.82) }
     /// What was carried and let go, and lands.

@@ -46,7 +46,8 @@
 # Pictures 210 to 217 are of typing: an empty page with the caret on it; a text that went over the
 # page's end; tasks and bullets, on the full width and on half of it; two typed lines in a loop; a
 # box with marks in it, also on dark paper; and a table with the handles of a row and a column.
-# Picture 218 is of the question to who writes with no pencil the iPad knows.
+# Picture 218 is of the question to who writes with no pencil the iPad knows; 222 and 223 of the pencil's own menu
+# with its slider of widths, and with the pages of colours open.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -66,7 +67,7 @@ shoot() {
   [[ -z ${SHOTS:-} || $1 =~ $SHOTS ]] || return 0
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
   SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE" "${@:4}"
-  sleep "$(($2 < 9 ? 9 : $2))" # a slow machine is still opening the app after five
+  sleep "$(($2 < 12 ? 12 : $2))" # a slow machine is still opening the app after nine
   xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
 }
 
@@ -276,3 +277,5 @@ shoot 218-no-pencil 8 what-writes
 shoot 219-fresh-page 9 fresh
 shoot 220-backup-offered 7 backup
 shoot 221-low-room-on-a-page 8 low-room-page
+shoot 222-pencil-menu-width 8 tools-palette-width
+shoot 223-pencil-menu-colours 8 tools-palette-colours

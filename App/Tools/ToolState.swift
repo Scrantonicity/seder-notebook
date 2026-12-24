@@ -93,6 +93,21 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         return Double(place) / Double(all.count - 1)
     }
 
+    /// The same on a slider, where every width between two steps can be had too.
+    func width(sliding share: Double) -> CGFloat {
+        let all = allWidths
+        guard all.count > 1 else { return all.first ?? 0 }
+        let place = min(max(share, 0), 1) * Double(all.count - 1), step = min(Int(place), all.count - 2)
+        return ((all[step] + (all[step + 1] - all[step]) * (place - Double(step))) * 10).rounded() / 10
+    }
+
+    func sliding(_ width: CGFloat) -> Double {
+        let all = allWidths
+        guard all.count > 1, let above = all.firstIndex(where: { $0 >= width }) else { return all.count > 1 ? 1 : 0 }
+        guard above > 0 else { return 0 }
+        return (Double(above - 1) + (width - all[above - 1]) / (all[above] - all[above - 1])) / Double(all.count - 1)
+    }
+
     /// The widths the tool can have at all.
     var widthRange: ClosedRange<CGFloat> {
         switch self {
@@ -625,10 +640,6 @@ final class ToolState {
         self.style = style
     }
 
-    /// The three widths as they came.
-    func resetWidths() {
-        style.sizes = nil
-    }
 
     /// One of the row of colours of the tool in hand.
     func chooseColour(_ index: Int) {
