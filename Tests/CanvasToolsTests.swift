@@ -374,6 +374,7 @@ struct CanvasToolsTests {
         let (view, canvas, _) = try open()
         tools.style.line = .dashed
         tools.tap(.eraser)
+        tools.style.backToPen = false
         try await turn()
         // A change while the eraser is down is the eraser's: nothing is made of it.
         pencilDraws(drawn, on: view, canvas)
@@ -404,9 +405,9 @@ struct CanvasToolsTests {
         #expect(handle.canUndo && !handle.canRedo && canvas.drawing.strokes.count == 1)
 
         view.toggleRuler()
-        #expect(canvas.isRulerActive && handle.rulerOn)
+        #expect(view.ruler.isOn && handle.rulerOn && !canvas.isRulerActive) // the app's own, not the system's
         view.toggleRuler()
-        #expect(!canvas.isRulerActive && !handle.rulerOn)
+        #expect(!view.ruler.isOn && !handle.rulerOn)
     }
 
     /// A short squeeze changes the tool; one that is held lends it until the fingers let go.
@@ -463,9 +464,14 @@ struct CanvasToolsTests {
         // The choices of the tool in hand are the bar's to open.
         view.pencilAsked(.options)
         #expect(asked == 1 && tools.tool == .highlighter)
-        // The palette needs a screen to open on; without one nothing happens.
-        view.pencilAsked(.palette, at: CGPoint(x: 300, y: 300))
+        // The arc opens around the pencil; only its band takes a touch, and asked for again it closes.
+        view.frame = CGRect(x: 0, y: 0, width: 820, height: 1000)
+        view.pencilAsked(.palette, at: CGPoint(x: 400, y: 500))
+        let arc = try #require(view.arc)
         #expect(tools.tool == .highlighter)
+        #expect(arc.point(inside: arc.plan.keys[1], with: nil) && !arc.point(inside: CGPoint(x: 400, y: 500), with: nil))
+        view.pencilAsked(.palette, at: CGPoint(x: 200, y: 500))
+        #expect(view.arc == nil)
 
         // With Apple's tray the pencil's gestures are the tray's.
         defaults.set(true, forKey: InputSettings.systemTools)
@@ -528,62 +534,53 @@ struct CanvasToolsTests {
         #expect(others.darkPaper)
     }
 
-    /// The page can always be scrolled clear of the bar: the canvas keeps room for it past the
-    /// last page, or before the first, where the bar is docked.
-    @Test func theCanvasKeepsRoomForTheBarSoThePageScrollsClearOfIt() throws {
+    /// The page runs from side to side, and can always be scrolled clear of what floats over it: the
+    /// canvas keeps room for the keys at the top, and past the last page for a box docked there.
+    @Test func theCanvasKeepsRoomForWhatFloatsSoThePageScrollsClearOfIt() throws {
         let (view, canvas, _) = try open()
-        let side = canvas.contentInset.left
-        #expect(side > 0 && canvas.contentInset.top == 0 && canvas.contentInset.bottom == 0)
-        // The bar is drawn with the app's own values.
-        #expect(ToolBarLayout.key == Size.control && ToolBarLayout.margin == Space.s3)
-        #expect(ToolBarLayout.height == Size.toolBar && ToolBarLayout.stripHeight == Size.toolStrip)
+        #expect(canvas.contentInset == .zero)
+        #expect(canvas.contentSize.width == canvas.bounds.width)
 
+        view.bars = true
         view.bar = .bottom
         view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 88, right: side))
-        // With the quick strip as a row of its own the bar is higher, and the room with it.
-        view.barHeight = 120
-        view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 144, right: side))
-        view.barHeight = 64
-        view.layoutIfNeeded()
-        #expect(canvas.contentOffset.y == 0)
-
-        // Over the page: the first page starts under the bar's room, and scrolls on from there.
+        #expect(canvas.contentInset == UIEdgeInsets(top: 64, left: 0, bottom: 64, right: 0))
+        // The first page starts under the keys, and scrolls on from there.
         view.bar = .top
         view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 88, left: side, bottom: 0, right: side))
-        #expect(canvas.contentOffset.y == -88)
+        #expect(canvas.contentInset == UIEdgeInsets(top: 64, left: 0, bottom: 0, right: 0))
+        #expect(canvas.contentOffset.y == -64)
         let page = try #require(store.notebook(notebook)?.livePages.first)
         view.scroll(to: page.id, animated: false)
-        #expect(canvas.contentOffset.y == -88)
+        #expect(canvas.contentOffset.y == -64)
 
-        // A jump to a page lands with the page's top under the bar's room, not under the bar.
+        // A jump to a page lands with the page's top under the keys' room, not under the keys.
         let second = try #require(store.addPage(to: notebook))
         view.reload()
         view.scroll(to: second, animated: false)
         let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
-        #expect(top * canvas.zoomScale - canvas.contentOffset.y >= 88)
+        #expect(top * canvas.zoomScale - canvas.contentOffset.y >= 64)
 
-        // Only the page, or Apple's tray: no bar, no room.
+        // Only the page: no room.
         view.scroll(to: page.id, animated: false)
+        view.bars = false
         view.bar = nil
         view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 0, right: side))
+        #expect(canvas.contentInset == .zero)
         #expect(canvas.contentOffset.y == 0)
     }
 
-    @Test func aNotebookOpensOnThePageItWasLeftOnClearOfABarDockedOverThePage() throws {
+    @Test func aNotebookOpensOnThePageItWasLeftOnClearOfWhatFloatsOverIt() throws {
         let second = try #require(store.addPage(to: notebook))
         store.setLastPage(second, in: notebook)
         let view = NotebookCanvasView(store: store, notebookID: notebook, settings: defaults)
-        view.bar = .top
+        (view.bar, view.bars) = (.top, true)
         view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
         view.layoutIfNeeded()
         let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
         let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
         let onScreen = top * canvas.zoomScale - canvas.contentOffset.y
-        #expect(onScreen >= 88 && onScreen < 88 + 24 * canvas.zoomScale)
+        #expect(onScreen >= 64 && onScreen < 64 + 24 * canvas.zoomScale)
 
         // The screen is still finding its size: the page stays where it opened.
         view.frame.size.height = 709

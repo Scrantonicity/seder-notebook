@@ -5,7 +5,7 @@
 # named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page, the
 # library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
-# the pen and finger settings, what a tap on the save state opens, and the first page of the
+# the settings, and the first page of the
 # notebook the first launch made, and what is asked before a deck of slides comes in.
 # Every picture is of an upright iPad: only a test can turn it (UITests/SidewaysTests.swift).
 # The last ones put the sample notebooks under subjects, so they come after every other: the
@@ -36,6 +36,8 @@
 # After it, taking hold of things: a loop around figures and writing, held at its end and once it
 # chose, also half an iPad wide; ink alone chosen; a figure's points; a box drawn in ink and
 # filled; and the ring of the eraser.
+# Pictures 170 to 178 are of how notebooks are shown: two beside each other, one notebook on two of
+# its pages, one above the other, the tabs, and the list of notebooks over the page.
 # Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
 # back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
 # spread too far for a screen; an empty one; the row of a new notebook, which offers a board; and the
@@ -71,7 +73,6 @@ shoot 7-trash 5 trash
 shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
-shoot 11-save-details 7 saved
 shoot 12-sample-notebook 7 start
 shoot 13-import 7 import
 shoot 16-subjects 5 subjects
@@ -137,7 +138,6 @@ shoot 92-figures-half-width 8 figures-half
 shoot 93-figures-page-strip 8 figures-strip
 shoot 94-hand 8 hand-hand
 shoot 110-templates 8 templates
-shoot 111-empty-page-row 8 empty-row
 shoot 112-cover 8 cover
 shoot 113-forms 8 forms
 shoot 114-diary-new 8 diary
@@ -173,6 +173,37 @@ shoot 133-lasso-ink 8 lasso-ink
 shoot 134-figure-points 8 figures-lasso-points
 shoot 135-ink-filled 8 lasso-fill
 shoot 136-eraser-ring 8 lasso-eraser
+shoot 137-pictures 8 media
+shoot 138-picture-chosen 8 media-chosen
+shoot 139-picture-half-width 8 media-half
+shoot 140-picture-look 9 media-look
+shoot 141-picture-as-ink 10 media-ink
+shoot 142-pictures-order 9 media-order
+shoot 143-link 8 media-link
+shoot 144-stickers 10 media-stickers
+shoot 145-stickers-half-width 10 media-stickers-half
+shoot 146-sticker-made 10 media-sticker
+shoot 147-sound-tuned 10 sound-tone
+shoot 148-text-round-picture 8 media-flow
+shoot 170-two-notebooks 9 split
+shoot 171-one-notebook-twice 9 split-same
+shoot 172-one-above-the-other 9 split-column
+shoot 173-tabs 8 tabs
+shoot 174-list-of-notebooks 8 switcher
+shoot 175-night 8 night
+shoot 176-reading-only 8 reading
+shoot 177-typed-text-only 9 words-only
+shoot 178-page-for-an-audience 9 showing
+shoot 150-ruler 8 ruler-on
+shoot 151-ruler-angle 8 ruler-angle
+shoot 152-measuring 8 ruler-measure
+shoot 153-measuring-half-width 8 ruler-measure-half
+shoot 154-pencil-arc 8 ruler-arc
+shoot 155-hover-eraser 8 ruler-hover
+shoot 156-bar-at-the-right 8 ruler-bar-right
+shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
+shoot 158-bar-second-page 8 ruler-bar-page
+shoot 159-two-pens-in-the-order 9 ruler-order
 shoot 160-board 9 board
 shoot 161-board-away 9 board-away
 shoot 162-board-lines 9 board-lines

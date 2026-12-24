@@ -65,6 +65,7 @@ nonisolated enum ElementGeometry {
     /// Whether a place on the page touches what an element shows. `inside`: the empty middle of
     /// a figure counts as well.
     static func touches(_ point: CGPoint, _ element: PageElement, slack: CGFloat, inside: Bool = false) -> Bool {
+        guard !element.isHidden else { return false }
         let place = local(point, in: element)
         return switch element.kind {
         case .text, .picture: element.frame.insetBy(dx: -slack, dy: -slack).contains(place)
@@ -254,6 +255,20 @@ nonisolated enum ElementGeometry {
         return CGRect(x: frame.minX - crop.minX * size.width, y: frame.minY - crop.minY * size.height, width: size.width, height: size.height)
     }
 
+    /// The upright box on the page around `part` of a picture's file, given in parts of its width
+    /// and height from its top left.
+    static func box(of part: CGRect, in picture: PictureBody, of element: PageElement) -> CGRect {
+        let whole = whole(element.frame, crop: picture.shown), seen = picture.turnedOver(part)
+        let place = CGRect(x: whole.minX + seen.minX * whole.width, y: whole.minY + seen.minY * whole.height,
+                           width: seen.width * whole.width, height: seen.height * whole.height)
+        // It turns with the picture, around the middle of what is shown.
+        let middle = centre(of: element.frame)
+        let at = turned(CGPoint(x: place.midX - middle.x, y: place.midY - middle.y), by: element.angle)
+        var small = element
+        small.frame = CGRect(x: middle.x + at.x - place.width / 2, y: middle.y + at.y - place.height / 2, width: place.width, height: place.height)
+        return bounds(of: small)
+    }
+
     /// A picture that shows only `part`, a box in the element's own space inside `whole`. What
     /// stays is where it was on the page. All of it: no crop.
     static func cropped(_ element: PageElement, to part: CGRect, of whole: CGRect) -> PageElement {
@@ -262,7 +277,7 @@ nonisolated enum ElementGeometry {
         guard !part.isNull, part.width > 0, part.height > 0 else { return element }
         let crop = CGRect(x: (part.minX - whole.minX) / whole.width, y: (part.minY - whole.minY) / whole.height,
                           width: part.width / whole.width, height: part.height / whole.height)
-        picture.crop = crop.width > 0.999 && crop.height > 0.999 ? nil : crop
+        picture.shown = crop.width > 0.999 && crop.height > 0.999 ? nil : crop
         var element = element
         element.kind = .picture(picture)
         // Its middle turns around the middle it had.

@@ -6,23 +6,20 @@ extension Words {
     static let boardIcon = "rectangle.dashed"
 }
 
-extension PageBar {
-    /// A board has no pages and no paper: of the bar's keys only sharing stays.
-    var ofBoard: PageBar { PageBar(keys: keys.filter { $0 == .share }, more: more.filter { $0 == .share }, title: title) }
-}
-
 /// How a board is shown and what lies under the ink: how close, all of it on one screen, back
 /// to what is written, dots or lines or nothing, and whether the ink is drawn to the dots.
 struct BoardMenu: View {
     @Environment(NotebookStore.self) private var store
     let notebook: Notebook
     let canvas: CanvasHandle
+    /// Whether a light board is shown dark.
+    @Binding var night: Bool
     let onFocus: () -> Void
     @AppStorage(InputSettings.inkToDots) private var inkToDots = false
-    @AppStorage(InputSettings.statusBar) private var statusBar = true
+    @AppStorage(InputSettings.statusBar) private var statusBar = false
 
     var body: some View {
-        Menu {
+        Menu("תצוגת הלוח", systemImage: Words.boardIcon) {
             Menu("זום", systemImage: "plus.magnifyingglass") {
                 ForEach(Board.zooms, id: \.self) { zoom in
                     Button(Self.name(of: zoom)) { canvas.view?.zoom(to: zoom) }
@@ -38,13 +35,10 @@ struct BoardMenu: View {
             .pickerStyle(.inline)
             Toggle("קווים נצמדים לנקודות", systemImage: "dot.squareshape.split.2x2", isOn: $inkToDots)
                 .disabled(notebook.livePages.first?.paper != .dotted)
+            Toggle("מצב לילה", systemImage: "moon", isOn: $night)
             Toggle("שעון וסוללה", systemImage: "battery.75percent", isOn: $statusBar)
             Button("רק הלוח", systemImage: "arrow.up.left.and.arrow.down.right", action: onFocus)
-        } label: {
-            Image(systemName: Words.boardIcon).modifier(BarKeyLook())
         }
-        .accessibilityLabel("תצוגת הלוח")
-        .accessibilityIdentifier("notebook.board")
     }
 
     static let back = "חזרה לתוכן"

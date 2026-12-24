@@ -11,11 +11,11 @@ struct KeyLook: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(.app(.label, .medium))
-            .foregroundStyle(filled ? Color(.systemBackground) : tint)
+            .foregroundStyle(filled ? .white : tint)
             .padding(.horizontal, Space.s5)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: Size.control)
-            .background(filled ? Color.keyFill : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
-            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.text.opacity(filled ? 0 : 0.12)) }
+            // The key that acts is the accent's; the others lie on a soft ground, with no line around them.
+            .background(filled ? Color.keyFill : Color.field, in: Capsule())
             .contentShape(Rectangle())
     }
 }
@@ -30,8 +30,36 @@ struct KeyStyle: ButtonStyle {
         configuration.label
             .modifier(KeyLook(filled: filled, tint: tint, wide: wide))
             .scaleEffect(configuration.isPressed ? Motion.press : 1)
-            .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.4)
-            .animation(Motion.quick, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.75 : isEnabled ? 1 : 0.4)
+            .animation(Motion.give, value: configuration.isPressed)
+    }
+}
+
+/// A key at the head of a sheet: a picture in a circle, the one that keeps what was done on the
+/// accent. Its name is said, not written.
+struct RoundKey: View {
+    let title: String
+    let icon: String
+    var filled = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: String, _ icon: String, filled: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.icon, self.filled, self.action) = (title, icon, filled, action)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .font(.iconRow.weight(.medium))
+                .foregroundStyle(filled ? .white : Color.icon)
+                .frame(width: Size.control, height: Size.control)
+                .background(filled ? Color.accent : Color.field, in: Circle())
+                .contentShape(Circle())
+                .opacity(isEnabled ? 1 : 0.4)
+        }
+        .buttonStyle(PressStyle(isKey: true))
     }
 }
 
@@ -51,9 +79,7 @@ struct ActionBar: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(Space.s2)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
     }
 }
 
@@ -273,7 +299,7 @@ struct SelectionMark: View {
             if on {
                 Image(systemName: "checkmark")
                     .font(.iconSmall)
-                    .foregroundStyle(Color(.systemBackground))
+                    .foregroundStyle(.white)
             }
         }
         .frame(width: Size.mark, height: Size.mark)
@@ -318,5 +344,12 @@ struct RenameAlert: ViewModifier {
             .onChange(of: renaming.notebook, initial: true) { _, id in
                 if let id { asked = id }
             }
+    }
+}
+
+extension View {
+    /// A sheet as large as a page, for what needs the room; the system's own is smaller since iPadOS 18.
+    @ViewBuilder func pageSheet() -> some View {
+        if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }
     }
 }

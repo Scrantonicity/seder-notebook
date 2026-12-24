@@ -127,16 +127,21 @@ extension ElementLayer {
     /// is gone from the screen at once. A locked one stays.
     func erase(at point: CGPoint) {
         guard let spot = spot(point) else { return }
-        let slack = Space.s1 / zoom
-        let taken = shown(on: spot.page).filter { element in
-            guard !element.locked else { return false }
-            if let tape = element.tape { return tape.touches(spot.at, in: element.frame, slack: slack) }
-            return element.shape != nil && ElementGeometry.touches(spot.at, element, slack: slack)
-        }
+        let taken = rubbed(at: spot)
         guard !taken.isEmpty else { return }
         erased[spot.page, default: []].formUnion(taken.map(\.id))
         if taken.contains(where: { $0.tape != nil }) { showTapes(on: tapesSeen); arrangeTapes() }
         if taken.contains(where: { $0.shape != nil }) { underlay.refresh() }
+    }
+
+    /// The figures and the tape an eraser takes at `spot`.
+    func rubbed(at spot: Spot) -> [PageElement] {
+        let slack = Space.s1 / zoom
+        return shown(on: spot.page).filter { element in
+            guard !element.locked else { return false }
+            if let tape = element.tape { return tape.touches(spot.at, in: element.frame, slack: slack) }
+            return element.shape != nil && ElementGeometry.touches(spot.at, element, slack: slack)
+        }
     }
 
     /// The eraser lifted: what it went over leaves its page, in one step to take back.

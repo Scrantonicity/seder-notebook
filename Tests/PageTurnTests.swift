@@ -160,8 +160,23 @@ struct PageTurnTests {
         #expect(abs(canvas.zoomScale / fit - 3) < 0.01)
         #expect(view.current == pages[0])
         view.zoom(to: 1)
-        view.zoom(up: false) // no smaller than the page filling the width
-        #expect(abs(canvas.zoomScale / fit - 1) < 0.01)
+        #expect(canvas.contentInset.left == 0)
+        // Smaller than the screen, the page stands in its middle.
+        view.zoom(up: false)
+        #expect(abs(canvas.zoomScale / fit - 0.75) < 0.01)
+        #expect(abs(canvas.contentInset.left - canvas.bounds.width / 8) < 1)
+        #expect(abs(canvas.contentOffset.x + canvas.contentInset.left) < 1)
+        view.zoom(to: 0.1)
+        #expect(canvas.zoomScale == canvas.minimumZoomScale)
+        // A pinch that ends close to the page's width takes it, and no other place.
+        #expect(view.caught(fit * 1.05) == fit)
+        #expect(view.caught(fit * 1.2) == nil)
+    }
+
+    @Test func thePageGoesOnOnlyUnderAHandAtItsEdge() {
+        let steps = [70, 100, 400, 700, 740].map { NotebookCanvasView.edgeStep(at: $0, from: 60, to: 750) }
+        #expect(steps[0] < steps[1] && steps[1] < 0 && steps[2] == 0 && steps[3] > 0 && steps[4] > steps[3])
+        #expect(NotebookCanvasView.edgeStep(at: 900, from: 60, to: 750) == 9)
     }
 
     @Test func theChoiceIsTheNotebooksOwnAndACopyTakesIt() throws {

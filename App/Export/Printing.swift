@@ -24,9 +24,7 @@ struct Prints: ViewModifier {
                     }
                     .padding(.horizontal, Space.s4)
                     .frame(height: Size.control)
-                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-                    .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-                    .modifier(Lifted())
+                    .modifier(FloatBox())
                 }
             }
             .onChange(of: asked) {

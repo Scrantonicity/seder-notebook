@@ -5,7 +5,7 @@ extension Finder {
     /// Where each of `hits`, all of them on `page`, lies: in the page's own space, a rectangle for
     /// each line it takes. Empty for one that is no longer there.
     func rects(of hits: [FindHit], on page: Page, in folder: URL) -> [[CGRect]] {
-        let elements = hits.contains { $0.piece != .slide }
+        let elements = hits.contains { $0.piece != .slide && $0.piece != .scan }
             ? PageElements.read(PageFiles(folder: folder, page: page.id).url(.elements)) : []
         return hits.map { hit in
             switch hit.piece {
@@ -18,6 +18,20 @@ extension Finder {
                 // The text is where the file has it, before the file's own turn and crop.
                 let onPage = slide.transform(for: .cropBox).concatenating(place)
                 return selection.selectionsByLine().map { $0.bounds(for: slide).applying(onPage) }.filter { !$0.isEmpty }
+            case .scan:
+                guard let background = page.background, let words = words(on: background),
+                      let slide = document(background.source, in: folder)?.page(at: background.pageIndex),
+                      let place = background.placing(of: slide) else { return [] }
+                let size = PictureWords.upright(slide) // read from the bottom left
+                return words.frames(of: hit.range).map {
+                    CGRect(x: $0.minX * size.width, y: (1 - $0.maxY) * size.height, width: $0.width * size.width, height: $0.height * size.height)
+                        .applying(place)
+                }
+            case .picture(let id):
+                guard let element = elements.first(where: { $0.id == id }), let picture = element.picture, let words = words(in: picture) else { return [] }
+                return words.frames(of: hit.range).map { ElementGeometry.box(of: $0, in: picture, of: element) }
+            case .text(let id) where elements.first { $0.id == id }?.picture != nil: // the words under a picture
+                return elements.first { $0.id == id }.map { [ElementGeometry.bounds(of: $0)] } ?? []
             case .text(let id):
                 guard let element = elements.first(where: { $0.id == id }), let letters = element.laidLetters(),
                       let range = Self.whole(hit.range, in: element.letters?.string ?? "") else { return [] }

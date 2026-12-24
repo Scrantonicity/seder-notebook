@@ -107,8 +107,8 @@ struct FillChoices: View {
         VStack(alignment: .leading, spacing: 0) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0) {
                 Button { tools.style.fill = nil } label: {
-                    Image(systemName: "circle.slash").font(.iconTool).foregroundStyle(Color.text2)
-                        .overlay { if fill == nil { Circle().strokeBorder(Color.text, lineWidth: Size.ring).padding(-Space.s1) } }
+                    Image(systemName: "circle.slash").font(.iconLarge).foregroundStyle(Color.icon)
+                        .modifier(ChosenRing(on: fill == nil))
                         .frame(width: Size.control, height: Size.control)
                         .contentShape(Rectangle())
                 }

@@ -127,7 +127,7 @@ nonisolated struct ElementLooksTests {
                         text(middle, CGRect(x: 60, y: 400, width: 300, height: 60))]
             + TextBody.Note.allCases.enumerated().map { i, note in
                 text(TextBody(string: "לזכור למבחן: סטיית התקן של הממוצע קטנה עם n", size: 18, note: note),
-                     CGRect(x: 50 + CGFloat(i) * 175, y: 520, width: 160, height: 160), angle: i == 3 ? 8 : 0)
+                     CGRect(x: 50 + CGFloat(i % 4) * 175, y: 520 + CGFloat(i / 4) * 175, width: 160, height: 160), angle: i == 3 ? 8 : 0)
             }
         for paper in [PaperColor.white, .dark] {
             let page = Page(id: UUID(), paper: .lined, paperColor: paper)

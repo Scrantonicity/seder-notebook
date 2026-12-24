@@ -7,9 +7,7 @@ import SwiftUI
 struct FloatingSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
     }
 }
 
@@ -50,22 +48,34 @@ struct ElementBar: View {
         }
     }
 
-    private func key(_ action: ElementAction, words: Bool, of element: PageElement) -> some View {
-        let off = action == .forwards && !objects.rises || action == .backwards && !objects.sinks
-        return Button { objects.perform(action) } label: {
-            VStack(spacing: Space.nudge) {
-                Image(systemName: action.icon).font(.iconBar).frame(height: Size.iconColumn)
-                if words { Text(action.title).font(.app(.small)).lineLimit(1).minimumScaleFactor(0.7) }
-            }
-            .foregroundStyle(action == .delete ? Color.danger : Color.text)
-            .frame(width: words ? action.width : Size.control, height: words ? Thing.barKey.height : Size.control)
-            .contentShape(Rectangle())
-            .opacity(off ? 0.35 : 1)
+    @ViewBuilder private func key(_ action: ElementAction, words: Bool, of element: PageElement) -> some View {
+        if action == .more {
+            Menu {
+                ForEach(ElementAction.more(for: element), id: \.self) { action in
+                    Button(action.title, systemImage: action.icon) { objects.perform(action) }
+                        .accessibilityIdentifier("element.\(action)")
+                }
+            } label: { face(action, words: words) }
+            .accessibilityLabel(action.title)
+            .accessibilityIdentifier("element.\(action)")
+        } else {
+            let off = action == .forwards && !objects.rises || action == .backwards && !objects.sinks
+            Button { objects.perform(action) } label: { face(action, words: words).opacity(off ? 0.35 : 1) }
+                .buttonStyle(PressStyle())
+                .disabled(off)
+                .accessibilityLabel(action.title)
+                .accessibilityIdentifier("element.\(action)")
         }
-        .buttonStyle(PressStyle())
-        .disabled(off)
-        .accessibilityLabel(action.title)
-        .accessibilityIdentifier("element.\(action)")
+    }
+
+    private func face(_ action: ElementAction, words: Bool) -> some View {
+        VStack(spacing: Space.nudge) {
+            Image(systemName: action.icon).font(.iconBar).frame(height: Size.iconColumn)
+            if words { Text(action.title).font(.app(.small)).lineLimit(1).minimumScaleFactor(0.7) }
+        }
+        .foregroundStyle(action == .delete ? Color.danger : Color.text)
+        .frame(width: words ? action.width : Size.control, height: words ? Thing.barKey.height : Size.control)
+        .contentShape(Rectangle())
     }
 }
 
@@ -88,6 +98,17 @@ extension ElementAction {
         case .delete: "מחיקה"
         case .whole: "תמונה שלמה"
         case .done: "סיום"
+        case .more: "עוד"
+        case .fit: "לרוחב הדף"
+        case .mirror: LassoAction.flipAcross.title
+        case .flip: LassoAction.flipDown.title
+        case .front: LassoAction.front.title
+        case .back: LassoAction.back.title
+        case .replace: "החלפת התמונה…"
+        case .open: "פתיחת הקישור"
+        case .sticker: LassoAction.sticker.title
+        case .toInk: "הפיכה לכתב יד"
+        case .relink: "שינוי הקישור"
         }
     }
 
@@ -108,11 +129,22 @@ extension ElementAction {
         case .delete: "trash"
         case .whole: "photo"
         case .done: "checkmark"
+        case .more: "ellipsis"
+        case .fit: "arrow.left.and.right.square"
+        case .mirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+        case .flip: "arrow.up.and.down.righttriangle.up.righttriangle.down"
+        case .front: "square.3.layers.3d.top.filled"
+        case .back: "square.3.layers.3d.bottom.filled"
+        case .replace: "arrow.triangle.2.circlepath"
+        case .open: "arrow.up.forward.square"
+        case .sticker: "face.smiling"
+        case .toInk: "scribble.variable"
+        case .relink: "link"
         }
     }
 
     /// Wide enough for its words.
-    fileprivate var width: CGFloat { self == .unlock || self == .whole ? Thing.barKeyWide : Thing.barKey.width }
+    fileprivate var width: CGFloat { self == .unlock || self == .whole || self == .open ? Thing.barKeyWide : Thing.barKey.width }
 }
 
 /// In the place of the writing tools while the pen is not in hand: what a tap does now, and

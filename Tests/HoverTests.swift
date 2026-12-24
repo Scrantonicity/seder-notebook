@@ -1,0 +1,74 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import SederNotebook
+
+/// What a pencil shows while it hovers over the page.
+struct HoverTests {
+    @Test func theStudentsChoiceGoesBeforeTheIPads() {
+        #expect(HoverChoice.system.isOn(asOnTheIPad: true) && !HoverChoice.system.isOn(asOnTheIPad: false))
+        #expect(HoverChoice.on.isOn(asOnTheIPad: false) && !HoverChoice.off.isOn(asOnTheIPad: true))
+    }
+
+    @Test func eachToolShowsWhatItWillDo() {
+        var style = ToolStyle()
+        // The canvas shows the tips of its own inks; without it the app does.
+        #expect(HoverMark.of(.fountainPen, style, canvasShows: true) == nil)
+        #expect(HoverMark.of(.fountainPen, style, canvasShows: false) == .tip(style.width(of: .fountainPen), broad: true))
+        #expect(HoverMark.of(.shapes, style, canvasShows: true) == .tip(style.width(of: .shapes), broad: false))
+        style.eraser = .part
+        #expect(HoverMark.of(.eraser, style, canvasShows: true) == .ring(style.width(of: .eraser)))
+        style.eraser = .whole
+        #expect(HoverMark.of(.eraser, style, canvasShows: true) == .taken && HoverMark.of(.lasso, style, canvasShows: true) == .taken)
+        #expect(HoverMark.of(.hand, style, canvasShows: false) == nil)
+    }
+
+    @Test func aBroadNibTurnsWithThePencil() {
+        #expect(HoverMark.angle(roll: 0, azimuth: 1) == 1 && HoverMark.angle(roll: 0.5, azimuth: 1) == 0.5)
+        let flat = HoverMark.nib(20, at: CGPoint(x: 50, y: 50), angle: 0).boundingBoxOfPath
+        #expect(abs(flat.width - 20) < 0.01 && abs(flat.height - 5) < 0.01)
+        let upright = HoverMark.nib(20, at: CGPoint(x: 50, y: 50), angle: .pi / 2).boundingBoxOfPath
+        #expect(abs(upright.width - 5) < 0.01 && abs(upright.height - 20) < 0.01 && abs(upright.midX - 50) < 0.01)
+    }
+}
+
+#if canImport(UIKit)
+import PencilKit
+import UIKit
+
+/// What hovers over a real page.
+struct HoverLayerTests {
+    @Test func theStrokeThatWouldBeTakenIsShown() throws {
+        let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id, name = "hover-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let view = NotebookCanvasView(store: store, notebookID: id, settings: defaults), tools = ToolState(defaults: defaults), handle = CanvasHandle()
+        (view.handle, view.tools) = (handle, tools)
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        let zoom = view.things.zoom, offset = view.things.offset
+        func screen(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * zoom - offset.x, y: y * zoom - offset.y) }
+        let points = stride(from: CGFloat(100), through: 300, by: 10).map {
+            PKStrokePoint(location: CGPoint(x: $0, y: 200), timeOffset: 0, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+        }
+        view.canvas.drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))])
+        view.hover.inkChanged()
+        tools.tap(.eraser)
+        view.showTools()
+        tools.style.eraser = .whole
+        view.hover.show(at: screen(200, 201), angle: 0, asOnTheIPad: true)
+        let path = try #require(view.hover.shown).boundingBoxOfPath
+        #expect(abs(path.minX - screen(100, 200).x) < 6 && abs(path.maxX - screen(300, 200).x) < 6)
+        // Beside it nothing would be taken, and an eraser of parts shows its size.
+        view.hover.show(at: screen(200, 400), angle: 0, asOnTheIPad: true)
+        #expect(view.hover.shown == nil)
+        tools.style.eraser = .part
+        view.hover.show(at: screen(200, 400), angle: 0, asOnTheIPad: true)
+        #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - tools.style.width(of: .eraser) * zoom) < 0.5)
+        // Off is off, whatever the iPad has.
+        defaults.set(HoverChoice.off.rawValue, forKey: HoverChoice.key)
+        view.hover.show(at: screen(200, 400), angle: 0, asOnTheIPad: true)
+        #expect(view.hover.shown == nil)
+    }
+}
+#endif

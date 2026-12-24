@@ -11,8 +11,12 @@ enum Launch {
     /// a space, as the folder the notebooks are kept under on a device has.
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
+    /// `-uiTestWindows`: the window shows again what it showed when the app was closed, as for a
+    /// student. The other UI tests start from the library.
+    static let putsWindowsBack = ProcessInfo.processInfo.arguments.contains("-uiTestWindows")
+
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
-    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import";
+    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings" or "import";
     /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "search"
     /// shows a search in progress, and "chosen" the library with two notebooks chosen;
     /// "bookmarks" opens the lecture with its pages beside it, two of them marked.
@@ -56,6 +60,17 @@ enum Launch {
     /// "words-graph", "words-formula", "words-table" and "words-hand" open the screen of each.
     /// "lasso-" and "figures-lasso": the loop, a choice of many things, a figure's points, a fill, the eraser's ring.
     /// "board" and what begins with it: a board (`LaunchBoards.swift`); "board-library" is the library that holds it.
+    /// Pictures (`LaunchMedia.swift`): "media" is a page of them; "media-chosen" and "media-half" one
+    /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
+    /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
+    /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
+    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
+    /// and "switcher".
+    /// The ruler turned on the page, "ruler-on", and measuring an angle, "ruler-angle"; measuring to
+    /// scale, "ruler-measure" and "ruler-measure-half"; the arc around the pencil's tip, "ruler-arc";
+    /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
+    /// a side, "ruler-bar-right" and "ruler-bar-left-half", its second page, "ruler-bar-page", and
+    /// the list of its tools with the two pens, "ruler-order".
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -89,6 +104,8 @@ enum Launch {
         guard let sample else { return }
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
+        case "ruler-bar-right": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.right.rawValue])
+        case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
@@ -97,8 +114,8 @@ enum Launch {
             let pen = PKInkingTool.InkType.pen.rawValue
             Favourites.save([
                 FavouritePen(inkType: pen, colour: ToolKind.penColours[0], width: 2.7),
-                FavouritePen(inkType: pen, colour: ToolKind.penColours[2], width: 2.7),
-                FavouritePen(inkType: pen, colour: ToolKind.penColours[3], width: 1.3),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[1], width: 2.7),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[2], width: 1.3),
                 FavouritePen(inkType: PKInkingTool.InkType.fountainPen.rawValue, colour: ToolKind.penColours[6], width: 4),
                 FavouritePen(inkType: PKInkingTool.InkType.marker.rawValue, colour: ToolKind.highlighterColours[0], width: 20),
             ], to: toolDefaults)
@@ -204,6 +221,8 @@ enum Launch {
         if sample?.hasPrefix("things") == true { return seedThings(store) }
         if sample?.hasPrefix("words") == true { return seedWords(store) }
         if let sample, sample.hasPrefix("board") { return seedBoard(store, for: sample) }
+        if sample?.hasPrefix("media") == true { return seedMedia(store) }
+        if sample?.hasPrefix("ruler-measure") == true { return seedRuler(store) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
@@ -449,7 +468,7 @@ enum Launch {
     }
 
     /// A drawing of a cell, as a picture taken from a book.
-    private static func cell() -> UIImage {
+    static func cell() -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 700)).image { context in
             UIColor(red: 0.93, green: 0.95, blue: 0.96, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 1000, height: 700))

@@ -25,13 +25,23 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     /// How this notebook shows its pages: one at a time, or as one scroll. Absent: as the
     /// settings say for every notebook.
     var onePage: Bool?
+    /// Whether its light pages are shown dark. Nil for a notebook that does as the settings say.
+    var night: Bool?
+    /// True while it is only read: no touch writes on its pages.
+    var readOnly: Bool?
+    /// True while only its typed text is shown.
+    var textOnly: Bool?
+    /// What a point of its pages stands for, set once by a known length. Absent: nothing was measured here.
+    var scale: Measure?
 
-    nonisolated var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
-    /// How many pages the student is told of. The empty one that waits at the end is not one yet.
-    var pageCount: Int {
-        let live = livePages
-        return max(live.count { $0.waiting != true }, min(1, live.count))
-    }
+    var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
+    /// The live pages without the empty ones the app keeps at the end: what is counted, chosen,
+    /// printed and sent.
+    var ownPages: [Page] { Array(livePages.prefix((livePages.lastIndex { !$0.isWaiting } ?? -1) + 1)) }
+    /// How many pages the student is told of.
+    var pageCount: Int { max(ownPages.count, min(1, livePages.count)) }
+    /// Where a page that goes at the end is put: before those empty ones.
+    var end: Int { (pages.lastIndex { !$0.isWaiting } ?? -1) + 1 }
     var isPinned: Bool { pinned ?? false }
 }
 
@@ -215,6 +225,7 @@ final class NotebookStore {
     let directory: URL
     /// The papers to start a page from: the student's own, and those they use most.
     let templates: TemplateShelf
+    let stickers: StickerShelf
     /// The background a paste puts on other pages.
     private(set) var look: PageLook?
     /// Which notebooks and subjects ask for a password, in a file of its own.
@@ -237,6 +248,7 @@ final class NotebookStore {
     init(directory: URL, now: @escaping () -> Date = Date.init, retryEvery: Duration = .seconds(5)) {
         self.directory = directory
         templates = TemplateShelf(directory: directory)
+        stickers = StickerShelf(directory: directory)
         self.now = now
         locks = Locks(directory: directory, now: now)
         self.retryEvery = retryEvery
@@ -284,7 +296,7 @@ final class NotebookStore {
         }
         if let trouble = locks.trouble { lastError = trouble }
         purge() // a store is made once, at launch
-        clearWaitingPages()
+        for notebook in notebooks { dropWaitingPages(in: notebook.id) }
         removeUnusedPictures()
     }
 
@@ -387,15 +399,6 @@ final class NotebookStore {
         try? Data().write(to: folder(notebook.id).appending(path: Board.marker))
     }
 
-    /// An earlier build that opened a board may have put an empty page after it, to go on
-    /// writing on. A board has no such page.
-    private func clearWaitingPages() {
-        for i in notebooks.indices where notebooks[i].livePages.count > 1 && notebooks[i].livePages[0].isBoard {
-            let id = notebooks[i].id
-            notebooks[i].pages.removeAll { $0.waiting == true && $0.deletedAt == nil && !isWritten($0.id, in: id) }
-        }
-    }
-
     /// The notebooks that are not in the trash.
     var liveNotebooks: [Notebook] { notebooks.filter { $0.deletedAt == nil } }
     var trashedNotebooks: [Notebook] { notebooks.filter { $0.deletedAt != nil } }
@@ -475,10 +478,9 @@ final class NotebookStore {
         var pages: [Page] = []
         do {
             try fm.createDirectory(at: folder(copy), withIntermediateDirectories: true)
-            for page in original.livePages {
+            for page in original.livePages.prefix(original.pageCount) {
                 var copied = page.copy()
                 (copied.elementsRevision, copied.bookmarked, copied.bookmarkName) = (page.elementsRevision, page.bookmarked, page.bookmarkName)
-                copied.waiting = page.waiting
                 try files(notebook: id, page: page.id).copy(to: files(notebook: copy, page: copied.id))
                 pages.append(copied)
             }
@@ -495,7 +497,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject, onePage: original.onePage)
+                              subject: original.subject, onePage: original.onePage, night: original.night, scale: original.scale)
         markBoard(record)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
@@ -597,6 +599,14 @@ final class NotebookStore {
     func addPage(to id: UUID, after page: UUID? = nil, size: (sheet: PaperSize, sideways: Bool)? = nil, style wanted: PageStyle? = nil) -> UUID? {
         guard let notebook = notebook(id), !notebook.isBoard else { return nil }
         let before = notebook.pages.firstIndex { $0.id == page }
+        // The empty page that already waits there is the page that was asked for.
+        if size == nil, wanted == nil {
+            let place = before.map { $0 + 1 } ?? notebook.end
+            if let next = notebook.pages.dropFirst(place).first(where: { $0.deletedAt == nil }), next.isWaiting {
+                mutate(id) { Self.keep(next.id, in: &$0) }
+                return next.id
+            }
+        }
         let model = before.map { notebook.pages[$0] } ?? notebook.livePages.last
         var style = model.map(PageStyle.init(of:)) ?? PageStyle()
         if let wanted {
@@ -606,35 +616,48 @@ final class NotebookStore {
         }
         if let size { (style.size, style.sideways) = (size.sheet, size.sideways) }
         let newPage = self.page(of: style, in: id, sized: size != nil)
-        mutate(id) { $0.pages.insert(newPage, at: Self.place(after: page, in: $0)) }
+        mutate(id) { $0.pages.insert(newPage, at: before.map { min($0 + 1, notebook.end) } ?? $0.end) }
         return newPage.id
     }
 
-    /// Where pages that are added after `page`, or at the end, go: never after the empty page
-    /// that waits at the end.
-    private static func place(after page: UUID?, in notebook: Notebook) -> Int {
-        let after = notebook.pages.firstIndex { $0.id == page }.map { $0 + 1 } ?? notebook.pages.endIndex
-        return min(after, notebook.pages.firstIndex { $0.waiting == true && $0.deletedAt == nil } ?? after)
+    // MARK: The page after the last
+
+    /// Another empty page at the end, for a student who is about to reach it. It is not a
+    /// change to the notebook and nothing is written for it: it goes into the index with
+    /// whatever is written next, and always before anything that is put on it (`write`).
+    /// A diary has all the pages it needs, and pages on their way in come first.
+    func addWaitingPage(to id: UUID) {
+        guard let i = notebooks.firstIndex(where: { $0.id == id }), let last = notebooks[i].livePages.last,
+              !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return }
+        if case .running = imports[id]?.state { return }
+        var page = page(of: PageStyle(of: last), in: id)
+        page.waiting = true
+        notebooks[i].pages.append(page)
     }
 
-    /// Keeps one empty page at the end, to go on writing on: once something is on the last page,
-    /// or it shows a file, another like it is added. It is no page of the notebook until
-    /// something is on it: it is not counted, not exported and not thrown out. Not a change to
-    /// the notebook. A diary has all the pages it needs, and pages on their way in come first.
-    func keepPageWaiting(in id: UUID) {
-        guard let notebook = notebook(id), let last = notebook.livePages.last, last.waiting != true, !notebook.isBoard,
-              !notebook.livePages.contains(where: \.isDiary), !importWaits(in: id) else { return }
-        if case .running = imports[id]?.state { return }
-        if notebook.livePages.contains(where: { $0.waiting == true }) {
-            mutate(id, touch: false) { notebook in
-                guard let i = notebook.pages.firstIndex(where: { $0.waiting == true && $0.deletedAt == nil }) else { return }
-                notebook.pages.append(notebook.pages.remove(at: i))
-            }
-        } else if isWritten(last.id, in: id) || last.isCover || last.background != nil && !last.isOwn {
-            var page = page(of: PageStyle(of: last), in: id)
-            page.waiting = true
-            mutate(id, touch: false) { $0.pages.append(page) }
+    /// The empty pages at the end that nothing was put on go, when the notebook is closed and
+    /// when the app starts. Never one with a file that holds something, with ink that waits to
+    /// be written or with a mark, and never a notebook's only page.
+    func dropWaitingPages(in id: UUID) {
+        guard let notebook = notebook(id) else { return }
+        var live = notebook.livePages, gone: Set<UUID> = []
+        while live.count > 1, let last = live.last, last.isWaiting, !last.isBookmarked, !isWritten(last.id, in: id) {
+            gone.insert(last.id)
+            live.removeLast()
         }
+        let alone = live.count == 1 && live[0].isWaiting
+        guard !gone.isEmpty || alone else { return }
+        mutate(id, touch: false) { notebook in
+            notebook.pages.removeAll { gone.contains($0.id) }
+            if alone { Self.keep(live[0].id, in: &notebook) }
+            if let page = notebook.lastPage, gone.contains(page) { notebook.lastPage = live.last?.id }
+        }
+    }
+
+    /// The page is the student's from here on, and so are the empty ones before it.
+    private static func keep(_ page: UUID, in notebook: inout Notebook) {
+        guard let at = notebook.pages.firstIndex(where: { $0.id == page }) else { return }
+        for i in notebook.pages[...at].indices { notebook.pages[i].waiting = nil }
     }
 
     /// An empty page that pages of a file are about to follow is the one that waits after them.
@@ -869,6 +892,30 @@ final class NotebookStore {
         mutate(id, touch: false) { $0.onePage = on }
     }
 
+    /// Its light pages shown dark, or not; nil to do as the settings say. Its paper does not change.
+    func setNight(_ on: Bool?, in id: UUID) {
+        guard notebook(id)?.night != on else { return }
+        mutate(id, touch: false) { $0.night = on }
+    }
+
+    /// Only read, or written in again. Nothing on its pages changes.
+    func setReadOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.readOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.readOnly = on ? true : nil }
+    }
+
+    /// Only its typed text on the screen, or its pages again. Nothing on them changes.
+    func setTextOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.textOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.textOnly = on ? true : nil }
+    }
+
+    /// The scale the notebook is measured by. Not a change to the notebook.
+    func setScale(_ scale: Measure?, in id: UUID) {
+        guard notebook(id)?.scale != scale else { return }
+        mutate(id, touch: false) { $0.scale = scale }
+    }
+
     // MARK: Clear, turn, copy and paste
 
     /// Whether something is written, typed or put on the page. By the size of its files alone.
@@ -1098,11 +1145,27 @@ final class NotebookStore {
         if let reason { lastError = "דף אחד או יותר לא הודבקו: \(reason)" }
         guard !copies.isEmpty else { return [] }
         mutate(id) { notebook in
-            notebook.pages.insert(contentsOf: copies, at: Self.place(after: page, in: notebook))
+            let at = notebook.pages.firstIndex { $0.id == page }.map { $0 + 1 } ?? notebook.end
+            notebook.pages.insert(contentsOf: copies, at: at)
         }
         lastTrashed = .changed(PageChange(notebook: id, message: copies.count == 1 ? "הדף הודבק" : "\(copies.count) דפים הודבקו",
                                           made: Dictionary(uniqueKeysWithValues: copies.map { ($0.id, $0.revision) })))
         return copies.map(\.id)
+    }
+
+    /// Pages that were dragged here from another place where a notebook is open: this notebook's own
+    /// move, and those of another are copied, so that none is ever missing there. What was copied
+    /// for a paste stays copied.
+    func bringPages(_ pages: [UUID], from other: UUID, after page: UUID, in id: UUID) {
+        let live = notebook(id)?.livePages.map(\.id) ?? []
+        guard other != id else {
+            if let drop = PageLayout.drop(Set(pages), on: page, in: live) { movePages(pages, in: id, toLiveIndex: drop.index) }
+            return
+        }
+        let kept = clipboard
+        copyPages(pages, in: other)
+        pastePages(after: page, in: id)
+        clipboard = kept
     }
 
     /// The files of a page to a page of another notebook, or of the same one. What the page
@@ -1515,6 +1578,10 @@ final class NotebookStore {
     /// One file of a page to disk. A file there that this build cannot read, or that holds more
     /// than it shows, is first moved aside; if it cannot be moved, nothing is written.
     private func write(_ item: Unsaved) -> Bool {
+        // A page the app put at the end is in the index before anything of it is on disk.
+        if notebook(item.notebook)?.pages.first(where: { $0.id == item.page })?.isWaiting == true {
+            mutate(item.notebook) { Self.keep(item.page, in: &$0) }
+        }
         let url = files(notebook: item.notebook, page: item.page).url(item.part)
         let part = PagePart(page: item.page, part: item.part)
         let fm = FileManager.default

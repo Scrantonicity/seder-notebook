@@ -27,7 +27,7 @@ final class LiftedElement: UIView {
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
     private var bleed: CGFloat {
-        if element.pictureFile != nil { return 0 }
+        if let picture = element.picture { return picture.reach(in: element.frame) }
         // The letters on a line may be wider and higher than the box between its ends.
         return element.gap.map { max($0.width, $0.height) } ?? Self.bleed
     }
@@ -43,7 +43,7 @@ final class LiftedElement: UIView {
         guard new.frame.size != old.frame.size || new.kind != old.kind else { return }
         size()
         // A figure's line stays as thick as it is while its box grows.
-        if new.kind != old.kind || new.pictureFile == nil { setNeedsDisplay() }
+        if new.kind != old.kind || new.picture?.look != nil || new.pictureFile == nil { setNeedsDisplay() }
     }
 
     /// Puts it with its middle at `centre`, `zoom` times its size on the page, sharp on a screen of `scale`.

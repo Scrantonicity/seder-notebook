@@ -68,9 +68,9 @@ struct PageSelectionTests {
         let move = FrameMove(from: old, to: new)
         // The top left corner is, turned a quarter clockwise, the top right one.
         #expect(Self.near(CGPoint(x: 100, y: 100).applying(move.way), CGPoint(x: 500, y: 200)))
-        let text = move.element(PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 100), kind: .text(TextBody("שלום"))))
+        let text = move.element(PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 100), kind: .text(TextBody(string: "שלום"))))
         #expect(text.angle == 90 && Self.near(ElementGeometry.centre(of: text.frame), CGPoint(x: 400, y: 400)))
-        #expect(abs(text.frame.width - 400) < 0.01 && text.text?.size == TextBody("שלום").size * 2)
+        #expect(abs(text.frame.width - 400) < 0.01 && text.text?.size == TextBody(string: "שלום").size * 2)
         var line = ShapeBody(form: .line)
         line.route = .straight
         let laid = line.laid(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
@@ -78,7 +78,7 @@ struct PageSelectionTests {
         let ends = try #require(moved.shape).ends(in: moved.frame)
         #expect(Self.near(ends.start, CGPoint(x: 500, y: 200)) && Self.near(ends.end, CGPoint(x: 300, y: 600)))
         let tape = try #require(TapeBody.laid(along: [CGPoint(x: 100, y: 150), CGPoint(x: 300, y: 150)], width: 10, colour: [0, 0, 0], pattern: .dots))
-        guard case .tape(let strip) = move.element(tape).kind else { return Issue.record("no strip") }
+        guard case .tape(let strip) = move.element(tape).kind else { Issue.record("no strip"); return }
         #expect(abs(strip.width - 20) < 0.01 && Self.near(strip.track(in: move.element(tape).frame)[0], CGPoint(x: 400, y: 200), 1))
     }
 

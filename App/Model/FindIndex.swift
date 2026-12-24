@@ -1,8 +1,8 @@
 import Foundation
 import PDFKit
 
-/// One page as the search sees it: the slide under it and the typed text on it. Handwriting is
-/// not here, because it is not searched.
+/// One page as the search sees it: the slide under it, and the typed text and the pictures on it.
+/// Handwriting is not here, because it is not searched.
 nonisolated struct FindPage: Sendable, Equatable {
     let id: UUID
     /// The PDF the slide comes from, by its name in the notebook's sources, and the slide's place in it.
@@ -29,10 +29,12 @@ nonisolated struct FindNotebook: Sendable, Equatable {
     }
 }
 
-/// One place where the words are: on which page, in its slide or in a text box, and which
-/// characters of that text (as UTF-16).
+/// One place where the words are: on which page, in what of it, and which characters of that text
+/// (as UTF-16).
 nonisolated struct FindHit: Sendable, Equatable {
-    enum Piece: Sendable, Equatable { case slide, text(UUID) }
+    /// The slide's own text; what is seen on a slide that has none, as on a scanned page; a text
+    /// box, or the words under a picture; and what is seen in a picture.
+    enum Piece: Sendable, Equatable { case slide, scan, text(UUID), picture(UUID) }
     let page: UUID
     let piece: Piece
     let range: NSRange
@@ -130,7 +132,9 @@ nonisolated struct FoldedText: Sendable {
 /// Finds words in the typed text of the notebooks and in the text of the PDFs behind their
 /// pages, off the main actor. The text of a PDF is read once, a page at a time, and kept on disk
 /// among the files the system may clear: a file that is not there is made again from the PDF.
-/// A PDF is named by the hash of its bytes, so its text never grows old.
+/// A PDF is named by the hash of its bytes, so its text never grows old. So is a picture, whose
+/// words are seen once: that takes about a second, so a search never waits for it, and finds in
+/// pictures what was seen until then.
 /// ponytail: the text of every PDF searched stays in memory, about 6 bytes a letter: 8 MB for a
 /// thousand full pages. Drop the ones not used lately if a library passes that by much.
 actor Finder {
@@ -139,12 +143,21 @@ actor Finder {
     private let cache: URL
     private var slides: [String: [FoldedText]] = [:]
     private var reading: [String: Task<[FoldedText], Never>] = [:]
-    private var typed: [UUID: (number: Int, boxes: [(id: UUID, text: FoldedText)])] = [:]
+    private var typed: [UUID: (number: Int, boxes: [Box])] = [:]
+    /// What was seen in pictures and on scanned pages, by `name(of:)` or the picture's file.
+    private var seen: [String: Seen] = [:]
+    private var looking: [String: Task<PictureWords?, Never>] = [:]
+    private let reader: PictureWords.Reader
     /// The PDF whose words were marked last, open to mark the next ones.
     private var open: (source: String, document: PDFDocument)?
 
-    init(cache: URL) {
+    /// A text on the page, or a picture with the words under it.
+    private nonisolated struct Box { let id: UUID, text: FoldedText, picture: PictureBody? }
+    private nonisolated struct Seen { let words: PictureWords, text: FoldedText }
+
+    init(cache: URL, reader: @escaping PictureWords.Reader = PictureWords.read) {
         self.cache = cache
+        self.reader = reader
     }
 
     /// Reads what a search of the notebook will need, so that the first one is not slower than the rest.
@@ -153,6 +166,23 @@ actor Finder {
             _ = await slide(of: page, in: notebook.folder)
             _ = boxes(of: page, in: notebook.folder)
         }
+        await look(through: notebook)
+    }
+
+    /// Reads the pictures and the scanned pages that were not read yet, one after the other.
+    /// Whether there were any.
+    @discardableResult func look(through notebook: FindNotebook) async -> Bool {
+        var any = false
+        for page in notebook.pages {
+            if let source = page.source, let slide = await slide(of: page, in: notebook.folder), slide.isEmpty, !Task.isCancelled {
+                any = await look(at: .page(Self.url(source, in: notebook.folder), page.slide), Self.name(of: page)) || any
+            }
+            for case let picture? in boxes(of: page, in: notebook.folder).map(\.picture) where !Task.isCancelled {
+                any = await look(at: .file(notebook.folder.appending(path: "media").appending(path: picture.file)), picture.file) || any
+            }
+            if Task.isCancelled { break }
+        }
+        return any
     }
 
     /// Every place in the notebook where the words are: page after page, on each page first in
@@ -165,9 +195,15 @@ actor Finder {
             if Task.isCancelled { return [] }
             if let slide = await slide(of: page, in: notebook.folder) {
                 hits += slide.ranges(of: words).map { FindHit(page: page.id, piece: .slide, range: $0) }
+                if slide.isEmpty, let seen = known(Self.name(of: page)) {
+                    hits += seen.text.ranges(of: words).map { FindHit(page: page.id, piece: .scan, range: $0) }
+                }
             }
             for box in boxes(of: page, in: notebook.folder) {
                 hits += box.text.ranges(of: words).map { FindHit(page: page.id, piece: .text(box.id), range: $0) }
+                if let seen = box.picture.flatMap({ text(in: $0) }) {
+                    hits += seen.ranges(of: words).map { FindHit(page: page.id, piece: .picture(box.id), range: $0) }
+                }
             }
         }
         return hits
@@ -181,8 +217,12 @@ actor Finder {
         for notebook in notebooks {
             for page in notebook.pages {
                 if Task.isCancelled { return found }
-                if await slide(of: page, in: notebook.folder)?.contains(words) == true
-                    || boxes(of: page, in: notebook.folder).contains(where: { $0.text.contains(words) }) {
+                let slide = await slide(of: page, in: notebook.folder)
+                if slide?.contains(words) == true
+                    || (slide?.isEmpty == true && known(Self.name(of: page))?.text.contains(words) == true)
+                    || boxes(of: page, in: notebook.folder).contains(where: {
+                        $0.text.contains(words) || $0.picture.flatMap({ text(in: $0) })?.contains(words) == true
+                    }) {
                     found.insert(notebook.id)
                     break
                 }
@@ -243,13 +283,61 @@ actor Finder {
         return folded
     }
 
-    private func boxes(of page: FindPage, in folder: URL) -> [(id: UUID, text: FoldedText)] {
+    // MARK: Pictures
+
+    /// The words on a page that is a picture, or in the picture `file`, when they were seen already.
+    func words(on page: PageBackground) -> PictureWords? {
+        known(Self.name(source: page.source, slide: page.pageIndex))?.words
+    }
+
+    func words(in picture: PictureBody) -> PictureWords? { known(picture.file)?.words.inside(picture.crop) }
+
+    private static func name(of page: FindPage) -> String { name(source: page.source ?? "", slide: page.slide) }
+    private static func name(source: String, slide: Int) -> String { "\(source)-\(slide)" }
+
+    private func text(in picture: PictureBody) -> FoldedText? {
+        guard let seen = known(picture.file) else { return nil }
+        return picture.crop == nil ? seen.text : FoldedText(seen.words.inside(picture.crop).text)
+    }
+
+    private func known(_ name: String) -> Seen? {
+        if let known = seen[name] { return known }
+        guard let data = try? Data(contentsOf: kept(name)), let words = try? JSONDecoder().decode(PictureWords.self, from: data) else { return nil }
+        return keep(words, name)
+    }
+
+    private func kept(_ name: String) -> URL { cache.appending(path: name + ".words.json") }
+
+    @discardableResult private func keep(_ words: PictureWords, _ name: String) -> Seen {
+        let new = Seen(words: words, text: FoldedText(words.text))
+        seen[name] = new
+        return new
+    }
+
+    /// Whether the picture was not known before.
+    private func look(at place: PictureWords.Place, _ name: String) async -> Bool {
+        if known(name) != nil { return false }
+        if let task = looking[name] { return await task.value != nil } // someone else looks at it now
+        let task = Task { [reader] in await PictureWords.look(at: place, with: reader) }
+        looking[name] = task
+        let words = await task.value
+        looking[name] = nil
+        // One that could not be read is tried again when the app opens, not at every search.
+        keep(words ?? PictureWords(), name)
+        guard let words else { return false }
+        try? FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(words).write(to: kept(name), options: .atomic)
+        return true
+    }
+
+    private func boxes(of page: FindPage, in folder: URL) -> [Box] {
         guard let number = page.elements else { return [] }
         if let known = typed[page.id], known.number == number { return known.boxes }
         let elements = PageElements.read(PageFiles(folder: folder, page: page.id).url(.elements))
         let boxes = elements.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
-            .compactMap { element -> (id: UUID, text: FoldedText)? in
-                element.letters.map { (element.id, FoldedText($0.string)) }
+            .compactMap { element -> Box? in
+                guard let text = element.letters?.string ?? element.picture.map({ $0.look?.caption ?? "" }) else { return nil }
+                return Box(id: element.id, text: FoldedText(text), picture: element.picture)
             }
         typed[page.id] = (number, boxes)
         return boxes

@@ -14,14 +14,21 @@ extension ElementLayer: UIDropInteractionDelegate {
     /// False when the picture's file is not there to copy: a cut then deletes nothing.
     @discardableResult
     func copy(_ element: PageElement) -> Bool {
-        guard let data = try? PageElements.encode([element]) else { return false }
+        guard let item = item(of: element) else { return false }
+        pasteboard.setItems([item])
+        return true
+    }
+
+    /// The element as this app reads it back, and beside it what any other app can take.
+    func item(of element: PageElement) -> [String: Any]? {
+        guard let data = try? PageElements.encode([element]) else { return nil }
         var item: [String: Any] = [Self.element: data]
         switch element.kind {
         case .text(let text): item[UTType.utf8PlainText.identifier] = text.plain
         case .picture(let picture):
             guard let media = try? Data(contentsOf: store.mediaURL(notebook: notebookID, file: picture.file)) else {
                 objects?.trouble = "קובץ התמונה לא נמצא, ולכן היא לא הועתקה"
-                return false
+                return nil
             }
             item[Self.media] = media
             if let seen = seen(element) { item[UTType.png.identifier] = seen }
@@ -29,8 +36,7 @@ extension ElementLayer: UIDropInteractionDelegate {
             if let seen = seen(element) { item[UTType.png.identifier] = seen }
         case .unknown: break
         }
-        pasteboard.setItems([item])
-        return true
+        return item
     }
 
     /// The picture as it is cropped, for another app.
@@ -46,6 +52,7 @@ extension ElementLayer: UIDropInteractionDelegate {
 
     /// What was copied, here or in another app, where the student looks, or at the place they chose.
     func paste(at spot: Spot? = nil) {
+        guard !isReading else { return }
         aim = spot
         defer { aim = nil }
         if pasteFirst() { return }
@@ -62,8 +69,10 @@ extension ElementLayer: UIDropInteractionDelegate {
         }
     }
 
-    private func paste(_ copied: PageElement, media: Data?) {
-        guard let spot = landing() else { return }
+    /// `spot`: where it was let go; nil for where the student looks.
+    private func paste(_ copied: PageElement, media: Data?, at spot: Spot? = nil) {
+        let dropped = spot
+        guard let spot = spot ?? landing() else { return }
         var new = PageElement(frame: copied.frame, kind: copied.kind, angle: copied.angle)
         if case .picture(var picture) = copied.kind {
             // The other notebook's file becomes this one's.
@@ -75,7 +84,7 @@ extension ElementLayer: UIDropInteractionDelegate {
             picture.file = file
             new.kind = .picture(picture)
         }
-        let centre = free(spot.at, among: elements(on: spot.page))
+        let centre = dropped?.at ?? free(spot.at, among: elements(on: spot.page))
         let from = ElementGeometry.centre(of: new.frame)
         new = ElementGeometry.moved(new, by: CGPoint(x: centre.x - from.x, y: centre.y - from.y), page: size(of: spot.page), reach: 0).element
         put([new], on: spot.page)
@@ -104,7 +113,7 @@ extension ElementLayer: UIDropInteractionDelegate {
     }
 
     /// Away from the main thread: a large photo is made smaller here.
-    @concurrent private static func picture(_ data: Data) async throws -> PictureFile { try PictureFile(data) }
+    @concurrent static func picture(_ data: Data) async throws -> PictureFile { try PictureFile(data) }
 
     private static func isPicture(_ provider: NSItemProvider) -> Bool { provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
 
@@ -118,10 +127,17 @@ extension ElementLayer: UIDropInteractionDelegate {
         }
     }
 
-    // MARK: Dragged from another app
+    // MARK: Dragged from another app, or from the notebook beside this one
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
-        session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.plainText.identifier])
+        let held = session.items.map(\.itemProvider)
+        // A notebook that is dragged here opens beside this one: the screen around the page takes it.
+        return !isReading && !NotebookDrag.holds(held) && (Self.element(in: held) != nil
+            || session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.plainText.identifier, UTType.url.identifier]))
+    }
+
+    private static func element(in held: [NSItemProvider]) -> NSItemProvider? {
+        held.first { $0.registeredTypeIdentifiers.contains(element) }
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
@@ -130,11 +146,64 @@ extension ElementLayer: UIDropInteractionDelegate {
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
         guard let spot = spot(session.location(in: self)) else { return }
+        guard !drop(stickerOf: session, at: spot) else { return }
+        let held = session.items.map(\.itemProvider)
+        if PageDrag.holds(held) {
+            // A page of the notebook beside this one goes after the page it was let go over.
+            _ = PageDrag.take(held) { [weak self] pages, other in
+                guard let self, other != notebookID else { return }
+                store.bringPages(pages, from: other, after: spot.page, in: notebookID)
+            }
+            return
+        }
+        if let thing = Self.element(in: held) {
+            Task { [weak self] in
+                guard let data = await Self.data(Self.element, of: thing), let element = PageElements.decode(data)?.first else { return }
+                self?.paste(element, media: await Self.data(Self.media, of: thing), at: spot)
+            }
+            return
+        }
         let pictures = session.items.map(\.itemProvider).filter(Self.isPicture)
         guard pictures.isEmpty else { return bring(pictures.map(Self.reading), at: spot) }
+        guard !drop(linkOf: session, at: spot) else { return }
         _ = session.loadObjects(ofClass: NSAttributedString.self) { [weak self] texts in
             guard let self, let text = (texts.first as? NSAttributedString).map(TextBody.init(styled:)), !Self.isBlank(text.string) else { return }
             addText(at: spot, text.string, dressed: text)
         }
+    }
+
+    private static func data(_ type: String, of provider: NSItemProvider) async -> Data? {
+        guard provider.registeredTypeIdentifiers.contains(type) else { return nil }
+        return await withCheckedContinuation { done in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: type) { data, _ in done.resume(returning: data) }
+        }
+    }
+}
+
+// MARK: Dragged from here
+
+/// The chosen thing, held and then dragged, goes to the notebook beside this one or to another
+/// app. It is copied there and stays here: a thing is never on its way with no page that has it.
+extension ElementLayer: UIDragInteractionDelegate {
+    func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
+        guard let chosen, doing == .chosen, holdsChosen(at: session.location(in: self)), let item = item(of: chosen.element) else { return [] }
+        let provider = NSItemProvider()
+        for (type, value) in item {
+            guard let data = value as? Data ?? (value as? String).map({ Data($0.utf8) }) else { continue }
+            provider.registerDataRepresentation(forTypeIdentifier: type, visibility: type.hasPrefix("study.") ? .ownProcess : .all) { done in
+                done(data, nil)
+                return nil
+            }
+        }
+        return [UIDragItem(itemProvider: provider)]
+    }
+
+    func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview? {
+        guard let chosen, let picture = seen(chosen.element).flatMap(UIImage.init) else { return nil }
+        let view = UIImageView(image: picture)
+        view.frame.size = CGSize(width: chosen.element.frame.width * zoom, height: chosen.element.frame.height * zoom)
+        let parameters = UIDragPreviewParameters()
+        parameters.backgroundColor = .clear
+        return UITargetedDragPreview(view: view, parameters: parameters, target: UIDragPreviewTarget(container: self, center: session.location(in: self)))
     }
 }

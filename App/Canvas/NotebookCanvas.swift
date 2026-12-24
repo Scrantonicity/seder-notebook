@@ -13,22 +13,30 @@ struct NotebookCanvas: UIViewRepresentable {
     /// a change to them is what makes SwiftUI call `updateUIView`.
     let pages: [Page]
     let handle: CanvasHandle
+    /// The page it opens on; nil for the one the student left.
+    var startAt: UUID?
     /// Only the page: the pen tools are put away, as the bars around the canvas are.
     var focused = false
     /// One page on screen at a time, turned sideways, in the place of one long scroll.
     var onePage = false
-    /// Where the app's bar of tools floats over the canvas, nil when it is not shown; and how
-    /// high it is with everything that belongs to it.
+    /// The light pages are shown on dark paper.
+    var night = false
+    /// No touch writes on the pages.
+    var reading = false
+    /// Where the box of tools floats over the canvas, nil when it is not shown.
     var bar: ToolBarDock?
-    var barHeight = ToolBarLayout.height
+    /// The keys at the page's top corners are on screen.
+    var bars = false
     /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
     var onFocusTap: () -> Void = {}
+    /// A key asks for night, or for day.
+    var onNight: () -> Void = {}
     /// The pencil asked for the choices of the tool in hand; true when the bar opened them.
     var onPencilOptions: () -> Bool = { false }
     let onCurrentPageChange: (UUID) -> Void
 
     func makeUIView(context: Context) -> NotebookCanvasView {
-        let view = NotebookCanvasView(store: store, notebookID: notebookID)
+        let view = NotebookCanvasView(store: store, notebookID: notebookID, startAt: startAt, night: night)
         handle.view = view
         view.handle = handle
         view.tools = tools
@@ -39,11 +47,14 @@ struct NotebookCanvas: UIViewRepresentable {
     func updateUIView(_ view: NotebookCanvasView, context: Context) {
         view.onCurrentPageChange = onCurrentPageChange
         view.onFocusTap = onFocusTap
+        view.onNight = onNight
+        view.night = night
+        view.isReading = reading
         view.onPencilOptions = onPencilOptions
         view.toolsAway = focused
         view.onePage = onePage
         view.bar = bar
-        view.barHeight = barHeight
+        view.bars = bars
         view.reload()
     }
 
@@ -81,6 +92,18 @@ final class CanvasHandle {
     let writing = WritingWindow()
     /// What the screen says of a board: that its writing is out of sight.
     let board = BoardSight()
+    /// Measuring to scale.
+    let measures = Measures()
+}
+
+/// What was done on one canvas and can be taken back. While the notebook is only read the steps
+/// wait: the keyboard and the system's gesture find nothing to take back either.
+private final class Steps: UndoManager {
+    var rest = false
+    override var canUndo: Bool { !rest && super.canUndo }
+    override var canRedo: Bool { !rest && super.canRedo }
+    override func undo() { if !rest { super.undo() } }
+    override func redo() { if !rest { super.redo() } }
 }
 
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
@@ -160,11 +183,31 @@ final class RestWatcher: UIGestureRecognizer {
 /// keeps its own ink (`StrokeSplitter`, `InkLedger`).
 /// ponytail: opening reads the ink of every page, a file each, on the main thread; if a long
 /// notebook is slow to open, read the pages around `lastPage` first and the rest after.
-final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIPopoverPresentationControllerDelegate {
+final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate {
     /// Called with the page the student is on, each time it changes.
     var onCurrentPageChange: ((UUID) -> Void)?
     /// Called when four fingers tap the page.
     var onFocusTap: (() -> Void)?
+    /// Called when a key asks for night, or for day.
+    var onNight: (() -> Void)?
+    /// The light pages are shown on dark paper, from the next `reload()`. Only shown: the store has them as they are.
+    var night: Bool {
+        didSet { things.isNight = night }
+    }
+    /// What shows this notebook on an outside screen. Nil while nobody watches.
+    weak var audience: AudienceView? {
+        didSet { drawing.onLight = audience == nil ? nil : { [weak self] in self?.audience?.shine($0) } }
+    }
+    /// The notebook is only read: every touch scrolls, whatever tool is in hand, and there is
+    /// nothing to take back until it is written in again.
+    var isReading = false {
+        didSet {
+            guard isReading != oldValue else { return }
+            (things.isReading, steps.rest) = (isReading, isReading)
+            followTools()
+            reportHistory()
+        }
+    }
     /// Only the page: the pen tools stay away until this is false again.
     var toolsAway = false {
         didSet { if toolsAway != oldValue { showTools() } }
@@ -174,9 +217,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var bar: ToolBarDock? {
         didSet { if bar != oldValue { setNeedsLayout() } }
     }
-    /// How high the bar is with everything that belongs to it.
-    var barHeight = ToolBarLayout.height {
-        didSet { if barHeight != oldValue { setNeedsLayout() } }
+    /// Whether the keys at the page's top corners are there. The first page starts under them.
+    var bars = false {
+        didSet { if bars != oldValue { setNeedsLayout() } }
     }
     /// The tools of the app's bar. The canvas draws with the one in hand, as it is set.
     var tools: ToolState? {
@@ -190,17 +233,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     weak var handle: CanvasHandle? {
         didSet {
             things.objects = handle?.objects
+            handle?.measures.follow(things, drawing)
             reportHistory()
         }
     }
     /// The pencil asked for the choices of the tool in hand: the bar opens them, and says
     /// whether it could (in focus there is no bar).
     var onPencilOptions: (() -> Bool)?
-    /// Where strokes are taken back and put back: the canvas' own undo manager, which is its
-    /// window's. A value, so that a test without a window can give one.
+    /// Where strokes are taken back and put back: this canvas' own steps. A value, so that a
+    /// test can give one.
     var history: @MainActor (PKCanvasView) -> UndoManager? = { $0.undoManager }
-    /// The undo manager of the window the canvas was last in: out of it, `history` finds none.
-    private weak var windowHistory: UndoManager?
+    /// Two notebooks may lie side by side in one window, so the window's manager will not do:
+    /// undo in one of them would take back what was written in the other.
+    private let steps = Steps()
+    override var undoManager: UndoManager? { steps }
     /// How long the pencil had rested at the end of the stroke it lifted from.
     lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
 
@@ -240,7 +286,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     let held: HeldFigure
     let lasso: LassoLayer
     let eraser: EraserLayer
+    let hover: HoverLayer
     let wordMarks: TextMarks
+    /// Words of a file that a finger rests on.
+    let words: WordPick
+    let ruler: RulerLayer
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -267,6 +317,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// True from the pencil coming down with any tool until it lifts.
     private var penDown = false
     private let zoomPill = UILabel()
+    /// The page going on under a mark that is held at the edge of the screen.
+    private var edgeScroll: Task<Void, Never>?
     /// One page on screen at a time: the canvas holds that page alone.
     var onePage = false {
         didSet { if onePage != oldValue { applyInputSettings() } }
@@ -293,6 +345,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// in between are not where the student is.
     private var settling = false
     private var dirty = false
+    /// An empty page at the end is on its way.
+    private var goingOn = false
+    private var closed = false
     /// The save that waits for a pause in the writing, when there is one.
     private(set) var saveTask: Task<Void, Never>?
     /// When that save's wait is over. Nil when no save waits.
@@ -303,31 +358,52 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var now: @MainActor () -> ContinuousClock.Instant = { .now }
     /// When the oldest change that has not been handed to the store was made.
     private var unsavedSince: ContinuousClock.Instant?
+    /// Every canvas that is open, in every window.
+    private static let open = NSHashTable<NotebookCanvasView>.weakObjects()
+    /// The ink of pages that another canvas gave the store, and that this one does not show yet.
+    private(set) var waiting: [UUID: PKDrawing] = [:]
 
-    init(store: NotebookStore, notebookID: UUID, settings: UserDefaults = .standard) {
+    init(store: NotebookStore, notebookID: UUID, startAt: UUID? = nil, night: Bool = false, settings: UserDefaults = .standard) {
         self.store = store
         self.notebookID = notebookID
         self.settings = settings
+        self.night = night
         things = ElementLayer(store: store, notebookID: notebookID, canvas: canvas, underlay: underlay, settings: settings)
         drawing = PageDrawing(things: things, canvas: canvas, media: store.mediaFolder(notebookID), settings: settings)
         held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         lasso = LassoLayer(things: things, canvas: canvas, underlay: underlay, media: store.mediaFolder(notebookID), feeler: drawing.feeler)
         eraser = EraserLayer(things: things, canvas: canvas, feeler: drawing.feeler)
         wordMarks = TextMarks(canvas: canvas, over: drawing, feeler: drawing.feeler)
+        words = WordPick(canvas: canvas, over: drawing, feeler: drawing.feeler)
+        ruler = RulerLayer(things: things, canvas: canvas, feeler: drawing.feeler, settings: settings)
+        hover = HoverLayer(things: things, canvas: canvas, settings: settings)
         super.init(frame: .zero)
+        things.isNight = night
         things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
         things.pasteFirst = { [weak lasso] in lasso?.paste() ?? false }
         wordMarks.onBegan = { [weak self] in self?.held.stopWatching() }
         wordMarks.slide = { [weak self] in self?.slide(at: $0) }
         wordMarks.onMade = { [weak self] in self?.mark($0) }
+        words.slide = { [weak self] in self?.slide(at: $0) }
+        words.onMark = { [weak self] in self?.mark($0, upright: $1) }
+        lasso.words = words
+        lasso.wordsWent = { [weak self] place in
+            guard let self else { return }
+            edgeScroll?.cancel()
+            guard let place else { return }
+            scrollAtEdge(place) { [weak self] in self?.words.go(to: $0) }
+        }
+        lasso.onWindow = { [weak self] in self?.openWindow(at: $0) }
         eraser.lifted = { [weak self] in self?.backToPen() }
         held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
         underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
+        underlay.films.isHeld = { [weak canvas] in [.began, .changed].contains(canvas?.drawingGestureRecognizer.state) }
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
+        things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
         underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
@@ -335,6 +411,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addSubview(drawing)
         addSubview(eraser)
         addSubview(lasso)
+        addSubview(ruler)
+        addSubview(hover)
+        hover.isBusy = { [weak self] in self?.writing ?? true }
+        followRuler()
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
         backgroundColor = .desk
         // The underlay is put inside the canvas, whose look follows the paper (`applyStyle`); its own stays the screen's.
@@ -353,11 +433,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.alwaysBounceVertical = true
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.delegate = self
-        // Ink that carries the angle of a pencil rolled between the fingers. A later system may
-        // know newer inks: raise this only with a build that was tried with them.
-        if #available(iOS 17.5, *) {
-            canvas.maximumSupportedContentVersion = .version3
-        }
+        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .ours }
         pencil.delegate = self
         addInteraction(pencil)
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
@@ -367,11 +443,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             erase(with: $0, $1)
             if rubbing { eraser.canvasWent(to: $0.preciseLocation(in: canvas)) { [weak self] in self?.rest.steps.map(\.place) ?? [] } }
             if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
-            if wordMarks.isOn, let last = rest.steps.last { wordMarks.go(to: last.place) }
+            if wordMarks.isOn, let last = rest.steps.last {
+                wordMarks.go(to: last.place)
+                scrollAtEdge($0.location(in: self)) { [weak self] in self?.wordMarks.go(to: $0) }
+            }
+            if ruler.follows { ruler.penWent(rest.steps) }
         }
         rest.onLift = { [weak self] in
+            self?.edgeScroll?.cancel()
             self?.held.finish()
             self?.wordMarks.finish()
+            self?.ruler.penLifted()
             // A pencil that is gone fills nothing: no lift would come to let the next one write.
             self?.filling?.cancel()
             if self?.filled == true { self?.putInPlace([]) }
@@ -405,9 +487,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         _ = links
         // Opens on the page the student left, and a diary on today.
         let live = store.notebook(notebookID)?.livePages ?? []
-        let last = store.notebook(notebookID)?.opens()
+        let last = startAt ?? store.notebook(notebookID)?.opens()
         current = live.first { $0.id == last }?.id ?? live.first?.id
         openAt = current
+        Self.open.add(self)
+        if !others.isEmpty { flush() } // it is open in another place: its last strokes come from the store
         reload()
     }
 
@@ -418,11 +502,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// out again in the new one.
     func reload() {
         let was = live
-        live = store.notebook(notebookID)?.livePages ?? []
+        live = (store.notebook(notebookID)?.livePages ?? []).map { $0.shown(night: night) }
         let pages = held(was)
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
             lasso.letGo() // the ink it has in the hand is back on the canvas
+            things.putInkBack()
             eraser.stop()
             flush()
             let old = ledger.layout
@@ -459,7 +544,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                 reportHistory()
             }
             updateContentSize()
-            if fitScale > 0 {
+            // Pages added at the end alone move nothing, and must not stop a scroll on its way.
+            if fitScale > 0, old.slots.isEmpty || !layout.slots.starts(with: old.slots) {
                 var newTop = top
                 if let pageTop, let frame = current.flatMap({ layout.frame(of: $0) }) {
                     newTop = frame.minY + top - pageTop
@@ -478,6 +564,27 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         prepareTurns()
         reportStrokes()
         handle?.writing.pagesChanged(on: self)
+        audience?.pagesChanged()
+        goOn()
+    }
+
+    /// There is always another page below. When the end of the notebook comes within a screen
+    /// of what is in view, or the last page is the one on screen, an empty page follows it.
+    private func goOn() {
+        // While the ink of a change waits for the disk the canvas keeps the pages it has (`reload`).
+        guard fitScale > 0, !goingOn, !ledger.layout.isBoard, onePage || live.count == pages.count, let last = live.last else { return }
+        let near = onePage ? current == last.id
+            : canvas.contentOffset.y + 2 * canvas.bounds.height > canvas.contentSize.height
+        guard near else { return }
+        goingOn = true
+        // Not from inside a layout pass: SwiftUI follows the store.
+        Task { [weak self] in
+            guard let self else { return }
+            goingOn = false
+            guard !closed else { return }
+            store.addWaitingPage(to: notebookID)
+            reload()
+        }
     }
 
     private func reportStrokes() {
@@ -512,10 +619,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if on {
             let picker = toolPicker ?? PKToolPicker()
             picker.showsDrawingPolicyControls = false // one switch for finger writing: the app's own
-            if #available(iOS 17.5, *) { picker.maximumSupportedContentVersion = .version3 }
+            if #available(iOS 17.5, *) { picker.maximumSupportedContentVersion = .ours }
             picker.colorUserInterfaceStyle = canvas.overrideUserInterfaceStyle == .dark ? .dark : .light
             toolPicker = picker
             setRuler(false) // the tray has a ruler of its own
+            closeArc()
             handle?.writing.close() // and its tools do not reach the writing window
             removeInteraction(pencil) // and the pencil's gestures are the tray's
             picker.addObserver(canvas) // from here the tray sets the canvas' tool
@@ -548,6 +656,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         pencilSqueezed(phase, asks: InputSettings.squeezeAsk, at: squeeze.hoverPose?.location)
     }
 
+    /// The tools around the pencil's tip, while they are open.
+    private(set) var arc: ArcLayer?
+
     enum Squeezed { case began, goesOn, ended, cancelled }
 
     /// A squeeze this long is held: the tool it took goes when it does.
@@ -557,6 +668,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// lends the tool, and the one before comes back when the fingers let go. What else it may ask
     /// for opens when it ends.
     func pencilSqueezed(_ phase: Squeezed, asks ask: PencilAsk, at point: CGPoint? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if lent == nil, tools?.tool == .hand { return } // the hand only moves the page: a squeeze on the way changes nothing
         switch phase {
         case .began:
             guard ask == .eraser || ask == .lastTool, let was = tools?.tool else { return }
@@ -579,7 +691,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// What the pencil asked of the tools; `point` is where it hovers over this view, when
     /// the iPad tells. Under another screen nothing: the student does not see the tools change.
     func pencilAsked(_ ask: PencilAsk, at point: CGPoint? = nil) {
-        guard !systemTools, !covered, let tools else { return }
+        guard !systemTools, !covered, !isReading, let tools else { return }
         switch ask {
         case .nothing: break
         case .eraser:
@@ -612,28 +724,26 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         return over != nil
     }
 
-    /// The small palette at the pencil's tip, or over the bar of tools when the iPad does not
-    /// tell where the pencil is. Asked for while it is open, it closes.
+    /// The arc around the pencil's tip, or over the bar of tools when the iPad does not tell where
+    /// the pencil is. Asked for while it is open, it closes; in the middle of a stroke, nothing.
     private func showPalette(at point: CGPoint?) {
-        guard let tools, let screen else { return }
-        if let open = screen.presentedViewController {
-            if open is UIHostingController<PencilPalette> { open.dismiss(animated: true) }
-            return // a panel of the bar is open: it holds what the palette would
-        }
-        let palette = UIHostingController(rootView: PencilPalette(tools: tools))
-        palette.modalPresentationStyle = .popover
-        palette.sizingOptions = .preferredContentSize
-        let room = ToolBarLayout.room(dock: bar ?? .bottom, height: barHeight, safeBottom: safeAreaInsets.bottom)
-        let overBar = CGPoint(x: bounds.midX, y: bar == .top ? room.top : bounds.maxY - room.bottom)
-        palette.popoverPresentationController?.sourceView = self
-        palette.popoverPresentationController?.sourceRect = CGRect(origin: point ?? overBar, size: .zero)
-        palette.popoverPresentationController?.delegate = self
-        screen.present(palette, animated: true)
+        guard let tools, !writing else { return }
+        guard arc == nil else { return closeArc() }
+        guard screen?.presentedViewController == nil else { return } // a panel of the bar is open: it holds what the arc would
+        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeAreaInsets.top, safeAreaInsets.bottom))
+        let free = bounds.inset(by: UIEdgeInsets(top: room.top, left: 0, bottom: room.bottom, right: 0))
+        let overBar = CGPoint(x: bounds.midX, y: bar == .top ? free.minY : free.maxY)
+        let layer = ArcLayer(tools: tools, canvas: handle, around: point ?? overBar, in: free) { [weak self] in self?.closeArc() }
+        layer.frame = bounds
+        addSubview(layer)
+        arc = layer
+        drawing.feeler.made(at: point ?? overBar)
+        UIAccessibility.post(notification: .screenChanged, argument: layer)
     }
 
-    /// The palette is a popover in a narrow window too.
-    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
-        .none
+    func closeArc() {
+        arc?.leave()
+        arc = nil
     }
 
     /// The canvas draws with the tool in hand, and goes on doing so through every change to
@@ -645,6 +755,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard !systemTools, let tools else { return nil }
             canvas.tool = tools.canvasTool
             _ = tools.style // a figure that was just drawn follows it
+            _ = tools.measuring
             return tools.tool
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -657,8 +768,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// The touches on the page are those of this tool; nil: of Apple's own.
-    private func takeInHand(_ kind: ToolKind?) {
-        drawing.tools = kind == nil ? nil : tools
+    private func takeInHand(_ tool: ToolKind?) {
+        let kind = isReading ? .hand : tool
+        drawing.tools = kind == nil || isReading ? nil : tools
         things.toolWrites = kind?.isCanvasTool ?? true
         if things.isHand != (kind == .hand) {
             things.isHand = kind == .hand
@@ -668,6 +780,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         lasso.tools = kind == nil ? nil : tools
         lasso.toolChanged()
         eraser.tools = kind == nil ? nil : tools
+        hover.tools = kind == nil ? nil : tools
+        hover.leave()
         if kind != .highlighter { wordMarks.toolChanged() }
     }
 
@@ -706,12 +820,47 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The ruler lies on the page, or is put away. With Apple's tray the ruler is the tray's.
     func toggleRuler() {
-        if !systemTools { setRuler(!canvas.isRulerActive) }
+        if !systemTools { setRuler(!ruler.isOn) }
     }
 
     private func setRuler(_ on: Bool) {
-        if canvas.isRulerActive != on { canvas.isRulerActive = on }
+        ruler.show(on)
         if handle?.rulerOn != on { handle?.rulerOn = on }
+    }
+
+    /// What the ruler asks of the canvas.
+    private func followRuler() {
+        things.isTaken = { [weak ruler] in ruler?.has($0) ?? false }
+        ruler.onClose = { [weak self] in self?.handle?.rulerOn = false }
+        ruler.moreChoices = { [weak self] in
+            [UIAction(title: MeasureWords.title, image: UIImage(systemName: "ruler.fill")) { [weak self] _ in
+                guard let self, let tools = self.tools else { return }
+                handle?.measures.begin(with: tools)
+            }]
+        }
+        ruler.onBegan = { [weak self] in
+            self?.held.stopWatching()
+            self?.wordMarks.stopWatching()
+            self?.filling?.cancel()
+        }
+        held.settled = { [weak self] in self?.ruler.settled($0) ?? $0 }
+        ruler.onMade = { [weak self] in self?.mark($0) }
+        ruler.pen = { [weak self] in
+            guard let tools = self?.tools else { return nil }
+            let kind = [tools.tool, tools.before, .ballPen].first { $0.inkType != nil } ?? .ballPen
+            return ToolState.canvasTool(kind, tools.style(of: kind)) as? PKInkingTool
+        }
+        ruler.onStamp = { [weak self] stroke in
+            guard let self, let tools = self.tools else { return }
+            let kind = [tools.tool, tools.before, .ballPen].first { $0.inkType != nil } ?? .ballPen
+            let count = canvas.drawing.strokes.count, new = StrokeProcessor.dashed(stroke, line: tools.style(of: kind).line) ?? [stroke]
+            canvas.change(InkChange(out: [], put: new.enumerated().map { (count + $0, $1) }), undoManager: history(canvas))
+        }
+        ruler.paperWidth = { [weak self] in
+            let page = self?.live.first { $0.id == self?.current }
+            let sheet = page.flatMap { PaperSize.of($0.size, named: $0.sheet.flatMap(PaperSize.init)) }.map { $0.sheet.millimetres(sideways: $0.sideways) } ?? PaperSize.a4.millimetres(sideways: false)
+            return Double(sheet.width) / 1000
+        }
     }
 
     @objc private func reportHistory() {
@@ -750,25 +899,93 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if InputSettings.isOn(InputSettings.fourFingerFocus, in: settings) { onFocusTap?() }
     }
 
-    /// Gives the store the pages whose ink changed since it last had them. The store writes
-    /// them; a page it cannot write it keeps, shows as not saved, and tries again every few
-    /// seconds, also after this view is gone.
+    /// Gives the store the pages whose ink changed since it last had them, from every place this
+    /// notebook is open in. The store writes them; a page it cannot write it keeps, shows as not
+    /// saved, and tries again every few seconds, also after this view is gone.
     /// `later`: nobody waits for the file, so the store may take its time over a great deal of ink.
     func flush(later: Bool = false) {
+        let wrote = [writeInk(later: later)] + others.map { $0.writeInk(later: later) }
+        // Nothing new, but the student is leaving or asked: one more try for what still waits.
+        if !later, !wrote.contains(true) { store.retryFailedSaves() }
+        store.inkSettled()
+        if handle?.board.isAway == true { lookForContent() } // something may be written here now
+    }
+
+    /// All the ink while a tool has some of it in its hand, off the canvas; nil when the canvas has it all.
+    private var inHand: PKDrawing? { lasso.whole ?? eraser.whole ?? things.wholeInk }
+
+    /// True when something was given to the store.
+    private func writeInk(later: Bool) -> Bool {
         things.flush()
         saveTask?.cancel()
         saveDue = nil
         unsavedSince = nil
-        let changes = dirty ? ledger.changed(in: lasso.whole ?? eraser.whole ?? canvas.drawing) : []
+        let changes = dirty ? ledger.changed(in: inHand ?? canvas.drawing) : []
         dirty = false
         for change in changes {
-            store.save(change.drawing, notebook: notebookID, page: change.page, later: later)
+            let ink = waiting[change.page].map { ledger.whole(change, with: $0) } ?? change.drawing
+            if waiting[change.page] != nil { waiting[change.page] = ink }
+            store.save(ink, notebook: notebookID, page: change.page, later: later)
             ledger.didSave(change) // the store has it from here, on disk or on its way
+            for other in others { other.take(ink, on: change.page) }
         }
-        // Nothing new, but the student is leaving or asked: one more try for what still waits.
-        if changes.isEmpty, !later { store.retryFailedSaves() }
-        store.inkSettled()
-        if handle?.board.isAway == true { lookForContent() } // something may be written here now
+        return !changes.isEmpty
+    }
+
+    // MARK: The same notebook in two places
+
+    // It may be open in both halves of a window, and in several windows. Each canvas holds all of
+    // its ink, and saves whole pages. So whatever one gives the store it gives the others at once,
+    // and each joins it with what was drawn there meanwhile: no page is ever written without a
+    // stroke that the store has and this canvas has not seen.
+
+    /// The other canvases this notebook is open on.
+    private var others: [NotebookCanvasView] {
+        Self.open.allObjects.filter { $0 !== self && $0.notebookID == notebookID && $0.store === store }
+    }
+
+    /// Every canvas gives the store what it has: before something is read that another one may hold.
+    static func flushAll() { open.allObjects.forEach { $0.flush() } }
+
+    /// The half of the window this canvas is in was taken in use: the keys and Apple's tray are
+    /// for it. Not under the touch that chose it, which may be a stroke.
+    func comeForward() {
+        guard !writing, !penStroke else {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.comeForward()
+            }
+            return
+        }
+        if things.doing != .typing { showTools() }
+    }
+
+    private func take(_ ink: PKDrawing, on page: UUID) {
+        // A page that is not on this canvas is read from the store when it comes.
+        guard ledger.layout.frame(of: page) != nil else { return }
+        waiting[page] = ink
+        takeWaiting()
+    }
+
+    /// Shows what the others wrote. Not under a stroke, and not between the pencil's lift and the
+    /// stroke's landing: then a moment later. A stroke that never lands holds nothing up for long.
+    /// Not while a tool has ink in its hand either: what is off the canvas would be taken for erased.
+    private func takeWaiting() {
+        guard !waiting.isEmpty else { return }
+        guard inHand == nil, !writing, !penStroke || lifted && Date().timeIntervalSince(liftedAt) > 0.5 else {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.takeWaiting()
+            }
+            return
+        }
+        lasso.letGo() // it knows the ink it chose by its place
+        for (page, ink) in waiting {
+            waiting[page] = nil
+            guard let joined = ledger.join(ink, on: page, into: canvas.drawing) else { continue }
+            canvas.drawing = joined.drawing
+            ledger.took(joined, canvas: canvas.drawing)
+        }
     }
 
     private func save(after delay: Duration) {
@@ -845,12 +1062,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rememberPage()
     }
 
-    /// The notebook is closed for good. What was drawn in it can no longer be taken back, and
-    /// its undo steps would stay with the window: they go with it, so that undo in the next
-    /// notebook takes back only what was done there.
+    /// The notebook is closed for good. What was drawn in it can no longer be taken back.
     func close() {
+        closed = true
         leave()
-        (history(canvas) ?? windowHistory)?.removeAllActions()
+        Showing.shared.closed(self)
+        Self.open.remove(self)
+        // Beside another view of the same notebook its empty pages stay: that one shows them.
+        if !Self.open.allObjects.contains(where: { $0.notebookID == notebookID }) { store.dropWaitingPages(in: notebookID) }
+        history(canvas)?.removeAllActions()
     }
 
     override func didMoveToWindow() {
@@ -859,7 +1079,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             toolPicker?.setVisible(false, forFirstResponder: canvas)
             return
         }
-        windowHistory = history(canvas)
+        Showing.shared.offer(self)
         showTools()
     }
 
@@ -869,40 +1089,41 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.frame = bounds
         things.frame = bounds
         drawing.frame = bounds
+        if arc.map({ $0.frame.size != bounds.size }) == true { closeArc() } // its places are of the room there was
         lasso.frame = bounds
+        ruler.frame = bounds
+        hover.frame = bounds
         eraser.frame = bounds
         guard bounds.width > 0 else { return }
-        // At the smallest zoom the page is whole, with the desk showing at both its sides;
-        // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
-        // stays at the page's edges when the page is larger than the screen.
+        // A page runs from one side of the screen to the other, with no desk around it. Fingers may
+        // make it half as large, to see more of the notebook, and up to 8x larger for small writing.
         let layout = ledger.layout
         let isBoard = layout.isBoard
-        let side = isBoard ? 0 : PageLayout.margin(in: bounds.width)
-        let scale = isBoard ? Board.full : (bounds.width - 2 * side) / layout.contentSize.width
-        // And room for the bar of tools, over the first page or under the last.
-        let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
+        let scale = isBoard ? Board.full : bounds.width / layout.contentSize.width
+        // And room for what floats, over the first page and under the last.
+        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeAreaInsets.top, safeAreaInsets.bottom))
         let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
-        let inset = UIEdgeInsets(top: room.top, left: side, bottom: max(room.bottom + window, things.covered), right: side)
+        let inset = UIEdgeInsets(top: room.top, left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         if scale != fitScale {
             let top = canvas.contentOffset.y / canvas.zoomScale
             fitScale = scale
             settling = true
-            canvas.minimumZoomScale = isBoard ? Board.least : scale
+            canvas.minimumZoomScale = isBoard ? Board.least : scale * Self.zooms[0]
             canvas.maximumZoomScale = scale * (isBoard ? 5 : 8)
             canvas.showsVerticalScrollIndicator = !isBoard
             canvas.showsHorizontalScrollIndicator = !isBoard
             applyPinch()
             canvas.zoomScale = scale
             updateContentSize()
-            canvas.contentOffset.x = -side
+            canvas.contentOffset.x = 0
             if let page = openAt ?? opened {
                 (openAt, opened) = (nil, page)
                 place(page, animated: false)
             } else {
                 // The screen turned or the window changed width: stay at the same place in the notebook.
-                canvas.contentOffset = CGPoint(x: -side, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
+                canvas.contentOffset = CGPoint(x: 0, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
             }
             settling = false
         } else if grown != 0 || isBoard && widened != 0, let opened {
@@ -917,6 +1138,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             let zoom = canvas.zoomScale
             canvas.contentOffset.y = layout.clampedY((canvas.contentOffset.y - grown) / zoom, zoom: zoom, viewportHeight: bounds.height)
         }
+        // On a screen that lies on its side a whole page is less than half as large.
+        if !isBoard { canvas.minimumZoomScale = scale * min(Self.zooms[0], max(0.3, whole / scale)) }
+        goOn()
         // At the top of the notebook the first page starts under the room kept for a bar docked over it.
         if canvas.contentOffset.y <= 0, canvas.contentOffset.y != -inset.top, !canvas.isTracking { canvas.contentOffset.y = -inset.top }
         syncUnderlay()
@@ -931,6 +1155,22 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func updateContentSize() {
         let size = ledger.layout.contentSize
         canvas.contentSize = CGSize(width: size.width * canvas.zoomScale, height: size.height * canvas.zoomScale)
+        // Pages narrower than the screen stand in its middle.
+        let side = max(0, (canvas.bounds.width - canvas.contentSize.width) / 2)
+        guard abs(canvas.contentInset.left - side) > 0.1 else { return }
+        (canvas.contentInset.left, canvas.contentInset.right) = (side, side)
+    }
+
+    /// The zoom at which all of the page the student is on is on the screen.
+    private var whole: CGFloat {
+        let page = (current.flatMap { ledger.layout.frame(of: $0) } ?? ledger.layout.slots.first?.frame)?.height ?? 0
+        return page > 0 ? (canvas.bounds.height - canvas.contentInset.top - canvas.contentInset.bottom) / page : fitScale
+    }
+
+    /// The zoom that a pinch let go close to: the page as wide as the screen, or all of it on the
+    /// screen. Nil when it is close to neither, and stays as the fingers left it.
+    func caught(_ zoom: CGFloat) -> CGFloat? {
+        [fitScale, whole].filter { $0 >= canvas.minimumZoomScale && abs(zoom / $0 - 1) < 0.07 }.min { abs($0 - zoom) < abs($1 - zoom) }
     }
 
     private func syncUnderlay() {
@@ -940,10 +1180,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
         held.show()
         wordMarks.show()
+        words.show()
         lasso.follow()
+        if ruler.isOn { ruler.follow(fit: fitScale) }
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
         handle?.writing.follow()
+        audience?.follow()
     }
 
     /// Keeps the paper inside the view the canvas zooms, under the ink, the size of the screen
@@ -1139,13 +1382,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             showAll()
             return
         }
-        guard let page = toEnd ? live.last : live.first else { return }
+        // The end is the student's last page, not the empty one after it.
+        guard let page = toEnd ? store.notebook(notebookID)?.ownPages.last ?? live.last : live.first else { return }
+        if toEnd, !onePage, page.id != live.last?.id { return scroll(to: page.id, animated: !UIAccessibility.isReduceMotionEnabled) }
         if onePage { show(page.id) }
         move(by: toEnd ? .greatestFiniteMagnitude : -.greatestFiniteMagnitude)
     }
 
     /// The zooms of the menu and the keys, where 1 is the page filling the width.
-    static let zooms: [CGFloat] = [1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    static let zooms: [CGFloat] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
     /// Zooms to `part` with the middle of the screen staying where it is.
     func zoom(to part: CGFloat) {
@@ -1184,6 +1429,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         dirty = true
         eraser.inkChanged()
+        hover.inkChanged()
         reportStrokes()
         store.inkChanged()
         let now = now()
@@ -1195,6 +1441,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         finishStroke()
         reportHistory()
         handle?.writing.inkChanged()
+        audience?.inkChanged()
     }
 
     // A stroke of a pen is finished once, when the pencil has lifted from it and it is in the
@@ -1227,6 +1474,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         strokeSince = Date().addingTimeInterval(-Self.early)
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
+        ruler.penBegan(at: rest.steps.first)
         if tools.tool == .highlighter, tools.style.followsText { wordMarks.watch { [weak self] in self?.rest.steps ?? [] } }
         watchForFill()
         if let hold = tools.hold {
@@ -1311,6 +1559,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         return canvas.swapStroke(at: strokes.count - 1, for: [], joined: true, undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }) { [weak self] in
             guard let self else { return }
             canvas.change(change, undoManager: history(canvas), and: things.leaving(figures))
+            tools?.scribbled()
         }
     }
 
@@ -1344,6 +1593,49 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The highlighter lifted from the words it went along: its marks are on the page, in one step.
     private func mark(_ marks: [PKStroke]) { putInPlace(marks.flatMap { StrokeProcessor.dashed($0, line: strokeStyle.line) ?? [$0] }) }
+
+    /// While a mark along words is held at the top or the bottom of the screen the page goes on
+    /// under it, faster the closer it is to the edge. `go` is told the place the page brought there.
+    private func scrollAtEdge(_ place: CGPoint, go: @escaping (CGPoint) -> Void) {
+        edgeScroll?.cancel()
+        let inset = canvas.contentInset
+        let step = Self.edgeStep(at: place.y, from: inset.top, to: bounds.height - inset.bottom)
+        guard step != 0 else { return }
+        edgeScroll = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                let last = max(-inset.top, canvas.contentSize.height - canvas.bounds.height + inset.bottom)
+                let y = min(max(-inset.top, canvas.contentOffset.y + step), last)
+                guard y != canvas.contentOffset.y else { return }
+                canvas.contentOffset.y = y
+                go(CGPoint(x: (place.x + canvas.contentOffset.x) / canvas.zoomScale, y: (place.y + y) / canvas.zoomScale))
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    /// How far the page goes each time for a hand at `y`, in points; none away from the edges.
+    static func edgeStep(at y: CGFloat, from top: CGFloat, to bottom: CGFloat) -> CGFloat {
+        let near: CGFloat = 56
+        if y < top + near { return -min(1, (top + near - y) / near) * 9 }
+        if y > bottom - near { return min(1, (y - bottom + near) / near) * 9 }
+        return 0
+    }
+
+    /// Words that a finger chose, marked as the highlighter is set, in one step.
+    private func mark(_ lines: [CGRect], upright: Bool) {
+        guard let style = tools?.style(of: .highlighter), let tool = ToolState.canvasTool(.highlighter, style) as? PKInkingTool else { return }
+        let marks = lines.compactMap { TextMarks.mark($0, tool: tool, upright: upright) }.flatMap { StrokeProcessor.dashed($0, line: style.line) ?? [$0] }
+        let end = canvas.drawing.strokes.count
+        let change = InkChange(out: [], put: marks.enumerated().map { (end + $0, $1) })
+        if !change.isEmpty { canvas.change(change, undoManager: history(canvas)) }
+    }
+
+    /// The writing window, at a place of a page.
+    private func openWindow(at spot: ElementLayer.Spot) {
+        guard let window = handle?.writing, let origin = ledger.layout.origin(of: spot.page) else { return }
+        window.open(on: self)
+        window.move(to: CGPoint(x: origin.x + spot.at.x, y: origin.y + spot.at.y))
+    }
 
     /// The pencil that PencilKit was told to let go of lifted: `new` takes the place of its stroke,
     /// and the pen writes again.
@@ -1447,7 +1739,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
-    private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn || filled }
+    private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn || ruler.isDrawing || filled }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()
@@ -1467,11 +1759,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         UIView.animate(withDuration: 0.25, delay: 0.6, options: .beginFromCurrentState) { self.zoomPill.alpha = 0 }
         lookForContent()
+        guard !layout.isBoard, let zoom = caught(scale), abs(zoom - scale) > 0.0005 else { return }
+        zoomPill.text = Words.zoom(zoom, fit: fitScale)
+        canvas.setZoomScale(zoom, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         syncUnderlay()
         updateCurrentPage()
+        goOn()
     }
 
     // The page to open on next time is written when scrolling comes to rest, not on every
@@ -1588,5 +1884,14 @@ extension NotebookCanvasView {
     /// Fingers tapped the window as they do the page.
     func tapped(fingers: Int) {
         if fingers == 2 { twoFingerTap() } else { threeFingerTap() }
+    }
+}
+
+extension PKContentVersion {
+    /// The newest ink this build was tried with: from the angle of a pencil rolled between the
+    /// fingers to the flat nib. A later system may know newer inks: raise this only after a try.
+    @available(iOS 17.5, *)
+    static var ours: PKContentVersion {
+        if #available(iOS 26, *) { .version4 } else { .version3 }
     }
 }

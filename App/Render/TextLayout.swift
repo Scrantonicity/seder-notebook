@@ -110,6 +110,7 @@ nonisolated struct TextLayout {
         storage = NSTextStorage(attributedString: Self.styled(text, dark: dark))
         container = NSTextContainer(size: CGSize(width: max(1, width), height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
+        container.exclusionPaths = text.gaps
         isEven = text.lines.values.allSatisfy { $0.rightToLeft == nil && $0.alignment == nil && $0.style != .code }
         manager.dark = dark
         manager.counts = text.code == nil ? nil : text.size
@@ -250,7 +251,7 @@ nonisolated struct TextLayout {
     /// The width its widest line takes, for a box that ends where its text does; nil when a
     /// line goes on in the next one, so that the box's width is part of how the text looks.
     var widthOnOneLineEach: CGFloat? {
-        guard isEven else { return nil }
+        guard isEven, container.exclusionPaths.isEmpty else { return nil }
         manager.ensureLayout(for: container)
         var lines = 0, width: CGFloat = 0
         manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [storage, manager] _, used, _, glyphs, _ in

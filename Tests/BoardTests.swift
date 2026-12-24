@@ -220,18 +220,18 @@ struct BoardTests {
         let name = "board-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let tools = ToolState(defaults: defaults)
-        tools.setBar([.pencil, .eraser])
+        tools.setBar([ToolSlot(.pencil), ToolSlot(.eraser)])
         tools.stand(onBoard: true)
-        #expect(tools.bar == ToolState.ownBoardBar)
-        tools.setBar([.shapes, .laser])
+        #expect(tools.bar == ToolState.ownBar)
+        tools.setBar([ToolSlot(.shapes), ToolSlot(.laser)])
         tools.stand(onBoard: false)
-        #expect(tools.bar == [.pencil, .eraser])
+        #expect(tools.bar == [ToolSlot(.pencil), ToolSlot(.eraser)])
         // Put back on the board, the notebooks' bar stays as the student made it.
         tools.stand(onBoard: true)
-        #expect(tools.bar == [.shapes, .laser] && tools.barAsItCame == ToolState.ownBoardBar)
-        tools.setBar(tools.barAsItCame)
+        #expect(tools.bar == [ToolSlot(.shapes), ToolSlot(.laser)])
+        tools.setBar(ToolState.ownBar)
         tools.stand(onBoard: false)
-        #expect(tools.bar == [.pencil, .eraser] && tools.barAsItCame == ToolState.ownBar)
+        #expect(tools.bar == [ToolSlot(.pencil), ToolSlot(.eraser)])
     }
 
     /// The ends of a line go to the dots nearest to them; a letter stays as it was written.

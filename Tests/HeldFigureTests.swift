@@ -170,7 +170,7 @@ struct HeldFigureTests {
         let tool = try #require(view.paper.tool as? PKInkingTool), drawn = try #require(HeldFigure.stroke(steps(circle), tool: tool))
         write(drawn)
         let element = try #require(ShapeRecognizer.recognize(drawn, zoom: 1)?.element(style: tools.style, of: tools.tool))
-        view.paper.swapStroke(at: 0, for: [], undoManager: manager) { [view, notebook] in view.things.put([element], on: notebook.pages[0].id) }
+        view.paper.swapStroke(at: 0, for: [], undoManager: manager, and: { [view, notebook] in view.things.put([element], on: notebook.pages[0].id) })
         #expect(strokes.isEmpty && things.count == 1 && things.first?.shape?.form == .ellipse)
         view.undo()
         #expect(strokes.count == 1 && things.isEmpty)

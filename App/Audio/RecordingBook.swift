@@ -23,6 +23,8 @@ nonisolated struct RecordingBook: Codable, Equatable, Sendable {
     /// When a text or a picture was put on a page, by its id: unlike ink it carries no time of
     /// its own. Kept only for those added while something was recorded or played.
     var added: [String: Date] = [:]
+    /// The moments marked with a star. Nil in a list of an earlier build.
+    var stars: [Star]?
 
     /// A file in the notebook's `audio` folder.
     struct Sound: Codable, Equatable, Sendable, Identifiable {
@@ -231,6 +233,7 @@ nonisolated extension RecordingBook {
         let gone = sounds.filter { !used.contains($0.id) }
         sounds.removeAll { !used.contains($0.id) }
         spans.removeAll { !used.contains($0.sound) }
+        stars?.removeAll { !used.contains($0.sound) }
         return gone.map(\.file)
     }
 }

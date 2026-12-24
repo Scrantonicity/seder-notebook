@@ -100,13 +100,15 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
 
     var isNote: Bool { text?.note != nil }
 
-    /// The letters on it: a text's own, or those inside a figure.
+    /// The letters on it: a text's own, or those inside a figure. A measurement tells its number,
+    /// which is nobody's to write.
     var letters: TextBody? {
-        get { text ?? shape?.text }
+        get { text ?? shape.flatMap { $0.told(in: frame) ?? $0.text } }
         set {
             switch kind {
             case .text: if let newValue { kind = .text(newValue) }
             case .shape(var shape):
+                guard shape.measure == nil else { return }
                 shape.text = newValue
                 kind = .shape(shape)
             case .picture, .tape, .unknown: break
@@ -115,7 +117,10 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Whether letters can be typed on it.
-    var takesLetters: Bool { text != nil || shape != nil }
+    var takesLetters: Bool { text != nil || shape != nil && shape?.measure == nil }
+
+    /// A measurement that was hidden with the others: not drawn, and not found by a hand.
+    var isHidden: Bool { shape?.measure?.hidden == true }
 
     /// Whether something of it lies under its letters: a note's paper, the ground of a box, a figure.
     var hasGround: Bool { (text?.padding ?? 0) > 0 || shape != nil }
@@ -132,7 +137,7 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     func height(ofLines lines: CGFloat, least: CGFloat) -> CGFloat {
         if let text { return max(text.note == nil ? 0 : least, lines + 2 * text.padding) }
         // A line is where its ends are, however much is written on it.
-        return shape?.isLine == true ? frame.height : max(least, lines * frame.height / room.height)
+        return shape?.isLine == true || shape?.measure != nil ? frame.height : max(least, lines * frame.height / room.height)
     }
 
     /// The figure or the line, when the element is one.
@@ -161,6 +166,7 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         switch kind {
         case .shape(var shape):
             shape.width *= part
+            shape.measure?.metres /= Double(part) // as long in truth as it was
             shape.cuts = shape.cuts?.map { ShapeBody.Cut(way: $0.way, width: $0.width * part) }
             element.kind = .shape(shape)
         case .tape(var tape):
@@ -204,9 +210,23 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Where the lines lie in their box.
     enum Alignment: String, Codable, CaseIterable, Sendable { case right, middle, left }
     /// The ground of a sticky note.
-    enum Note: String, Codable, CaseIterable, Sendable { case yellow, green, blue, pink }
+    enum Note: String, Codable, CaseIterable, Sendable {
+        case yellow, orange, pink, purple, blue, turquoise, green
+
+        /// Its nearest among the first four, for a build that knows no other and would not open the page.
+        var plain: Note {
+            switch self {
+            case .yellow, .orange: .yellow
+            case .pink, .purple: .pink
+            case .blue, .turquoise: .blue
+            case .green: .green
+            }
+        }
+    }
     /// Some of the letters: from which, and how many, in UTF-16.
     struct Span: Codable, Hashable, Sendable { var start: Int, length: Int }
+    /// A place its lines go round, from the corner of the letters' room.
+    struct Gap: Codable, Hashable, Sendable { var x, y, width, height: CGFloat }
 
     var string: String
     /// The letters' size, in the page's points.
@@ -227,6 +247,8 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     var ground: Ground?
     /// Nil: lines of letters. Else what they say is drawn as a table and the like (`TextBlocks`).
     var block: Block?
+    /// Where pictures lie that its lines go round (`TextFlow`). Nil: nowhere.
+    var around: [Gap]?
 
     /// The sizes the student goes through.
     static let sizes: [CGFloat] = [4, 8, 10, 12, 14, 16, 18, 22, 24, 26, 32, 36, 40, 48, 52, 64, 72, 96, 144]
@@ -244,7 +266,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Between the box's edge and the letters.
     var padding: CGFloat { note == nil && ground == nil ? 0 : Self.notePadding }
 
-    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, looks, lines, font, ground, block, formulas }
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, tone, looks, lines, font, ground, block, formulas, around }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -256,6 +278,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         bold = try values.decodeIfPresent([Span].self, forKey: .bold) ?? []
         underlined = try values.decodeIfPresent([Span].self, forKey: .underlined) ?? []
         note = try values.decodeIfPresent(Note.self, forKey: .note)
+        if note != nil, let tone = try? values.decodeIfPresent(Note.self, forKey: .tone) { note = tone }
         // How a text looks is never worth the text: a look that cannot be read is left out.
         looks = (try? values.decodeIfPresent([Run].self, forKey: .looks)) ?? []
         lines = (try? values.decodeIfPresent([Int: Line].self, forKey: .lines)) ?? [:]
@@ -263,6 +286,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         ground = try? values.decodeIfPresent(Ground.self, forKey: .ground)
         if let block = try? values.decodeIfPresent(Block.self, forKey: .block) { set(block) }
         if let formulas = try? values.decodeIfPresent([Span].self, forKey: .formulas) { read(formulas: formulas) }
+        around = try? values.decodeIfPresent([Gap].self, forKey: .around)
     }
 
     /// What a text does not have is not written.
@@ -277,13 +301,15 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         try values.encodeIfPresent(alignment, forKey: .alignment)
         if !letters.bold.isEmpty { try values.encode(letters.bold, forKey: .bold) }
         if !letters.underlined.isEmpty { try values.encode(letters.underlined, forKey: .underlined) }
-        try values.encodeIfPresent(note, forKey: .note)
+        try values.encodeIfPresent(note?.plain, forKey: .note)
+        if note != note?.plain { try values.encodeIfPresent(note, forKey: .tone) }
         if !letters.looks.isEmpty { try values.encode(letters.looks, forKey: .looks) }
         let lines = lines.filter { $0.value != Line() }
         if !lines.isEmpty { try values.encode(lines, forKey: .lines) }
         try values.encodeIfPresent(font, forKey: .font)
         try values.encodeIfPresent(ground, forKey: .ground)
         try values.encodeIfPresent(block, forKey: .block)
+        try values.encodeIfPresent(around, forKey: .around)
     }
 
     /// The next size up or down; nil at the end of the row.
@@ -318,15 +344,25 @@ nonisolated struct PictureBody: Codable, Hashable, Sendable {
     /// The part of the picture that is shown, in parts of its width and height from its top
     /// left. The file keeps the whole picture, so what was cut off can be brought back. Nil: all.
     var crop: CGRect?
-    /// Seen as in a mirror, from side to side. Nil: as it is.
-    var mirrored: Bool?
+    /// What was done to it since. Nil: nothing, it is seen as its file has it.
+    var look: PictureLook?
+    /// Where it leads: the site it shows, or the video it stands for.
+    var link: String?
+    /// Moved without the ink that lies on it: it was sent back under it.
+    var alone: Bool?
 
-    init(file: String, crop: CGRect? = nil) { (self.file, self.crop) = (file, crop) }
+    init(file: String, crop: CGRect? = nil, look: PictureLook? = nil, link: String? = nil) {
+        (self.file, self.crop, self.look, self.link) = (file, crop, look, link)
+    }
+
+    /// Whether its file is one that plays.
+    var isMoving: Bool { file.hasSuffix(".gif") }
 
     /// By hand, as an element's is.
     func hash(into hasher: inout Hasher) {
         hasher.combine(file)
-        hasher.combine(mirrored)
+        hasher.combine(look)
+        hasher.combine(link)
         for value in crop.map({ [$0.minX, $0.minY, $0.width, $0.height] }) ?? [] { hasher.combine(value) }
     }
 }
@@ -536,10 +572,10 @@ nonisolated struct PictureFile: Sendable {
               width > 0, height > 0 else { throw PictureError.unreadable }
         let hash = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
 
-        guard max(width, height) > Self.longestSide else {
-            // Kept as it came. Orientations 5 to 8 lie on their side in the file.
+        let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
+        guard max(width, height) > Self.longestSide, type != .gif || CGImageSourceGetCount(source) == 1 else {
+            // Kept as it came: made smaller, one that plays would stand still. Orientations 5 to 8 lie on their side in the file.
             let turned = ((properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) > 4
-            let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
             name = "\(hash).\(type?.preferredFilenameExtension ?? "img")"
             data = original
             size = turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
@@ -551,9 +587,8 @@ nonisolated struct PictureFile: Sendable {
         guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw PictureError.unreadable }
         // A picture that can be seen through stays so; any other becomes a JPEG.
         let opaque = small.isOpaque
-        let type = opaque ? UTType.jpeg : UTType.png
         let written = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(written, type.identifier as CFString, 1, nil) else { throw PictureError.unreadable }
+        guard let destination = CGImageDestinationCreateWithData(written, (opaque ? UTType.jpeg : UTType.png).identifier as CFString, 1, nil) else { throw PictureError.unreadable }
         CGImageDestinationAddImage(destination, small, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw PictureError.unreadable }
         name = "\(hash).\(opaque ? "jpg" : "png")"

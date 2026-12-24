@@ -34,7 +34,7 @@ struct ToolStateTests {
     @Test func theToolsStartAsAStudentExpectsThem() {
         let tools = ToolState(defaults: defaults)
         #expect(tools.tool == .ballPen && tools.before == .ballPen)
-        #expect(ToolKind.allCases == [.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand])
+        #expect(ToolKind.allCases == [.ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand])
 
         // Three widths for everything that draws or erases, thin to thick, each one the tool can have.
         for kind in ToolKind.allCases where kind != .lasso && kind != .hand {
@@ -44,9 +44,9 @@ struct ToolStateTests {
             #expect((kind == .eraser || kind.allWidths.count >= 6) && kind.allWidths == kind.allWidths.sorted() && Set(kind.widths).isSubset(of: kind.allWidths), "\(kind)")
             #expect(kind.allWidths.allSatisfy { kind.widthRange.contains($0) }, "\(kind)")
         }
-        // Eight colours for the pens and the pencil, six for the highlighter.
+        // Eight colours for the pens, the pencil and the highlighter, and sixteen ready for any row.
         #expect(ToolKind.ballPen.colours.count == 8 && ToolKind.fountainPen.colours.count == 8 && ToolKind.pencil.colours.count == 8)
-        #expect(ToolKind.highlighter.colours.count == 6)
+        #expect(ToolKind.highlighter.colours.count == 8 && ToolKind.readyColours.count == 16 && ToolKind.ballPen.allWidths.count >= 10)
         #expect(ToolKind.eraser.colours.isEmpty && ToolKind.lasso.colours.isEmpty && ToolKind.lasso.widths.isEmpty)
 
         // A black pen of middle width, not steadied until the student turns that on.
@@ -57,20 +57,20 @@ struct ToolStateTests {
         }
         // A thin graphite pencil, left rough.
         let pencil = tools.style(of: .pencil)
-        #expect(pencil.ink(of: .pencil) == ToolKind.penColours[1] && pencil.width(of: .pencil) == ToolKind.pencil.widths[0])
+        #expect(pencil.ink(of: .pencil) == ToolKind.penColours[4] && pencil.width(of: .pencil) == ToolKind.pencil.widths[0])
         #expect(pencil.smoothing == .off)
         // A yellow highlighter that follows the hand.
         let highlighter = tools.style(of: .highlighter)
         #expect(highlighter.ink(of: .highlighter) == ToolKind.highlighterColours[0] && highlighter.width == 1)
         #expect(!highlighter.alwaysStraight && highlighter.smoothing == .off)
-        // An eraser of middle size that takes whole strokes and stays in hand.
+        // An eraser of middle size that takes whole strokes and then gives the pen back.
         let eraser = tools.style(of: .eraser)
-        #expect(eraser.eraser == .whole && eraser.width == 1 && !eraser.backToPen)
+        #expect(eraser.eraser == .whole && eraser.width == 1 && eraser.backToPen)
         // Holding the pencil still straightens, after six tenths of a second.
         #expect(tools.snapsOnHold && tools.dwell == 0.6 && tools.hold == 0.6)
-        #expect(tools.recentColours.isEmpty && tools.savedPens.isEmpty)
+        #expect(tools.ownColours.isEmpty && tools.savedPens.isEmpty)
         // Nothing is written until the student changes something.
-        for key in [ToolState.stylesKey, ToolState.notebooksKey, ToolState.recentColoursKey, ToolState.holdKey, Favourites.key] {
+        for key in [ToolState.stylesKey, ToolState.notebooksKey, ToolState.ownColoursKey, ToolState.holdKey, Favourites.key] {
             #expect(defaults.object(forKey: key) == nil, "\(key)")
         }
     }
@@ -112,20 +112,25 @@ struct ToolStateTests {
         tools.chooseColour(8)
         #expect(tools.style.width == 2 && tools.style.colour == 5)
 
-        // The slider gives a width of its own, within what the ink allows; a dot takes over again.
+        // The slider sets the chosen one of the three, within what the ink allows, and it stays so.
         tools.setWidth(3.3)
-        #expect(tools.style.width(of: .ballPen) == 3.3 && tools.style.customWidth == 3.3)
+        #expect(tools.style.width(of: .ballPen) == 3.3 && tools.style.width == 2 && tools.style.widths(of: .ballPen) == [1.3, 2.7, 3.3])
         tools.setWidth(500)
         #expect(tools.style.width(of: .ballPen) == ToolKind.ballPen.widthRange.upperBound)
         tools.setWidth(.nan)
         #expect(tools.style.width(of: .ballPen) == ToolKind.ballPen.widthRange.upperBound)
         tools.chooseWidth(0)
-        #expect(tools.style.customWidth == nil && tools.style.width(of: .ballPen) == ToolKind.ballPen.widths[0])
+        #expect(tools.style.width(of: .ballPen) == ToolKind.ballPen.widths[0])
+        tools.chooseWidth(2)
+        #expect(tools.style.width(of: .ballPen) == ToolKind.ballPen.widthRange.upperBound)
+        #expect(ToolState(defaults: defaults).style(of: .ballPen) == tools.style)
+        tools.resetWidths()
+        #expect(tools.style.sizes == nil && tools.style.width(of: .ballPen) == ToolKind.ballPen.widths[2])
 
         // The highlighter has its own row and its own choices.
         tools.tap(.highlighter)
         tools.chooseColour(5)
-        tools.chooseColour(6) // it has six
+        tools.chooseColour(8) // it has eight
         #expect(tools.style.ink(of: .highlighter) == ToolKind.highlighterColours[5])
         tools.style.opacity = 0.5
         tools.style.alwaysStraight = true
@@ -140,7 +145,7 @@ struct ToolStateTests {
         tools.style.eraser = .part
         #expect(tools.style.width(of: .eraser) == ToolKind.eraser.widths[2] && tools.style(of: .eraser).eraser == .part)
         tools.setColour([1, 0, 0])
-        #expect(tools.style.customColour == nil && tools.recentColours.isEmpty)
+        #expect(tools.style.customColour == nil && tools.style.row == nil)
         tools.tap(.lasso)
         tools.chooseWidth(0)
         tools.setWidth(4)
@@ -148,45 +153,94 @@ struct ToolStateTests {
         #expect(tools.style == ToolKind.lasso.defaultStyle)
     }
 
-    @Test func aColourFromThePickerIsInHandAndAmongTheLastEight() {
+    @Test func aColourTakesThePlaceOfTheChosenOneInTheRow() {
         let tools = ToolState(defaults: defaults)
-        func colour(_ i: Int) -> [CGFloat] { [CGFloat(i) / 10, 0.25, 0.75, 1] }
-        tools.setColour(colour(1))
-        #expect(tools.style.ink(of: .ballPen) == colour(1) && tools.style.customColour == colour(1))
-        #expect(tools.recentColours == [colour(1)])
-        // A colour of the row takes over, and the picked one stays among the recent.
         tools.chooseColour(2)
-        #expect(tools.style.customColour == nil && tools.style.ink(of: .ballPen) == ToolKind.penColours[2])
-        #expect(tools.recentColours == [colour(1)])
-
-        for i in 2...9 { tools.setColour(colour(i)) }
-        #expect(tools.recentColours == (2...9).reversed().map(colour)) // eight, the last first
-        tools.setColour(colour(5)) // one that is there moves to the front
-        #expect(tools.recentColours == [5, 9, 8, 7, 6, 4, 3, 2].map(colour))
-        // Without an alpha it is solid; what is not a colour is not taken.
         tools.setColour([0.2, 0.4, 0.6])
-        #expect(tools.style.ink(of: .ballPen) == [0.2, 0.4, 0.6, 1])
+        #expect(tools.style.ink(of: .ballPen) == [0.2, 0.4, 0.6, 1]) // without an alpha it is solid
+        #expect(tools.style.colour == 2 && tools.style.colours(of: .ballPen).count == 8 && tools.style.colours(of: .ballPen)[1] == ToolKind.penColours[1])
+        // One that stands in the row already is chosen there, and what is not a colour is not taken.
+        tools.setColour(ToolKind.penColours[4])
+        #expect(tools.style.colour == 4)
         tools.setColour([1, 0])
         tools.setColour([1, .nan, 0])
-        #expect(tools.style.ink(of: .ballPen) == [0.2, 0.4, 0.6, 1] && tools.recentColours.count == 8)
-        // The recent colours are every tool's.
-        tools.tap(.highlighter)
-        tools.setColour(colour(9))
-        #expect(tools.recentColours.first == colour(9) && tools.style(of: .ballPen).customColour == [0.2, 0.4, 0.6])
+        #expect(tools.style.colour == 4 && tools.style.colours(of: .ballPen)[4] == ToolKind.penColours[4])
+        // The other tools' rows are their own, and a row goes back to how it came.
+        #expect(tools.style(of: .pencil).row == nil)
+        tools.resetColours()
+        #expect(tools.style.colours(of: .ballPen) == ToolKind.penColours)
+        // One more in the row, up to eight: a ready one that is not in it.
+        tools.addColour()
+        #expect(tools.style.row == nil)
+        tools.removeColour(0)
+        tools.addColour()
+        #expect(tools.style.colour == 7 && ToolKind.readyColours.contains(tools.style.ink(of: .ballPen)))
+    }
+
+    @Test func theColoursTheStudentMadeAreEveryToolsUpToFortyEight() {
+        let tools = ToolState(defaults: defaults)
+        func colour(_ i: Int) -> [CGFloat] { [CGFloat(i) / 100, 0.25, 0.75, 1] }
+        for i in 1...48 { tools.keepColour(colour(i)) }
+        #expect(tools.ownColours == (1...48).map(colour))
+        tools.keepColour(colour(5)) // it is there
+        tools.keepColour([1, 0])
+        #expect(tools.ownColours.count == 48)
+        tools.keepColour(colour(49)) // the first makes room
+        #expect(tools.ownColours == (2...49).map(colour))
+        tools.keepColour(colour(60), at: 0)
+        tools.forgetColour(at: 1)
+        tools.forgetColour(at: 99)
+        #expect(tools.ownColours == [colour(60)] + (4...49).map(colour))
+        #expect(ToolState(defaults: defaults).ownColours == tools.ownColours)
+    }
+
+    /// The row of the pens' colours stood in another order until version 2. What was blue stays blue.
+    @Test func theColourInHandIsTheSameAfterTheRowChangedItsOrder() throws {
+        let (notebook, mine) = (UUID(), UUID())
+        try keep(["ballPen": ["colour": 2], "pencil": ["colour": 1], "highlighter": ["colour": 2],
+                  "fountainPen": ["colour": 2, "row": [[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1]]]], version: 1, under: ToolState.stylesKey)
+        try keep([notebook.uuidString: ["tool": "ballPen", "before": "pencil", "width": 1, "colour": 3],
+                  mine.uuidString: ["tool": "fountainPen", "before": "pencil", "width": 1, "colour": 1]], version: 1, under: ToolState.notebooksKey)
+        let (blue, red, graphite) = (ToolKind.penColours[1], ToolKind.penColours[2], ToolKind.penColours[4])
+        let tools = ToolState(defaults: defaults)
+        #expect(tools.style(of: .ballPen).ink(of: .ballPen) == blue && tools.style(of: .pencil).ink(of: .pencil) == graphite)
+        #expect(tools.style(of: .highlighter).colour == 2 && tools.style(of: .fountainPen).ink(of: .fountainPen) == [0, 0, 1, 1])
+        #expect(ToolState(defaults: defaults, notebook: notebook).style.ink(of: .ballPen) == red)
+        #expect(ToolState(defaults: defaults, notebook: mine).style.ink(of: .fountainPen) == [0, 1, 0, 1])
+        // Once: read again, nothing moves.
+        #expect(ToolState(defaults: defaults).style(of: .ballPen).ink(of: .ballPen) == blue)
+        #expect(ToolState(defaults: defaults, notebook: notebook).style.ink(of: .ballPen) == red)
+    }
+
+    /// A line of one width from end to end is another ink, and only the ball pen's.
+    @Test func aPenCanDrawOneWidthAllAlong() {
+        let tools = ToolState(defaults: defaults)
+        #expect(tools.style.penLine == .pressed && tools.style.ink(for: .ballPen) == .pen)
+        tools.style.penLine = .even
+        #expect(tools.style.line == .solid && tools.style.ink(for: .ballPen) == .monoline && tools.style.ink(for: .fountainPen) == .fountainPen)
+        #expect(tools.savePen())
+        let saved = tools.savedPens[0]
+        tools.style.penLine = .dashed
+        #expect(tools.style.line == .dashed && tools.style.ink(for: .ballPen) == .pen)
+        tools.style.penLine = .pressed
+        tools.take(saved)
+        #expect(tools.style.penLine == .even && tools.pen == saved)
     }
 
     // MARK: The eraser and the pencil's double tap
 
-    @Test func liftingAfterErasingGivesThePenBackOnlyWhenAsked() {
+    @Test func liftingAfterErasingGivesThePenBackUnlessTheEraserIsToStay() {
         let tools = ToolState(defaults: defaults)
         #expect(tools.liftedAfterErasing() == nil) // lifting a pen is not lifting an eraser
         tools.tap(.pencil)
         tools.tap(.eraser)
-        #expect(tools.liftedAfterErasing() == nil) // the switch is off
-        #expect(tools.tool == .eraser)
-        tools.style.backToPen = true
-        #expect(tools.liftedAfterErasing() == .pencil)
+        #expect(tools.liftedAfterErasing() == .pencil && tools.returns == 1)
         #expect(tools.tool == .pencil && tools.before == .eraser)
+        tools.tap(.eraser)
+        tools.style.backToPen = false
+        #expect(tools.liftedAfterErasing() == nil && tools.returns == 1) // the switch is off
+        #expect(tools.tool == .eraser)
+        tools.tap(.pencil)
         #expect(tools.liftedAfterErasing() == nil)
         #expect(tools.tool == .pencil)
     }
@@ -196,7 +250,6 @@ struct ToolStateTests {
         let tools = ToolState(defaults: defaults)
         tools.tap(.lasso)
         tools.tap(.eraser)
-        tools.style.backToPen = true
         #expect(tools.liftedAfterErasing() == .ballPen)
         #expect(tools.tool == .ballPen)
     }
@@ -240,9 +293,9 @@ struct ToolStateTests {
                 tools.setColour(tools.kept(picked))
                 let drawn = try drawnInk(tools)
                 #expect(near(drawn, picked), "dark \(dark): \(picked) is drawn \(drawn)")
-                // And its swatch among the recent colours is that colour.
-                let recent = try #require(tools.recentColours.first)
-                #expect(near(tools.shown(recent), picked))
+                // And its swatch among the student's own colours is that colour.
+                tools.keepColour(tools.kept(picked))
+                #expect(tools.ownColours.contains { near(tools.shown($0), picked) })
             }
         }
     }
@@ -291,24 +344,25 @@ struct ToolStateTests {
         tools.style.smoothing = .high
         tools.tap(.eraser)
         tools.style.eraser = .part
-        tools.style.backToPen = true
+        tools.style.backToPen = false
         tools.tap(.fountainPen)
         tools.setColour([0.1, 0.2, 0.3, 1])
+        tools.keepColour([0.1, 0.2, 0.3, 1])
         tools.snapsOnHold = false
         tools.setDwell(0.45)
 
         let again = ToolState(defaults: defaults)
         #expect(again.styles == tools.styles)
         #expect(again.style(of: .ballPen).line == .dashed && again.style(of: .ballPen).smoothing == .high && again.style(of: .ballPen).width == 2)
-        #expect(again.style(of: .eraser).eraser == .part && again.style(of: .eraser).backToPen)
-        #expect(again.style(of: .fountainPen).customColour == [0.1, 0.2, 0.3, 1])
-        #expect(again.recentColours == [[0.1, 0.2, 0.3, 1]])
+        #expect(again.style(of: .eraser).eraser == .part && !again.style(of: .eraser).backToPen)
+        #expect(again.style(of: .fountainPen).ink(of: .fountainPen) == [0.1, 0.2, 0.3, 1])
+        #expect(again.ownColours == [[0.1, 0.2, 0.3, 1]])
         #expect(!again.snapsOnHold && again.dwell == 0.45 && again.hold == nil)
         // Outside a notebook nothing says which tool was in hand.
         #expect(again.tool == .ballPen)
 
         // Each concern under its own key, each with the version of its shape.
-        for key in [ToolState.stylesKey, ToolState.recentColoursKey, ToolState.holdKey] {
+        for key in [ToolState.stylesKey, ToolState.ownColoursKey, ToolState.holdKey] {
             #expect(try kept(key)["version"] as? Int == ToolState.version, "\(key)")
             #expect(try kept(key)["value"] != nil, "\(key)")
         }
@@ -334,7 +388,7 @@ struct ToolStateTests {
         let (statistics, algebra) = (UUID(), UUID())
         let first = ToolState(defaults: defaults, notebook: statistics)
         first.tap(.fountainPen)
-        first.chooseColour(2) // blue
+        first.chooseColour(2) // red
         first.chooseWidth(0)
 
         // Another notebook starts with the ball pen; what was set for a tool is set everywhere.
@@ -342,12 +396,12 @@ struct ToolStateTests {
         #expect(second.tool == .ballPen && second.before == .ballPen)
         #expect(second.style(of: .fountainPen).colour == 2)
         second.tap(.fountainPen)
-        second.chooseColour(3) // red, here
-        second.setWidth(5)
+        second.chooseColour(3) // green, here
+        second.chooseWidth(2)
         second.tap(.highlighter)
         second.tap(.eraser)
 
-        // Back in the first: its tool, in its colour and width, though the pen was red since.
+        // Back in the first: its tool, in its colour and width, though the pen was green since.
         let back = ToolState(defaults: defaults, notebook: statistics)
         #expect(back.tool == .fountainPen && back.before == .ballPen)
         #expect(back.style.colour == 2 && back.style.width == 0 && back.style.customWidth == nil)
@@ -372,7 +426,7 @@ struct ToolStateTests {
                  under: ToolState.stylesKey)
         let tools = ToolState(defaults: defaults)
         let pen = tools.style(of: .ballPen)
-        #expect(pen.width == 2 && pen.colour == 3 && pen.smoothing == .off && pen.line == .solid && !pen.alwaysStraight)
+        #expect(pen.width == 2 && pen.colour == 2 && pen.smoothing == .off && pen.line == .solid && !pen.alwaysStraight)
         #expect(tools.style(of: .highlighter).colour == 4 && tools.style(of: .highlighter).smoothing == .off)
         #expect(tools.style(of: .eraser).eraser == .part && tools.style(of: .eraser).width == 1)
         #expect(tools.style(of: .pencil) == ToolKind.pencil.defaultStyle) // a tool it does not hold
@@ -383,7 +437,7 @@ struct ToolStateTests {
         try keep(["ballPen": ["smoothing": "extreme", "width": 2], "fountainPen": ["width": 0, "line": "dotted"], "brush": ["width": 1],
                   "pencil": ["width": 9, "colour": -4, "opacity": 7, "customWidth": -1, "customColour": [1]], "eraser": "big"],
                  version: 3, under: ToolState.stylesKey)
-        try keep([[0.5, 0.5, 0.5, 1], [1], "red", [0.1, 0.2, 0.3]], under: ToolState.recentColoursKey)
+        try keep([[0.5, 0.5, 0.5, 1], [1], "red", [0.1, 0.2, 0.3]], under: ToolState.ownColoursKey)
         try keep(["on": "yes", "dwell": 30], under: ToolState.holdKey)
         let notebook = UUID()
         try keep([notebook.uuidString: ["tool": "brush", "before": "pencil", "colour": 99], UUID().uuidString: 7], under: ToolState.notebooksKey)
@@ -395,19 +449,19 @@ struct ToolStateTests {
         // What no tool has is brought back to what it has.
         let pencil = tools.style(of: .pencil)
         #expect(pencil.width == 2 && pencil.colour == 0 && pencil.opacity == 1 && pencil.customWidth == nil && pencil.customColour == nil)
-        #expect(tools.recentColours.isEmpty) // a list with something that is no colour is no list
+        #expect(tools.ownColours.isEmpty) // a list with something that is no colour is no list
         #expect(tools.snapsOnHold && tools.dwell == 1)
         // A tool this build does not have is the ball pen, in a colour it has.
         #expect(tools.tool == .ballPen && tools.before == .pencil && tools.style.colour == 7)
 
         // What is not this at all is as nothing kept.
-        for key in [ToolState.stylesKey, ToolState.notebooksKey, ToolState.recentColoursKey, ToolState.holdKey] {
+        for key in [ToolState.stylesKey, ToolState.notebooksKey, ToolState.ownColoursKey, ToolState.holdKey] {
             defaults.set(Data("not this".utf8), forKey: key)
         }
         let fresh = ToolState(defaults: defaults, notebook: notebook)
         #expect(fresh.styles == Dictionary(uniqueKeysWithValues: ToolKind.allCases.map { ($0, $0.defaultStyle) }))
-        #expect(fresh.tool == .ballPen && fresh.recentColours.isEmpty && fresh.hold == 0.6)
-        for key in [ToolState.stylesKey, ToolState.notebooksKey, ToolState.recentColoursKey, ToolState.holdKey] {
+        #expect(fresh.tool == .ballPen && fresh.ownColours.isEmpty && fresh.hold == 0.6)
+        for key in [ToolState.stylesKey, ToolState.notebooksKey, ToolState.ownColoursKey, ToolState.holdKey] {
             defaults.set("text", forKey: key)
         }
         #expect(ToolState(defaults: defaults, notebook: notebook).styles == fresh.styles)
@@ -424,27 +478,28 @@ struct ToolStateTests {
 
     @Test func theBarIsAsTheStudentArrangedIt() {
         let tools = ToolState(defaults: defaults)
-        #expect(tools.bar == ToolState.ownBar && tools.folded == [.laser, .hand] && tools.guest == nil)
+        let nib = ToolKind.calligraphy.isHere ? slots(.calligraphy) : [] // iPadOS has its ink since 26
+        #expect(tools.bar == ToolState.ownBar && tools.folded == slots(.fountainPen) + nib + slots(.tape, .laser, .hand) && tools.guest == nil)
         // A tool from behind the last key stands beside it from then on.
         tools.tap(.laser)
         tools.tap(.ballPen)
-        #expect(tools.shown() == ToolState.ownBar + [.laser] && tools.away(most: 8) == [.laser, .hand])
+        #expect(tools.shown() == ToolState.ownBar + slots(.laser) && tools.away(most: 6) == slots(.fountainPen) + nib + slots(.tape, .laser, .hand))
         // Where fewer fit, the one in hand is among them.
         tools.tap(.laser)
-        #expect(tools.shown(most: 5) == [.ballPen, .fountainPen, .pencil, .highlighter, .laser])
-        #expect(tools.away(most: 5) == [.eraser, .lasso, .shapes, .tape, .hand])
-        tools.setBar([.shapes, .laser, .ballPen])
-        #expect(tools.shown() == [.shapes, .laser, .ballPen] && tools.guest == nil && tools.folded.count == 7)
+        #expect(tools.shown(most: 5) == slots(.ballPen, .pencil, .highlighter, .eraser, .laser))
+        #expect(tools.away(most: 5) == slots(.lasso, .shapes, .fountainPen) + nib + slots(.tape, .hand))
+        tools.setBar(slots(.shapes, .laser, .ballPen))
+        #expect(tools.shown() == slots(.shapes, .laser, .ballPen) && tools.guest == nil && tools.folded.count == 7 + nib.count)
         // Neither none nor one twice.
         tools.setBar([])
-        tools.setBar([.hand, .hand])
-        #expect(tools.bar == [.shapes, .laser, .ballPen])
+        tools.setBar(slots(.hand, .hand))
+        #expect(tools.bar == slots(.shapes, .laser, .ballPen))
         let next = ToolState(defaults: defaults)
-        #expect(next.bar == [.shapes, .laser, .ballPen] && ToolState.keptBar(in: defaults) == next.bar)
+        #expect(next.bar == slots(.shapes, .laser, .ballPen) && ToolState.keptBar(in: defaults) == next.bar)
         // The tool in hand is folded away: it stays beside the last key while it is in hand.
         next.tap(.shapes)
-        next.setBar([.ballPen])
-        #expect(next.shown() == [.ballPen, .shapes])
+        next.setBar(slots(.ballPen))
+        #expect(next.shown() == slots(.ballPen, .shapes))
     }
 
     @Test func aToolsRowOfColoursIsTheStudentsUpToEight() {
@@ -473,6 +528,7 @@ struct ToolStateTests {
         tools.tap(.fountainPen)
         tools.chooseColour(3)
         tools.setWidth(6.5)
+        #expect(tools.style.widths(of: .fountainPen) == [2, 6.5, 8])
         tools.style.line = .dotted
         tools.style.smoothing = .medium
         let pen = FavouritePen(inkType: "com.apple.ink.fountainpen", colour: ToolKind.penColours[3], width: 6.5, line: .dotted, smoothing: .medium)
@@ -497,7 +553,7 @@ struct ToolStateTests {
         // The fountain pen is set to something else, and the saved one is taken.
         tools.tap(.fountainPen)
         tools.chooseColour(0)
-        tools.chooseWidth(1)
+        tools.resetWidths()
         tools.style.line = .solid
         tools.tap(.ballPen)
         tools.take(pen)
@@ -540,7 +596,7 @@ struct ToolStateTests {
         let tools = ToolState(defaults: defaults)
         tools.tap(.pencil)
         tools.take(old[0])
-        #expect(tools.tool == .ballPen && tools.style.colour == 2 && tools.style.width == 1 && tools.style.customWidth == nil)
+        #expect(tools.tool == .ballPen && tools.style.colour == 1 && tools.style.width == 1 && tools.style.customWidth == nil)
         #expect(tools.style.smoothing == .off) // it was saved from a pen that was not steadied
         // And a pen saved now is read back with its line and its smoothing.
         tools.style.line = .dashed

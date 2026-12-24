@@ -28,6 +28,9 @@ final class HeldFigure {
     /// what it is. Whoever is told lets PencilKit draw again.
     var onMade: (PKStroke, PKStroke, RecognizedShape) -> Void = { _, _, _ in }
 
+    /// Where a figure lies better than the hand put it: a line along the ruler.
+    var settled: (RecognizedShape) -> RecognizedShape = { $0 }
+
     init(canvas: PKCanvasView, over view: UIView, feeler: Feeler) {
         (self.canvas, self.feeler) = (canvas, feeler)
         preview.fillColor = nil
@@ -65,7 +68,8 @@ final class HeldFigure {
     func make(_ steps: [Step], pages: [CGRect]) -> Bool {
         guard figure == nil, let tool = canvas.tool as? PKInkingTool, let last = steps.last?.place,
               let drawn = Self.stroke(steps, tool: tool), StrokeProcessor.snapped(drawn, zoom: canvas.zoomScale, pages: pages) != nil,
-              let shape = ShapeRecognizer.recognize(drawn, zoom: canvas.zoomScale) else { return false }
+              let clear = ShapeRecognizer.recognize(drawn, zoom: canvas.zoomScale) else { return false }
+        let shape = settle(clear, pages)
         stopWatching()
         figure = (shape, last, shape, drawn, pages)
         // PencilKit lets go of the stroke, and takes no other until the pencil has lifted.
@@ -80,12 +84,18 @@ final class HeldFigure {
         guard let figure else { return }
         // The hand is never quite still: a figure nobody moved stays as it was made.
         let still = hypot(place.x - figure.from.x, place.y - figure.from.y) * canvas.zoomScale <= 2 * Rest.slack
-        let now = still ? figure.shape : figure.shape.carried(from: figure.from, to: place)
+        let now = still ? figure.shape : settle(figure.shape.carried(from: figure.from, to: place), figure.pages)
         // It never leaves its page.
         guard now != figure.now, StrokeProcessor.onOnePage(ShapeRecognizer.outline(of: now), figure.pages) else { return }
         self.figure?.now = now
         show()
         feeler.snapped(still ? nil : now.eighth, at: onScreen(place))
+    }
+
+    /// It is settled only where that keeps it on its page.
+    private func settle(_ shape: RecognizedShape, _ pages: [CGRect]) -> RecognizedShape {
+        let other = settled(shape)
+        return StrokeProcessor.onOnePage(ShapeRecognizer.outline(of: other), pages) ? other : shape
     }
 
     /// The pencil lifted, or its touch was taken away: either way the figure is on the page.

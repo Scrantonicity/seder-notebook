@@ -195,13 +195,13 @@ struct UnderlayTests {
             (view as? PageUnderlay) ?? view.subviews.lazy.compactMap { paper(in: $0) }.first
         }
         let underlay = try #require(paper(in: view))
-        let side = PageLayout.margin(in: 768), zoom = (768 - 2 * side) / 768
+        let zoom = 1.0 // the page runs from side to side
         // The middle of the picture, in parts of the page.
         let (x, y) = (200.0 / 768, 350.0 / 1086)
 
         // Before the page's picture is made, the page is drawn as it is, the element with it.
         let asItIs = UIGraphicsImageRenderer(bounds: underlay.bounds).image { _ in underlay.draw(underlay.bounds) }
-        let place = CGPoint(x: (side + 200 * zoom) / 768, y: 350 * zoom / 900)
+        let place = CGPoint(x: 200 * zoom / 768, y: 350 * zoom / 900)
         let drawn = try colour(of: #require(asItIs.cgImage), x: place.x, y: place.y)
         #expect(drawn[0] > 200 && drawn[1] < 140, "\(drawn)")
 

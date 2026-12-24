@@ -252,7 +252,7 @@ extension NotebookStore {
         if isHere {
             let last = notebook.lastPage.flatMap { ids[$0] }
             notebook = Notebook(id: UUID(), title: "\(notebook.title) (מהגיבוי)", created: notebook.created, modified: notebook.modified,
-                                pages: notebook.pages.map { $0.under(ids[$0.id] ?? $0.id) }, lastPage: last, pinned: notebook.pinned, onePage: notebook.onePage)
+                                pages: notebook.pages.map { $0.under(ids[$0.id] ?? $0.id) }, lastPage: last, pinned: notebook.pinned, onePage: notebook.onePage, night: notebook.night, scale: notebook.scale)
         }
         try await copier.bring(item, to: folder(notebook.id), pages: ids)
         notebook.deletedAt = nil

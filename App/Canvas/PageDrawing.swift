@@ -21,6 +21,12 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     /// The figure that takes every choice made in the shapes tool: the one just drawn, or the one
     /// whose look the student asked to change.
     private(set) var styled: UUID?
+    /// The scale of the notebook, that a new measurement is told by.
+    var scale: () -> Measure? = { nil }
+    /// The line along the known length was drawn: how long it is on the page. It stays in sight
+    /// until its true length is told (`forgetKnown`), and then there is none.
+    var onKnown: (CGFloat?) -> Void = { _ in }
+    private var known: (page: UUID, line: PageElement)?
     private var trails: [CAShapeLayer] = []
     private var fading: Task<Void, Never>?
     private let dot = CALayer()
@@ -57,6 +63,8 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
     private var kind: ToolKind { tools?.tool ?? .ballPen }
+    /// The look things are drawn in: the tool's, or what the measuring asks for.
+    private var style: ToolStyle? { tools.map { $0.measuring?.style(over: $0.style) ?? $0.style } }
     private var draws: Bool { kind == .shapes || kind == .tape || kind == .laser }
 
     // MARK: Whose touch it is
@@ -101,6 +109,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         if touch.isPencil { things.penCameDown() } else { things.letGo() }
         guard let first = places.first, let spot = things.spot(here(first)) else { return }
         if kind == .laser { return shine(places, isNew: true) }
+        forgetKnown()
         stroke = (spot.page, places.map { things.point(here($0), on: spot.page) })
         show()
     }
@@ -117,6 +126,14 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         if touch.isPencil { things.penLifted() }
         if kind == .laser { return fade() }
         guard let stroke, let draft else { return stop() }
+        if let measuring = tools?.measuring {
+            guard let shape = draft.shape, shape.extent(in: draft.frame) >= Measure.least else { return stop() }
+            if measuring == .scale {
+                self.stroke = nil
+                known = (stroke.page, draft)
+                return onKnown(shape.extent(in: draft.frame))
+            }
+        }
         stop()
         put(draft, on: stroke.page)
     }
@@ -130,15 +147,25 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         if !dot.isHidden || !trails.isEmpty { fade() }
     }
 
+    /// The line along the known length has served.
+    func forgetKnown() {
+        guard known != nil else { return }
+        (known, draft) = (nil, nil)
+        preview?.removeFromSuperview()
+        preview = nil
+        onKnown(nil)
+    }
+
     func tap(at place: CGPoint) {
         guard let spot = things.spot(here(place)) else { return }
         if things.toggleTape(at: spot) { return }
-        guard kind == .shapes, let style = tools?.style else { return }
+        guard kind == .shapes, let style else { return }
         if style.figure == .connector, addCopy(at: spot, style) { return }
         if things.addJoined(at: spot) { return }
         // A tap on a figure takes it; on the bare page it puts one there.
         if things.doing == .chosen { return things.letGo() }
         if let there = things.element(at: spot) { return things.choose(there, on: spot.page) }
+        if tools?.measuring != nil { return } // a length is drawn from a place to another
         put(Self.figure(at: spot.at, style: style, on: things.size(of: spot.page)), on: spot.page)
     }
 
@@ -159,13 +186,14 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     private func put(_ element: PageElement, on page: UUID) {
         things.put([element], on: page, choosing: element.shape != nil)
         guard let shape = element.shape else { return }
-        styled = things.chosen?.element.id
+        // A measurement has a look of its own: the figure the tool is on is not for it.
+        styled = shape.measure == nil ? things.chosen?.element.id : nil
         if !shape.isLine || shape.start.hold != nil || shape.end.hold != nil { feeler.made(at: touch.location(in: canvas)) }
     }
 
     /// What was drawn so far, as it will be on the page.
     private func show() {
-        guard let stroke, let style = tools?.style, let first = stroke.places.first, let last = stroke.places.last else { return }
+        guard let stroke, let style, let first = stroke.places.first, let last = stroke.places.last else { return }
         let zoom = things.zoom, size = things.size(of: stroke.page)
         if kind == .tape {
             let straight = style.alwaysStraight
@@ -176,6 +204,10 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
             let around = things.elements(on: stroke.page)
             let drawn = Self.figure(from: first, to: last, style: style, among: around, reach: PageElements.holdReach / zoom)
             draft = drawn.element
+            if var shape = drawn.element.shape, let measuring = tools?.measuring, measuring != .scale {
+                shape.measure = scale()
+                draft?.kind = .shape(shape)
+            }
             feeler.snapped(drawn.snapped, at: touch.location(in: canvas))
             things.showHolds(style.figure == .connector ? stroke.page : nil, near: last)
         }
@@ -185,7 +217,11 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
             preview = view
             addSubview(view)
         }
-        preview?.place(at: things.onScreen(ElementGeometry.centre(of: draft.frame), of: stroke.page), zoom: zoom, scale: max(1, traitCollection.displayScale))
+        place(draft, on: stroke.page)
+    }
+
+    private func place(_ draft: PageElement, on page: UUID) {
+        preview?.place(at: things.onScreen(ElementGeometry.centre(of: draft.frame), of: page), zoom: things.zoom, scale: max(1, traitCollection.displayScale))
     }
 
     // MARK: What a drag makes
@@ -262,6 +298,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     func toolChanged() {
         if kind != .laser, isLit { dark() }
         if !draws, stroke != nil { stop() }
+        if tools?.measuring != .scale { forgetKnown() }
         guard kind == .shapes, let style = tools?.style, let chosen = things.chosen, chosen.element.id == styled else { return styled = nil }
         guard let restyled = Self.restyled(chosen.element, style) else { return }
         things.restyle(restyled)
@@ -273,7 +310,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         guard let old = element.shape, old.isLine == style.figure.isLine else { return nil }
         var new = body(style)
         var element = element
-        new.text = old.text // what is written stays
+        (new.text, new.measure) = (old.text, old.measure) // what is written stays, and what it tells
         // So do the corners and the bend that are its own, as long as it is the same figure.
         if new.form == old.form { new.points = old.points }
         if new.route == old.route { new.bend = old.bend }
@@ -292,6 +329,9 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
 
     // MARK: The laser
 
+    /// Told what is lit, each time it changes, while an audience watches.
+    var onLight: (([CALayer]) -> Void)?
+
     private var light: UIColor {
         let ink = tools?.style.ink(of: .laser) ?? [1, 0, 0, 1]
         return UIColor(red: ink[0], green: ink[1], blue: ink[2], alpha: 1)
@@ -299,6 +339,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
 
     private func shine(_ places: [CGPoint], isNew: Bool = false) {
         guard let tools, let last = places.last else { return }
+        defer { onLight?(trails + [dot]) }
         fading?.cancel()
         let width = tools.style.width(of: .laser)
         CATransaction.begin()
@@ -334,6 +375,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         CATransaction.setDisableActions(true)
         dot.isHidden = true
         CATransaction.commit()
+        onLight?(trails)
         guard !trails.isEmpty else { return }
         fading?.cancel()
         fading = Task { [weak self] in
@@ -355,12 +397,14 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         for trail in trails { trail.removeFromSuperlayer() }
         trails = []
         dot.isHidden = true
+        onLight?([])
     }
 
     /// The canvas scrolled or zoomed: what the laser showed is no longer where it was.
     func pageMoved(to offset: CGPoint, zoom: CGFloat) {
         guard seen.offset != offset || seen.zoom != zoom else { return }
         seen = (offset, zoom)
+        if let known { place(known.line, on: known.page) }
         if isLit { dark() }
     }
 

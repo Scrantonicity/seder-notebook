@@ -40,6 +40,7 @@ struct LassoLayerTests {
     /// The canvas follows the tool in hand a turn later.
     private func take(_ tool: ToolKind) async throws {
         tools.tap(tool)
+        if tool == .eraser { tools.style.backToPen = false } // it goes over the page again and again here
         try await Task.sleep(for: .milliseconds(30))
     }
 
@@ -102,6 +103,27 @@ struct LassoLayerTests {
         #expect(near(start(saved()[0]), CGPoint(x: 100, y: 200)) && elements() == [figure])
         manager.redo()
         #expect(near(start(saved()[0]), CGPoint(x: 150, y: 300), 6) && saved().count == 3)
+    }
+
+    /// The notebook is open beside itself, and the other side writes while ink is in the hand here.
+    @Test func whatIsInTheHandIsNotTakenForErasedWhenTheOtherSideWrites() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        let other = NotebookCanvasView(store: store, notebookID: notebook)
+        other.frame = CGRect(x: 0, y: 0, width: 590, height: 750)
+        other.layoutIfNeeded()
+        let side = try #require(other.subviews.compactMap { $0 as? PKCanvasView }.first)
+        around(CGRect(x: 80, y: 180, width: 100, height: 60))
+        drag(CGPoint(x: 130, y: 200), CGPoint(x: 130, y: 240), CGPoint(x: 130, y: 300), lifts: false)
+        #expect(canvas.drawing.strokes.count == 1)
+        side.drawing.strokes.append(testInk(at: CGPoint(x: 300, y: 400)).strokes[0])
+        other.canvasViewDrawingDidChange(side)
+        other.flush()
+        #expect(saved().count == 3)
+        lasso.end(at: [content(CGPoint(x: 130, y: 300))])
+        try await Task.sleep(for: .milliseconds(300)) // it takes the other's ink once the hand is empty
+        #expect(saved().count == 3 && canvas.drawing.strokes.count == 3)
+        other.flush()
+        #expect(saved().count == 3 && side.drawing.strokes.count == 3)
     }
 
     @Test func whatTheHandLosesIsBackWhereItWas() async throws {
@@ -388,7 +410,9 @@ struct LassoLayerTests {
         // Over nothing it is ink like any other.
         let other = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x + 300, y: $0.y + 80) }, at: 6000)
         canvas.change(InkChange(put: [(2, other)]), undoManager: manager)
-        #expect(!view.scribble(out: try #require(canvas.drawing.strokes.last)) && saved().count == 3)
+        let last = try #require(canvas.drawing.strokes.last)
+        #expect(!view.scribble(out: last))
+        #expect(saved().count == 3)
     }
 
     // MARK: The highlighter along words
@@ -478,6 +502,28 @@ struct LassoLayerTests {
         #expect(saved().count == 1 && view.wordMarks.goesOn)
         try await take(.ballPen)
         #expect(!view.wordMarks.goesOn)
+    }
+
+    /// A finger rests on a word of the file, goes along the line, and what it chose is marked as
+    /// the highlighter is set, whatever tool is in the hand.
+    @Test func wordsAFingerRestsOnAreCopiedOrMarkedInOneStep() async throws {
+        write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        let page = try TextMarksTests.page()
+        try await take(.ballPen)
+        let words = view.words
+        words.slide = { _ in (page, TextMarksTests.way) }
+        #expect(!words.begin(at: CGPoint(x: 500, y: 700)))
+        #expect(!words.isOn)
+        #expect(words.begin(at: CGPoint(x: 60, y: 110)))
+        #expect(words.string == "alpha")
+        words.go(to: CGPoint(x: 110, y: 112))
+        #expect(words.string == "alpha beta" && words.lines.count == 1)
+        #expect(saved().count == 1)
+        words.mark()
+        #expect(!words.isOn && words.lines.isEmpty)
+        #expect(saved().map(\.ink.inkType) == [.pen, .marker])
+        manager.undo()
+        #expect(saved().map(\.ink.inkType) == [.pen])
     }
 }
 #endif

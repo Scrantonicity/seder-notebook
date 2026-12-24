@@ -41,7 +41,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private struct Typing {
         let view: ElementTextView
         /// What lay on the page before the typing: the step back leads there.
-        let before: [PageElement]
+        var before: [PageElement]
         /// Where the student tapped for a new text: its first letter stands there.
         let from: CGPoint?
         /// A note is never lower than it was.
@@ -66,11 +66,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     let store: NotebookStore
     let notebookID: UUID
-    private let settings: UserDefaults
+    let settings: UserDefaults
     let canvas: PKCanvasView
     let underlay: PageUnderlay
     /// The undo history of the canvas.
     var history: () -> UndoManager? = { nil }
+    /// Told of a page whose things were just written, with what was on it before and what is now.
+    var onWrite: (UUID, [PageElement], [PageElement]) -> Void = { _, _, _ in }
     /// While the writing window is open a tap on the page moves it there, whatever lies under it.
     var windowIsOpen: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
@@ -100,8 +102,22 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var isLent = false { didSet { gate() } }
     /// The hand is the tool: a touch scrolls, and chooses nothing.
     var isHand = false { didSet { if isHand, !oldValue { letGo() } } }
+    /// The light pages are shown on dark paper (`Page.shown`): what is in hand is let go, and the
+    /// strips are drawn again.
+    var isNight = false {
+        didSet {
+            guard isNight != oldValue else { return }
+            letGo()
+            tapes.show([])
+            tapesSeen = []
+        }
+    }
+    /// The notebook is only read: nothing is pasted or dropped on its pages.
+    var isReading = false
     /// Whether the tool in hand takes this touch and draws with it itself (`PageDrawing`).
     var toolTakes: (UITouch) -> Bool = { _ in false }
+    /// A finger that is none of the page's: it holds the ruler.
+    var isTaken: (UITouch) -> Bool = { _ in false }
     /// The student asked to change the look of the chosen figure.
     var onStyle: (PageElement) -> Void = { _ in }
     /// What is felt when a thing the finger holds comes to lie on a line; the place is in this view.
@@ -125,8 +141,19 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The figure that last took a choice of its tool, and when: many choices in a row are one step back.
     var restyled: (id: UUID, at: TimeInterval)?
 
-    var chosen: Chosen?
+    /// The picture another one was asked for in the place of.
+    var replacing: (page: UUID, id: UUID)?
+    var chosen: Chosen? {
+        // On the page only while there is a thing to drag: a touch that writes waits for nothing.
+        didSet { if (chosen == nil) != (oldValue == nil) { chosen == nil ? canvas.removeInteraction(carrying) : canvas.addInteraction(carrying) } }
+    }
+    private lazy var carrying: UIDragInteraction = {
+        let carrying = UIDragInteraction(delegate: self)
+        carrying.isEnabled = true
+        return carrying
+    }()
     private var drag: Drag?
+    var riding: Riding?
     private var typing: Typing?
     private var crop: Crop?
     /// The one that is not drawn with its page now, because a view shows it.
@@ -154,7 +181,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var rule: TableBody.Rule?
     /// The box the pencil draws for a new text: where it came down, and the box so far.
     private var boxing: (from: Spot, box: CGRect)?
-    private var penDown = false
+    private(set) var penDown = false
+    var penIsDown: Bool { penDown }
     /// The pencil came down on a strip that covers the page.
     private var opensTape = false
     /// The pencil that writes came down on a handle of the chosen thing.
@@ -233,7 +261,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return gone.isEmpty ? elements(on: page) : elements(on: page).filter { !gone.contains($0.id) }
     }
 
-    func page(_ id: UUID) -> Page? { store.notebook(notebookID)?.pages.first { $0.id == id } }
+    /// As it is on the screen, which at night is not as it is in the store.
+    func page(_ id: UUID) -> Page? { store.notebook(notebookID)?.pages.first { $0.id == id }?.shown(night: isNight) }
 
     /// The room its things have: on a board there is no end to it.
     func size(of page: UUID) -> CGSize { layout.isBoard ? .endless : layout.frame(of: page)?.size ?? .zero }
@@ -241,34 +270,52 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func isDark(_ page: UUID) -> Bool { self.page(page)?.paperColor.isDark ?? false }
 
     func write(_ elements: [PageElement], on page: UUID) {
+        let old = self.elements(on: page)
         store.save(elements, notebook: notebookID, page: page)
         kept[page] = (self.page(page)?.elementsRevision, elements)
+        onWrite(page, old, elements)
+    }
+
+    /// The notebook is open in another place too, and the things on this page changed there.
+    /// The text that is typed here goes on, over the page as it is now.
+    func changedElsewhere(on page: UUID, from old: [PageElement], to new: [PageElement]) {
+        guard layout.frame(of: page) != nil else { return }
+        if chosen?.page == page, let typing {
+            self.typing?.before = PageElements.changed(typing.before, from: old, to: new)
+            self.typing?.written = PageElements.changed(typing.written, from: old, to: new)
+        }
+        underlay.refresh()
+        follow(layout, offset: offset, zoom: zoom)
     }
 
     /// What lies on a page becomes `new`: written, drawn, and a step that can be taken back.
     /// `before`: what the step leads back to, when that is not what the page has now.
     /// A line that holds on to something goes where that now is, in the same step.
     func set(_ new: [PageElement], on page: UUID, from before: [PageElement]? = nil) {
-        let old = before ?? elements(on: page), new = PageElements.followed(new)
+        let old = before ?? elements(on: page), new = PageElements.flowed(PageElements.followed(new))
+        if let now = new.first(where: { $0.id == chosen?.element.id }), now.text?.around != chosen?.element.text?.around { chosen?.element = now }
         if new != elements(on: page) { write(new, on: page) }
-        if new != old { registerWayBack(to: old, on: page) }
+        if new != old { registerWayBack(to: old, from: new, on: page) }
         underlay.refresh()
     }
 
     /// The store is what the history holds on to: it is there for as long as the app is, and
     /// this view, which the history does not keep, may be gone when the step is taken back.
-    private func registerWayBack(to old: [PageElement], on page: UUID) {
-        history()?.registerUndo(withTarget: store) { [weak self] _ in self?.goBack(to: old, on: page) }
+    private func registerWayBack(to old: [PageElement], from new: [PageElement], on page: UUID) {
+        history()?.registerUndo(withTarget: store) { [weak self] _ in self?.goBack(to: old, from: new, on: page) }
     }
 
-    private func goBack(to old: [PageElement], on page: UUID) {
+    /// Only what the step changed, from `new` to `old`: what came to the page in another place
+    /// since then stays.
+    private func goBack(to old: [PageElement], from new: [PageElement], on page: UUID) {
         guard layout.frame(of: page) != nil else { return }
         flush()
         if doing != .chosen { forget() }
         let now = elements(on: page)
         // A strip is as open as it was a moment ago: showing what is under it is no step.
-        write(PageElements.opened(old, as: now), on: page)
-        registerWayBack(to: now, on: page)
+        let back = PageElements.opened(PageElements.changed(now, from: new, to: old), as: now)
+        write(back, on: page)
+        registerWayBack(to: now, from: back, on: page)
         underlay.refresh()
         follow(layout, offset: offset, zoom: zoom)
         tell()
@@ -354,6 +401,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if let typing { close(typing) }
         (chosen, drag, typing, crop, outOfPage, hiddenIDs, held) = (nil, nil, nil, nil, nil, [], nil)
         putDown()
+        putInkBack()
         if page != nil { underlay.refresh() }
         arrange()
         tell()
@@ -395,8 +443,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         var (rises, sinks) = (false, false)
         if let chosen, doing == .chosen {
             let all = elements(on: chosen.page)
-            rises = PageElements.moved(chosen.element.id, up: true, in: all) != nil
-            sinks = PageElements.moved(chosen.element.id, up: false, in: all) != nil
+            rises = PageElements.ordered(chosen.element.id, up: true, far: false, in: all) != nil
+            sinks = PageElements.moved(chosen.element.id, up: false, in: all) != nil || leavesInk(chosen)
         }
         if objects.rises != rises { objects.rises = rises }
         if objects.sinks != sinks { objects.sinks = sinks }
@@ -408,11 +456,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         switch action {
         case .edit, .write: type()
         case .crop: startCrop()
+        case .style where chosen.element.pictureFile != nil: objects?.media = .look
         case .points, .box:
             pointing = action == .points
             arrange()
             tell()
         case .style: onStyle(chosen.element)
+        case .more, .fit, .mirror, .flip, .front, .back, .replace, .open, .relink, .sticker, .toInk: performMedia(action, on: chosen)
         case .whole:
             guard let whole = crop?.whole.frame else { return }
             crop?.part = whole
@@ -427,7 +477,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             let new = PageElement(frame: chosen.element.frame, kind: chosen.element.kind, angle: chosen.element.angle)
             put([ElementGeometry.moved(new, by: CGPoint(x: Self.aside, y: Self.aside), page: size(of: chosen.page), reach: 0).element], on: chosen.page)
         case .forwards, .backwards:
-            guard let piled = PageElements.moved(id, up: action == .forwards, in: all) else { return }
+            guard let piled = PageElements.ordered(id, up: action == .forwards, far: false, in: all) else { return }
             set(piled, on: chosen.page)
             refreshChosen()
         case .lock, .unlock:
@@ -456,7 +506,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         refreshChosen()
     }
 
-    private func refreshChosen() {
+    func refreshChosen() {
         follow(layout, offset: offset, zoom: zoom)
         tell()
     }
@@ -499,13 +549,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     /// A note where the student looks, ready to be typed in; the pencil writes on it as well.
-    func addNote(_ colour: TextBody.Note) {
+    func addNote(_ colour: TextBody.Note, _ pattern: TextBody.Ground.Pattern? = nil) {
         guard let spot = landing() else { return }
         letGo()
         let side = min(TextBody.noteSide, size(of: spot.page).width)
         let centre = free(spot.at, among: elements(on: spot.page))
         let frame = ElementGeometry.onPage(CGRect(x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side), page: size(of: spot.page))
-        put([PageElement(frame: frame, kind: .text(TextBody(string: "", size: TextStyle(settings).size, note: colour)))], on: spot.page)
+        var text = TextBody(string: "", size: TextStyle(settings).size, note: colour)
+        if let pattern { text.ground = TextBody.Ground(pattern: pattern) }
+        put([PageElement(frame: frame, kind: .text(text))], on: spot.page)
         type()
     }
 
@@ -534,7 +586,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 break
             }
             centre = free(centre, among: elements(on: spot.page))
-            new.append(PageElement(frame: PageElement.landing(pictureOf: picture.size, centre: centre, page: size(of: spot.page)), kind: .picture(PictureBody(file: file))))
+            new.append(PageElement(frame: PageElement.landing(pictureOf: picture.size, centre: centre, page: size(of: spot.page)), kind: .picture(PictureBody(file: file, look: .ofNew(settings)))))
             // A step aside from the last, also where the page's edge moved that one.
             (centre.x, centre.y) = (centre.x + Self.aside, centre.y + Self.aside)
         }
@@ -668,6 +720,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if drag == nil {
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
+            if crop == nil { takeInk(held.grip) }
         }
         let two = pair.map { (self.point($0, on: chosen.page), self.point($1, on: chosen.page)) }
         if let now = drag, (now.pair == nil) != (two == nil) {
@@ -747,7 +800,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             return arrange()
         }
         if !keeps { chosen?.element = drag.before ?? drag.element }
-        keepChosen()
+        if !landInk() { keepChosen() }
         settleDown()
     }
 
@@ -829,7 +882,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// A hand that rests on the page while its pencil writes, or has just written, chooses and
     /// moves nothing.
     /// ponytail: the radius is read off a finger's and a palm's usual size; set it from a real iPad.
-    func isPalm(_ touch: UITouch) -> Bool {
+    func isPalm(_ touch: UITouch) -> Bool { rests(touch) || isTaken(touch) }
+
+    func rests(_ touch: UITouch) -> Bool {
         penDown || ProcessInfo.processInfo.systemUptime - penLiftedAt < Self.afterPen || touch.majorRadius > Self.palm
     }
 
@@ -870,6 +925,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let drawn = drawn || from == nil && chosen.element.frame.width > trimmed(chosen.element).frame.width + 1
         let before = elements(on: chosen.page)
         var element = from == nil && !drawn ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
+        if element.text != nil { element = element.flowing(round: before) }
         if element.letters == nil {
             // The first letters in a figure stand in its middle.
             let style = TextStyle(settings)
@@ -1213,10 +1269,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     private func startCrop() {
         guard let element = chosen?.element, !element.locked, case .picture(let picture) = element.kind else { return }
-        let all = ElementGeometry.whole(element.frame, crop: picture.crop)
+        let all = ElementGeometry.whole(element.frame, crop: picture.shown)
         let whole = ElementGeometry.cropped(element, to: all, of: all)
         // The same part, in the space of the whole one.
-        let shown = picture.crop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let shown = picture.shown ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let part = CGRect(x: whole.frame.minX + shown.minX * whole.frame.width, y: whole.frame.minY + shown.minY * whole.frame.height,
                           width: shown.width * whole.frame.width, height: shown.height * whole.frame.height)
         crop = Crop(before: element, whole: whole, start: part, part: part)
@@ -1294,6 +1350,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// Everything here where the page now is. A step of a scroll costs this and no more.
     private func arrange() {
         arrangeTapes()
+        showInk()
         if let lifted, let liftedPage, let frame = layout.frame(of: liftedPage) {
             // Cut at the page's edge. A board has none, so there it is the screen.
             stage.frame = layout.isBoard ? bounds : onScreen(CGRect(origin: .zero, size: frame.size), of: liftedPage)
@@ -1427,7 +1484,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         get {
             var read: [Any] = [typing?.view, bar?.isHidden == false ? bar : nil].compactMap(\.self)
             for slot in layout.slots where onScreen(CGRect(origin: .zero, size: slot.frame.size), of: slot.id).intersects(bounds) {
-                for element in elements(on: slot.id) where element.isKnown && (typing == nil || element.id != chosen?.element.id) {
+                for element in elements(on: slot.id) where element.isKnown && !element.isHidden && (typing == nil || element.id != chosen?.element.id) {
                     let spoken = SpokenElement(accessibilityContainer: self)
                     spoken.accessibilityLabel = Self.words(element)
                     spoken.accessibilityTraits = chosen?.element.id == element.id ? [.button, .selected] : .button
@@ -1445,7 +1502,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let name = switch element.kind {
         case .picture: "תמונה"
         case .text(let text): (text.table != nil ? "טבלה" : text.code != nil ? "קוד" : text.graph != nil ? "גרף" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.plain)")
-        case .shape(let shape): shape.words + (shape.text.map { ": \($0.plain)" } ?? "")
+        case .shape(let shape): shape.words + (element.letters.map { ": \($0.plain)" } ?? "")
         case .tape(let tape): tape.open ? "סרט פתוח" : "סרט שמכסה"
         case .unknown: "פריט מגרסה חדשה יותר"
         }

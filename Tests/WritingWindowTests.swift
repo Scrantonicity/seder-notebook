@@ -161,14 +161,14 @@ struct WritingWindowTests {
         let start = try #require(desk.window.frame)
         desk.write(desk.stroke(0.9, 0.6))
         await desk.pause()
-        #expect(desk.window.frame == start) // short of the zone
+        #expect(desk.window.frame?.rect == start.rect) // short of the zone
 
         let crossing = desk.stroke(0.4, 0.05) // begins before the zone and ends in it
         desk.down()
         desk.ink(crossing)
-        #expect(desk.window.frame == start) // never under a stroke
+        #expect(desk.window.frame?.rect == start.rect) // never under a stroke
         desk.up()
-        #expect(desk.window.frame == start) // and not at once
+        #expect(desk.window.frame?.rect == start.rect) // and not at once
         await desk.pause()
         let next = try #require(desk.window.frame)
         #expect(next.rect.minX < start.rect.minX && next.origin.y == start.origin.y)
@@ -177,7 +177,7 @@ struct WritingWindowTests {
         #expect(kept.path.count == crossing.path.count && kept.path.first?.location == crossing.path.first?.location && desk.agree)
         #expect(abs(next.rect.maxX - start.zoneRect.maxX) < 0.01)
         await desk.pause()
-        #expect(desk.window.frame == next) // once
+        #expect(desk.window.frame?.rect == next.rect) // once
     }
 
     @Test func fromLeftToRightItMovesOnToTheRight() async throws {
@@ -190,7 +190,7 @@ struct WritingWindowTests {
         #expect(!start.leftward)
         desk.write(desk.stroke(0.4, 0.05)) // the zone is at the other side
         await desk.pause()
-        #expect(desk.window.frame == start)
+        #expect(desk.window.frame?.rect == start.rect)
         desk.write(desk.stroke(0.5, 0.95))
         await desk.pause()
         #expect(try #require(desk.window.frame).rect.minX > start.rect.minX)
@@ -204,15 +204,15 @@ struct WritingWindowTests {
         let first = desk.strip.pausing
         desk.down() // a dot over the letter
         await first?.value
-        #expect(desk.window.frame == start)
+        #expect(desk.window.frame?.rect == start.rect)
         desk.window.advance() // and a key touched by the hand that writes does nothing
         desk.window.newLine()
-        #expect(desk.window.frame == start)
+        #expect(desk.window.frame?.rect == start.rect)
         desk.ink(desk.stroke(0.5, 0.45))
         desk.up()
-        #expect(desk.window.frame == start)
+        #expect(desk.window.frame?.rect == start.rect)
         await desk.pause()
-        #expect(desk.window.frame != start)
+        #expect(desk.window.frame?.rect != start.rect)
         #expect(desk.page.count == 2 && desk.agree)
     }
 

@@ -21,7 +21,7 @@ FLAGS="-parse-as-library -target arm64-apple-ios17.0-macabi -sdk $SDK -Fsystem $
 case "${1:-typecheck}" in
 typecheck)
   # shellcheck disable=SC2046,SC2086
-  swiftc -typecheck $FLAGS $(find App -name '*.swift')
+  swiftc -typecheck -continue-building-after-errors $FLAGS $(find App -name '*.swift')
   echo "typecheck: ok" ;;
 test)
   cat > "$OUT/Info.plist" <<'PLIST'

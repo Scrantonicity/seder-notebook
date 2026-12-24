@@ -72,6 +72,9 @@ extension LassoLayer {
         case .picture:
             things.pasteboard.image = look(of: selection, strokes, scale: 3).image()
             UIAccessibility.post(notification: .announcement, argument: "התמונה הועתקה")
+        case .sticker:
+            let look = look(of: selection, strokes)
+            things.makeSticker(of: look.things, ink: look.ink)
         case .delete:
             let left = without(groupsOf: selection, strokes, in: all).filter { !isChosen($0) }
             letGo()
@@ -202,22 +205,46 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
     }
 
     /// The place is in the canvas's content.
-    func offerPaste(at place: CGPoint) {
+    func offer(at place: CGPoint) {
         guard let spot = things.spot(here(place)) else { return }
+        feeler.made(at: place)
         pastesAt = spot
         pasting.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: place))
     }
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        if let words, words.isOn {
+            return UIMenu(children: [
+                UIAction(title: "העתקה") { [weak self] _ in self?.things.pasteboard.string = words.string },
+                UIAction(title: "סימון במרקר") { _ in words.mark() },
+            ])
+        }
         guard let spot = pastesAt else { return nil }
-        var actions = [UIAction(title: "הדבקה") { [weak self] _ in self?.things.paste(at: spot) }]
+        var actions: [UIAction] = []
+        if canPaste { actions.append(UIAction(title: "הדבקה") { [weak self] _ in self?.things.paste(at: spot) }) }
         if things.pasteboard.hasStrings {
             actions.append(UIAction(title: "הדבקה כטקסט רגיל") { [weak self] _ in
                 guard let string = self?.things.pasteboard.string, !ElementLayer.isBlank(string) else { return }
                 self?.things.addText(at: spot, string)
             })
         }
+        // What the "+" of the tools adds where the student looks, here where the finger rests.
+        actions += [
+            UIAction(title: "טקסט") { [weak self] _ in self?.things.addText(at: spot) },
+            UIAction(title: "פתק") { [weak self] _ in
+                guard let things = self?.things else { return }
+                things.aim = spot
+                things.addNote(.yellow)
+                things.aim = nil
+            },
+            UIAction(title: WindowWords.title) { [weak self] _ in self?.onWindow(spot) },
+        ]
         return UIMenu(children: actions)
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {
+        // The words stay marked until the choice was made with them.
+        animator.addCompletion { [weak self] in self?.words?.letGo() }
     }
 }
 

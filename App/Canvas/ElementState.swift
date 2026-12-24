@@ -8,7 +8,7 @@ enum PageMode { case ink, text, objects }
 
 /// Everything that can be put on a page.
 enum Insertion: Hashable {
-    case text, note(TextBody.Note), photos, camera, file, paste
+    case text, note(TextBody.Note, TextBody.Ground.Pattern? = nil), photos, camera, file, paste
     case table(rows: Int, columns: Int, header: Bool)
     case code
     /// In the text being typed, and else in one of its own.
@@ -33,6 +33,8 @@ enum BlockSheet: Hashable, Identifiable {
 /// What can be done with the chosen element.
 enum ElementAction: CaseIterable {
     case edit, crop, style, write, points, box, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
+    /// Behind the key of more (`more(for:)`).
+    case more, fit, mirror, flip, front, back, replace, open, relink, sticker, toInk
 
     /// The keys over an element, in their order. A locked one is only unlocked: so nothing is
     /// moved or deleted by mistake.
@@ -41,11 +43,11 @@ enum ElementAction: CaseIterable {
         if element.locked { return [.unlock] }
         let first: [ElementAction] = switch element.kind {
         case .text: [.edit]
-        case .picture: [.crop]
+        case .picture(let picture): (picture.url == nil ? [] : [.open]) + [.crop, .style]
         case .shape: [.style, .write] + (element.pointGrips == nil ? [] : [pointing ? .box : .points])
         case .tape, .unknown: []
         }
-        return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]
+        return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete] + (more(for: element).isEmpty ? [] : [.more])
     }
 }
 
@@ -91,6 +93,12 @@ final class PageObjects {
     var asksOfText = false
     /// The screen that makes a block, or changes one, while it is open (`BlockSheets`).
     var sheet: BlockSheet?
+    /// The screen of pictures and what is like them, while it is open (`MediaSheets`).
+    var media: MediaSheet?
+    /// The video that plays beside the page.
+    var watching: URL?
+    /// What the panel of stickers shows, while it is open beside the page.
+    var stickers: StickerPlace?
     /// What went wrong, in the words the student is shown.
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?
@@ -109,7 +117,7 @@ final class PageObjects {
     func insert(_ what: Insertion) {
         switch what {
         case .text: layer?.askForText()
-        case .note(let colour): layer?.addNote(colour)
+        case .note(let colour, let pattern): layer?.addNote(colour, pattern)
         case .paste: layer?.paste()
         case .photos: ask(.photos)
         case .camera: ask(.camera)
@@ -130,6 +138,11 @@ final class PageObjects {
     func ask(_ sheet: BlockSheet) {
         if doing == .typing { asksOfText = true } else { layer?.letGo() }
         self.sheet = sheet
+    }
+
+    func show(_ screen: MediaSheet) {
+        layer?.letGo()
+        media = screen
     }
 
     func perform(_ action: ElementAction) { layer?.perform(action) }

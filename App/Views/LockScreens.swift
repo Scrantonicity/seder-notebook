@@ -173,11 +173,13 @@ struct LockGate<Content: View>: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dismiss) private var dismiss
     let notebook: UUID
+    /// What giving up the password does, when it is not the way back to the library.
+    var cancel: (() -> Void)?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         if store.isLocked(notebook) {
-            LockScreen(title: "„\(store.notebook(notebook)?.title ?? "")” נעולה", cancel: { dismiss() }) {
+            LockScreen(title: "„\(store.notebook(notebook)?.title ?? "")” נעולה", cancel: cancel ?? { dismiss() }) {
                 store.locks.open(store.closed(notebooks: [notebook]))
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -198,12 +200,17 @@ struct ClosesLocks: ViewModifier {
     @Environment(\.scenePhase) private var phase
     let locks: Locks
     let desk: SoundDesk
-    @State private var away = false
+    /// Of the app, whichever window comes back first.
+    private static var away = false
 
     func body(content: Content) -> some View {
         content.onChange(of: phase) {
-            guard phase == .background || (phase == .active && away) else { return }
-            away = phase == .background
+            // One window of several that goes leaves the others as they are.
+            let left = phase == .background && !UIApplication.shared.connectedScenes.contains {
+                $0.session.role == .windowApplication && [.foregroundActive, .foregroundInactive].contains($0.activationState)
+            }
+            guard left || phase == .active && Self.away else { return }
+            Self.away = left
             guard locks.hasPassword else { return }
             let store = desk.shelf.store
             let busy = [desk.recorder.isOn ? desk.recorder.notebook : nil, desk.player.isPlaying ? desk.player.notebook : nil].compactMap(\.self)

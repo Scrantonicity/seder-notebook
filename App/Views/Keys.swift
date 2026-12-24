@@ -3,12 +3,12 @@ import UIKit
 
 /// What a key of a keyboard asks for.
 nonisolated enum KeyAsk: Hashable, Sendable {
-    case newNotebook, choosePage, settings
+    case newNotebook, choosePage, newWindow, settings
     case find, findNext, findPrevious
     case newPage, nextPage, previousPage, firstPage, lastPage, manager
     case zoomIn, zoomOut, fit, focus
     case tool(Int), lastTool, eraser, colour(Int), nextColour, previousColour, width(Int)
-    case share, print, library
+    case share, print, library, switcher
 }
 
 /// One key: its name in the menu and in the list that holding ⌘ shows.
@@ -27,6 +27,7 @@ struct AppKey: Identifiable {
     static let newNotebook = AppKey(.newNotebook, "מחברת חדשה", "n")
     /// The sheet that asks for a name and a page first.
     static let choosePage = AppKey(.choosePage, "מחברת חדשה, עם בחירת דף", "n", [.command, .option])
+    static let newWindow = AppKey(.newWindow, "חלון חדש", "n", [.command, .shift])
     static let settings = AppKey(.settings, "הגדרות", ",")
     static let search = [AppKey(.find, "חיפוש במחברת", "f"), AppKey(.findNext, "התוצאה הבאה", "g"),
                          AppKey(.findPrevious, "התוצאה הקודמת", "g", [.command, .shift])]
@@ -36,10 +37,10 @@ struct AppKey: Identifiable {
                         AppKey(.manager, "כל הדפים", "p", [.command, .option])]
     static let view = [AppKey(.zoomIn, "הגדלה", "+"), AppKey(.zoomOut, "הקטנה", "-"), AppKey(.fit, "לרוחב המסך", "0", .control),
                        AppKey(.focus, "רק הדף", "f", [.command, .shift])]
-    static let notebook = [AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.print, "הדפסה", "p"), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
+    static let notebook = [AppKey(.switcher, "מעבר למחברת אחרת", "s", [.command, .shift]), AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.print, "הדפסה", "p"), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
     /// The tools as they stand in the bar, and after them the pens the student saved.
     static var tools: [AppKey] { tools(ToolState.keptBar()) }
-    static func tools(_ kinds: [ToolKind]) -> [AppKey] { (0..<9).map { place in
+    static func tools(_ kinds: [ToolSlot]) -> [AppKey] { (0..<9).map { place in
          AppKey(.tool(place), place < kinds.count ? kinds[place].name : "עט שמור \(place - kinds.count + 1)", digit(place + 1))
     } }
     static let otherTools = [AppKey(.lastTool, "הכלי הקודם"), AppKey(.eraser, "למחק")]
@@ -48,7 +49,7 @@ struct AppKey: Identifiable {
     static let colours = (0..<8).map { AppKey(.colour($0), "צבע \($0 + 1)", digit($0 + 1), [.command, .option]) }
     static let nextColours = [AppKey(.previousColour, "הצבע הקודם", "9", [.command, .option]),
                               AppKey(.nextColour, "הצבע הבא", "0", [.command, .option])]
-    static var all: [AppKey] { [newNotebook, choosePage, settings] + search + pages + view + notebook + tools + otherTools + widths + colours + nextColours }
+    static var all: [AppKey] { [newNotebook, choosePage, newWindow, settings] + search + pages + view + notebook + tools + otherTools + widths + colours + nextColours }
 
     private static func digit(_ number: Int) -> KeyEquivalent { KeyEquivalent(Character("\(number)")) }
 }
@@ -80,9 +81,11 @@ extension ToolState {
 nonisolated struct KeyAnswer: Equatable {
     /// The notebook on screen, or nil for the library.
     let notebook: UUID?
+    /// The half of the window it is in: the same notebook may be in both.
+    var side: UUID?
     let answer: @MainActor (KeyAsk) -> Void
 
-    static func == (one: KeyAnswer, other: KeyAnswer) -> Bool { one.notebook == other.notebook }
+    static func == (one: KeyAnswer, other: KeyAnswer) -> Bool { one.notebook == other.notebook && one.side == other.side }
 }
 
 extension FocusedValues {
@@ -105,11 +108,13 @@ extension FocusedValues {
 struct AppKeys: Commands {
     @FocusedValue(\.notebookKeys) private var notebook
     @FocusedValue(\.libraryKeys) private var library
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             button(AppKey.newNotebook, notebook ?? library)
             button(AppKey.choosePage, library)
+            Button(AppKey.newWindow.title) { openWindow(value: WindowStart()) }.keyboardShortcut(AppKey.newWindow.keys)
         }
         CommandGroup(replacing: .appSettings) { button(AppKey.settings, notebook ?? library) }
         CommandMenu("מחברת") {
@@ -152,7 +157,8 @@ extension NotebookCanvasView {
             return key
         }
         return [key("מסך קדימה", " "), key("מסך אחורה", " ", .shift),
-                key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command)]
+                key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command),
+                key("מצב לילה", "i", .command)] // while a text is typed it is that text's own key, for slanted letters
     }()
 
     @objc func pageKey(_ key: UIKeyCommand) {
@@ -160,6 +166,7 @@ extension NotebookCanvasView {
         case " ": screen(key.modifierFlags.contains(.shift) ? -1 : 1)
         case UIKeyCommand.inputUpArrow: move(by: -Size.head)
         case UIKeyCommand.inputDownArrow: move(by: Size.head)
+        case "i": onNight?()
         default: zoom(up: true)
         }
     }
