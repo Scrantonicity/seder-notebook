@@ -520,8 +520,10 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     private func fitCode() {
         (layoutManager as? TextGroundManager)?.counts = body.code == nil ? nil : body.size
         let exact = body.code != nil
+        // Words are checked unless the settings say not to.
+        spellCheckingType = exact || UserDefaults.standard.object(forKey: "text.spelling") as? Bool == false ? .no : .default
         guard exact != (autocorrectionType == .no) else { return }
-        (autocorrectionType, spellCheckingType) = exact ? (.no, .no) : (.default, .default)
+        autocorrectionType = exact ? .no : .default
         (smartQuotesType, smartDashesType) = exact ? (.no, .no) : (.default, .default)
         autocapitalizationType = exact ? .none : .sentences
         if isFirstResponder { reloadInputViews() }
