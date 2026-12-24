@@ -104,6 +104,8 @@ enum Size {
     /// The place of a preview, and of the field under it.
     static let formulaPreview: CGFloat = 96
     static let graphPreview: CGFloat = 280
+    /// The writing of a page on the screen that reads it.
+    static let handwriting: CGFloat = 320
 }
 
 /// What was not yet written at the second that is heard, under the page's own paper.

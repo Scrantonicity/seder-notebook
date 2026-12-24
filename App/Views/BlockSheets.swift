@@ -9,6 +9,7 @@ struct BlockSheets: ViewModifier {
             switch sheet {
             case .table: TableSheet { objects.insert(.table(rows: $0, columns: $1, header: $2)) }
             case .graph(let graph): GraphSheet(graph: graph, isNew: graph.string.isEmpty) { objects.insert(.graph($0)) }
+            case .handwriting: HandwritingSheet(layer: objects.layer)
             case .formula(let latex): FormulaSheet(latex: latex) { objects.insert(.formula($0)) }
             }
         }

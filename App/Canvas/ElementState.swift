@@ -24,6 +24,8 @@ enum BlockSheet: Hashable, Identifiable {
     case formula(String)
     /// As it is now; one with nothing in it is new.
     case graph(GraphBody)
+    /// What is written on the page, read as letters.
+    case handwriting
 
     var id: Self { self }
 }

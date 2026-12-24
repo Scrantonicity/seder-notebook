@@ -61,7 +61,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     let store: NotebookStore
     let notebookID: UUID
     private let settings: UserDefaults
-    private let canvas: PKCanvasView
+    let canvas: PKCanvasView
     private let underlay: PageUnderlay
     /// The undo history of the canvas.
     var history: () -> UndoManager? = { nil }
@@ -84,7 +84,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// makes that room, so what is typed can be scrolled clear of them.
     private(set) var covered: CGFloat = 0
 
-    private var layout = NotebookLayout(pages: [])
+    private(set) var layout = NotebookLayout(pages: [])
     private var offset: CGPoint = .zero
     private var zoom: CGFloat = 1
 
