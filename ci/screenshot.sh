@@ -293,3 +293,5 @@ shoot 234-syllabus 9 syllabus
 shoot 240-backup-behind 7 backup-behind
 shoot 241-crashed 7 crashed
 shoot 242-report 8 report
+shoot 243-backup-in-cloud 8 backup-cloud
+shoot 244-copies-in-cloud 9 copies-cloud

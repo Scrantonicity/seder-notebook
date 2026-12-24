@@ -59,11 +59,13 @@ nonisolated enum CopyExtra: String, CaseIterable, Sendable {
 }
 
 nonisolated enum CopyError: LocalizedError {
-    case noFolder, nothingFound, missing(String), newer
+    case noFolder, noCloud, nothingFound, missing(String), newer, onItsWay
 
     var errorDescription: String? {
         switch self {
         case .noFolder: "התיקייה לא נמצאת. צריך לבחור אותה שוב."
+        case .noCloud: "האייפד לא מחובר ל־iCloud, ולכן המחברות לא מגובות."
+        case .onItsWay: "הקבצים עוד יורדים מ־iCloud. כדאי לחכות כמה דקות ולנסות שוב."
         case .nothingFound: "אין בתיקייה הזאת עותק של מחברות."
         case .missing(let title): "העותק של „\(title)” לא שלם: חסרים בו קבצים. אם הוא בענן, כדאי לפתוח את התיקייה באפליקציית הקבצים ולחכות שהכול יירד."
         case .newer: "העותק נעשה בגרסה חדשה יותר של האפליקציה. צריך לעדכן אותה קודם."
@@ -212,8 +214,9 @@ actor Copier {
 
     /// The copies in a folder the student chose: the folder of all of them, one that holds it,
     /// or the folder of one notebook.
-    func find(in picked: URL) throws -> [CopyFound] {
-        try coordinated(reading: picked) { picked in
+    func find(in picked: URL, patience: Duration = Copier.patience) async throws -> [CopyFound] {
+        try await fetch(picked, levels: 3, patience: patience) { $0 == CopyRecord.file }
+        return try coordinated(reading: picked) { picked in
             func inner(_ url: URL) -> [URL] {
                 ((try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
                     .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
@@ -236,7 +239,9 @@ actor Copier {
     /// Writes a copy into `target`, a folder that is not there yet, its pages under the ids in
     /// `pages`. All of it is written elsewhere first and moved in one step: a copy that is not
     /// whole, or that fails in the middle, leaves nothing.
-    func bring(_ item: CopyFound, to target: URL, pages: [UUID: UUID]) throws {
+    func bring(_ item: CopyFound, to target: URL, pages: [UUID: UUID]) async throws {
+        let extras = CopyExtra.allCases.map(\.file)
+        try await fetch(item.folder, levels: 2) { !extras.contains($0) }
         try coordinated(reading: item.folder) { source in
             let made = target.deletingLastPathComponent().appending(path: ".bringing", directoryHint: .isDirectory)
             if exists(made) { try fm.removeItem(at: made) } // left by a run that was cut short
@@ -257,6 +262,40 @@ actor Copier {
             guard !exists(target) else { throw CocoaError(.fileWriteFileExists) }
             try fm.moveItem(at: made, to: target)
         }
+    }
+
+    /// How long to wait for iCloud while nothing more comes down.
+    static let patience = Duration.seconds(120)
+
+    /// On an iPad that is new, what lies in iCloud is there by name only. Asks for the files that
+    /// `takes` wants, by name, and waits until they are here. In a folder that is not in iCloud
+    /// there is nothing to wait for.
+    private func fetch(_ folder: URL, levels: Int, patience: Duration = Copier.patience, _ takes: (String) -> Bool) async throws {
+        var left = away(in: folder, levels: levels, takes), moved = ContinuousClock.now
+        for file in left { try? fm.startDownloadingUbiquitousItem(at: file) }
+        while !left.isEmpty {
+            try await Task.sleep(for: .milliseconds(200))
+            let now = away(in: folder, levels: levels, takes)
+            if now.count != left.count { moved = .now }
+            // A folder that came down can hold more that did not.
+            for file in Set(now).subtracting(left) { try? fm.startDownloadingUbiquitousItem(at: file) }
+            left = now
+            guard left.isEmpty || moved.duration(to: .now) < patience else { throw CopyError.onItsWay }
+        }
+    }
+
+    /// The files that are in iCloud and not on this iPad, by their own names.
+    private func away(in folder: URL, levels: Int, _ takes: (String) -> Bool) -> [URL] {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        guard let all = fm.enumerator(at: folder, includingPropertiesForKeys: Array(keys)) else { return [] }
+        var away: [URL] = []
+        for case let url as URL in all {
+            if all.level >= levels { all.skipDescendants() }
+            guard let file = FolderFile.named(url), takes(file.lastPathComponent) else { continue }
+            let values = try? url.resourceValues(forKeys: keys)
+            if file != url || (values?.isUbiquitousItem == true && values?.isRegularFile == true && values?.ubiquitousItemDownloadingStatus == .notDownloaded) { away.append(file) }
+        }
+        return away
     }
 
     /// ponytail: asks about every file of the copies each time; ask about those just written if a
@@ -357,9 +396,14 @@ extension Page {
 /// The copies the student asked for: one now, or one that keeps itself up to date in a folder.
 @Observable
 final class CopyDesk {
-    /// The name of the folder that was chosen for the automatic copy. Nil: there is none, and
-    /// nothing is copied by itself.
+    /// The name of the folder the automatic copy is kept in. Nil: there is none, and nothing is
+    /// copied by itself.
     private(set) var place: String?
+    /// The automatic copy is in the app's own place in the student's iCloud (`CloudPlace`), where it
+    /// goes when no folder was chosen.
+    private(set) var isInCloud: Bool
+    /// That place was there when it was last looked for.
+    private(set) var hasCloud = false
     /// When everything was last seen to be in the copy.
     private(set) var last: Date?
     /// Why the last automatic copy did not finish, in plain words. Nil when it did.
@@ -409,14 +453,17 @@ final class CopyDesk {
     @ObservationIgnored let store: NotebookStore
     @ObservationIgnored let copier = Copier.shared
     private let defaults: UserDefaults
+    /// Nil: in a test, and in a picture.
+    @ObservationIgnored let own: CloudPlace?
     /// Each notebook as it was when its copy was last seen to be whole, in this run of the app.
     @ObservationIgnored private var copied: [UUID: (record: Notebook, sound: Date?)] = [:]
     @ObservationIgnored private var again = false
 
     static let folder = "גיבוי המחברות"
 
-    init(store: NotebookStore, defaults: UserDefaults = .standard) {
-        (self.store, self.defaults) = (store, defaults)
+    init(store: NotebookStore, defaults: UserDefaults = .standard, own: CloudPlace? = nil) {
+        (self.store, self.defaults, self.own) = (store, defaults, own)
+        isInCloud = defaults.bool(forKey: "copy.cloud")
         place = defaults.string(forKey: "copy.place")
         last = defaults.object(forKey: "copy.last") as? Date
         failure = defaults.string(forKey: "copy.failure")
@@ -503,24 +550,40 @@ final class CopyDesk {
             let bookmark = try folder.bookmarkData()
             defaults.set(bookmark, forKey: "copy.bookmark")
             defaults.set(folder.lastPathComponent, forKey: "copy.place")
-            defaults.removeObject(forKey: "copy.last")
-            (place, last, copied, cloud) = (folder.lastPathComponent, nil, [:], .none)
+            for key in ["copy.last", "copy.cloud"] { defaults.removeObject(forKey: key) }
+            (place, isInCloud, last, copied, cloud) = (folder.lastPathComponent, false, nil, [:], .none)
         } catch {
             return end(with: "אי אפשר לשמור בתיקייה הזאת. כדאי לבחור אחרת.")
         }
         await run()
     }
 
-    /// No more automatic copies. What was copied stays where it is.
+    /// No more automatic copies, in iCloud neither, until the student asks. What was copied stays where it is.
     func stop() {
-        for key in ["copy.bookmark", "copy.place", "copy.last", "copy.failure"] { defaults.removeObject(forKey: key) }
-        (place, last, failure, copied, cloud) = (nil, nil, nil, [:], .none)
+        defaults.set(true, forKey: "copy.off")
+        for key in ["copy.bookmark", "copy.cloud", "copy.place", "copy.last", "copy.failure"] { defaults.removeObject(forKey: key) }
+        (place, isInCloud, last, failure, copied, cloud) = (nil, false, nil, nil, [:], .none)
+    }
+
+    /// From now on the copy is kept in iCloud, after it was stopped.
+    func keepInCloud() async {
+        defaults.removeObject(forKey: "copy.off")
+        await run()
+    }
+
+    /// Whether there is a place in iCloud now.
+    func lookForCloud() async { hasCloud = await own?.root() != nil }
+
+    /// The copies in iCloud, of this iPad and of others.
+    func findInCloud() async throws -> (root: URL, copies: [CopyFound]) {
+        guard let root = await own?.root() else { throw CopyError.noCloud }
+        return (root, try await copier.find(in: root))
     }
 
     /// Copies what changed since the last time. Called when a notebook is left, when the app
     /// leaves the screen, and as it opens.
     func run() async {
-        guard let bookmark = defaults.data(forKey: "copy.bookmark") else { return }
+        guard let bookmark = defaults.data(forKey: "copy.bookmark") else { return await runInCloud() }
         guard progress == nil else { return again = true }
         var stale = false
         guard let folder = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else { return lost() }
@@ -528,26 +591,47 @@ final class CopyDesk {
         defer { if inside { folder.stopAccessingSecurityScopedResource() } }
         guard (try? folder.checkResourceIsReachable()) == true else { return lost() }
         if stale, let fresh = try? folder.bookmarkData() { defaults.set(fresh, forKey: "copy.bookmark") }
+        await run(to: folder.appending(path: Self.folder, directoryHint: .isDirectory))
+    }
+
+    /// With no folder chosen, the copy goes to iCloud by itself, unless it was stopped.
+    private func runInCloud() async {
+        guard let own, !defaults.bool(forKey: "copy.off") else { return }
+        let root = await own.root()
+        hasCloud = root != nil
+        // While it was looked for a folder may have been chosen, or the copy stopped.
+        guard defaults.data(forKey: "copy.bookmark") == nil, !defaults.bool(forKey: "copy.off") else { return }
+        guard let root else { return isInCloud ? lost(.noCloud) : () }
+        guard progress == nil else { return again = true }
+        if !isInCloud {
+            (place, isInCloud) = ("iCloud", true)
+            defaults.set(place, forKey: "copy.place")
+            defaults.set(true, forKey: "copy.cloud")
+        }
+        await run(to: root.appending(path: own.mine, directoryHint: .isDirectory))
+    }
+
+    private func run(to target: URL) async {
         do {
             repeat {
                 again = false
                 let changed = going.filter { keeps($0.subject) }.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
-                try await copy(changed, to: folder.appending(path: Self.folder, directoryHint: .isDirectory)) { copied[$0.id] = ($0, sound($0.id)) }
+                try await copy(changed, to: target) { copied[$0.id] = ($0, sound($0.id)) }
             } while again
             end(with: missed.isEmpty ? nil : trouble)
             failure = trouble
-            cloud = await copier.cloud(in: folder.appending(path: Self.folder, directoryHint: .isDirectory))
+            cloud = await copier.cloud(in: target)
             if cloud == .full { Troubles.shared.note(.backupFailed, detail: "cloud full") }
         } catch is CancellationError {
         } catch {
             Troubles.shared.note(.backupFailed, error)
-            end(with: NotebookStore.isOutOfSpace(error) ? "אין מספיק מקום בתיקייה שנבחרה." : "הגיבוי לא הסתיים: \(error.localizedDescription)")
+            end(with: NotebookStore.isOutOfSpace(error) ? isInCloud ? "אין מספיק מקום באייפד בשביל הגיבוי." : "אין מספיק מקום בתיקייה שנבחרה." : "הגיבוי לא הסתיים: \(error.localizedDescription)")
         }
     }
 
-    private func lost() {
-        Troubles.shared.note(.backupFailed, detail: "no folder")
-        end(with: CopyError.noFolder.localizedDescription)
+    private func lost(_ what: CopyError = .noFolder) {
+        Troubles.shared.note(.backupFailed, detail: isInCloud ? "no cloud" : "no folder")
+        end(with: what.localizedDescription)
     }
 
     /// Whether there is an automatic copy, and it has not kept up: nothing reached iCloud for want of

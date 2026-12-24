@@ -54,7 +54,7 @@ enum Launch {
     /// What keeps the notebooks: "history" opens the lecture's earlier versions, "copies" the copy
     /// of everything, "locked" the lecture behind its password, "storage" what takes room and
     /// "low-room" the library when little of it is left and "low-room-page" a page then, "backup" the
-    /// library while nothing is copied out of it, "backup-behind" while the copy has not kept up, "crashed" after the app
+    /// library while nothing is copied out of it, "backup-behind" while the copy has not kept up, "backup-cloud" once it began in iCloud by itself ("copies-cloud" is its screen), "crashed" after the app
     /// stopped in the middle, "report" the screen that tells of it, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
     /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
@@ -96,6 +96,13 @@ enum Launch {
         scratch.removePersistentDomain(forName: name)
         return scratch
     }()
+
+    /// The app's place in the student's iCloud. A test has none, and a picture of it has a folder instead.
+    static func cloudPlace() -> CloudPlace? {
+        if isOrdinary { return .ofDevice() }
+        guard sample == "backup-cloud" || sample == "copies-cloud" else { return nil }
+        return CloudPlace(mine: "iPad") { FileManager.default.temporaryDirectory.appending(path: "cloud", directoryHint: .isDirectory) }
+    }
 
     /// Where today's lessons come from: the iPad's own calendar for a student, and a made-up day
     /// for a test and for a picture, which never ask for a calendar.

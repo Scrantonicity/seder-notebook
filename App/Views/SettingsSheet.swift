@@ -137,9 +137,9 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report"].contains(Launch.sample) { behind = Launch.sample } }
             .navigationDestination(item: $behind) { screen in
-                if screen == "copies", let copies { CopyScreen(desk: copies) }
+                if screen == "copies" || screen == "copies-cloud", let copies { CopyScreen(desk: copies) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
                 if screen == "settings-writing" { page("כתיבה") { writing } }
                 if screen == "settings-typing" { TypingSettings() }

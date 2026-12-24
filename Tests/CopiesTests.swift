@@ -291,6 +291,82 @@ struct CopiesTests {
         #expect(CloudState.of([(false, nil), (false, full)]) == .full)
     }
 
+    /// Without a folder being chosen the copy goes to the app's place in iCloud, a folder for each iPad.
+    @Test func withNoFolderChosenTheCopyGoesToICloudByItself() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name)), root = target
+        defer { defaults.removePersistentDomain(forName: name) }
+        func own(_ mine: String) -> CloudPlace { CloudPlace(mine: mine) { root } }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults, own: own("iPad A"))
+        let notebook = try full(store)
+        await desk.run()
+        #expect(desk.isInCloud && desk.hasCloud && desk.place != nil && desk.last != nil && desk.failure == nil)
+        #expect(try await desk.copier.find(in: root.appending(path: "iPad A")).map(\.id) == [notebook.id])
+
+        // A second iPad, new and empty, finds it there, and what it copies lies beside it.
+        let second = UUID().uuidString, others = try #require(UserDefaults(suiteName: second))
+        defer { others.removePersistentDomain(forName: second) }
+        let new = NotebookStore(directory: tempDirectory()), there = CopyDesk(store: new, defaults: others, own: own("iPad B"))
+        try await new.bringBack(try #require(try await there.findInCloud().copies.first), with: there.copier)
+        #expect(files(new.folder(notebook.id)) == files(store.folder(notebook.id)))
+        new.save(testInk(at: 40, to: 900), notebook: notebook.id, page: notebook.livePages[0].id)
+        let first = files(root.appending(path: "iPad A"))
+        await there.run()
+        #expect(files(root.appending(path: "iPad A")) == first)
+        #expect(try await there.findInCloud().copies.map(\.folder.path).allSatisfy { $0.contains("iPad B") })
+    }
+
+    @Test func aChosenFolderAndAStopComeBeforeICloud() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name)), root = target, chosen = place.appending(path: "chosen")
+        defer { defaults.removePersistentDomain(forName: name) }
+        let own = CloudPlace(mine: "iPad") { root }
+        func isThere() -> Bool { FileManager.default.fileExists(atPath: root.path(percentEncoded: false)) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults, own: own)
+        _ = try full(store)
+        try FileManager.default.createDirectory(at: chosen, withIntermediateDirectories: true)
+        await desk.keep(in: chosen)
+        await desk.run()
+        #expect(!desk.isInCloud && !isThere() && desk.last != nil)
+        // Stopped is stopped, also at the next launch.
+        desk.stop()
+        await desk.run()
+        await CopyDesk(store: store, defaults: defaults, own: own).run()
+        #expect(desk.place == nil && !isThere())
+        await desk.keepInCloud()
+        #expect(desk.isInCloud && isThere())
+        #expect(CopyDesk(store: store, defaults: defaults, own: own).isInCloud)
+    }
+
+    @Test func withoutICloudNothingIsPromisedAndOneThatWentIsSaid() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name)), root = target
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory())
+        _ = try full(store)
+        let never = CopyDesk(store: store, defaults: defaults, own: CloudPlace(mine: "iPad") { nil })
+        await never.run()
+        #expect(never.place == nil && never.failure == nil && !never.hasCloud)
+        await #expect(throws: CopyError.self) { try await never.findInCloud() }
+
+        await CopyDesk(store: store, defaults: defaults, own: CloudPlace(mine: "iPad") { root }).run()
+        let signedOut = CopyDesk(store: store, defaults: defaults, own: CloudPlace(mine: "iPad") { nil })
+        await signedOut.run()
+        #expect(signedOut.isInCloud && signedOut.failure != nil && signedOut.brief == "לא הושלם")
+    }
+
+    /// On a new iPad the files are there by name only, ".name.icloud", until they are asked for.
+    @Test func aCopyThatIsStillInTheCloudIsWaitedFor() async throws {
+        let store = NotebookStore(directory: tempDirectory()), copier = Copier(), fm = FileManager.default
+        let notebook = try full(store)
+        try await copier.copy(notebook, under: [], from: store.folder(notebook.id), to: target)
+        let folder = try await copier.find(in: target)[0].folder
+        let record = folder.appending(path: CopyRecord.file), away = folder.appending(path: ".\(CopyRecord.file).icloud")
+        try fm.moveItem(at: record, to: away)
+        await #expect(throws: CopyError.self) { try await copier.find(in: target, patience: .milliseconds(100)) }
+        async let found = copier.find(in: target)
+        try await Task.sleep(for: .milliseconds(300))
+        try fm.moveItem(at: away, to: record)
+        #expect(try await found.map(\.id) == [notebook.id])
+    }
+
     @Test func theOfferOfACopyComesBackAfterTwoWeeks() {
         let day = 24 * 3600.0, now = Date.now
         #expect(BackupLine.isOffered(told: false, at: 0, now: now))
