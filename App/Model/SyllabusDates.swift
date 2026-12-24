@@ -41,8 +41,8 @@ nonisolated enum SyllabusDates {
     }
 
     // ponytail: a list of words, not an understanding of the text. A date it does not know is shown unticked.
-    private static let hebrew = ["מבחן", "מבחנ", "בחינה", "בחינת", "מועד א", "מועד ב", "מועד ג", "בוחן", "הגשה", "הגשת", "להגיש", "יוגש", "תוגש",
-                                 "מטלה", "מטלת", "תרגיל", "עבודה", "עבודת", "פרויקט", "פרוייקט", "רפרט"]
+    private static let hebrew = ["מבחן", "מבחנ", "בחינה", "בחינת", "בחינות", "מועד א", "מועד ב", "מועד ג", "בוחן", "בחנים", "הגשה", "הגשת", "הגשות", "להגיש", "יוגש", "תוגש",
+                                 "מטלה", "מטלת", "מטלות", "תרגיל", "עבודה", "עבודת", "עבודות", "פרויקט", "פרוייקט", "רפרט"]
     private static let english: Set<String> = ["exam", "midterm", "final", "quiz", "test", "due", "submit", "submission", "deadline", "assignment", "homework", "project"]
     private static let monthsInEnglish = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 
