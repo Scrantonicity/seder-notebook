@@ -45,6 +45,18 @@ struct InputSettingsTests {
         #expect(Tip.text.first(in: defaults) != nil)
     }
 
+    @Test func aFingerIsAskedAboutUntilAPencilCameOrTheStudentChose() throws {
+        let defaults = try scratch()
+        #expect(InputSettings.asksWhatWrites(in: defaults))
+        defaults.set(true, forKey: InputSettings.pencilSeen)
+        #expect(!InputSettings.asksWhatWrites(in: defaults))
+        for choice in [true, false] {
+            let other = try scratch()
+            other.set(choice, forKey: InputSettings.fingerDraws)
+            #expect(!InputSettings.asksWhatWrites(in: other))
+        }
+    }
+
     @Test func aChoiceIsKeptUnderItsKey() throws {
         let defaults = try scratch()
         defaults.set(true, forKey: "input.fingerDraws")

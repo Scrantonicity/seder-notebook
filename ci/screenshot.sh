@@ -46,6 +46,7 @@
 # Pictures 210 to 217 are of typing: an empty page with the caret on it; a text that went over the
 # page's end; tasks and bullets, on the full width and on half of it; two typed lines in a loop; a
 # box with marks in it, also on dark paper; and a table with the handles of a row and a column.
+# Picture 218 is of the question to who writes with no pencil the iPad knows.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -271,3 +272,4 @@ shoot 214-typed-lines-in-a-loop 10 typed-lasso
 shoot 215-text-box-marks 9 typed-box
 shoot 216-text-box-marks-night 9 typed-night
 shoot 217-table-handles 9 typed-table
+shoot 218-no-pencil 8 what-writes

@@ -86,6 +86,8 @@ final class CanvasHandle {
     fileprivate(set) var canUndo = false
     fileprivate(set) var canRedo = false
     fileprivate(set) var rulerOn = false
+    /// A finger, or a stylus that is one to the iPad, was drawn over the page with a pen in hand.
+    var asksWhatWrites = false
     /// The text, the pictures and the notes on the pages.
     @ObservationIgnored let objects = PageObjects()
     /// The strip at the bottom that shows part of the page enlarged, to write in.
@@ -114,6 +116,8 @@ final class RestWatcher: UIGestureRecognizer {
     var onMove: (UITouch, UIEvent) -> Void = { _, _ in }
     /// Told when the touch that wrote is gone, however it went.
     var onLift: () -> Void = {}
+    /// Told of the first pencil that comes down.
+    var onPencil: (() -> Void)?
     /// Where the touch that writes has been since it came down.
     private(set) var steps: [HeldFigure.Step] = []
 
@@ -131,6 +135,10 @@ final class RestWatcher: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         // In the screen's points: the window's.
+        if let pencilCame = onPencil, touches.contains(where: { $0.type == .pencil }) {
+            onPencil = nil
+            pencilCame()
+        }
         for touch in touches {
             watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp)
             if watch.isWriting(ObjectIdentifier(touch)) { steps = [step(touch)] }
@@ -394,6 +402,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             scrollAtEdge(place) { [weak self] in self?.words.go(to: $0) }
         }
         lasso.onWindow = { [weak self] in self?.openWindow(at: $0) }
+        lasso.onTools = { [weak self] place in
+            guard let self else { return }
+            pencilAsked(.palette, at: convert(place, from: canvas))
+        }
+        rest.onPencil = { [weak self] in
+            self?.settings.set(true, forKey: InputSettings.pencilSeen)
+            self?.handle?.asksWhatWrites = false
+        }
         eraser.lifted = { [weak self] in self?.backToPen() }
         held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
@@ -1810,6 +1826,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         opened = nil
+        if canvas.drawingPolicy == .pencilOnly, scrollView.panGestureRecognizer.numberOfTouches == 1, !isReading, tools?.tool.inkType != nil,
+           InputSettings.asksWhatWrites(in: settings) { handle?.asksWhatWrites = true }
     }
 
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {

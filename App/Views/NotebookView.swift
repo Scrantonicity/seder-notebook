@@ -215,6 +215,14 @@ struct NotebookView: View {
         }
     }
 
+    /// The answer is a choice in the settings like any other, and is not asked for again.
+    private func whatWrites(_ finger: Bool) {
+        UserDefaults.standard.set(finger, forKey: InputSettings.fingerDraws)
+        canvas.asksWhatWrites = false
+        canvas.view?.showTools()
+        if finger { passing = "עכשיו גם האצבע כותבת. גוללים בשתי אצבעות." }
+    }
+
     private func tell(_ tip: Tip) { if let words = tip.first() { passing = words } }
 
     /// Goes where letters on the page lead: to a page here, with a way back, or to another notebook.
@@ -510,6 +518,7 @@ struct NotebookView: View {
             if canvas.objects.arriving > 0 { arriving.transition(Motion.opens(from: .top)) }
             if notebook.isBoard { BoardChips(canvas: canvas) }
             if !focused { ShowingKey(canvas: canvas) }
+            if canvas.asksWhatWrites && !focused { WhatWrites(answer: whatWrites).transition(Motion.opens(from: .top)) }
             PassingWords(words: $passing)
             wayBack(pages)
         }
@@ -517,6 +526,7 @@ struct NotebookView: View {
         .animation(Motion.move, value: find.isOpen)
         .animation(Motion.move, value: canvas.objects.arriving > 0)
         .animation(Motion.move, value: passing)
+        .animation(Motion.move, value: canvas.asksWhatWrites)
         .animation(Motion.move, value: jump.origin)
     }
 
@@ -675,6 +685,7 @@ struct NotebookView: View {
             if screen == "window-right" { canvas.writing.turn() }
             if screen == "window-on" { canvas.writing.newLine(); canvas.writing.advance() }
         // As after a squeeze of the pencil over the page.
+        case "what-writes": canvas.asksWhatWrites = true
         case "tools-palette": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
         case _ where screen.hasPrefix("words"):
             let page = Launch.wordsPage(screen)

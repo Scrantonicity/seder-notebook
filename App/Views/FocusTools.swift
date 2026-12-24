@@ -232,6 +232,28 @@ struct PassingWords: View {
     }
 }
 
+/// Asked once of who writes with no pencil the iPad knows: a finger, or a plain stylus.
+struct WhatWrites: View {
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Text("בלי Apple Pencil?").font(.app(.label, .medium)).foregroundStyle(Color.text)
+            Button("לכתוב באצבע או בעט אחר") { answer(true) }
+                .buttonStyle(PressStyle())
+                .font(.app(.label, .medium))
+                .foregroundStyle(Color.link)
+                .frame(minHeight: Size.control)
+                .accessibilityIdentifier("writes.finger")
+            BarKey("רק Apple Pencil כותב", "xmark") { answer(false) }
+                .accessibilityIdentifier("writes.pencil")
+        }
+        .padding(.leading, Space.s4)
+        .modifier(FloatBox())
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// In the place of the bar of tools while the notebook is shown in a way that is not for
 /// writing: which one it is, and the way back.
 struct NotWriting: View {

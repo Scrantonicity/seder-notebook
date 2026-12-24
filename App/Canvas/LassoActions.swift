@@ -235,7 +235,8 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
             ])
         }
         guard let spot = pastesAt else { return nil }
-        var actions: [UIAction] = []
+        // Pencils with no squeeze and no double tap, and fingers, open the tools here.
+        var actions = [UIAction(title: "כלי הכתיבה", image: UIImage.icon("pencil.tip")) { [weak self] _ in self?.onTools(configuration.sourcePoint) }]
         if canPaste { actions.append(UIAction(title: "הדבקה") { [weak self] _ in self?.things.paste(at: spot) }) }
         if things.pasteboard.hasStrings {
             actions.append(UIAction(title: "הדבקה כטקסט רגיל") { [weak self] _ in

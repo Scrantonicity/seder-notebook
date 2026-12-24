@@ -5,6 +5,8 @@ import Foundation
 enum InputSettings {
     /// Off: only the pencil writes, and a finger scrolls and zooms. On: a finger writes too.
     static let fingerDraws = "input.fingerDraws"
+    /// An Apple Pencil, or one like it, wrote here at least once.
+    static let pencilSeen = "input.pencilSeen"
     /// Going back and forth over what is written with a pen takes it off the page.
     static let scribbleErases = "input.scribbleErases"
     /// A pen that rests in a closed place fills it.
@@ -56,6 +58,12 @@ enum InputSettings {
     /// are the app's own, the pages are one scroll and the iPad locks as it is set to.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: key) as? Bool ?? !offAtFirst.contains(key)
+    }
+
+    /// A plain stylus is a finger to the iPad. So the first finger that is drawn over the page with a
+    /// pen in hand is asked about, once: until a pencil was here, or the student chose.
+    static func asksWhatWrites(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: fingerDraws) == nil && !defaults.bool(forKey: pencilSeen)
     }
 }
 

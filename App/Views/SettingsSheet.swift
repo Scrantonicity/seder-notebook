@@ -222,7 +222,7 @@ struct SettingsSheet: View {
 
     private var pencil: some View {
         Section {
-            SettingRow(icon: "pencil", title: "הקשה כפולה על העט", text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
+            SettingRow(icon: "pencil", title: "הקשה כפולה על העט (דור 2 ו-Pro)", text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
             SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)", text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
             NavigationLink { ArcSettings(tools: tools) } label: { SettingRow(icon: "circle.dashed", title: ArcWords.title, text: ArcWords.text) }
                 .accessibilityIdentifier("settings.arc")
@@ -232,6 +232,8 @@ struct SettingsSheet: View {
                 .accessibilityIdentifier("settings.hover")
             toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
                 ? "מרגישים כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
+        } footer: {
+            Text("בכל עט אחר, גם בעט פשוט: מניחים אצבע על הדף ובוחרים \"כלי הכתיבה\". הכלים נפתחים שם.")
         }
     }
 

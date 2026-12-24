@@ -126,7 +126,7 @@ nonisolated struct ArcPlan: Equatable {
 enum ArcWords {
     static let title = "התפריט סביב העט"
     static let text = "אילו כלים נפתחים סביב חוד העט."
-    static let hint = "הקשה על מקום מחליפה את הכלי שבו. גרירה מחליפה בין שני מקומות. מקום יכול להישאר ריק. התפריט נפתח בלחיצה על העט, אם זה מה שנבחר בהגדרות האייפד: Apple Pencil, לחיצה."
+    static let hint = "הקשה על מקום מחליפה את הכלי שבו. גרירה מחליפה בין שני מקומות. מקום יכול להישאר ריק. התפריט נפתח בלחיצה על Apple Pencil Pro, אם כך נבחר בהגדרות האייפד. בכל עט אחר מניחים אצבע על הדף ובוחרים \"כלי הכתיבה\"."
     static let followsBar = "לפי הסדר של הסרגל"
     static let empty = "ריק"
     static let look = "צבע ועובי"
