@@ -33,7 +33,8 @@ struct SettingsSheet: View {
     @AppStorage(AppLook.from) private var darkFrom = AppLook.usual.from
     @AppStorage(AppLook.to) private var darkTo = AppLook.usual.to
     @AppStorage(InputSettings.pageNight) private var pageNight = false
-    @AppStorage(InputSettings.showTips) private var showTips = true
+    /// Some of the tips were said already, and can be asked for again.
+    @State private var told = Tip.anyTold()
     @AppStorage(Feel.key) private var feel = true
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
@@ -122,11 +123,14 @@ struct SettingsSheet: View {
 
     @ViewBuilder private var help: some View {
         Section {
-            Button { showTips = true } label: {
+            Button {
+                Tip.startAgain()
+                told = false
+            } label: {
                 SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",
-                           titleStyle: showTips ? AnyShapeStyle(Color.text) : AnyShapeStyle(Color.link), tick: showTips)
+                           titleStyle: told ? AnyShapeStyle(Color.link) : AnyShapeStyle(Color.text), tick: !told)
             }
-            .disabled(showTips) // they are already on their way
+            .disabled(!told) // they are already on their way
             .accessibilityIdentifier("settings.showTips")
             NavigationLink { AboutScreen() } label: {
                 SettingRow(icon: "info.circle", title: "על האפליקציה", text: "גרסה \(AboutScreen.version)")
@@ -152,6 +156,7 @@ struct SettingsSheet: View {
         if Launch.toolDefaults != .standard { StartOver.clear(Launch.toolDefaults) }
         tools.startOver()
         fresh = NewNotebook.saved()
+        told = false
     }
 
     // MARK: Sections

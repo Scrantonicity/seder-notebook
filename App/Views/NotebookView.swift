@@ -48,9 +48,6 @@ struct NotebookView: View {
     @AppStorage(InputSettings.pageNight) private var pageNight = false
     @Environment(\.colorScheme) private var look
     @AppStorage(InputSettings.pageCounter) private var countsPages = true
-    @AppStorage("told.text") private var toldOfText = false
-    @AppStorage("told.return") private var toldOfReturn = false
-    @AppStorage("told.scribble") private var toldOfScribble = false
     /// What just happened, over the page for a few seconds.
     @State private var passing: String?
 
@@ -171,16 +168,9 @@ struct NotebookView: View {
                 canvas.view?.things.letGo()
                 canvas.objects.mode = .ink
             }
-            // What a hand could not guess is said the first time, and never again.
-            .onChange(of: canvas.objects.mode) { _, mode in
-                if mode == .text, !toldOfText { (toldOfText, passing) = (true, "הקשה על הדף פותחת שם טקסט.") }
-            }
-            .onChange(of: tools.returns) {
-                if !toldOfReturn { (toldOfReturn, passing) = (true, "העט חזר לבד אחרי המחיקה. אפשר לשנות את זה באפשרויות של המחק.") }
-            }
-            .onChange(of: tools.scribbles) {
-                if !toldOfScribble { (toldOfScribble, passing) = (true, "הקשקוש מחק את מה שמתחתיו. הקשה בשתי אצבעות מחזירה.") }
-            }
+            .onChange(of: canvas.objects.mode) { _, mode in if mode == .text { tell(.text) } }
+            .onChange(of: tools.returns) { tell(.return) }
+            .onChange(of: tools.scribbles) { tell(.scribble) }
             .onChange(of: canvas.objects.asking) { _, asked in
                 if asked == nil { canvas.view?.showTools() }
             }
@@ -213,6 +203,8 @@ struct NotebookView: View {
             ContentUnavailableView("המחברת לא נמצאה", systemImage: "questionmark.folder")
         }
     }
+
+    private func tell(_ tip: Tip) { if let words = tip.first() { passing = words } }
 
     // MARK: The page and what floats over it
 
@@ -357,7 +349,10 @@ struct NotebookView: View {
     /// Undo and redo, everything that is asked for less behind one key, and the pages.
     private func capsule(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
         HStack(spacing: 0) {
-            GlyphKey(ToolWords.undo, .undo) { canvas.view?.undo() }
+            GlyphKey(ToolWords.undo, .undo) {
+                canvas.view?.undo()
+                tell(.undo)
+            }
                 .disabled(!canvas.canUndo)
                 .accessibilityIdentifier("tools.undo")
             if whole {

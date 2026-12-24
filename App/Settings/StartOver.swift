@@ -5,7 +5,7 @@ import Foundation
 /// which notebook was open last.
 nonisolated enum StartOver {
     /// How the keys of the choices begin, or a whole key.
-    static let choices = ["input.", "view.", "tools.", "window.", "new.notebook", "library.sort", "library.layout",
+    static let choices = ["input.", "view.", "tools.", "window.", "new.notebook", "library.sort", "library.layout", "told.",
                           "export.", "import.", "text.", "transcript.", "playRate", "voiceBoost"]
 
     static func clear(_ defaults: UserDefaults) {

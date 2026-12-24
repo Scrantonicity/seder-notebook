@@ -53,7 +53,7 @@ struct StorageTests {
         defer { defaults.removePersistentDomain(forName: name) }
         let kept = ["copy.bookmark", "copy.last", "copy.locked", "lessons.on", "lessons.hidden",
                     "library.closedSubjects", "welcome.done"]
-        let cleared = [InputSettings.fingerDraws, InputSettings.showTips, ToolState.stylesKey, Favourites.key,
+        let cleared = [InputSettings.fingerDraws, InputSettings.pinchZoom, "told.text", ToolState.stylesKey, Favourites.key,
                        Library.sortKey, Library.layoutKey, "export.kind", "text.size", "playRate"]
         for key in kept + cleared { defaults.set("x", forKey: key) }
         StartOver.clear(defaults)

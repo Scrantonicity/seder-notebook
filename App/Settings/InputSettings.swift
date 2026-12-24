@@ -19,8 +19,6 @@ enum InputSettings {
     static let tapsTwice = "input.tapsTwice"
     /// A finger that rests on the page opens the writing window there, and not the menu.
     static let restOpensWindow = "input.restOpensWindow"
-    /// Whether the tips of the first use are still to be shown.
-    static let showTips = "input.showTips"
     /// On: Apple's own tray of tools in the place of the app's bar, with everything as the
     /// tray does it.
     static let systemTools = "input.systemTools"
