@@ -80,7 +80,7 @@ struct TranscriptPanel: View {
         if !lines.isEmpty || !now.isEmpty {
             GeometryReader { room in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(lines) { heardLine(soundTime($0.second), $0.text, Color.text) }
                         ForEach(Array(now.enumerated()), id: \.offset) { heardLine(nil, $0.element, Color.text2) }
                     }
