@@ -52,7 +52,7 @@ struct ElementBar: View {
         if action == .more {
             Menu {
                 ForEach(ElementAction.more(for: element), id: \.self) { action in
-                    Button(action.title, systemImage: action.icon) { objects.perform(action) }
+                    Button(action.title, icon: action.icon) { objects.perform(action) }
                         .accessibilityIdentifier("element.\(action)")
                 }
             } label: { face(action, words: words) }
@@ -70,7 +70,7 @@ struct ElementBar: View {
 
     private func face(_ action: ElementAction, words: Bool) -> some View {
         VStack(spacing: Space.nudge) {
-            Image(systemName: action.icon).font(.iconBar).frame(height: Size.iconColumn)
+            Image(icon: action.icon).font(.iconBar).frame(height: Size.iconColumn)
             if words { Text(action.title).font(.app(.small)).lineLimit(1).minimumScaleFactor(0.7) }
         }
         .foregroundStyle(action == .delete ? Color.danger : Color.text)

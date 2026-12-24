@@ -50,7 +50,7 @@ struct HistoryScreen: View {
                 }
             } else {
                 ContentUnavailableView {
-                    Label(versions == nil ? "רגע אחד" : "עוד אין גרסאות", systemImage: "clock.arrow.circlepath")
+                    Label(versions == nil ? "רגע אחד" : "עוד אין גרסאות", icon: "clock.arrow.circlepath")
                 } description: {
                     if versions != nil { Text(Words.historyKept) }
                 }
@@ -192,8 +192,8 @@ struct HistoryScreen: View {
 
     private func restoring(_ version: Version) -> some View {
         Menu {
-            Button("שחזור במקום המחברת", systemImage: "arrow.counterclockwise") { bring(version) }
-            Button("פתיחה כמחברת נפרדת", systemImage: "doc.on.doc") {
+            Button("שחזור במקום המחברת", icon: "arrow.counterclockwise") { bring(version) }
+            Button("פתיחה כמחברת נפרדת", icon: "doc.on.doc") {
                 work {
                     guard let made = try await store.takeOut(version, of: notebookID) else { return }
                     dismiss()

@@ -33,16 +33,16 @@ struct RecordKey: View {
                 Section("מיקרופון") {
                     ForEach(microphones) { microphone in
                         Button { recorder.microphone.choose(microphone.id) } label: {
-                            if microphone.used { Label(microphone.name, systemImage: "checkmark") } else { Text(microphone.name) }
+                            if microphone.used { Label(microphone.name, icon: "checkmark") } else { Text(microphone.name) }
                         }
                     }
                 }
             }
-            Button("כל ההקלטות", systemImage: "list.bullet", action: list)
+            Button("כל ההקלטות", icon: "list.bullet", action: list)
         } label: {
             GlyphView(glyph: .mic, on: recorder.isOn)
                 .opacity(isHeard ? 0 : 1)
-                .overlay { Image(systemName: "pause.fill").font(.iconBar).foregroundStyle(Color.iconOn).opacity(isHeard ? 1 : 0) }
+                .overlay { Image(icon: "pause.fill").font(.iconBar).foregroundStyle(Color.iconOn).opacity(isHeard ? 1 : 0) }
                 .animation(Motion.quick, value: isHeard)
                 // While it runs the key says so, wherever the eye is.
                 .overlay(alignment: .topTrailing) {
@@ -79,7 +79,7 @@ struct PlayKey: View {
                 Task { await desk.play(last, in: notebookID) }
             }
         } label: {
-            Image(systemName: open ? "play.circle.fill" : "play.circle")
+            Image(icon: open ? "play.circle.fill" : "play.circle")
                 .font(.iconBar)
                 .foregroundStyle(open ? Color.iconOn : Color.icon)
                 .modifier(BarPlace(upright: upright))
@@ -115,7 +115,7 @@ struct RecordingNow: View {
                 }
             } else {
                 HStack(spacing: Space.s2) {
-                    Image(systemName: "mic.slash").font(.iconRow)
+                    Image(icon: "mic.slash").font(.iconRow)
                     Text("מושהית").font(.app(.label, .medium))
                 }
                 .foregroundStyle(Color.caution)

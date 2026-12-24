@@ -52,7 +52,7 @@ struct HandwritingSheet: View {
                 .padding(Space.s4)
                 .task(id: Question(part: part, prose: use == .text)) { await read(ink) }
             } else {
-                ContentUnavailableView("אין כתב יד בדף הזה", systemImage: "pencil.slash")
+                ContentUnavailableView("אין כתב יד בדף הזה", icon: "pencil.slash")
             }
         }
         .onAppear {
@@ -136,7 +136,7 @@ struct HandwritingSheet: View {
                     .frame(maxHeight: Size.graphPreview)
                     .clipShape(RoundedRectangle(cornerRadius: Radius.key))
             }
-            Button(copied ? "הועתק" : "להעתיק בלי להחליף", systemImage: copied ? "checkmark" : "doc.on.doc") {
+            Button(copied ? "הועתק" : "להעתיק בלי להחליף", icon: copied ? "checkmark" : "doc.on.doc") {
                 layer?.pasteboard.string = words
                 copied = true
             }

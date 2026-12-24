@@ -600,10 +600,10 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         guard range.length > 0 else { return nil }
         let words = (body.string as NSString).substring(with: range)
         let marked = body.look(in: range).behind != nil
-        let mark = UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage(systemName: "highlighter")) { [weak self] _ in
+        let mark = UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage.icon("highlighter")) { [weak self] _ in
             self?.dress { $0.behind = marked ? nil : TextLook.marker }
         }
-        let speak = UIAction(title: "הקראה", image: UIImage(systemName: "speaker.wave.2")) { _ in Self.speak(words) }
+        let speak = UIAction(title: "הקראה", image: UIImage.icon("speaker.wave.2")) { _ in Self.speak(words) }
         return UIMenu(children: suggested + [mark, speak])
     }
 

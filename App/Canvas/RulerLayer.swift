@@ -335,10 +335,10 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
         let isOwn = !RulerScale.offered.contains(scale)
         scales.append(UIAction(title: isOwn ? RulerScale.name(scale) : RulerWords.otherScale, state: isOwn ? .on : .off) { [weak self] _ in self?.askForScale() })
         return moreChoices() + [
-            UIAction(title: RulerWords.angle, image: UIImage(systemName: "angle"), state: angle == nil ? .off : .on) { [weak self] _ in self?.perform(.measure) },
-            UIMenu(title: RulerWords.units, image: UIImage(systemName: "ruler"), options: .singleSelection, children: units),
-            UIMenu(title: RulerWords.scale, image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"), options: .singleSelection, children: scales),
-            UIAction(title: RulerWords.close, image: UIImage(systemName: "xmark")) { [weak self] _ in self?.perform(.close) },
+            UIAction(title: RulerWords.angle, image: UIImage.icon("angle"), state: angle == nil ? .off : .on) { [weak self] _ in self?.perform(.measure) },
+            UIMenu(title: RulerWords.units, image: UIImage.icon("ruler"), options: .singleSelection, children: units),
+            UIMenu(title: RulerWords.scale, image: UIImage.icon("arrow.up.left.and.arrow.down.right"), options: .singleSelection, children: scales),
+            UIAction(title: RulerWords.close, image: UIImage.icon("xmark")) { [weak self] _ in self?.perform(.close) },
         ]
     }
 

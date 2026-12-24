@@ -19,25 +19,25 @@ struct BoardMenu: View {
     @AppStorage(InputSettings.statusBar) private var statusBar = false
 
     var body: some View {
-        Menu("תצוגת הלוח", systemImage: Words.boardIcon) {
-            Menu("זום", systemImage: "plus.magnifyingglass") {
+        Menu("תצוגת הלוח", icon: Words.boardIcon) {
+            Menu("זום", icon: "plus.magnifyingglass") {
                 ForEach(Board.zooms, id: \.self) { zoom in
                     Button(Self.name(of: zoom)) { canvas.view?.zoom(to: zoom) }
                 }
             }
-            Button("כל הלוח על המסך", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { canvas.view?.showAllAsked() }
-            Button(Self.back, systemImage: "scope") { canvas.view?.backToContent() }
+            Button("כל הלוח על המסך", icon: "arrow.up.left.and.down.right.magnifyingglass") { canvas.view?.showAllAsked() }
+            Button(Self.back, icon: "scope") { canvas.view?.backToContent() }
             Picker("רקע הלוח", selection: ground) {
-                Label("נקודות", systemImage: "circle.grid.3x3").tag(Paper.dotted)
-                Label("שורות", systemImage: "line.3.horizontal").tag(Paper.lined)
-                Label("חלק", systemImage: "square").tag(Paper.blank)
+                Label("נקודות", icon: "circle.grid.3x3").tag(Paper.dotted)
+                Label("שורות", icon: "line.3.horizontal").tag(Paper.lined)
+                Label("חלק", icon: "square").tag(Paper.blank)
             }
             .pickerStyle(.inline)
-            Toggle("קווים נצמדים לנקודות", systemImage: "dot.squareshape.split.2x2", isOn: $inkToDots)
+            Toggle("קווים נצמדים לנקודות", icon: "dot.squareshape.split.2x2", isOn: $inkToDots)
                 .disabled(notebook.livePages.first?.paper != .dotted)
-            Toggle("מצב לילה", systemImage: "moon", isOn: $night)
-            Toggle("שעון וסוללה", systemImage: "battery.75percent", isOn: $statusBar)
-            Button("רק הלוח", systemImage: "arrow.up.left.and.arrow.down.right", action: onFocus)
+            Toggle("מצב לילה", icon: "moon", isOn: $night)
+            Toggle("שעון וסוללה", icon: "battery.75percent", isOn: $statusBar)
+            Button("רק הלוח", icon: "arrow.up.left.and.arrow.down.right", action: onFocus)
         }
     }
 
@@ -92,7 +92,7 @@ struct BoardChips: View {
             if canvas.board.isAway {
                 Button { canvas.view?.backToContent() } label: {
                     HStack(spacing: Space.s2) {
-                        Image(systemName: "scope").font(.iconSmall).foregroundStyle(Color.text2)
+                        Image(icon: "scope").font(.iconSmall).foregroundStyle(Color.text2)
                         Text(BoardMenu.back)
                     }
                     .modifier(ChipLook())

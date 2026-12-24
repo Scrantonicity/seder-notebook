@@ -208,7 +208,7 @@ struct NotebookView: View {
                 if !open { canvas.view?.showTools() }
             }
         } else {
-            ContentUnavailableView("המחברת לא נמצאה", systemImage: "questionmark.folder")
+            ContentUnavailableView("המחברת לא נמצאה", icon: "questionmark.folder")
         }
     }
 
@@ -251,7 +251,7 @@ struct NotebookView: View {
             .overlay {
                 if pages.isEmpty {
                     ContentUnavailableView {
-                        Label("אין כאן דפים", systemImage: "doc")
+                        Label("אין כאן דפים", icon: "doc")
                     } actions: {
                         Button("דף חדש") { addPage(to: notebook, after: nil) }
                             .buttonStyle(KeyStyle(filled: true))
@@ -319,7 +319,7 @@ struct NotebookView: View {
     private func topRow(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, dock: ToolBarDock, area: CGSize, boxShown: Bool, writes: Bool) -> some View {
         HStack(alignment: .top, spacing: ToolBarLayout.edge) {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.backward").font(.iconBar).foregroundStyle(Color.icon)
+                Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.icon)
                     .frame(width: ToolBarLayout.height, height: ToolBarLayout.height)
                     .modifier(FloatBox(corner: ToolBarLayout.height / 2))
                     .contentShape(Circle())
@@ -415,16 +415,16 @@ struct NotebookView: View {
         let reads = notebook.readOnly == true
         Section(notebook.title) {
             if !whole {
-                Button(ToolWords.redo, systemImage: "arrow.uturn.forward") { canvas.view?.redo() }.disabled(!canvas.canRedo)
-                if !notebook.isBoard { Button("דפים", systemImage: "square.on.square") { toggleStrip() } }
+                Button(ToolWords.redo, icon: "arrow.uturn.forward") { canvas.view?.redo() }.disabled(!canvas.canRedo)
+                if !notebook.isBoard { Button("דפים", icon: "square.on.square") { toggleStrip() } }
             }
             if !notebook.isBoard { ofPages(notebook, page: page, reads: reads) } // a board is one page with no edge
         }
         Section {
-            Button(notebook.isBoard ? "חיפוש בלוח" : "חיפוש במחברת", systemImage: "magnifyingglass") { openFind() }
-            if !notebook.isBoard { Button("תוכן וסימניות", systemImage: "list.bullet.indent") { contentsOpen = true } }
-            if sound != nil { Button("הקלטות", systemImage: "waveform") { recordings.list = true } }
-            Button("מעבר למחברת אחרת", systemImage: "rectangle.on.rectangle", action: place.onList)
+            Button(notebook.isBoard ? "חיפוש בלוח" : "חיפוש במחברת", icon: "magnifyingglass") { openFind() }
+            if !notebook.isBoard { Button("תוכן וסימניות", icon: "list.bullet.indent") { contentsOpen = true } }
+            if sound != nil { Button("הקלטות", icon: "waveform") { recordings.list = true } }
+            Button("מעבר למחברת אחרת", icon: "rectangle.on.rectangle", action: place.onList)
         }
         Section {
             let night = Binding(get: { isNight(notebook) }, set: { setNight($0, notebook) })
@@ -433,8 +433,8 @@ struct NotebookView: View {
             } else {
                 ViewMenu(notebook: notebook, canvas: canvas, night: night) { focused = true }
             }
-            Menu("כלים", systemImage: "pencil.and.ruler") {
-                Toggle(MeasureWords.title, systemImage: "ruler", isOn: Binding(get: { tools.measuring != nil }, set: { on in
+            Menu("כלים", icon: "pencil.and.ruler") {
+                Toggle(MeasureWords.title, icon: "ruler", isOn: Binding(get: { tools.measuring != nil }, set: { on in
                     if on { canvas.measures.begin(with: tools) } else { tools.stopMeasuring() }
                 }))
                 Picker(ToolWords.place, selection: Binding(get: { kept }, set: { side in withAnimation(Motion.move) { kept = side } })) {
@@ -445,34 +445,34 @@ struct NotebookView: View {
             .disabled(reads)
         }
         Section {
-            Button("שיתוף", systemImage: "square.and.arrow.up") { share(notebook, page: page) }.disabled(page == nil)
-            Button("הדפסה", systemImage: "printer") { startPrinting() }.disabled(page == nil)
-            Button("היסטוריה", systemImage: "clock.arrow.circlepath") {
+            Button("שיתוף", icon: "square.and.arrow.up") { share(notebook, page: page) }.disabled(page == nil)
+            Button("הדפסה", icon: "printer") { startPrinting() }.disabled(page == nil)
+            Button("היסטוריה", icon: "clock.arrow.circlepath") {
                 canvas.view?.flush() // the version of now is read from disk
                 historyOpen = true
             }
-            Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
-            Button("הגדרות", systemImage: "gearshape") { settingsOpen = true }
+            Button("שינוי שם", icon: "pencil") { renaming = Renaming(notebook) }
+            Button("הגדרות", icon: "gearshape") { settingsOpen = true }
         }
     }
 
     /// What only a notebook of pages has.
     @ViewBuilder private func ofPages(_ notebook: Notebook, page: Page?, reads: Bool) -> some View {
-        Button("עמוד חדש", systemImage: "doc.badge.plus") { addPage(to: notebook, after: page?.id) }.disabled(reads)
-        Button("נייר", systemImage: "doc.text") { paperOpen = true }.disabled(reads || page == nil)
+        Button("עמוד חדש", icon: "doc.badge.plus") { addPage(to: notebook, after: page?.id) }.disabled(reads)
+        Button("נייר", icon: "doc.text") { paperOpen = true }.disabled(reads || page == nil)
         // The page on screen is marked to find again, or loses its mark.
         if let page {
             let key = Words.bookmark(on: page.isBookmarked)
-            Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
+            Button(key.title, icon: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
         }
-        Menu("הוספת דפים", systemImage: "square.and.arrow.down") {
-            Button("מקובץ…", systemImage: "folder") { bringing = .file }
-            if DocumentScanner.isSupported { Button("סריקה…", systemImage: "doc.viewfinder") { bringing = .scan } }
-            Button("תבניות…", systemImage: "square.grid.2x2") { bringing = .template }.disabled(page == nil)
+        Menu("הוספת דפים", icon: "square.and.arrow.down") {
+            Button("מקובץ…", icon: "folder") { bringing = .file }
+            if DocumentScanner.isSupported { Button("סריקה…", icon: "doc.viewfinder") { bringing = .scan } }
+            Button("תבניות…", icon: "square.grid.2x2") { bringing = .template }.disabled(page == nil)
         }
         .disabled(reads)
         if store.canBecomeBoard(notebook.id) {
-            Button("הפיכה ללוח", systemImage: Words.boardIcon) {
+            Button("הפיכה ללוח", icon: Words.boardIcon) {
                 canvas.view?.flush() // a line that is not on disk yet keeps the notebook what it is
                 store.becomeBoard(notebook.id)
             }
@@ -738,7 +738,7 @@ struct NotebookView: View {
                 canvas.view?.scroll(to: origin, animated: true)
             } label: {
                 HStack(spacing: Space.s2) {
-                    Image(systemName: "arrow.backward").font(.iconSmall).foregroundStyle(Color.text2)
+                    Image(icon: "arrow.backward").font(.iconSmall).foregroundStyle(Color.text2)
                     Text("חזרה לעמוד \(index + 1)")
                 }
                     .font(.app(.label, .medium))
@@ -795,7 +795,7 @@ struct BarKey: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label(title, icon: icon)
                 .labelStyle(.iconOnly)
                 .modifier(BarKeyLook(on: on))
                 .opacity(isEnabled ? 1 : 0.38)

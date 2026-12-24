@@ -371,7 +371,7 @@ struct SettingRow: View {
 
     var body: some View {
         HStack(spacing: Space.s4) {
-            Image(systemName: icon)
+            Image(icon: icon)
                 .font(.iconRow)
                 .foregroundStyle(Color.icon)
                 .frame(width: Size.iconColumn)
@@ -387,7 +387,7 @@ struct SettingRow: View {
                 Text(value).font(.app(.label)).foregroundStyle(Color.text2)
             }
             if tick {
-                Image(systemName: "checkmark").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פועל")
+                Image(icon: "checkmark").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פועל")
             }
         }
         .padding(.vertical, text == nil ? 0 : Space.s1)

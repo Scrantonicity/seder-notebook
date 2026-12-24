@@ -834,7 +834,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.isTaken = { [weak ruler] in ruler?.has($0) ?? false }
         ruler.onClose = { [weak self] in self?.handle?.rulerOn = false }
         ruler.moreChoices = { [weak self] in
-            [UIAction(title: MeasureWords.title, image: UIImage(systemName: "ruler.fill")) { [weak self] _ in
+            [UIAction(title: MeasureWords.title, image: UIImage.icon("ruler.fill")) { [weak self] _ in
                 guard let self, let tools = self.tools else { return }
                 handle?.measures.begin(with: tools)
             }]

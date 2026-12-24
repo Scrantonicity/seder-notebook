@@ -87,7 +87,7 @@ struct HeadChoices: View {
                 (style.startHead, style.endHead) = (style.endHead, style.startHead)
                 tools.style = style
             } label: {
-                Label(ToolWords.swap, systemImage: "arrow.left.arrow.right")
+                Label(ToolWords.swap, icon: "arrow.left.arrow.right")
             }
             .buttonStyle(KeyStyle(wide: true))
             .accessibilityIdentifier("tools.swap")
@@ -107,7 +107,7 @@ struct FillChoices: View {
         VStack(alignment: .leading, spacing: 0) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0) {
                 Button { tools.style.fill = nil } label: {
-                    Image(systemName: "circle.slash").font(.iconLarge).foregroundStyle(Color.icon)
+                    Image(icon: "circle.slash").font(.iconLarge).foregroundStyle(Color.icon)
                         .modifier(ChosenRing(on: fill == nil))
                         .frame(width: Size.control, height: Size.control)
                         .contentShape(Rectangle())
@@ -155,7 +155,7 @@ struct CoverKey: View {
             canvas?.view?.things.setAllTapes(open: covers == true)
             covers = canvas?.view?.things.tapesCover
         } label: {
-            Label(covers == false ? ToolWords.coverAll : ToolWords.openAll, systemImage: covers == false ? "eye.slash" : "eye")
+            Label(covers == false ? ToolWords.coverAll : ToolWords.openAll, icon: covers == false ? "eye.slash" : "eye")
         }
         .buttonStyle(KeyStyle(wide: true))
         .disabled(covers == nil)

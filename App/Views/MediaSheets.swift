@@ -99,7 +99,7 @@ struct LookSheet: View {
                     Section { border }
                     Section { colours }
                     Section {
-                        Button("חזרה לתמונה כמו שהייתה", systemImage: "arrow.uturn.backward") { element = element.asItCame }
+                        Button("חזרה לתמונה כמו שהייתה", icon: "arrow.uturn.backward") { element = element.asItCame }
                             .disabled(element.picture?.look == nil && element.picture?.crop == nil)
                             .accessibilityIdentifier("look.reset")
                     }
@@ -127,7 +127,7 @@ struct LookSheet: View {
     @ViewBuilder private var corners: some View {
         Toggle("פינות מעוגלות", isOn: Binding(get: { look.corner > 0 }, set: { part(\.corner).wrappedValue = $0 ? Thing.pictureCorner : 0 }))
         if look.corner > 0 { dial("עיגול", part(\.corner), Thing.pictureCorners) }
-        Button("כך גם בתמונות הבאות", systemImage: usual == look.corner ? "checkmark" : "square.on.square") {
+        Button("כך גם בתמונות הבאות", icon: usual == look.corner ? "checkmark" : "square.on.square") {
             usual = look.corner
             settings.set(Double(usual), forKey: PictureLook.cornerKey)
         }

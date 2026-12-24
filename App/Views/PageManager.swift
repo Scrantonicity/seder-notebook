@@ -71,7 +71,7 @@ struct PageManager: View {
                 }
                 .accessibilityIdentifier("manager.done")
                 Button { undo.popLast()?() } label: {
-                    Label("ביטול הפעולה האחרונה", systemImage: "arrow.uturn.left")
+                    Label("ביטול הפעולה האחרונה", icon: "arrow.uturn.left")
                         .labelStyle(.iconOnly)
                         .font(.iconBar)
                         .foregroundStyle(Color.text2)
@@ -221,7 +221,7 @@ struct PageManager: View {
                     let marked = pages.filter { chosen.contains($0.id) }.allSatisfy(\.isBookmarked)
                     let slides = pages.contains { chosen.contains($0.id) && $0.background != nil }
                     ForEach([marked ? .unbookmark : .bookmark, .cut] + (slides ? [.turn] : []) + [PageLayout.StripAction.clear], id: \.self) { one in
-                        Button(one.key.title, systemImage: one.key.icon) { act(one) }
+                        Button(one.key.title, icon: one.key.icon) { act(one) }
                     }
                 } label: {
                     ActionLabel(title: "עוד", icon: "ellipsis", wordless: true)

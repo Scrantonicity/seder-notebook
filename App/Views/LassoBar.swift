@@ -134,7 +134,7 @@ struct LassoBar: View {
         ForEach(menu.keys, id: \.self) { key($0, words: words) }
         Menu {
             ForEach(menu.more, id: \.self) { action in
-                Button(action.title, systemImage: action.icon) { menu.perform(action) }
+                Button(action.title, icon: action.icon) { menu.perform(action) }
             }
         } label: { mark("ellipsis", ToolWords.more, words: words) }
             .accessibilityLabel(ToolWords.more)
@@ -151,7 +151,7 @@ struct LassoBar: View {
 
     private func mark(_ icon: String, _ title: String, words: Bool) -> some View {
         VStack(spacing: Space.nudge) {
-            Image(systemName: icon).font(.iconBar).frame(height: Size.iconColumn)
+            Image(icon: icon).font(.iconBar).frame(height: Size.iconColumn)
             if words { Text(title).font(.app(.small)).lineLimit(1).minimumScaleFactor(0.7) }
         }
         .frame(width: words ? Thing.barKey.width : Size.control, height: words ? Thing.barKey.height : Size.control)
@@ -174,13 +174,13 @@ struct LassoBar: View {
         LassoWidth(menu: menu)
         Menu {
             ForEach(LineStyle.allCases, id: \.self) { line in Button(line.name) { menu.perform(.line(line)) } }
-            if menu.hasInk { Button(LassoAction.steady.title, systemImage: LassoAction.steady.icon) { menu.perform(.steady) } }
+            if menu.hasInk { Button(LassoAction.steady.title, icon: LassoAction.steady.icon) { menu.perform(.steady) } }
             if menu.hasTape {
                 Menu(ToolWords.pattern) {
                     ForEach(TapeBody.Pattern.allCases, id: \.self) { pattern in Button(pattern.name) { menu.perform(.pattern(pattern)) } }
                 }
             }
-        } label: { Image(systemName: LassoAction.line(.solid).icon).modifier(BarKeyLook()) }
+        } label: { Image(icon: LassoAction.line(.solid).icon).modifier(BarKeyLook()) }
             .accessibilityLabel(ToolWords.line)
             .accessibilityIdentifier("lasso.line")
     }

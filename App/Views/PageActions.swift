@@ -33,7 +33,7 @@ struct PageActions {
     /// The choices of a menu, for one page or several.
     func buttons(_ actions: [PageLayout.StripAction], on pages: [UUID]) -> some View {
         ForEach(actions, id: \.self) { action in
-            Button(action.key.title, systemImage: action.key.icon, role: action == .trash ? .destructive : nil) { self(action, on: pages) }
+            Button(action.key.title, icon: action.key.icon, role: action == .trash ? .destructive : nil) { self(action, on: pages) }
         }
     }
 }

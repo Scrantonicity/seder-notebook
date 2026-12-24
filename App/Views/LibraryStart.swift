@@ -15,7 +15,7 @@ struct EmptyLibrary: View {
                 .font(.app(.heading))
                 .foregroundStyle(Color.text2)
                 .multilineTextAlignment(.center)
-            Button(action: create) { Label("מחברת חדשה", systemImage: "plus") }
+            Button(action: create) { Label("מחברת חדשה", icon: "plus") }
                 .labelStyle(.titleAndIcon)
                 .buttonStyle(KeyStyle(filled: true))
                 .accessibilityIdentifier("library.new")

@@ -52,8 +52,8 @@ struct PaperPopover: View {
                     // The size of a file's page is the file's.
                     Menu {
                         ForEach(PaperSize.allCases) { size in
-                            Button("\(size.title) לאורך", systemImage: "rectangle.portrait") { onNewPage(size, false) }
-                            Button("\(size.title) לרוחב", systemImage: "rectangle") { onNewPage(size, true) }
+                            Button("\(size.title) לאורך", icon: "rectangle.portrait") { onNewPage(size, false) }
+                            Button("\(size.title) לרוחב", icon: "rectangle") { onNewPage(size, true) }
                         }
                     } label: {
                         Text("עמוד חדש בגודל אחר").modifier(LinkLook()).frame(maxWidth: .infinity)

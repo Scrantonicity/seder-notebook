@@ -65,7 +65,7 @@ struct LowRoomLine: View {
             if let room, Storage.isLow(room) {
                 Button(action: show) {
                     HStack(spacing: Space.s3) {
-                        Image(systemName: "externaldrive.badge.exclamationmark").font(.iconRow).foregroundStyle(Color.caution)
+                        Image(icon: "externaldrive.badge.exclamationmark").font(.iconRow).foregroundStyle(Color.caution)
                         Text("נשארו באייפד רק \(Words.weight(room)). כשלא יישאר מקום, אי אפשר יהיה לשמור.")
                             .font(.app(.label))
                             .foregroundStyle(Color.text)

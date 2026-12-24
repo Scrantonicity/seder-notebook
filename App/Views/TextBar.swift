@@ -120,7 +120,7 @@ struct TextBar: View {
     /// The rows and the columns around the cell that is typed in.
     private func table(_ table: TableBody, _ place: TableBody.Place) -> some View {
         func row(_ action: TableAction) -> some View {
-            Button(action.title, systemImage: action.icon, role: action == .deleteRow || action == .deleteColumn ? .destructive : nil) { objects.perform(action) }
+            Button(action.title, icon: action.icon, role: action == .deleteRow || action == .deleteColumn ? .destructive : nil) { objects.perform(action) }
                 .disabled(!table.allows(action, at: place))
         }
         return Menu {
@@ -131,7 +131,7 @@ struct TextBar: View {
                 chosen(TableAction.side.title, TableAction.side.icon, on: table.rightToLeft) { objects.perform(.side) }
             }
         } label: {
-            Image(systemName: "tablecells").modifier(BarKeyLook())
+            Image(icon: "tablecells").modifier(BarKeyLook())
         }
         .accessibilityLabel("הטבלה: שורות ועמודות")
         .accessibilityIdentifier("text.table")
@@ -145,7 +145,7 @@ struct TextBar: View {
                     chosen(language.title, nil, on: language == code) { objects.write { $0.setCode(language) } }
                 }
             }
-            Button("להפוך לטקסט רגיל", systemImage: "textformat") { objects.write { $0.setCode(nil) } }
+            Button("להפוך לטקסט רגיל", icon: "textformat") { objects.write { $0.setCode(nil) } }
         } label: {
             Text(code.title)
                 .font(.app(.label, .medium))
@@ -170,7 +170,7 @@ struct TextBar: View {
             }
 
             if objects.cell == nil {
-                Button("להפוך לבלוק של קוד", systemImage: "chevron.left.forwardslash.chevron.right") { objects.write { $0.setCode(.last) } }
+                Button("להפוך לבלוק של קוד", icon: "chevron.left.forwardslash.chevron.right") { objects.write { $0.setCode(.last) } }
             }
             Menu("גופן: \(font.map { $0.isEmpty ? Fonts.system : $0 } ?? Fonts.system)") {
                 chosen(Fonts.system, nil, on: font?.isEmpty ?? true) { objects.write { $0.setFont(nil) } }
@@ -189,7 +189,7 @@ struct TextBar: View {
                     Button(style.title) { objects.write { $0.wear(style) } }
                 }
                 if saved.count < SavedTextStyle.most {
-                    Button("לשמור את הסגנון הזה", systemImage: "plus") { objects.write { keep(saved + [$0.worn]) } }
+                    Button("לשמור את הסגנון הזה", icon: "plus") { objects.write { keep(saved + [$0.worn]) } }
                 }
                 if !saved.isEmpty {
                     Menu("מחיקת סגנון") {
@@ -200,7 +200,7 @@ struct TextBar: View {
                 }
             }
         } label: {
-            Image(systemName: "textformat").modifier(BarKeyLook(on: caret.line.style != nil))
+            Image(icon: "textformat").modifier(BarKeyLook(on: caret.line.style != nil))
         }
         .accessibilityLabel("סוג השורה, גופן וסגנונות")
         .accessibilityIdentifier("text.styles")
@@ -226,25 +226,25 @@ struct TextBar: View {
             chosen("כתב עילי", "textformat.superscript", on: look.script == .above) { objects.write { $0.toggle(.above) } }
             chosen("כתב תחתי", "textformat.subscript", on: look.script == .below) { objects.write { $0.toggle(.below) } }
             chosen("קוד בתוך השורה", "chevron.left.forwardslash.chevron.right", on: look.code) { objects.write { $0.toggle(\.code) } }
-            Menu("צבע מאחורי האותיות", systemImage: "highlighter") {
+            Menu("צבע מאחורי האותיות", icon: "highlighter") {
                 chosen("בלי צבע", nil, on: look.behind == nil) { objects.write { $0.dress { $0.behind = nil } } }
                 ForEach(TextLook.behinds, id: \.name) { colour in
                     chosen(colour.name, nil, on: look.behind == colour.parts) { objects.write { $0.dress { $0.behind = colour.parts } } }
                 }
             }
-            Button("נוסחה…", systemImage: "function") { objects.write { objects.ask(.formula($0.chosenLatex)) } }
+            Button("נוסחה…", icon: "function") { objects.write { objects.ask(.formula($0.chosenLatex)) } }
                 .accessibilityIdentifier("text.formula")
             if look.link == nil {
-                Button("קישור…", systemImage: "link") {
+                Button("קישור…", icon: "link") {
                     link = ""
                     objects.asksOfText = true
                     linking = true
                 }
             } else {
-                Button("להסיר את הקישור", systemImage: "link") { objects.write { $0.dress { $0.link = nil } } }
+                Button("להסיר את הקישור", icon: "link") { objects.write { $0.dress { $0.link = nil } } }
             }
         } label: {
-            Image(systemName: "strikethrough")
+            Image(icon: "strikethrough")
                 .modifier(BarKeyLook(on: look.struck || look.script != nil || look.code || look.behind != nil || look.link != nil))
         }
         .accessibilityLabel("עוד על האותיות")
@@ -266,9 +266,9 @@ struct TextBar: View {
                 chosen("משמאל לימין", "arrow.right", on: !right) { objects.write { $0.setSide(rightToLeft: false) } }
             }
             Section("הזחה") {
-                Button("פנימה", systemImage: "increase.indent") { objects.write { $0.indent(by: 1) } }
+                Button("פנימה", icon: "increase.indent") { objects.write { $0.indent(by: 1) } }
                     .disabled(caret.line.indent == TextBody.Line.deepest)
-                Button("החוצה", systemImage: "decrease.indent") { objects.write { $0.indent(by: -1) } }
+                Button("החוצה", icon: "decrease.indent") { objects.write { $0.indent(by: -1) } }
                     .disabled(caret.line.indent == 0)
             }
             Section("רווח בין שורות") {
@@ -279,7 +279,7 @@ struct TextBar: View {
                 }
             }
         } label: {
-            Image(systemName: alignment.icon).modifier(BarKeyLook())
+            Image(icon: alignment.icon).modifier(BarKeyLook())
         }
         .accessibilityLabel("יישור, כיוון, הזחה ורווח")
         .accessibilityIdentifier("text.lines")
@@ -291,7 +291,7 @@ struct TextBar: View {
             chosen("מספור", "list.number", on: caret.list == .numbers) { objects.write { $0.makeList(.numbers) } }
             chosen("תיבות סימון", "checklist", on: caret.list == .checks) { objects.write { $0.makeList(.checks) } }
         } label: {
-            Image(systemName: "list.bullet").modifier(BarKeyLook(on: caret.list != nil))
+            Image(icon: "list.bullet").modifier(BarKeyLook(on: caret.list != nil))
         }
         .accessibilityLabel("רשימה")
         .accessibilityIdentifier("text.lists")
@@ -329,11 +329,11 @@ struct TextBar: View {
                 }
             }
             Toggle(isOn: Binding(get: { TextStyle.pencilTypes }, set: { TextStyle.pencilTypes = $0 })) {
-                Label("העט מקליד (רק אנגלית)", systemImage: "applepencil.and.scribble")
+                Label("העט מקליד (רק אנגלית)", icon: "applepencil.and.scribble")
             }
             Text(Words.words(text.words))
         } label: {
-            Image(systemName: "square.dashed").modifier(BarKeyLook(on: text.ground != nil))
+            Image(icon: "square.dashed").modifier(BarKeyLook(on: text.ground != nil))
         }
         .accessibilityLabel("התיבה: רקע, מספר מילים ועט שמקליד")
         .accessibilityIdentifier("text.box")
@@ -342,7 +342,7 @@ struct TextBar: View {
     /// A row of a menu that has a tick while it holds.
     private func chosen(_ title: String, _ icon: String?, on: Bool, action: @escaping () -> Void) -> some View {
         Toggle(isOn: Binding(get: { on }, set: { _ in action() })) {
-            if let icon { Label(title, systemImage: icon) } else { Text(title) }
+            if let icon { Label(title, icon: icon) } else { Text(title) }
         }
     }
 

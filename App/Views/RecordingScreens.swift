@@ -59,7 +59,7 @@ struct RecordingRows: View {
 
     private func line(_ words: String, _ icon: String, key: String?, act: @escaping () -> Void, close: @escaping () -> Void) -> some View {
         HStack(spacing: Space.s3) {
-            Image(systemName: icon).font(.iconRow).foregroundStyle(Color.text2)
+            Image(icon: icon).font(.iconRow).foregroundStyle(Color.text2)
             Text(words)
                 .font(.app(.label))
                 .foregroundStyle(Color.text)

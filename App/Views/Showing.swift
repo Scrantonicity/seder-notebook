@@ -256,19 +256,19 @@ struct ShowingKey: View {
             let title = !isShown && !showing.isWhole ? "לא מוצג לקהל" : showing.holds ? "הקהל רואה תמונה קבועה" : "מוצג לקהל"
             Menu {
                 Picker("מה רואים במסך הנוסף", selection: $showing.isWhole) {
-                    Label("רק הדף", systemImage: "doc").tag(false)
-                    Label("כל המסך", systemImage: "ipad.landscape").tag(true)
+                    Label("רק הדף", icon: "doc").tag(false)
+                    Label("כל המסך", icon: "ipad.landscape").tag(true)
                 }
                 .pickerStyle(.inline)
                 if !showing.isWhole {
                     if isShown {
-                        Toggle("השארת התמונה כמו שהיא", systemImage: "pause", isOn: $showing.holds)
+                        Toggle("השארת התמונה כמו שהיא", icon: "pause", isOn: $showing.holds)
                     } else {
-                        Button("הצגת המחברת הזו לקהל", systemImage: "rectangle.on.rectangle") { showing.show(view) }
+                        Button("הצגת המחברת הזו לקהל", icon: "rectangle.on.rectangle") { showing.show(view) }
                     }
                 }
             } label: {
-                Label(title, systemImage: isShown || showing.isWhole ? "tv" : "eye.slash")
+                Label(title, icon: isShown || showing.isWhole ? "tv" : "eye.slash")
                     .font(.app(.label, .medium))
                     .foregroundStyle(Color.text)
                     .padding(.horizontal, Space.s3)

@@ -50,7 +50,7 @@ struct LessonsRow: View {
                 .font(.app(.label))
                 Text(lesson.title.isEmpty ? "ללא שם" : lesson.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(1)
                 if let place = lesson.place, !place.isEmpty { Text(place).font(.app(.label)).foregroundStyle(Color.text3).lineLimit(1) }
-                Label(notebook == nil ? "מחברת חדשה" : "פתיחת המחברת", systemImage: notebook == nil ? "plus" : "book.closed")
+                Label(notebook == nil ? "מחברת חדשה" : "פתיחת המחברת", icon: notebook == nil ? "plus" : "book.closed")
                     .font(.app(.label, .medium))
                     .foregroundStyle(Color.link)
                     .padding(.top, Space.s1)
@@ -65,9 +65,9 @@ struct LessonsRow: View {
         .buttonStyle(PressStyle())
         .contextMenu {
             if let own = desk.own.first(where: { $0.id == lesson.own }) {
-                Button("עריכת השיעור", systemImage: "pencil") { changing = own }
+                Button("עריכת השיעור", icon: "pencil") { changing = own }
             }
-            Menu("מחברת אחרת לשיעור הזה", systemImage: "book.closed") {
+            Menu("מחברת אחרת לשיעור הזה", icon: "book.closed") {
                 ForEach(Library.shown(store.notebooks, subjects: store.subjects).prefix(30)) { other in
                     Button(other.title) { desk.link(lesson, to: other.id) }
                 }

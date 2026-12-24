@@ -35,7 +35,7 @@ struct NotebookDetails: View {
                         LabeledContent("שונתה", value: Self.date(notebook.modified))
                         LabeledContent("תופסת", value: weight.map(Words.weight) ?? "בודקים…")
                     }
-                    Section { Button("ייצוא", systemImage: "square.and.arrow.up") { save(); export() } }
+                    Section { Button("ייצוא", icon: "square.and.arrow.up") { save(); export() } }
                 }
             }
             .formStyle(.grouped)

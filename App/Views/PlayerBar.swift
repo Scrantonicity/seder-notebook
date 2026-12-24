@@ -47,7 +47,7 @@ struct PlayerBar: View {
                     .font(.app(.label, .medium))
                     .foregroundStyle(player.failed ? Color.danger : Color.text)
                     .lineLimit(1)
-                Image(systemName: "chevron.down").font(.iconSmall).foregroundStyle(Color.text3)
+                Image(icon: "chevron.down").font(.iconSmall).foregroundStyle(Color.text3)
             }
             .padding(.horizontal, Space.s2)
             .frame(maxWidth: Space.steps(45), minHeight: Size.control, alignment: .leading)
@@ -153,7 +153,7 @@ struct PlayerTime: View {
             Capsule().fill(Color.outline).frame(height: Size.track)
             Capsule().fill(Color.text).frame(width: at + Size.knob / 2, height: Size.track)
             ForEach(marks) { mark in
-                Image(systemName: "star.fill")
+                Image(icon: "star.fill")
                     .font(.iconSmall)
                     .foregroundStyle(Color.text2)
                     .frame(width: Size.knob, height: Size.knob)

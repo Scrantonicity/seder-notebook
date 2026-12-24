@@ -271,8 +271,8 @@ struct ColourKeys: View {
                         .environment(\.layoutDirection, .rightToLeft)
                 }
                 .contextMenu {
-                    Button(ToolWords.editColour, systemImage: "paintpalette") { changing = index }
-                    Button(ToolWords.remove, systemImage: "trash", role: .destructive) { tools.removeColour(index) }
+                    Button(ToolWords.editColour, icon: "paintpalette") { changing = index }
+                    Button(ToolWords.remove, icon: "trash", role: .destructive) { tools.removeColour(index) }
                         .disabled(colours.count < 2)
                 }
                 .sheet(isPresented: Binding(get: { changing == index }, set: { if !$0 { changing = nil } })) {

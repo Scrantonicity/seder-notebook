@@ -146,7 +146,7 @@ struct MeasurePanel: View {
 
     private func key(_ name: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.iconRow).foregroundStyle(Color.text2)
+            Image(icon: icon).font(.iconRow).foregroundStyle(Color.text2)
                 .frame(width: Size.control, height: Size.control)
                 .contentShape(Rectangle())
         }

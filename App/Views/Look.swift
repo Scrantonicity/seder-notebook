@@ -51,7 +51,7 @@ struct RoundKey: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label(title, icon: icon)
                 .labelStyle(.iconOnly)
                 .font(.iconRow.weight(.medium))
                 .foregroundStyle(filled ? .white : Color.icon)
@@ -71,7 +71,7 @@ struct KeyWords: View {
     var wordless = false
 
     var body: some View {
-        if wordless { Label(title, systemImage: icon).labelStyle(.iconOnly) } else { Label(title, systemImage: icon).lineLimit(1) }
+        if wordless { Label(title, icon: icon).labelStyle(.iconOnly) } else { Label(title, icon: icon).lineLimit(1) }
     }
 }
 
@@ -94,7 +94,7 @@ struct ActionLabel: View {
 
     var body: some View {
         HStack(spacing: Space.s2) {
-            Image(systemName: icon).font(.iconRow)
+            Image(icon: icon).font(.iconRow)
             if !wordless { Text(title).lineLimit(1) }
         }
         .font(.app(.label, .medium))
@@ -127,7 +127,7 @@ struct SearchField: View {
 
     var body: some View {
         HStack(spacing: Space.s2) {
-            Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
+            Image(icon: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
             // The words that say what the field is for are drawn here: the system's own
             // do not always start at the side the typing starts at.
             TextField("", text: $query)
@@ -144,7 +144,7 @@ struct SearchField: View {
                 .accessibilityIdentifier("\(name).search")
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Label("ניקוי החיפוש", systemImage: "xmark.circle.fill")
+                    Label("ניקוי החיפוש", icon: "xmark.circle.fill")
                         .labelStyle(.iconOnly)
                         .font(.iconRow)
                         .foregroundStyle(Color.text3)
@@ -329,7 +329,7 @@ struct SelectionMark: View {
             Circle().fill(on ? Color.keyFill : Color(.systemBackground))
             Circle().strokeBorder(Color.text.opacity(on ? 0 : 0.22), lineWidth: Size.ring)
             if on {
-                Image(systemName: "checkmark")
+                Image(icon: "checkmark")
                     .font(.iconSmall)
                     .foregroundStyle(.white)
             }

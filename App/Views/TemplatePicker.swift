@@ -156,7 +156,7 @@ struct TemplatePicker: View {
         .accessibilityIdentifier("template.\(template.id)")
         .overlay(alignment: .topTrailing) {
             Button { shelf.star(!starred, template.id) } label: {
-                Image(systemName: starred ? "star.fill" : "star")
+                Image(icon: starred ? "star.fill" : "star")
                     .font(.iconSmall)
                     .foregroundStyle(starred ? Color.text : Color.text3)
                     .frame(width: Size.mark, height: Size.mark)
@@ -169,15 +169,15 @@ struct TemplatePicker: View {
             .accessibilityIdentifier("template.star.\(template.id)")
         }
         .contextMenu {
-            Button("קבועה למחברות חדשות", systemImage: "pin") {
+            Button("קבועה למחברות חדשות", icon: "pin") {
                 var fresh = NewNotebook.saved()
                 fresh.page = look
                 fresh.save()
             }
-            Button(starred ? "הסרה מהמועדפים" : "הוספה למועדפים", systemImage: starred ? "star.slash" : "star") { shelf.star(!starred, template.id) }
+            Button(starred ? "הסרה מהמועדפים" : "הוספה למועדפים", icon: starred ? "star.slash" : "star") { shelf.star(!starred, template.id) }
             if case .own(let one) = template {
-                Button("שינוי שם", systemImage: "pencil") { (renaming, name) = (one, one.title) }
-                Button("מחיקה", systemImage: "trash", role: .destructive) { removing = one }
+                Button("שינוי שם", icon: "pencil") { (renaming, name) = (one, one.title) }
+                Button("מחיקה", icon: "trash", role: .destructive) { removing = one }
             }
         }
     }
@@ -212,11 +212,11 @@ struct TemplatePicker: View {
 
     private var bringing: some View {
         Menu {
-            Button("מקובץ PDF או מתמונה", systemImage: "arrow.down.doc") { pickingFile = true }
+            Button("מקובץ PDF או מתמונה", icon: "arrow.down.doc") { pickingFile = true }
             // Where there is a camera to scan with.
-            if DocumentScanner.isSupported { Button("מסריקה", systemImage: "doc.viewfinder") { scanning = true } }
+            if DocumentScanner.isSupported { Button("מסריקה", icon: "doc.viewfinder") { scanning = true } }
         } label: {
-            Image(systemName: "plus").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
+            Image(icon: "plus").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
         }
         .accessibilityLabel("תבנית חדשה משלך")
         .accessibilityIdentifier("templates.bring")
@@ -314,20 +314,20 @@ struct PaperButtons: View {
     var changed: () -> Void = {}
 
     var body: some View {
-        Menu("נייר ורקע", systemImage: "doc.text") {
-            Button("דף מתבנית אחרי", systemImage: "square.grid.2x2") { ask = .after(page) }
-            Button("שמירה כתבנית", systemImage: "square.and.arrow.down") { ask = .keep(page) }
-            Button("העתקת הרקע בלבד", systemImage: "square.on.square.dashed") { store.copyLook(of: page, in: notebookID) }
-            Button("כריכת המחברת", systemImage: "book.closed") { ask = .cover }
+        Menu("נייר ורקע", icon: "doc.text") {
+            Button("דף מתבנית אחרי", icon: "square.grid.2x2") { ask = .after(page) }
+            Button("שמירה כתבנית", icon: "square.and.arrow.down") { ask = .keep(page) }
+            Button("העתקת הרקע בלבד", icon: "square.on.square.dashed") { store.copyLook(of: page, in: notebookID) }
+            Button("כריכת המחברת", icon: "book.closed") { ask = .cover }
             if store.notebook(notebookID)?.livePages.first?.id != page {
                 // The first page is what the library shows.
-                Button("הדף הזה ככריכה", systemImage: "book.closed") {
+                Button("הדף הזה ככריכה", icon: "book.closed") {
                     store.movePages([page], in: notebookID, toLiveIndex: 0)
                     changed()
                 }
             }
             if store.look != nil {
-                Button("הדבקת הרקע על הדף", systemImage: "square.on.square.dashed") {
+                Button("הדבקת הרקע על הדף", icon: "square.on.square.dashed") {
                     store.pasteLook(on: on, in: notebookID)
                     changed()
                 }

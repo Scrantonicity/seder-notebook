@@ -96,7 +96,7 @@ struct ContentsList: View {
         HStack(spacing: 0) {
             Button { if let page { go(page.id) } } label: {
                 HStack(spacing: Space.s2) {
-                    if let icon { Image(systemName: icon).font(.iconSmall).foregroundStyle(Color.text2).accessibilityHidden(true) }
+                    if let icon { Image(icon: icon).font(.iconSmall).foregroundStyle(Color.text2).accessibilityHidden(true) }
                     Text(title).font(.app(.body)).foregroundStyle(Color.text).lineLimit(2).multilineTextAlignment(.leading)
                     Spacer(minLength: Space.s3)
                     Text("\(number)").font(.app(.note)).monospacedDigit().foregroundStyle(Color.text3)
@@ -118,7 +118,7 @@ struct ContentsList: View {
 
     private func key(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon).labelStyle(.iconOnly).font(.iconSmall).foregroundStyle(Color.text2).modifier(TapTarget())
+            Label(title, icon: icon).labelStyle(.iconOnly).font(.iconSmall).foregroundStyle(Color.text2).modifier(TapTarget())
         }
         .buttonStyle(PressStyle())
     }

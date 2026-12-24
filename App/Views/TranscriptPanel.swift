@@ -120,17 +120,17 @@ struct TranscriptPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !lines.isEmpty {
                 Menu {
-                    Button("העתקת הכול", systemImage: "doc.on.doc") { copy(lines) }
-                    Button("הוספה למחברת כטקסט", systemImage: "text.badge.plus") { put(lines) }
+                    Button("העתקת הכול", icon: "doc.on.doc") { copy(lines) }
+                    Button("הוספה למחברת כטקסט", icon: "text.badge.plus") { put(lines) }
                     ForEach(Dictation.languages, id: \.self) { other in
-                        Button("תמלול מחדש ב\(Transcriber.name(other))", systemImage: "arrow.clockwise") {
+                        Button("תמלול מחדש ב\(Transcriber.name(other))", icon: "arrow.clockwise") {
                             language = other
                             words.start(recording.id, in: notebookID, language: other, again: true)
                         }
                     }
                     .disabled(words.recording != nil)
                 } label: {
-                    Image(systemName: "ellipsis").modifier(BarKeyLook())
+                    Image(icon: "ellipsis").modifier(BarKeyLook())
                 }
                 .accessibilityLabel("עוד פעולות בתמלול")
                 .accessibilityIdentifier("words.more")
@@ -143,7 +143,7 @@ struct TranscriptPanel: View {
 
     private func search(_ lines: [SpokenLine]) -> some View {
         HStack(spacing: Space.s2) {
-            Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
+            Image(icon: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
             TextField("", text: $query)
                 .font(.app(.label))
                 .foregroundStyle(Color.text)
@@ -256,8 +256,8 @@ struct TranscriptPanel: View {
         .accessibilityHint("ניגון מהשורה הזאת")
         .accessibilityAddTraits(line.id == heard ? .isSelected : [])
         .contextMenu {
-            Button("העתקה", systemImage: "doc.on.doc") { copy([line]) }
-            Button("תיקון", systemImage: "pencil") { (fixing, text) = (line, line.text) }
+            Button("העתקה", icon: "doc.on.doc") { copy([line]) }
+            Button("תיקון", icon: "pencil") { (fixing, text) = (line, line.text) }
         }
     }
 

@@ -52,7 +52,7 @@ struct ToolOrderSheet: View {
     private func row(_ slot: ToolSlot, _ icon: String, _ title: String, enabled: Bool = true, _ bar: @escaping () -> [ToolSlot]) -> some View {
         HStack(spacing: Space.s4) {
             // One of several of its kind is known by its colour.
-            Image(systemName: slot.kind.icon).font(.iconRow)
+            Image(icon: slot.kind.icon).font(.iconRow)
                 .foregroundStyle(slot.copy > 0 && !slot.kind.colours.isEmpty ? Color(ink: tools.style(of: slot).ink(of: slot.kind)) : Color.text2)
                 .frame(width: Size.iconColumn).accessibilityHidden(true)
             Text(slot.name).font(.app(.body)).foregroundStyle(Color.text)
@@ -69,7 +69,7 @@ struct ToolOrderSheet: View {
 
     private func key(_ icon: String, _ title: String, _ id: String, enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
         Button { withAnimation(Motion.calm) { action() } } label: {
-            Image(systemName: icon).font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())
+            Image(icon: icon).font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())
         }
         .buttonStyle(.borderless) // the button alone answers, not the row
         .disabled(!enabled)

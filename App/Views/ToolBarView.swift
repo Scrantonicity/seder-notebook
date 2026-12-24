@@ -78,7 +78,7 @@ struct ToolBar: View {
             if let last { key(last) }
             let isLast = page == pages.count - 1
             Button { open.turn(of: pages.count) } label: {
-                Image(systemName: upright ? "chevron.down" : "chevron.left")
+                Image(icon: upright ? "chevron.down" : "chevron.left")
                     .font(.iconRow)
                     .foregroundStyle(Color.icon)
                     .rotationEffect(.degrees(isLast ? 180 : 0))
@@ -125,7 +125,7 @@ struct ToolBar: View {
                 .accessibilityIdentifier("tools.ruler")
         case .arrange:
             Button { arranging = true } label: {
-                Image(systemName: "gearshape").font(.iconBar).foregroundStyle(Color.icon).modifier(BarPlace(upright: upright))
+                Image(icon: "gearshape").font(.iconBar).foregroundStyle(Color.icon).modifier(BarPlace(upright: upright))
             }
             .buttonStyle(PressStyle(isKey: true))
             .accessibilityLabel(ToolWords.arrange)
@@ -274,7 +274,7 @@ struct PlusMark: View {
     var chosen = false
 
     var body: some View {
-        Image(systemName: "plus")
+        Image(icon: "plus")
             .font(.iconSmall)
             .foregroundStyle(Color.icon)
             .frame(width: Size.swatch, height: Size.swatch)
@@ -370,7 +370,7 @@ struct ToolStrip: View {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
             case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens)
-            default: Image(systemName: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
+            default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
         .frame(minWidth: Size.field, maxWidth: upright ? nil : .infinity, minHeight: Size.control)
@@ -381,7 +381,7 @@ struct ToolStrip: View {
     private func pill(_ title: String, _ icon: String, _ chosen: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Space.s1) {
-                Image(systemName: icon).font(.iconPill)
+                Image(icon: icon).font(.iconPill)
                 if !upright { Text(title).font(.app(.small, .medium)).lineLimit(1) }
             }
             .foregroundStyle(chosen ? Color.iconOn : Color.icon)
@@ -483,7 +483,7 @@ struct PenKey: View {
         }
         .buttonStyle(PressStyle(isKey: true))
         .contextMenu {
-            Button(ToolWords.remove, systemImage: "trash", role: .destructive) { tools.forget(pen) }
+            Button(ToolWords.remove, icon: "trash", role: .destructive) { tools.forget(pen) }
         }
         .accessibilityLabel("\(ToolWords.savedPen): \(kind.name)")
         .accessibilityAddTraits(inHand ? .isSelected : [])

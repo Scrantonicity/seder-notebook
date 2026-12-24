@@ -84,7 +84,7 @@ struct GraphSheet: View {
                             .accessibilityLabel("פונקציה \(i + 1)")
                             .accessibilityIdentifier("graph.function.\(i)")
                         if graph.functions.count > 1 {
-                            Button { remove(i) } label: { Image(systemName: "minus.circle").frame(width: Size.control, height: Size.control) }
+                            Button { remove(i) } label: { Image(icon: "minus.circle").frame(width: Size.control, height: Size.control) }
                                 .buttonStyle(.borderless)
                                 .accessibilityLabel("להסיר את פונקציה \(i + 1)")
                         }
@@ -110,7 +110,7 @@ struct GraphSheet: View {
             }
             .scrollIndicators(.hidden)
             .environment(\.layoutDirection, .leftToRight)
-            Button("עוד פונקציה", systemImage: "plus") {
+            Button("עוד פונקציה", icon: "plus") {
                 graph.functions.append(.init(source: "", colour: GraphBody.colours[graph.functions.count % GraphBody.colours.count]))
                 row = graph.functions.count - 1
             }
@@ -151,7 +151,7 @@ struct GraphSheet: View {
 
     /// In a menu only a picture keeps its colour.
     private static func dot(_ parts: [CGFloat]) -> Image {
-        Image(uiImage: (UIImage(systemName: "circle.fill") ?? UIImage()).withTintColor(PageImage.colour(parts, dark: false), renderingMode: .alwaysOriginal))
+        Image(uiImage: (UIImage.icon("circle.fill") ?? UIImage()).withTintColor(PageImage.colour(parts, dark: false), renderingMode: .alwaysOriginal))
     }
 
     // MARK: Letters with a value
@@ -167,7 +167,7 @@ struct GraphSheet: View {
                             .frame(minWidth: Size.control * 2, alignment: .leading)
                         Slider(value: value(letter), in: -Self.far...Self.far, step: 0.1) { Text("הערך של \(letter)") }
                         Button { playing = playing == letter ? nil : letter } label: {
-                            Image(systemName: playing == letter ? "pause.fill" : "play.fill").frame(width: Size.control, height: Size.control)
+                            Image(icon: playing == letter ? "pause.fill" : "play.fill").frame(width: Size.control, height: Size.control)
                         }
                         .buttonStyle(.borderless)
                         .accessibilityLabel(playing == letter ? "עצירה" : "הפעלה של \(letter)")

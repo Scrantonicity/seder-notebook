@@ -71,13 +71,13 @@ private struct PlayerStarMenu: View {
         Menu {
             Section(marks.isEmpty ? "עוד אין כאן כוכבים" : "רגעים שסומנו") {
                 ForEach(marks) { mark in
-                    Button(soundTime(mark.second), systemImage: "star") { Task { await desk.player.seek(to: mark.second) } }
+                    Button(soundTime(mark.second), icon: "star") { Task { await desk.player.seek(to: mark.second) } }
                         .accessibilityLabel(spokenTime(mark.second))
                 }
             }
-            if on { Button("הסרת הכוכב", systemImage: "star.slash", role: .destructive) { desk.star() } }
+            if on { Button("הסרת הכוכב", icon: "star.slash", role: .destructive) { desk.star() } }
         } label: {
-            Image(systemName: on ? "star.fill" : "star").modifier(BarKeyLook(on: on))
+            Image(icon: on ? "star.fill" : "star").modifier(BarKeyLook(on: on))
         } primaryAction: {
             desk.star()
         }

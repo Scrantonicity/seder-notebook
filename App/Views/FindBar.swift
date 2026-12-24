@@ -131,7 +131,7 @@ struct FindBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Image(systemName: "magnifyingglass")
+                Image(icon: "magnifyingglass")
                     .font(.iconSmall)
                     .foregroundStyle(Color.text3)
                     .padding(.leading, Space.s2)

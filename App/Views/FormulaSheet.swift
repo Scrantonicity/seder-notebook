@@ -61,7 +61,7 @@ struct FormulaSheet: View {
                     }
                 }
                 .frame(maxHeight: Size.control * 4)
-                Button("להעתיק את ה-LaTeX", systemImage: "doc.on.doc") { UIPasteboard.general.string = latex }
+                Button("להעתיק את ה-LaTeX", icon: "doc.on.doc") { UIPasteboard.general.string = latex }
                     .font(.app(.label))
                     .disabled(latex.isEmpty)
             }

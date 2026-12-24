@@ -177,7 +177,7 @@ struct ImportSheet: View {
                 HStack(spacing: Space.s3) {
                     Text(joinedNotebook?.title ?? "").font(.app(.body)).foregroundStyle(Color.text).multilineTextAlignment(.leading)
                     Spacer(minLength: Space.s2)
-                    Image(systemName: "chevron.up.chevron.down").font(.iconSmall).foregroundStyle(Color.text2)
+                    Image(icon: "chevron.up.chevron.down").font(.iconSmall).foregroundStyle(Color.text2)
                 }
                 .padding(.horizontal, Space.s4)
                 .padding(.vertical, Space.s2)
@@ -308,7 +308,7 @@ private struct FileRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
             HStack(spacing: Space.s4) {
-                Image(systemName: file.isLocked ? "lock.doc" : file.isPicture ? "photo" : "doc.text")
+                Image(icon: file.isLocked ? "lock.doc" : file.isPicture ? "photo" : "doc.text")
                     .font(.iconLarge)
                     .foregroundStyle(Color.text2)
                     .accessibilityHidden(true)
@@ -320,7 +320,7 @@ private struct FileRow: View {
                 Spacer(minLength: 0)
                 if let remove {
                     Button(action: remove) {
-                        Label("הסרת \(file.name)", systemImage: "xmark")
+                        Label("הסרת \(file.name)", icon: "xmark")
                             .labelStyle(.iconOnly)
                             .font(.iconSmall)
                             .foregroundStyle(Color.text2)

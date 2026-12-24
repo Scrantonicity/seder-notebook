@@ -122,9 +122,9 @@ struct StickerPanel: View {
             Text("מדבקות").font(.app(.heading, .medium)).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
             key(ticked == nil ? "בחירת כמה מדבקות" : "סיום הבחירה", ticked == nil ? "checkmark.circle" : "checkmark.circle.fill") { ticked = ticked == nil ? [] : nil }
             Menu {
-                Button("מדבקה מתמונה…", systemImage: "photo") { asking = true }
-                Button("אוסף חדש…", systemImage: "folder.badge.plus") { ask(.newPack, "") }
-            } label: { Image(systemName: "plus").frame(width: Size.control, height: Size.control).contentShape(Rectangle()) }
+                Button("מדבקה מתמונה…", icon: "photo") { asking = true }
+                Button("אוסף חדש…", icon: "folder.badge.plus") { ask(.newPack, "") }
+            } label: { Image(icon: "plus").frame(width: Size.control, height: Size.control).contentShape(Rectangle()) }
                 .accessibilityLabel("מדבקה או אוסף חדש")
                 .accessibilityIdentifier("stickers.new")
         }
@@ -139,10 +139,10 @@ struct StickerPanel: View {
                 ForEach(shelf.packs) { pack in
                     chip(pack.title, .pack(pack.id))
                         .contextMenu {
-                            Button("שינוי שם…", systemImage: "pencil") { ask(.pack(pack.id), pack.title) }
-                            if pack != shelf.packs.first { Button("הזזה קדימה", systemImage: "arrow.right") { attempt { try shelf.movePack(pack.id, by: -1) } } }
-                            if pack != shelf.packs.last { Button("הזזה אחורה", systemImage: "arrow.left") { attempt { try shelf.movePack(pack.id, by: 1) } } }
-                            Button("מחיקת האוסף…", systemImage: "trash", role: .destructive) { leaving = .pack(pack.id) }
+                            Button("שינוי שם…", icon: "pencil") { ask(.pack(pack.id), pack.title) }
+                            if pack != shelf.packs.first { Button("הזזה קדימה", icon: "arrow.right") { attempt { try shelf.movePack(pack.id, by: -1) } } }
+                            if pack != shelf.packs.last { Button("הזזה אחורה", icon: "arrow.left") { attempt { try shelf.movePack(pack.id, by: 1) } } }
+                            Button("מחיקת האוסף…", icon: "trash", role: .destructive) { leaving = .pack(pack.id) }
                         }
                         .onDrop(of: [.image], isTargeted: nil) { land($0, before: nil, in: pack.id) }
                 }
@@ -204,7 +204,7 @@ struct StickerPanel: View {
             .frame(maxWidth: .infinity)
             .background(isTicked ? Color.marker : .clear, in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay(alignment: .topLeading) {
-                if sticker.isStarred { Image(systemName: "star.fill").font(.iconTiny).foregroundStyle(Color.text2).padding(Space.nudge) }
+                if sticker.isStarred { Image(icon: "star.fill").font(.iconTiny).foregroundStyle(Color.text2).padding(Space.nudge) }
             }
             .contentShape(Rectangle())
         }
@@ -221,17 +221,17 @@ struct StickerPanel: View {
     }
 
     @ViewBuilder private func choices(_ sticker: Sticker) -> some View {
-        Button(sticker.isStarred ? "ביטול הסימון" : "סימון בכוכב", systemImage: sticker.isStarred ? "star.slash" : "star") { attempt { try shelf.star(!sticker.isStarred, [sticker.id]) } }
-        Button("שינוי שם…", systemImage: "pencil") { ask(.sticker(sticker.id), sticker.title) }
+        Button(sticker.isStarred ? "ביטול הסימון" : "סימון בכוכב", icon: sticker.isStarred ? "star.slash" : "star") { attempt { try shelf.star(!sticker.isStarred, [sticker.id]) } }
+        Button("שינוי שם…", icon: "pencil") { ask(.sticker(sticker.id), sticker.title) }
         if let pack, query.isEmpty, let first = shown.first, first != sticker {
-            Button("הזזה להתחלה", systemImage: "arrow.up.to.line") { attempt { try shelf.put([sticker.id], before: first.id, in: pack) } }
+            Button("הזזה להתחלה", icon: "arrow.up.to.line") { attempt { try shelf.put([sticker.id], before: first.id, in: pack) } }
         }
         moving([sticker.id])
-        Button("מחיקה…", systemImage: "trash", role: .destructive) { leaving = .stickers([sticker.id]) }
+        Button("מחיקה…", icon: "trash", role: .destructive) { leaving = .stickers([sticker.id]) }
     }
 
     private func moving(_ ids: Set<UUID>) -> some View {
-        Menu("העברה לאוסף", systemImage: "folder") {
+        Menu("העברה לאוסף", icon: "folder") {
             ForEach(shelf.packs) { pack in
                 Button(pack.title) {
                     attempt { try shelf.put(shown.map(\.id).filter(ids.contains), in: pack.id) }
@@ -259,7 +259,7 @@ struct StickerPanel: View {
     }
 
     private func key(_ title: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: icon).frame(width: Size.control, height: Size.control).contentShape(Rectangle()) }
+        Button(action: act) { Image(icon: icon).frame(width: Size.control, height: Size.control).contentShape(Rectangle()) }
             .buttonStyle(PressStyle())
             .accessibilityLabel(title)
     }

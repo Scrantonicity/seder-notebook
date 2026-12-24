@@ -640,7 +640,7 @@ struct LibraryView: View {
 
     private func wayOut(to subject: Subject) -> some View {
         Button { open(.subject(subject.id)) } label: {
-            Image(systemName: "chevron.backward").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
+            Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
         }
         .accessibilityLabel("חזרה אל \(subject.name)")
         .accessibilityIdentifier("library.outerSubject")
@@ -666,7 +666,7 @@ struct LibraryView: View {
     /// dragged to it on their way to a subject.
     private var sideBarKey: some View {
         Button { sideBarOpen = true } label: {
-            Label("הצגת הסרגל", systemImage: "sidebar.leading")
+            Label("הצגת הסרגל", icon: "sidebar.leading")
                 .labelStyle(.iconOnly)
                 .font(.iconBar)
                 .foregroundStyle(Color.text2)
@@ -719,7 +719,7 @@ struct LibraryView: View {
                     // Not a "destructive" key: the row would go before the password of a locked one.
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         if chosen == nil {
-                            Button { trash(notebook) } label: { Label(Library.CardAction.trash.title, systemImage: Library.CardAction.trash.icon) }
+                            Button { trash(notebook) } label: { Label(Library.CardAction.trash.title, icon: Library.CardAction.trash.icon) }
                                 .tint(.danger)
                         }
                     }
@@ -768,7 +768,7 @@ struct LibraryView: View {
             if !store.liveNotebooks.isEmpty {
                 Menu { otherKinds } label: {
                     HStack(spacing: Space.s1) {
-                        Image(systemName: "plus").font(.iconSmall.weight(.semibold))
+                        Image(icon: "plus").font(.iconSmall.weight(.semibold))
                         Text("חדשה").font(.app(.label, .medium)).lineLimit(1)
                     }
                     .foregroundStyle(.white)
@@ -796,7 +796,7 @@ struct LibraryView: View {
         Menu {
             Section {
                 if !shown.isEmpty {
-                    Button("בחירת מחברות", systemImage: "checkmark.circle") { chosen = [] }.accessibilityIdentifier("library.choose")
+                    Button("בחירת מחברות", icon: "checkmark.circle") { chosen = [] }.accessibilityIdentifier("library.choose")
                 }
                 Menu {
                     Picker("סדר", selection: $sort) {
@@ -805,15 +805,15 @@ struct LibraryView: View {
                 } label: {
                     Text("סדר")
                     Text(sort.title)
-                    Image(systemName: "arrow.up.arrow.down")
+                    Image(icon: "arrow.up.arrow.down")
                 }
                 .accessibilityIdentifier("library.sort")
-                Button(layout.other.title, systemImage: layout.other.icon) { layout = layout.other }.accessibilityIdentifier("library.layout")
+                Button(layout.other.title, icon: layout.other.icon) { layout = layout.other }.accessibilityIdentifier("library.layout")
             }
             Section { bringingIn }
             Section {
                 if let sound {
-                    Button(Self.recording, systemImage: "mic") { recordAtOnce() }
+                    Button(Self.recording, icon: "mic") { recordAtOnce() }
                         .disabled(sound.recorder.isOn)
                         .accessibilityIdentifier("library.record")
                 }
@@ -821,7 +821,7 @@ struct LibraryView: View {
             }
             if lessons != nil {
                 Section {
-                    Button("שיעורי היום", systemImage: "clock") { lessonsOpen = true }.accessibilityIdentifier("library.lessons")
+                    Button("שיעורי היום", icon: "clock") { lessonsOpen = true }.accessibilityIdentifier("library.lessons")
                 }
             }
         } label: {
@@ -839,10 +839,10 @@ struct LibraryView: View {
 
     /// A notebook that is not the usual one.
     @ViewBuilder private var otherKinds: some View {
-        Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
-        Button("מחברת מתבנית", systemImage: "square.grid.2x2") { fromTemplate = true }
-        Button("יומן חדש", systemImage: "calendar") { newDiary = true }
-        Button(Words.newBoard, systemImage: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) }
+        Button(Self.choosingPaper, icon: "square.and.pencil") { creating = true }
+        Button("מחברת מתבנית", icon: "square.grid.2x2") { fromTemplate = true }
+        Button("יומן חדש", icon: "calendar") { newDiary = true }
+        Button(Words.newBoard, icon: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) }
     }
 
     private static let choosingPaper = "מחברת עם בחירת נייר"
@@ -853,7 +853,7 @@ struct LibraryView: View {
         Button { pickingFile = true } label: {
             Text("ייבוא קובץ")
             Text("PDF או תמונה, מהקבצים באייפד")
-            Image(systemName: "arrow.down.doc")
+            Image(icon: "arrow.down.doc")
         }
         .accessibilityIdentifier("library.import")
         // Where there is a camera to scan with.
@@ -861,7 +861,7 @@ struct LibraryView: View {
             Button { scanning = true } label: {
                 Text("סריקת מסמך")
                 Text("דף מודפס הופך לדף במחברת")
-                Image(systemName: "doc.viewfinder")
+                Image(icon: "doc.viewfinder")
             }
         }
     }
@@ -941,7 +941,7 @@ struct LibraryView: View {
         // round, the menu keeps the press to itself and nothing can be dragged.
         .contextMenu {
             if supportsWindows {
-                Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebook.id)) }
+                Button("פתיחה בחלון חדש", icon: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebook.id)) }
             }
             ForEach(Library.cardMenu(for: notebook, locked: store.locks.isOn(notebook.id)), id: \.self) { action in
                 switch action {
@@ -949,10 +949,10 @@ struct LibraryView: View {
                     Menu {
                         MoveMenu(store: store, ids: [notebook.id], naming: $naming, unlocked: { unlocked($0, $1) })
                     } label: {
-                        Label(action.title, systemImage: action.icon)
+                        Label(action.title, icon: action.icon)
                     }
-                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { trash(notebook) }
-                default: Button(action.title, systemImage: action.icon) { act(action, on: notebook) }
+                case .trash: Button(action.title, icon: action.icon, role: .destructive) { trash(notebook) }
+                default: Button(action.title, icon: action.icon) { act(action, on: notebook) }
                 }
             }
         }

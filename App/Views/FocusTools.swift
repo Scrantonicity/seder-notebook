@@ -82,9 +82,9 @@ struct FocusTools: View {
         Button(action: back) {
             HStack(spacing: Space.s2) {
                 if let colour { Circle().fill(Color(colour)).frame(width: Size.dot, height: Size.dot) }
-                Image(systemName: icon).font(.iconRow).foregroundStyle(Color.text2)
+                Image(icon: icon).font(.iconRow).foregroundStyle(Color.text2)
                 Text(name)
-                Image(systemName: "arrow.down.right.and.arrow.up.left").font(.iconSmall).foregroundStyle(Color.text2)
+                Image(icon: "arrow.down.right.and.arrow.up.left").font(.iconSmall).foregroundStyle(Color.text2)
             }
             .font(.app(.label, .medium))
             .foregroundStyle(Color.text)
@@ -241,7 +241,7 @@ struct NotWriting: View {
     var body: some View {
         Button(action: back) {
             HStack(spacing: Space.s2) {
-                Image(systemName: icon).font(.iconRow).foregroundStyle(Color.text2)
+                Image(icon: icon).font(.iconRow).foregroundStyle(Color.text2)
                 Text(title)
                 Text("חזרה לכתיבה").foregroundStyle(Color.link)
             }

@@ -13,7 +13,7 @@ struct InsertKey: View {
     var body: some View {
         Menu {
             Section {
-                Menu("פתק", systemImage: "note") {
+                Menu("פתק", icon: "note") {
                     ForEach(TextBody.Note.allCases, id: \.self) { note in
                         Button { objects.insert(.note(note, TextBody.Ground.Pattern(rawValue: pattern))) } label: {
                             Label { Text(note.title) } icon: { Image(uiImage: note.patch) }
@@ -21,37 +21,37 @@ struct InsertKey: View {
                     }
                     Picker("על הפתק", selection: $pattern) {
                         Text("חלק").tag("")
-                        ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) }
+                        ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { Label($0.title, icon: $0.icon).tag($0.rawValue) }
                     }
                 }
             }
             Section {
-                Button("טבלה…", systemImage: "tablecells") { objects.ask(.table) }
-                Button("נוסחה…", systemImage: "function") { objects.ask(.formula("")) }
-                Button("גרף…", systemImage: "chart.xyaxis.line") { objects.ask(.graph(GraphBody())) }
-                Button("קוד", systemImage: "chevron.left.forwardslash.chevron.right") { objects.insert(.code) }
+                Button("טבלה…", icon: "tablecells") { objects.ask(.table) }
+                Button("נוסחה…", icon: "function") { objects.ask(.formula("")) }
+                Button("גרף…", icon: "chart.xyaxis.line") { objects.ask(.graph(GraphBody())) }
+                Button("קוד", icon: "chevron.left.forwardslash.chevron.right") { objects.insert(.code) }
             }
             Section {
-                Button("כתב יד לטקסט…", systemImage: "text.viewfinder") { objects.ask(.handwriting) }
+                Button("כתב יד לטקסט…", icon: "text.viewfinder") { objects.ask(.handwriting) }
             }
             Section {
-                Button("תמונות", systemImage: "photo.on.rectangle") { objects.insert(.photos) }
+                Button("תמונות", icon: "photo.on.rectangle") { objects.insert(.photos) }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("צילום", systemImage: "camera") { objects.insert(.camera) }
+                    Button("צילום", icon: "camera") { objects.insert(.camera) }
                 }
                 if DocumentScanner.isSupported {
-                    Button("סריקת מסמך…", systemImage: "doc.viewfinder") { objects.show(.scan) }
+                    Button("סריקת מסמך…", icon: "doc.viewfinder") { objects.show(.scan) }
                 }
-                Button("תמונה מקובץ", systemImage: "folder") { objects.insert(.file) }
-                Button("קישור לאתר או לסרטון…", systemImage: "link") { objects.show(.link(LinkAsk())) }
-                Button("מדבקות", systemImage: "face.smiling") { objects.openStickers() }
+                Button("תמונה מקובץ", icon: "folder") { objects.insert(.file) }
+                Button("קישור לאתר או לסרטון…", icon: "link") { objects.show(.link(LinkAsk())) }
+                Button("מדבקות", icon: "face.smiling") { objects.openStickers() }
                 if PictureMaker.isAvailable {
-                    Button("ציור לפי תיאור…", systemImage: "paintbrush.pointed") { objects.show(.draw) }
+                    Button("ציור לפי תיאור…", icon: "paintbrush.pointed") { objects.show(.draw) }
                 }
-                Button("הדבקה", systemImage: "doc.on.clipboard") { objects.insert(.paste) }
+                Button("הדבקה", icon: "doc.on.clipboard") { objects.insert(.paste) }
             }
             Section {
-                Button("בחירה והזזה", systemImage: "hand.point.up.left") { objects.mode = .objects }
+                Button("בחירה והזזה", icon: "hand.point.up.left") { objects.mode = .objects }
             }
         } label: {
             GlyphView(glyph: .plus, on: objects.mode == .objects).modifier(BarPlace(upright: upright))

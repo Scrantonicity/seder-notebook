@@ -44,7 +44,7 @@ struct NotebookCard: View {
         }
         .overlay(alignment: .topTrailing) {
             if notebook.isPinned {
-                Image(systemName: "star.fill")
+                Image(icon: "star.fill")
                     .font(.iconSmall)
                     .foregroundStyle(Color.accent)
                     .frame(width: Space.s6, height: Space.s6)
@@ -67,7 +67,7 @@ struct NotebookCard: View {
             .frame(height: width * LibraryGrid.page)
             .overlay(alignment: face.count == 1 && face.allSatisfy(Self.isLow) ? .center : .topLeading) {
                 if store.isLocked(notebook) {
-                    Image(systemName: "lock.fill").font(.iconBar).foregroundStyle(Color.text3)
+                    Image(icon: "lock.fill").font(.iconBar).foregroundStyle(Color.text3)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing: Size.hair) {
@@ -151,7 +151,7 @@ struct NotebookLine: View {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(spacing: Space.s2) {
                     Text(notebook.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
-                    if notebook.isPinned { Image(systemName: "star.fill").font(.iconSmall).foregroundStyle(Color.accent).accessibilityHidden(true) }
+                    if notebook.isPinned { Image(icon: "star.fill").font(.iconSmall).foregroundStyle(Color.accent).accessibilityHidden(true) }
                     if notebook.isSample { SampleTag() }
                 }
                 if !columns {

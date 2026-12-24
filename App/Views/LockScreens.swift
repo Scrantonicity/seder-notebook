@@ -48,7 +48,7 @@ struct LockScreen: View {
             } trailing: { EmptyView() }
             ScrollView {
                 VStack(spacing: Space.s5) {
-                    Image(systemName: "lock").font(.largeTitle).foregroundStyle(Color.text2).accessibilityHidden(true)
+                    Image(icon: "lock").font(.largeTitle).foregroundStyle(Color.text2).accessibilityHidden(true)
                     Text(title).font(.appTitle(.title)).foregroundStyle(Color.text).multilineTextAlignment(.center)
                     // The seconds until another try, when there were many wrong ones.
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
@@ -187,7 +187,7 @@ struct LockGate<Content: View>: View {
             content().overlay {
                 // What the iPad shows of the app among the open ones says nothing of what is in it.
                 if phase != .active, store.locks.hasPassword, let record = store.notebook(notebook), store.hasLock(record) {
-                    Color(.systemBackground).ignoresSafeArea().overlay { Image(systemName: "lock").font(.largeTitle).foregroundStyle(Color.text3) }
+                    Color(.systemBackground).ignoresSafeArea().overlay { Image(icon: "lock").font(.largeTitle).foregroundStyle(Color.text3) }
                 }
             }
         }
@@ -282,8 +282,8 @@ struct LockSettings: View {
                             let subjects = store.subjects.filter { kept.subjects.contains($0.id) }
                             let notebooks = store.notebooks.filter { kept.notebooks.contains($0.id) }
                             if subjects.isEmpty, notebooks.isEmpty { Text("אין. לחיצה ארוכה על מחברת או על נושא נועלת אותם.").foregroundStyle(Color.text2) }
-                            ForEach(subjects) { Label($0.name, systemImage: "folder") }
-                            ForEach(notebooks) { Label($0.title, systemImage: "book.closed") }
+                            ForEach(subjects) { Label($0.name, icon: "folder") }
+                            ForEach(notebooks) { Label($0.title, icon: "book.closed") }
                         }
                     } else {
                         Section {

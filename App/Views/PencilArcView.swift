@@ -173,9 +173,9 @@ private struct ArcToolMenu: View {
 
     var body: some View {
         ForEach(ToolKind.allCases.filter(\.isHere), id: \.self) { kind in
-            Button(kind.name, systemImage: kind.icon) { tools.arc.put(kind, at: index) }
+            Button(kind.name, icon: kind.icon) { tools.arc.put(kind, at: index) }
         }
-        Button(ArcWords.empty, systemImage: "circle.dashed") { tools.arc.put(nil, at: index) }
+        Button(ArcWords.empty, icon: "circle.dashed") { tools.arc.put(nil, at: index) }
     }
 }
 

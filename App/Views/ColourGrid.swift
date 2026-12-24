@@ -79,8 +79,8 @@ struct ColourGrid: View {
             ForEach((index - 1) * Self.onPage..<index * Self.onPage, id: \.self) { place in
                 if own.indices.contains(place) {
                     key(own[place]).contextMenu {
-                        Button(ToolWords.editColour, systemImage: "paintpalette") { picking = Picking(place: place) }
-                        Button(ToolWords.remove, systemImage: "trash", role: .destructive) { withAnimation(Motion.move) { tools.forgetColour(at: place) } }
+                        Button(ToolWords.editColour, icon: "paintpalette") { picking = Picking(place: place) }
+                        Button(ToolWords.remove, icon: "trash", role: .destructive) { withAnimation(Motion.move) { tools.forgetColour(at: place) } }
                     }
                 } else if place == own.count {
                     Button { picking = Picking() } label: { PlusMark() }

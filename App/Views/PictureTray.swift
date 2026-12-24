@@ -83,7 +83,7 @@ struct TraySheet: View {
                     if tray.items.count > 1 { Text("התמונות ייכנסו לדף בסדר הזה. כדי לשנות אותו, גוררים שורה.") }
                 }
                 if tray.shoots {
-                    Button("צילום נוסף", systemImage: "camera") { shooting = true }
+                    Button("צילום נוסף", icon: "camera") { shooting = true }
                         .disabled(!tray.hasRoom)
                         .accessibilityIdentifier("tray.shoot")
                 }
@@ -108,7 +108,7 @@ struct TraySheet: View {
                 if let small = item.small {
                     Image(uiImage: small).resizable().scaledToFit()
                 } else if item.isBroken {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.text2)
+                    Image(icon: "exclamationmark.triangle").foregroundStyle(Color.text2)
                 } else {
                     ProgressView()
                 }

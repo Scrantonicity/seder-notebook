@@ -143,7 +143,7 @@ struct LessonSettings: View {
                 }
                 .accessibilityHint("עריכת השיעור")
             }
-            Button("הוספת שיעור", systemImage: "plus") { changing = OwnLesson() }
+            Button("הוספת שיעור", icon: "plus") { changing = OwnLesson() }
                 .accessibilityIdentifier("lessons.add")
         }
     }

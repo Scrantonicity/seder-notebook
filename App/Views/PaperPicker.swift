@@ -21,13 +21,13 @@ struct PaperPicker: View {
             if let store, let thumbnails {
                 Button { choosing = true } label: {
                     HStack(spacing: Space.s3) {
-                        Image(systemName: "square.grid.2x2").font(.iconRow).foregroundStyle(Color.text2)
+                        Image(icon: "square.grid.2x2").font(.iconRow).foregroundStyle(Color.text2)
                         Text(style.form == nil ? "עוד תבניות" : store.templates.template(style.template)?.title ?? "תבנית שלך")
                             .font(.app(.body, style.form == nil ? .regular : .medium))
                             .foregroundStyle(Color.text)
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.forward").font(.iconSmall).foregroundStyle(Color.text3)
+                        Image(icon: "chevron.forward").font(.iconSmall).foregroundStyle(Color.text3)
                     }
                     .padding(.horizontal, Space.s4)
                     .frame(minHeight: Size.control)
@@ -112,7 +112,7 @@ struct PaperColors: View {
                 ForEach(PaperColor.allCases) { dot($0) }
                 ForEach(PaperTint.first) { dot($0) }
                 Button { withAnimation(Motion.quick) { all.toggle() } } label: {
-                    Image(systemName: "ellipsis")
+                    Image(icon: "ellipsis")
                         .font(.iconSmall)
                         .foregroundStyle(Color.text2)
                         .frame(width: Size.control, height: Size.control)

@@ -72,7 +72,7 @@ struct WritingWindowView: View {
     /// Over the zone's inner edge, which it moves.
     private func zoneGrip(in row: CGSize) -> some View {
         let zone = writing.frame?.zone ?? WritingWindowFrame.zoneShare
-        return Image(systemName: "arrow.left.and.right")
+        return Image(icon: "arrow.left.and.right")
             .font(.iconSmall)
             .foregroundStyle(Color.link)
             .frame(width: Size.control, height: Size.control)

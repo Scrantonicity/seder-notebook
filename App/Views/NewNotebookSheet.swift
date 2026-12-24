@@ -77,7 +77,7 @@ struct NewNotebookSheet: View {
                         FormLabel("כריכה")
                         Spacer()
                         Text(cover.title).font(.app(.body)).foregroundStyle(Color.text)
-                        Image(systemName: "chevron.forward").font(.iconSmall).foregroundStyle(Color.text3)
+                        Image(icon: "chevron.forward").font(.iconSmall).foregroundStyle(Color.text3)
                     }
                     .frame(minHeight: Size.field)
                     .contentShape(Rectangle())

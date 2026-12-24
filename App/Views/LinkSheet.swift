@@ -103,7 +103,7 @@ nonisolated struct LinkCard: Sendable {
                 mark.close()
                 UIColor.white.setFill()
                 mark.fill()
-            } else if own == nil, let sign = UIImage(systemName: "link", withConfiguration: UIImage.SymbolConfiguration(pointSize: side)) {
+            } else if own == nil, let sign = UIImage.icon("link")?.withConfiguration(UIImage.SymbolConfiguration(pointSize: side)) {
                 let sign = sign.withTintColor(UIColor(white: 0.45, alpha: 1), renderingMode: .alwaysOriginal)
                 sign.draw(at: CGPoint(x: box.midX - sign.size.width / 2, y: box.midY - sign.size.height / 2))
             }
@@ -154,7 +154,7 @@ struct LinkSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("link.title")
                 } else {
-                    ContentUnavailableView("קישור לאתר או לסרטון", systemImage: "link", description: Text("כותבים או מדביקים כתובת, ובוחרים מה ייכנס לדף."))
+                    ContentUnavailableView("קישור לאתר או לסרטון", icon: "link", description: Text("כותבים או מדביקים כתובת, ובוחרים מה ייכנס לדף."))
                 }
             }
             .padding(Space.s4)
@@ -213,7 +213,7 @@ struct LinkSheet: View {
                 ZStack {
                     SiteView(site: site)
                     if site.isLoading { ProgressView() }
-                    if site.failed { ContentUnavailableView("האתר לא נפתח", systemImage: "wifi.slash", description: Text("אפשר להוסיף כרטיס עם הקישור.")).background(Color.desk) }
+                    if site.failed { ContentUnavailableView("האתר לא נפתח", icon: "wifi.slash", description: Text("אפשר להוסיף כרטיס עם הקישור.")).background(Color.desk) }
                 }
                 .clipShape(.rect(cornerRadius: Radius.small))
                 Text("גוללים ומגדילים. מה שרואים כאן הוא מה שייכנס לדף.").font(.app(.note)).foregroundStyle(Color.text2)
@@ -300,7 +300,7 @@ struct WatchPanel: View {
     private var head: some View {
         HStack(spacing: 0) {
             key("סגירת הסרטון", "xmark", close)
-            Image(systemName: "line.3.horizontal").foregroundStyle(Color.text3).frame(maxWidth: .infinity).accessibilityHidden(true)
+            Image(icon: "line.3.horizontal").foregroundStyle(Color.text3).frame(maxWidth: .infinity).accessibilityHidden(true)
             key(isLarge ? "הקטנה" : "הגדלה", isLarge ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { isLarge.toggle() }
             key("פתיחה בדפדפן", "safari") { openURL(url) }
         }
@@ -308,7 +308,7 @@ struct WatchPanel: View {
     }
 
     private func key(_ title: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: icon).frame(width: Size.control, height: Size.control).contentShape(Rectangle()) }
+        Button(action: act) { Image(icon: icon).frame(width: Size.control, height: Size.control).contentShape(Rectangle()) }
             .buttonStyle(PressStyle())
             .foregroundStyle(Color.text)
             .accessibilityLabel(title)

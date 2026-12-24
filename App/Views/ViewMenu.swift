@@ -28,24 +28,24 @@ struct ViewMenu: View {
     }
 
     var body: some View {
-        Menu("תצוגה", systemImage: "rectangle.portrait.on.rectangle.portrait") {
+        Menu("תצוגה", icon: "rectangle.portrait.on.rectangle.portrait") {
             Picker("תצוגה", selection: flow) {
-                Label("גלילה רציפה", systemImage: "arrow.up.and.down").tag(Flow.scroll)
-                Label("עמוד אחד בכל פעם", systemImage: "arrow.left.and.right").tag(Flow.single)
-                Label("רק טקסט", systemImage: "text.alignright").tag(Flow.text)
+                Label("גלילה רציפה", icon: "arrow.up.and.down").tag(Flow.scroll)
+                Label("עמוד אחד בכל פעם", icon: "arrow.left.and.right").tag(Flow.single)
+                Label("רק טקסט", icon: "text.alignright").tag(Flow.text)
             }
             .pickerStyle(.inline)
             .labelsHidden()
-            Menu("זום", systemImage: "plus.magnifyingglass") {
+            Menu("זום", icon: "plus.magnifyingglass") {
                 ForEach(NotebookCanvasView.zooms, id: \.self) { zoom in
                     Button("\(Int(zoom * 100))%") { canvas.view?.zoom(to: zoom) }
                 }
             }
-            Toggle("קריאה בלבד", systemImage: "book", isOn: Binding(get: { notebook.readOnly == true },
+            Toggle("קריאה בלבד", icon: "book", isOn: Binding(get: { notebook.readOnly == true },
                                                                     set: { store.setReadOnly($0, in: notebook.id) }))
-            Toggle("מצב לילה", systemImage: "moon", isOn: $night)
-            Toggle("שעון וסוללה", systemImage: "battery.75percent", isOn: $statusBar)
-            Button("רק הדף", systemImage: "arrow.up.left.and.arrow.down.right", action: onFocus)
+            Toggle("מצב לילה", icon: "moon", isOn: $night)
+            Toggle("שעון וסוללה", icon: "battery.75percent", isOn: $statusBar)
+            Button("רק הדף", icon: "arrow.up.left.and.arrow.down.right", action: onFocus)
         }
     }
 }

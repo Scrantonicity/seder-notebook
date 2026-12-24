@@ -77,7 +77,7 @@ struct PageStrip: View {
                     }
                     if !filtered {
                         Button { addBlank(after: pages.last?.id) } label: {
-                            Image(systemName: "plus")
+                            Image(icon: "plus")
                                 .font(.iconBar)
                                 .foregroundStyle(Color.text3)
                                 .frame(width: PageStrip.page.width, height: PageStrip.page.height)
@@ -113,13 +113,13 @@ struct PageStrip: View {
         actions.buttons(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), on: [page.id])
         PaperButtons(page: page.id, on: [page.id], notebookID: notebookID, ask: $template)
         if supportsWindows {
-            Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebookID, page: page.id)) }
+            Button("פתיחה בחלון חדש", icon: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebookID, page: page.id)) }
         }
     }
 
     /// A key under the page on screen. The small box is the picture; its half of the row answers.
     private func small(_ title: String, _ icon: String) -> some View {
-        Label(title, systemImage: icon)
+        Label(title, icon: icon)
             .labelStyle(.iconOnly)
             .font(.iconSmall)
             .foregroundStyle(Color.text3)
@@ -151,7 +151,7 @@ struct PageStrip: View {
         Button(action: manage) { Text("בחירה").modifier(LinkLook()) }
             .accessibilityIdentifier("strip.choose")
         Button { find.isOpen ? find.close() : find.open() } label: {
-            Label("חיפוש במחברת", systemImage: "magnifyingglass")
+            Label("חיפוש במחברת", icon: "magnifyingglass")
                 .labelStyle(.iconOnly)
                 .font(.iconRow)
                 .foregroundStyle(find.isOpen ? Color.text : Color.text2)
@@ -163,11 +163,11 @@ struct PageStrip: View {
         .accessibilityIdentifier("strip.find")
         Menu {
             Picker("אילו דפים להראות", selection: $shows) {
-                ForEach(PageLayout.StripShows.allCases) { Label($0.key.title, systemImage: $0.key.icon) }
+                ForEach(PageLayout.StripShows.allCases) { Label($0.key.title, icon: $0.key.icon) }
             }
-            Button("תוכן וסימניות", systemImage: "list.bullet.indent", action: openContents)
+            Button("תוכן וסימניות", icon: "list.bullet.indent", action: openContents)
         } label: {
-            Label("אילו דפים להראות", systemImage: shows.key.icon)
+            Label("אילו דפים להראות", icon: shows.key.icon)
                 .labelStyle(.iconOnly)
                 .font(.iconRow)
                 .foregroundStyle(shows != .all ? Color.text : Color.text2)
@@ -217,7 +217,7 @@ struct PageStrip: View {
             if isCurrent {
                 let key = Words.bookmark(on: page.isBookmarked)
                 Button { actions(page.isBookmarked ? .unbookmark : .bookmark, on: [page.id]) } label: {
-                    Label(key.title, systemImage: "bookmark")
+                    Label(key.title, icon: "bookmark")
                         .labelStyle(.iconOnly)
                         .font(.iconSmall)
                         .foregroundStyle(Color(UIColor.pageEdge))

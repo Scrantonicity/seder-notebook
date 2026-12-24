@@ -79,7 +79,7 @@ struct PageThumbnail: View {
                 Image(uiImage: image).resizable()
             } else {
                 Color(page.ground).overlay {
-                    if thumbnails.isLocked(notebook) { Image(systemName: "lock.fill").font(.iconRow).foregroundStyle(Color(.darkGray)) }
+                    if thumbnails.isLocked(notebook) { Image(icon: "lock.fill").font(.iconRow).foregroundStyle(Color(.darkGray)) }
                 }
             }
         }

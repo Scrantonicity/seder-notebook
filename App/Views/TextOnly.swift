@@ -58,7 +58,7 @@ struct TextOnly: View {
         .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
         .overlay {
             if parts?.isEmpty == true {
-                ContentUnavailableView("אין כאן טקסט מוקלד", systemImage: "text.alignright",
+                ContentUnavailableView("אין כאן טקסט מוקלד", icon: "text.alignright",
                                        description: Text("כתב יד ותמונות מופיעים בתצוגה הרגילה."))
             }
         }

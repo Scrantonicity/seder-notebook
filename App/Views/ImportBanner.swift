@@ -50,7 +50,7 @@ struct ImportBanner: View {
 
     private func line(_ text: String, action: String?, close: Bool, perform: @escaping () -> Void) -> some View {
         HStack(spacing: Space.nudge) {
-            Image(systemName: "exclamationmark.circle")
+            Image(icon: "exclamationmark.circle")
                 .font(.iconSmall)
                 .foregroundStyle(SaveChip.warningInk)
             Text(text)
@@ -70,7 +70,7 @@ struct ImportBanner: View {
             }
             if close {
                 Button { store.imports[notebookID] = nil } label: {
-                    Label("סגירה", systemImage: "xmark")
+                    Label("סגירה", icon: "xmark")
                         .labelStyle(.iconOnly)
                         .font(.iconSmall)
                         .foregroundStyle(Color.text3)

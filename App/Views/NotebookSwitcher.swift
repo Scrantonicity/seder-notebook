@@ -95,7 +95,7 @@ struct NotebookSwitcher: View {
             beside(notebook, .top, "פתיחה למעלה", "rectangle.tophalf.filled")
         }
         if supportsWindows {
-            Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") {
+            Button("פתיחה בחלון חדש", icon: "macwindow.badge.plus") {
                 isOpen = false
                 openWindow(value: WindowStart(notebook: notebook))
             }
@@ -103,14 +103,14 @@ struct NotebookSwitcher: View {
         if open.isSplit, let side = open.sides.first(where: { $0.notebook == notebook }) {
             Divider()
             let row = open.arrangement(in: size) != .column
-            Button("החלפה בין השתיים", systemImage: row ? "arrow.left.arrow.right" : "arrow.up.arrow.down") { act { $0.swap() } }
-            Button(row ? "אחת מעל השנייה" : "אחת לצד השנייה", systemImage: row ? "rectangle.split.1x2" : "rectangle.split.2x1") { act { $0.turn() } }
-            Button("סגירה", systemImage: "xmark") { act { $0.close(side.id) } }
+            Button("החלפה בין השתיים", icon: row ? "arrow.left.arrow.right" : "arrow.up.arrow.down") { act { $0.swap() } }
+            Button(row ? "אחת מעל השנייה" : "אחת לצד השנייה", icon: row ? "rectangle.split.1x2" : "rectangle.split.2x1") { act { $0.turn() } }
+            Button("סגירה", icon: "xmark") { act { $0.close(side.id) } }
         }
     }
 
     private func beside(_ notebook: UUID, _ edge: OpenNotebooks.Edge, _ title: String, _ icon: String) -> some View {
-        Button(title, systemImage: icon) { act { $0.open(notebook, on: edge) } }
+        Button(title, icon: icon) { act { $0.open(notebook, on: edge) } }
     }
 
     private func act(_ change: (inout OpenNotebooks) -> Void) {
@@ -168,7 +168,7 @@ struct NotebookTabs: View {
             .accessibilityAddTraits(isHere ? .isSelected : [])
             .accessibilityIdentifier("tabs.notebook")
             Button { open.closeTab(notebook.id) } label: {
-                Image(systemName: "xmark").font(.iconTiny).foregroundStyle(Color.text3).modifier(TapTarget())
+                Image(icon: "xmark").font(.iconTiny).foregroundStyle(Color.text3).modifier(TapTarget())
             }
             .buttonStyle(PressStyle())
             .accessibilityLabel("סגירת \(notebook.title)")
