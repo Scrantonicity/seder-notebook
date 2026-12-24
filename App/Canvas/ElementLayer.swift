@@ -1023,7 +1023,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         get {
             var read: [Any] = [typing?.view, bar?.isHidden == false ? bar : nil].compactMap(\.self)
             for slot in layout.slots where onScreen(CGRect(origin: .zero, size: slot.frame.size), of: slot.id).intersects(bounds) {
-                for element in elements(on: slot.id) where typing == nil || element.id != chosen?.element.id {
+                for element in elements(on: slot.id) where element.isKnown && (typing == nil || element.id != chosen?.element.id) {
                     let spoken = SpokenElement(accessibilityContainer: self)
                     spoken.accessibilityLabel = Self.words(element)
                     spoken.accessibilityTraits = chosen?.element.id == element.id ? [.button, .selected] : .button
@@ -1040,6 +1040,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     static func words(_ element: PageElement) -> String {
         let name = switch element.kind {
         case .picture: "תמונה"
+        case .unknown: "פריט מגרסה חדשה יותר"
         case .text(let text): (text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.string)")
         }
         return element.locked ? name + ", נעול במקום" : name

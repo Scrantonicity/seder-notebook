@@ -24,8 +24,9 @@ nonisolated enum PageImage {
         let pictures: CGFloat, quality: CGFloat, ink: CGFloat
 
         /// The picture with no more pixels than it needs at `size`, as a JPEG, which a PDF keeps
-        /// as it is. One that can be seen through stays so, and only loses pixels.
-        func pack(_ image: UIImage, at size: CGSize) -> UIImage {
+        /// as it is. One that can be seen through stays so, and only loses pixels. `weight` is what
+        /// the picture weighs as it is: flat colours are lighter as they are than as a JPEG.
+        func pack(_ image: UIImage, at size: CGSize, weight: Int = .max) -> UIImage {
             let has = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
             guard has.width > 0, has.height > 0 else { return image }
             let part = min(1, max(size.width / has.width, size.height / has.height) * pictures)
@@ -35,7 +36,9 @@ nonisolated enum PageImage {
             guard format.opaque || part < 1 else { return image } // nothing to take off it
             let small = CGSize(width: max(1, (has.width * part).rounded()), height: max(1, (has.height * part).rounded()))
             let drawn = UIGraphicsImageRenderer(size: small, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: small)) }
-            guard format.opaque, let data = drawn.jpegData(compressionQuality: quality), let provider = CGDataProvider(data: data as CFData),
+            guard format.opaque, let data = drawn.jpegData(compressionQuality: quality) else { return drawn }
+            guard data.count < weight else { return image }
+            guard let provider = CGDataProvider(data: data as CFData),
                   let packed = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return drawn }
             return UIImage(cgImage: packed)
         }
@@ -95,14 +98,15 @@ nonisolated enum PageImage {
                 .draw(at: CGPoint(x: frame.minX + text.padding, y: frame.minY + text.padding))
         case .picture(let picture):
             let whole = ElementGeometry.whole(frame, crop: picture.crop)
-            if let image = media.flatMap({ Self.picture(named: picture.file, in: $0) }) {
+            if let media, let image = Self.picture(named: picture.file, in: media) {
                 if picture.crop != nil { ctx.clip(to: frame) }
-                (packing?.pack(image, at: whole.size) ?? image).draw(in: whole)
+                (packing?.pack(image, at: whole.size, weight: Self.weight(of: picture.file, in: media)) ?? image).draw(in: whole)
             } else {
                 // The file is not there: its place is shown, so that it is not taken for nothing.
                 paper.rule.setFill()
                 UIRectFill(frame)
             }
+        case .unknown: break
         }
     }
 
@@ -112,6 +116,13 @@ nonisolated enum PageImage {
         let part = { (i: Int) in rgba.indices.contains(i) ? rgba[i] : (i == 3 ? 1 : 0) }
         let colour = UIColor(red: part(0), green: part(1), blue: part(2), alpha: part(3))
         return dark ? PKInkingTool.convertColor(colour, from: .light, to: .dark) : colour
+    }
+
+    /// What a PNG weighs, which is about what a PDF makes of it. A PDF opens up other kinds, so
+    /// their files say nothing about it.
+    private static func weight(of file: String, in media: URL) -> Int {
+        guard file.hasSuffix(".png") else { return .max }
+        return (try? media.appending(path: URL(fileURLWithPath: file).lastPathComponent).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max
     }
 
     /// A picture from the notebook's media. A file is named by the hash of its bytes, so it

@@ -53,7 +53,7 @@ nonisolated enum ElementGeometry {
 
     /// The highest element under `point`. `slack` reaches a little past a small one's edge.
     static func element(at point: CGPoint, in elements: [PageElement], slack: CGFloat = 0) -> PageElement? {
-        PageElements.pile(elements).last { $0.frame.insetBy(dx: -slack, dy: -slack).contains(local(point, in: $0)) }
+        PageElements.pile(elements).last { $0.isKnown && $0.frame.insetBy(dx: -slack, dy: -slack).contains(local(point, in: $0)) }
     }
 
     // MARK: A new one
@@ -171,7 +171,8 @@ nonisolated enum ElementGeometry {
             let scale = max(along, least / min(old.width, old.height), 0)
             size = CGSize(width: old.width * scale, height: old.height * scale)
         } else {
-            size = CGSize(width: max(least, size.width), height: max(least, size.height))
+            // The side that is not dragged stays as it is, also one shorter than `least`: a text of one line.
+            size = CGSize(width: x == 0 ? old.width : max(least, size.width), height: y == 0 ? old.height : max(least, size.height))
         }
         return resized(element, to: size, holding: -x, -y)
     }
