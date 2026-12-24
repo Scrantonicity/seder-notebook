@@ -88,7 +88,7 @@ struct ExportTests {
             let made = try await ExportJob([notebook], pages: two, options: ExportOptions(kind: kind), store: store).files()
             #expect(made.urls.map(\.lastPathComponent) == ["הסתברות – עמוד 1.\(end)", "הסתברות – עמוד 3.\(end)"])
             let picture = try #require(UIImage(contentsOfFile: made.urls[0].path(percentEncoded: false))?.cgImage)
-            #expect([picture.width, picture.height] == [2304, 3258])
+            #expect(picture.width == 2304 && picture.height == 3258)
         }
         // One page alone needs no number.
         let one = try await ExportJob([notebook], pages: [two[1]], options: ExportOptions(kind: .png), store: store).files()
@@ -154,7 +154,8 @@ struct ExportTests {
         let context = try #require(CGContext(data: &pixels, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width * 4,
                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
-        return stride(from: 0, to: pixels.count, by: 4).map { (CGFloat(pixels[$0]) + CGFloat(pixels[$0 + 1]) + CGFloat(pixels[$0 + 2])) / 765 }.min() ?? 1
+        let sums: [Int] = stride(from: 0, to: pixels.count, by: 4).map { i in Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) }
+        return CGFloat(sums.min() ?? 765) / 765
     }
 }
 #endif
