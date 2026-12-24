@@ -69,6 +69,12 @@ shoot() {
   SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE" "${@:4}"
   sleep "$(($2 < 12 ? 12 : $2))" # a slow machine is still opening the app after nine
   xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
+  # A small file is a screen with nothing on it yet: again, a little later.
+  for _ in 1 2 3 4; do
+    [[ $(stat -f %z "screenshots/$1.png") -lt 150000 ]] || break
+    sleep 6
+    xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
+  done
 }
 
 shoot 1-first-launch 6
