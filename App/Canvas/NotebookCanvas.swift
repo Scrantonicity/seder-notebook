@@ -668,8 +668,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             toolPicker?.removeObserver(canvas)
             setRuler(false)
             addInteraction(pencil)
-            followTools()
         }
+        followTools() // the tray's tools all write: one of the bar that does not lets go of the page
     }
 
     // MARK: The pencil's own gestures
