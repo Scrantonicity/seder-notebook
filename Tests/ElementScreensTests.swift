@@ -108,5 +108,35 @@ struct ElementScreensTests {
             }
         }
     }
+
+    /// Every kind of typed text and every block, drawn as the page, the page strip and the PDF draw it.
+    @Test func thePagesOfTypedTextAreDrawn() throws {
+        let store = NotebookStore(directory: tempDirectory())
+        let id = try #require(Launch.seedWords(store)), pages = try #require(store.notebook(id)).livePages
+        for (number, page) in pages.enumerated() {
+            for color in [PaperColor.white, .dark] {
+                var page = page
+                page.paperColor = color
+                let things = store.elements(notebook: id, page: page.id)
+                #expect(things.isEmpty == (number == 2))
+                let image = PageImage.image(page, ink: store.drawing(notebook: id, page: page.id), source: nil, elements: things, width: page.size.width, scale: 1.5)
+                leave(image, as: "words-page-\(number + 1)-\(color)")
+                guard color == .white else { continue }
+                let pixels = try Pixels(image)
+                for thing in things { #expect(pixels.marks(in: thing.frame.insetBy(dx: 4, dy: 4)) > 0, "page \(number + 1)") }
+            }
+        }
+    }
+
+    @Test func theScreensThatMakeABlockAtEachWidth() async throws {
+        for width in Self.widths {
+            for (dark, large) in [(false, false), (true, false), (false, true)] {
+                let name = "\(Int(width))\(dark ? "-dark" : "")\(large ? "-large" : "")", size = CGSize(width: min(width, 720), height: 900)
+                look(try await host(TableSheet { _, _, _ in }, size, dark: dark, large: large), "sheet-table-" + name)
+                look(try await host(FormulaSheet(latex: "\\frac{a}{b} + \\foo") { _ in }, size, dark: dark, large: large), "sheet-formula-" + name)
+                look(try await host(GraphSheet(graph: GraphBody("a sin(x)", "x^2 / 4"), isNew: false) { _ in }, size, dark: dark, large: large), "sheet-graph-" + name)
+            }
+        }
+    }
 }
 #endif
