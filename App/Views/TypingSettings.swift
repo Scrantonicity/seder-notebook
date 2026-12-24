@@ -5,6 +5,8 @@ import SwiftUI
 struct TypingSettings: View {
     @State private var style: TextStyle
     private let settings: UserDefaults
+    /// Read by the text that is typed in, from the next time one is opened.
+    @AppStorage("text.spelling") private var spelling = true
 
     init(_ settings: UserDefaults = .standard) {
         self.settings = settings
@@ -47,6 +49,11 @@ struct TypingSettings: View {
             } footer: {
                 Text("כל טקסט חדש מתחיל ככה. כשמשנים גופן, גודל או צבע תוך כדי הקלדה, גם הבחירה כאן משתנה.")
             }
+            Section {
+                Toggle("סימון שגיאות כתיב", isOn: $spelling).accessibilityIdentifier("typing.spelling")
+            } footer: {
+                Text(spelling ? "קו אדום מתחת למילה שנראית שגויה. תיקון אוטומטי נקבע בהגדרות המקלדת של האייפד." : "מילים שגויות לא מסומנות.")
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("הקלדה")
@@ -64,4 +71,6 @@ struct TypingSettings: View {
     }
 }
 
-extension TextStyle: Equatable {}
+extension TextStyle: Equatable {
+    static func == (a: TextStyle, b: TextStyle) -> Bool { a.size == b.size && a.colour == b.colour && a.font == b.font }
+}

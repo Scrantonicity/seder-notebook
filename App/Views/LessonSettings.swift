@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Where today's lessons come from (the iPad's calendars, a timetable's link, or the student's own
-/// hand), and whether a reminder comes before them.
+/// hand), whether a reminder comes before them, and the dates of exams and of what is to be handed in.
 struct LessonSettings: View {
     /// The one name of this screen, on every row that leads here.
     static let title = "יומן ותזכורות"
@@ -20,6 +20,7 @@ struct LessonSettings: View {
             fromCalendar
             fromLink
             byHand
+            DatesSection(desk: desk)
             reminders
         }
         .formStyle(.grouped)

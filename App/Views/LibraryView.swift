@@ -347,7 +347,7 @@ struct LibraryView: View {
             case "locked":
                 Launch.seedLock(store, on: lecture)
                 path = [lecture]
-            case "lessons", "low-room", "backup", "calendar-offered": _ = Launch.seedSubjects(store)
+            case "lessons", "low-room", "backup", "calendar-offered", "dates": _ = Launch.seedSubjects(store)
             case "inner": if let subject = Launch.seedInnerSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "new-subject":
                 _ = Launch.seedSubjects(store)
@@ -364,7 +364,7 @@ struct LibraryView: View {
                 _ = Launch.seedSubjects(store)
                 try? await Task.sleep(for: .seconds(1))
                 detailed = store.notebook(lecture)
-            case "lesson-new", "lessons-link":
+            case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
             case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in":
@@ -749,6 +749,7 @@ struct LibraryView: View {
         ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
             if let lessons {
                 LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { path = [$0] } record: { record(in: $0) }
+                ComingDates(desk: lessons)
             }
         } latest: {
             let latest = Library.latest(store.notebooks, opened: opened, count: 8), order = latest.map(\.id)

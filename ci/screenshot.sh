@@ -282,3 +282,5 @@ shoot 223-pencil-menu-colours 8 tools-palette-colours
 shoot 230-move-in 8 move-in
 shoot 231-calendar-offered 7 calendar-offered
 shoot 232-settings-typing 8 settings-typing
+shoot 233-dates 8 dates
+shoot 234-syllabus 9 syllabus
