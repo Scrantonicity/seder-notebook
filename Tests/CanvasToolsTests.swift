@@ -689,5 +689,17 @@ struct CanvasToolsTests {
         watcher.onLift()
         #expect(view.mayTurn)
     }
+
+    /// PencilKit cancelled a stroke, and nothing lands: the window that comes to the front has its
+    /// tools a moment later all the same.
+    @Test func aStrokeThatNeverLandsDoesNotKeepTheToolsAway() async throws {
+        let (view, canvas, _) = try open()
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.comeForward()
+        #expect(!view.systemTools) // it may still land
+        try await until { view.systemTools }
+    }
 }
 #endif
