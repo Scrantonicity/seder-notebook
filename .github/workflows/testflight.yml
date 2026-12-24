@@ -19,7 +19,8 @@ permissions:
 jobs:
   upload:
     name: Archive and upload
-    runs-on: macos-26
+    # The arm machines can be out for hours.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
