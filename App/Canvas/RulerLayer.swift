@@ -128,13 +128,16 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
         let paper = paperWidth() / PageGeometry.size.width / canvas.zoomScale
         let turned = angle?.degrees(at: shown.turn) ?? shown.degrees
         UIView.performWithoutAnimation {
-            face.show(shown, metres: paper * scale, paper: paper, metric: metric, scale: scale, dark: things.isDark)
-            compass.show(shown, degrees: turned, angle: angle, dark: things.isDark)
+            face.show(shown, metres: paper * scale, paper: paper, metric: metric, scale: scale, dark: isOnDark)
+            compass.show(shown, degrees: turned, angle: angle, dark: isOnDark)
         }
         face.accessibilityLabel = ToolWords.ruler
         face.accessibilityValue = RulerWords.degrees(turned)
         showLine()
     }
+
+    /// PencilKit shows its ink as on the page in view.
+    private var isOnDark: Bool { canvas.overrideUserInterfaceStyle == .dark }
 
     /// The line that would be stamped, while a triangle is held; and the one a pen draws.
     private func showLine() {
@@ -154,7 +157,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
         preview.path = path
         preview.lineWidth = tool.width * zoom
         preview.lineCap = tool.inkType == .marker ? .butt : .round
-        preview.strokeColor = (things.isDark ? PKInkingTool.convertColor(tool.color, from: .light, to: .dark) : tool.color).cgColor
+        preview.strokeColor = (isOnDark ? PKInkingTool.convertColor(tool.color, from: .light, to: .dark) : tool.color).cgColor
         preview.opacity = tool.inkType == .marker || !isDrawing ? 0.5 : 1
         preview.isHidden = false
     }

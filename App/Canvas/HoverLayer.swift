@@ -69,7 +69,7 @@ final class HoverLayer: UIView {
         case .taken:
             if looked.map({ hypot($0.at.x - place.x, $0.at.y - place.y) > 2 }) ?? true { looked = (place, taken(at: place)) }
             mark.path = looked?.path
-            (mark.fillColor, mark.strokeColor, mark.lineWidth) = (nil, UIColor.objectLine(dark: things.isDark).withAlphaComponent(0.45).cgColor, Space.s1)
+            (mark.fillColor, mark.strokeColor, mark.lineWidth) = (nil, UIColor.objectLine(dark: canvas.overrideUserInterfaceStyle == .dark).withAlphaComponent(0.45).cgColor, Space.s1)
         }
         mark.isHidden = mark.path == nil
     }
