@@ -4,10 +4,10 @@ import XCTest
 /// The app starts on a new, empty folder (`-uiTestDir`), lets a finger draw, and tells the
 /// number of strokes on its canvas.
 final class LibraryFlowTests: XCTestCase {
-    @MainActor private func launch() -> XCUIApplication {
+    @MainActor private func launch(_ settings: String...) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTestDir"]
+        app.launchArguments = settings + ["-uiTestDir"] // last: what follows it would name its folder
         app.launch()
         return app
     }
@@ -83,6 +83,18 @@ final class LibraryFlowTests: XCTestCase {
         tap("notebook.pages", in: app)
         XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5))
         waitFor("canvas", value: "strokes: 1", in: app)
+    }
+
+    /// Apple's tray floats over every screen. While the page manager is open it is put away, or
+    /// it would lie on the keys at the bottom.
+    @MainActor func testApplesTrayLeavesThePageManagersKeysFree() {
+        let app = launch("-input.systemTools", "YES")
+        createNotebook(in: app)
+        tap("notebook.addPage", in: app)
+        openManager(in: app)
+        tap("manager.page.2", in: app)
+        tap("manager.trash", in: app)
+        XCTAssertFalse(element("manager.page.2", in: app).waitForExistence(timeout: 2))
     }
 
     @MainActor func testReorderInPageManager() {
