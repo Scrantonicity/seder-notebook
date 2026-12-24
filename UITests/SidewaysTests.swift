@@ -6,7 +6,7 @@ final class SidewaysTests: XCTestCase {
     @MainActor func testTheScreensWithTheIPadOnItsSide() {
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        for screen in ["library", "list", "notebook", "strip", "manager", "tools-top", "tools-pen", "tools-half", "settings", "export", "import",
+        for screen in ["library", "list", "notebook", "strip", "manager", "tools-top", "tools-ballPen", "tools-half", "settings", "export", "import",
                        "things", "things-picture", "things-text", "find", "contents", "one-page", "paper", "new",
                        "sound-player", "sound-list", "sound-words", "window", "window-half"] {
             let app = XCUIApplication()

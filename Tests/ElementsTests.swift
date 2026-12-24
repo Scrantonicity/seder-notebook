@@ -132,6 +132,8 @@ struct ElementsTests {
         var elements = try #require(PageElements.decode(Data(file.utf8)))
         try #require(elements.count == 2 && elements[0].text != nil)
         guard case .unknown = elements[1].kind else { Issue.record("read as \(elements[1].kind)"); return }
+        #expect(!elements[1].isKnown)
+        #expect(ElementGeometry.element(at: CGPoint(x: 200, y: 400), in: elements) == nil) // no tap takes it
         #expect(String(decoding: try PageElements.encode(elements), as: UTF8.self) == file)
         elements[0].frame.origin.x += 40
         let after = try #require(PageElements.decode(try PageElements.encode(elements)))
@@ -669,6 +671,9 @@ struct ElementsTests {
         #expect(try spare() == name)
         let third = file(id, pages[2])
         try Data(count: 4096).write(to: third)
+        #expect(start().contains(name))
+        // So may an element of a kind that a later build put there.
+        try Data(Self.fileV1.replacingOccurrences(of: "\"picture\"", with: "\"sound\"").utf8).write(to: third)
         #expect(start().contains(name))
         // So may its file once it was set aside,
         let aside = third.appendingPathExtension("corrupt-1796000000")

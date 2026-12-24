@@ -154,6 +154,11 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// Whether this build knows what it is. What it does not know cannot be tapped or read aloud.
+    var isKnown: Bool {
+        if case .unknown = kind { false } else { true }
+    }
+
     /// Where a picture of `size` lands on a page: 0.6 of the page's width, at its own
     /// proportions, around `centre`, and wholly on the page (a tall picture is made lower, not
     /// cut).
