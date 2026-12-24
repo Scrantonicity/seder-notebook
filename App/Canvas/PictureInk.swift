@@ -99,19 +99,27 @@ extension ElementLayer {
     }
 
     /// Scanned pages as ink: the first on the page the student looks at, as a step to take back,
-    /// and each of the others on a new page after it. `flush` gives the store what is written, as
-    /// it has to have it before a page is added.
+    /// and each of the others on a new page after it. A board has no pages: there they lie one under
+    /// the other, each a step, and the first where the student looks. `flush` gives the store what is
+    /// written, as it has to have it before a page is added.
     func trace(_ scans: [UIImage], flush: @escaping () -> Void) {
-        guard let first = landing()?.page else { return }
+        guard let first = landing() else { return }
+        let onBoard = layout.isBoard
         objects?.arriving += scans.count
         Task {
-            var last = first, missing = 0
+            var last = first.page, missing = 0
             for (i, scan) in scans.enumerated() {
-                let lines = await PictureInk.lines(of: scan, on: size(of: last))
+                // A board has no end, and a scan is laid on something that has one.
+                let sheet = size(of: last).sheet
+                let lines = await PictureInk.lines(of: scan, on: sheet)
                 objects?.arriving -= 1
                 if lines.isEmpty {
                     missing += 1
-                } else if i == 0, let origin = layout.origin(of: first) {
+                } else if i == 0 || onBoard, var origin = layout.origin(of: first.page) {
+                    if onBoard {
+                        origin.x += first.at.x - sheet.width / 2
+                        origin.y += first.at.y - sheet.height / 2 + CGFloat(i) * sheet.height
+                    }
                     letGo()
                     putInk(PictureInk.strokes(lines, from: origin))
                 } else {

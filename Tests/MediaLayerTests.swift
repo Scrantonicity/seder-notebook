@@ -223,5 +223,31 @@ struct MediaLayerTests {
         #expect(pages.count == before.count + 1 && pages.first == page)
         for id in pages.prefix(2) { #expect(store.drawing(notebook: notebook, page: id).strokes.count == 1) }
     }
+
+    /// A board has no pages to add and no edge to fit a scan to: there they lie one under the other,
+    /// the first in the middle of what the student sees.
+    @Test func scansBecomeInkOnABoard() async throws {
+        let id = store.createBoard(title: "לוח").id, board = try #require(store.notebook(id)?.pages.first?.id)
+        let view = NotebookCanvasView(store: store, notebookID: id, settings: things.settings), handle = CanvasHandle()
+        view.handle = handle
+        view.frame = self.view.frame
+        view.layoutIfNeeded()
+        let middle = try #require(view.things.landing()).at, sheet = PageGeometry.size
+        // A line across the middle of the paper.
+        let scan = photo(600, 800) {
+            $0.setLineWidth(6)
+            $0.move(to: CGPoint(x: 100, y: 400))
+            $0.addLine(to: CGPoint(x: 500, y: 400))
+            $0.strokePath()
+        }
+        view.things.trace([scan, scan]) { view.flush() }
+        try await until { handle.objects.arriving == 0 }
+        view.flush()
+        let lines = store.drawing(notebook: id, page: board).strokes.map(\.renderBounds).sorted { $0.minY < $1.minY }
+        try #require(lines.count == 2)
+        #expect(abs(lines[0].midX - middle.x) < 6 && abs(lines[0].midY - middle.y) < 6)
+        #expect(abs(lines[1].midX - middle.x) < 6 && abs(lines[1].midY - middle.y - sheet.height) < 6)
+        #expect(handle.objects.trouble == nil && store.notebook(id)?.livePages.count == 1)
+    }
 }
 #endif
