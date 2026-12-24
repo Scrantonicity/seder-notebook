@@ -38,11 +38,20 @@ jobs:
           xcodebuild test \
             -project SederNotebook.xcodeproj -scheme SederNotebook \
             -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
+            -derivedDataPath build -resultBundlePath tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             -quiet
 
+      # The log above names the tests that failed and not what they found.
+      - name: Say why a test failed
+        if: ${{ failure() }}
+        run: |
+          xcrun xcresulttool get test-results summary --path tests.xcresult |
+            jq -r '.testFailures[]? | "\(.testName): \(.failureText)\n"'
+
+      # Also when a test failed: the pictures show what was built, and a failure is easier to read beside them.
       - name: Screenshot the app
+        if: ${{ !cancelled() }}
         run: ci/screenshot.sh "${{ steps.sim.outputs.udid }}"
 
       - uses: actions/upload-artifact@v7
