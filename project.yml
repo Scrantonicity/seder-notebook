@@ -83,6 +83,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook.uitests
         TEST_TARGET_NAME: SederNotebook
+        # XCTestCase's own initialisers belong to no actor; the tests say MainActor themselves.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:
   SederNotebook:
     build:
