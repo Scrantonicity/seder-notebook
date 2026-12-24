@@ -35,6 +35,13 @@ struct ShapeSizingTests {
     }
 
     @Test func aTriangleKeepsItsAngles() {
+        let square = RecognizedShape.polygon([CGPoint(x: 100, y: 0), CGPoint(x: 200, y: 100), CGPoint(x: 100, y: 200), CGPoint(x: 0, y: 100)])
+        guard case .polygon(let corners) = square.carried(from: CGPoint(x: 100, y: 0), to: CGPoint(x: 100, y: -100)) else { Issue.record("no polygon"); return }
+        #expect(hypot(corners[0].x - 100, corners[0].y + 100) < 0.01 && hypot(corners[1].x - 300, corners[1].y - 100) < 0.01)
+        // A bend stays where it began; its end goes with the pencil and its form with its end.
+        let bend = RecognizedShape.curve(CGPoint(x: 0, y: 0), CGPoint(x: 50, y: 50), CGPoint(x: 100, y: 0))
+        guard case .curve(let from, let pull, let to) = bend.carried(from: CGPoint(x: 99, y: 1), to: CGPoint(x: 199, y: 1)) else { Issue.record("no curve"); return }
+        #expect(from == .zero && hypot(to.x - 200, to.y) < 0.01 && hypot(pull.x - 100, pull.y - 100) < 0.01)
         let triangle = RecognizedShape.triangle(CGPoint(x: 100, y: 0), CGPoint(x: 200, y: 150), CGPoint(x: 0, y: 150))
         guard case .triangle(let a, let b, let c) = triangle.carried(from: CGPoint(x: 100, y: 0), to: CGPoint(x: 100, y: -100)) else { Issue.record("no triangle"); return }
         #expect(abs(a.x - 100) < 0.001 && abs(a.y + 100) < 0.001 && abs(b.x - c.x - 400) < 0.001 && abs(b.y - c.y) < 0.001)

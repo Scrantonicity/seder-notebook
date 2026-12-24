@@ -13,6 +13,11 @@ nonisolated enum RecognizedShape: Equatable, Sendable {
     /// The ellipse within the rectangle, turned the same way. Between -90° and 90°.
     case ellipse(CGRect, rotation: CGFloat)
     case triangle(CGPoint, CGPoint, CGPoint)
+    /// Straight sides between four corners or more, in order around: a diamond, a hexagon, a
+    /// star, the plan of a room.
+    case polygon([CGPoint])
+    /// A smooth bend from one end to the other, pulled towards the point between them.
+    case curve(CGPoint, CGPoint, CGPoint)
 
     /// The same figure, `factor` times as large, measured from the origin.
     func scaled(by factor: CGFloat) -> RecognizedShape {
@@ -24,6 +29,8 @@ nonisolated enum RecognizedShape: Equatable, Sendable {
         case .rectangle(let rect, let rotation): .rectangle(scaled(rect), rotation: rotation)
         case .ellipse(let rect, let rotation): .ellipse(scaled(rect), rotation: rotation)
         case .triangle(let a, let b, let c): .triangle(scaled(a), scaled(b), scaled(c))
+        case .polygon(let corners): .polygon(corners.map(scaled))
+        case .curve(let a, let pull, let b): .curve(scaled(a), scaled(pull), scaled(b))
         }
     }
 }
@@ -32,8 +39,8 @@ nonisolated enum RecognizedShape: Equatable, Sendable {
 /// the stroke's points alone and knows nothing of the canvas.
 ///
 /// Writing must never be "corrected", so it answers only when it is sure: a stroke that is
-/// clearly straight, or clearly one closed turn that fills its frame as a rectangle, an ellipse
-/// or a triangle does. A short stroke is writing, and so is a small closed one: the letters and
+/// clearly straight or one even bend, or clearly one closed turn that fills its frame as a
+/// rectangle, an ellipse or a triangle does, or that runs straight from corner to corner. A short stroke is writing, and so is a small closed one: the letters and
 /// digits that are one closed stroke (ס, ם, 0) are told from a drawn circle by their size alone.
 /// Everything else is left as it was drawn.
 ///
@@ -58,6 +65,11 @@ nonisolated enum ShapeRecognizer {
     static let lineSlack: CGFloat = 1.08
     static let lineStray: CGFloat = 0.05
     static let lineStrayMost: CGFloat = 10
+    /// A bend shorter than this is part of a letter: a tall letter written large is 81 long.
+    static let shortestCurve: CGFloat = 100
+    /// How far a bend may lie from the even one, on average and at the most, as a part of its length.
+    static let curveStray: CGFloat = 0.012
+    static let curveStrayMost: CGFloat = 0.035
     /// How much of its frame a closed figure fills: a triangle half, an ellipse π/4, a
     /// rectangle all of it. Between the ranges nothing is recognised.
     static let triangleFill: ClosedRange<CGFloat> = 0.44...0.60
@@ -66,6 +78,9 @@ nonisolated enum ShapeRecognizer {
     /// How far, on average, the stroke may lie from the figure it is taken for, as a part of
     /// the figure's size.
     static let stray: CGFloat = 0.06
+    /// The same for a figure told by its corners. Tighter: a round drawn by an unsteady hand has
+    /// eight corners too when one looks for them, and lies further than this from its sides.
+    static let cornersStray: CGFloat = 0.0145
     /// A figure turned less than this from upright is upright.
     static let upright: CGFloat = 8 * .pi / 180
     /// An ellipse whose sides differ by less than this part is a circle.
@@ -84,7 +99,7 @@ nonisolated enum ShapeRecognizer {
         let length = Self.length(path)
         guard length >= shortest else { return nil }
         if distance(first, last) > closingGap * length {
-            return line(path, length) ?? arrow(path, length)
+            return line(path, length) ?? arrow(path, length) ?? curve(path, length)
         }
         return closed(path, length)
     }
@@ -123,6 +138,26 @@ nonisolated enum ShapeRecognizer {
         return sides.count == 2 ? .arrow(tail, tip) : nil
     }
 
+    /// One even bend, the kind three points say: the pull that brings it nearest to the stroke.
+    private static func curve(_ path: [CGPoint], _ length: CGFloat) -> RecognizedShape? {
+        guard length >= shortestCurve else { return nil }
+        let points = resampled(path, count: 48)
+        let (a, b) = (points[0], points[points.count - 1])
+        var (x, y, weight) = (CGFloat(0), CGFloat(0), CGFloat(0))
+        for (i, p) in points.enumerated() {
+            let t = CGFloat(i) / CGFloat(points.count - 1)
+            let (from, pull, to) = ((1 - t) * (1 - t), 2 * t * (1 - t), t * t)
+            x += pull * (p.x - from * a.x - to * b.x)
+            y += pull * (p.y - from * a.y - to * b.y)
+            weight += pull * pull
+        }
+        guard weight > 0 else { return nil }
+        let shape = RecognizedShape.curve(a, CGPoint(x: x / weight, y: y / weight), b)
+        let bend = outline(of: shape)
+        let off = points.map { distance($0, toPath: bend) }
+        return mean(off) <= curveStray * length && (off.max() ?? 0) <= curveStrayMost * length ? shape : nil
+    }
+
     // MARK: Closed strokes
 
     private static func closed(_ path: [CGPoint], _ length: CGFloat) -> RecognizedShape? {
@@ -131,10 +166,11 @@ nonisolated enum ShapeRecognizer {
         let hull = convexHull(points)
         guard hull.count >= 3 else { return nil }
         let (hullArea, around) = (abs(area(hull)), Self.length(hull + [hull[0]]))
-        // One turn, bulging everywhere: no loop drawn twice, no dent, no figure of eight.
-        guard hullArea > 0, length <= 1.3 * around, abs(area(points)) >= 0.85 * hullArea else { return nil }
         let frame = smallestFrame(hull)
-        guard frame.size.width > 0, frame.size.height > 0 else { return nil }
+        guard hullArea > 0, frame.size.width > 0, frame.size.height > 0 else { return nil }
+        // One turn, bulging everywhere: no loop drawn twice, no dent, no figure of eight.
+        // Without that it can only be a figure told by its corners.
+        guard length <= 1.3 * around, abs(area(points)) >= 0.85 * hullArea else { return polygon(points, length, frame.size) }
         let fill = hullArea / (frame.size.width * frame.size.height)
         // The points as the frame sees them: its centre at zero, its sides along the axes.
         let (c, s) = (cos(-frame.angle), sin(-frame.angle))
@@ -155,6 +191,13 @@ nonisolated enum ShapeRecognizer {
             let (size, angle) = turnedUpright(frame.size, frame.angle, quarter: true)
             return .rectangle(rect(frame.centre, size), rotation: angle)
         }
+        if triangleFill.contains(fill), let (a, b, c) = largestTriangle(hull) {
+            let triangle = abs(area([a, b, c]))
+            let off = points.map { distance($0, toPath: [a, b, c, a]) }
+            if triangle >= 0.85 * hullArea, mean(off) <= stray * triangle.squareRoot() { return .triangle(a, b, c) }
+        }
+        // Before the ellipse: a hexagon fills its frame as much as a round does.
+        if let polygon = polygon(points, length, frame.size) { return polygon }
         if ellipseFill.contains(fill) {
             // The smallest frame of something round turns with every wobble. An ellipse lies
             // along the direction its points spread most in.
@@ -184,15 +227,106 @@ nonisolated enum ShapeRecognizer {
             }
             return .ellipse(rect(middlePoint, size), rotation: angle)
         }
-        if triangleFill.contains(fill) {
-            guard let (a, b, c) = largestTriangle(hull) else { return nil }
-            let triangle = abs(area([a, b, c]))
-            guard triangle >= 0.85 * hullArea else { return nil }
-            let off = points.map { p in min(distance(p, toSegment: a, b), distance(p, toSegment: b, c), distance(p, toSegment: c, a)) }
-            guard mean(off) <= stray * triangle.squareRoot() else { return nil }
-            return .triangle(a, b, c)
-        }
         return nil
+    }
+
+    /// A closed stroke that runs straight from corner to corner: four to eight of them, or a
+    /// star, drawn around its outline or in five strokes that cross.
+    private static func polygon(_ points: [CGPoint], _ length: CGFloat, _ frame: CGSize) -> RecognizedShape? {
+        guard min(frame.width, frame.height) >= 0.2 * max(frame.width, frame.height) else { return nil } // a sliver
+        let size = hypot(frame.width, frame.height) / 2.0.squareRoot()
+        let corners = corners(of: points, size: size)
+        guard (4...8).contains(corners.count) || corners.count == 10 else { return nil }
+        let sides = corners + [corners[0]]
+        guard (0.85...1.25).contains(length / Self.length(sides)),
+              mean(points.map { distance($0, toPath: sides) }) <= cornersStray * size else { return nil }
+        if let evened = evened(corners) { return .polygon(evened) }
+        return corners.count == 10 ? nil : .polygon(corners) // ten corners that are no star are a round
+    }
+
+    /// Where a closed path turns, in order around.
+    private static func corners(of points: [CGPoint], size: CGFloat) -> [CGPoint] {
+        // From the point furthest from the middle, which is a corner for sure.
+        let centre = middle(points)
+        guard let first = points.indices.max(by: { distance(points[$0], centre) < distance(points[$1], centre) }) else { return [] }
+        var corners = Array(simplified(Array(points[first...]) + Array(points[...first]), tolerance: 0.05 * size).dropLast())
+        var i = 0
+        while i < corners.count, corners.count > 3 {
+            let before = (i + corners.count - 1) % corners.count
+            let (a, b, c) = (corners[before], corners[i], corners[(i + 1) % corners.count])
+            if distance(a, b) < 0.12 * size { // the two ends of one corner cut round
+                corners[i] = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                corners.remove(at: before)
+                i = 0
+            } else if abs(turn(a, b, c)) < 20 * .pi / 180 { // the side goes on
+                corners.remove(at: i)
+                i = 0
+            } else {
+                i += 1
+            }
+        }
+        return corners
+    }
+
+    /// The figure its corners nearly are, made exact: a diamond, a star, or five to eight even
+    /// sides, and upright when it nearly is. Nil when it is none of them.
+    private static func evened(_ corners: [CGPoint]) -> [CGPoint]? {
+        let (count, centre) = (corners.count, middle(corners))
+        let radii = corners.map { distance($0, centre) }
+        let sides = corners.indices.map { distance(corners[$0], corners[($0 + 1) % count]) }
+        guard let shortestSide = sides.min(), let longestSide = sides.max(), let nearest = radii.min(), let furthest = radii.max() else { return nil }
+        // Once round is a full turn; a figure that crosses itself makes another.
+        let turning = corners.indices.reduce(CGFloat(0)) { $0 + turn(corners[$1], corners[($1 + 1) % count], corners[($1 + 2) % count]) }
+
+        let once = abs(abs(turning) - 2 * .pi) < 1
+
+        /// `radii.count` corners a full turn apart in all, the first where the drawn ones say it
+        /// is on average. Standing on a corner or on a side when it nearly does.
+        func ring(_ radii: [CGFloat], _ drawn: [CGPoint]) -> [CGPoint] {
+            let step = (turning < 0 ? -2 : 2) * CGFloat.pi / CGFloat(radii.count)
+            let apart = step * CGFloat(radii.count / drawn.count)
+            let starts = drawn.enumerated().map { atan2($1.y - centre.y, $1.x - centre.x) - CGFloat($0) * apart }
+            var start = atan2(mean(starts.map { sin($0) }), mean(starts.map { cos($0) }))
+            let notch = abs(step) / (radii.count == drawn.count ? 2 : 1)
+            let still = ((start + .pi / 2) / notch).rounded() * notch - .pi / 2
+            if abs(start - still) <= upright { start = still }
+            return radii.enumerated().map { CGPoint(x: centre.x + $1 * cos(start + CGFloat($0) * step), y: centre.y + $1 * sin(start + CGFloat($0) * step)) }
+        }
+
+        switch count {
+        case 4:
+            guard once, longestSide <= 1.2 * shortestSide else { return nil }
+            // The two ways across, square to each other.
+            let (one, other) = (CGPoint(x: (corners[0].x - corners[2].x) / 2, y: (corners[0].y - corners[2].y) / 2),
+                                CGPoint(x: (corners[1].x - corners[3].x) / 2, y: (corners[1].y - corners[3].y) / 2))
+            let side: CGFloat = one.x * other.y - one.y * other.x < 0 ? -1 : 1
+            var angle = atan2(one.y, one.x)
+            angle += (atan2(other.y, other.x) - side * .pi / 2 - angle).remainder(dividingBy: 2 * .pi) / 2
+            let quarter = (angle / (.pi / 2)).rounded() * .pi / 2
+            if abs(angle - quarter) <= upright { angle = quarter }
+            let (a, b) = (hypot(one.x, one.y), hypot(other.x, other.y))
+            let (dx, dy) = (CGPoint(x: a * cos(angle), y: a * sin(angle)), CGPoint(x: -side * b * sin(angle), y: side * b * cos(angle)))
+            return [CGPoint(x: centre.x + dx.x, y: centre.y + dx.y), CGPoint(x: centre.x + dy.x, y: centre.y + dy.y),
+                    CGPoint(x: centre.x - dx.x, y: centre.y - dx.y), CGPoint(x: centre.x - dy.x, y: centre.y - dy.y)]
+        case 5 where abs(turning) > 3 * .pi:
+            // Twice round in five sides: the star that is drawn without lifting. Its corners in
+            // order around are every second one.
+            guard furthest <= 1.35 * nearest else { return nil }
+            let radius = mean(radii)
+            return ring((0..<10).map { $0 % 2 == 0 ? radius : 0.382 * radius }, [0, 3, 1, 4, 2].map { corners[$0] })
+        case 5...8:
+            guard once, furthest <= 1.25 * nearest, longestSide <= 1.45 * shortestSide else { return nil }
+            return ring(Array(repeating: mean(radii), count: count), corners)
+        case 10:
+            let (even, odd) = (stride(from: 0, to: 10, by: 2).map { corners[$0] }, stride(from: 1, to: 10, by: 2).map { corners[$0] })
+            let evenOut = mean(even.map { distance($0, centre) }) > mean(odd.map { distance($0, centre) })
+            let (out, within) = evenOut ? (even, odd) : (odd, even)
+            let (far, near) = (out.map { distance($0, centre) }, within.map { distance($0, centre) })
+            guard let least = far.min(), let most = near.max(), least >= 1.2 * most, let furthest = far.max(), furthest <= 1.35 * least else { return nil }
+            return ring((0..<10).map { $0 % 2 == 0 ? mean(far) : mean(near) }, out)
+        default:
+            return nil
+        }
     }
 
     /// The size and the angle of a frame, said so that the angle is the least: a frame is the
@@ -244,8 +378,8 @@ nonisolated enum ShapeRecognizer {
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: path.creationDate))
     }
 
-    /// The corners of a figure's outline, in the order a pen draws them. An ellipse has none
-    /// and gives points along itself.
+    /// The corners of a figure's outline, in the order a pen draws them. An ellipse and a bend
+    /// have none and give points along themselves.
     static func outline(of shape: RecognizedShape) -> [CGPoint] {
         switch shape {
         case .line(let a, let b):
@@ -273,6 +407,15 @@ nonisolated enum ShapeRecognizer {
             }
         case .triangle(let a, let b, let c):
             return [a, b, c, a]
+        case .polygon(let corners):
+            return corners + corners.prefix(1)
+        case .curve(let a, let pull, let b):
+            let count = 32
+            return (0...count).map { i in
+                let t = CGFloat(i) / CGFloat(count)
+                let (from, middle, to) = ((1 - t) * (1 - t), 2 * t * (1 - t), t * t)
+                return CGPoint(x: from * a.x + middle * pull.x + to * b.x, y: from * a.y + middle * pull.y + to * b.y)
+            }
         }
     }
 
@@ -284,6 +427,9 @@ nonisolated enum ShapeRecognizer {
             // A smooth turn all the way round: on past the start, so the two ends meet in the curve.
             return outline + outline[1...2]
         }
+        if case .curve(let a, _, let b) = shape {
+            return [a, a] + outline + [b, b] // smooth, and all the way to its ends
+        }
         return outline.flatMap { [$0, $0, $0] }
     }
 
@@ -293,6 +439,13 @@ nonisolated enum ShapeRecognizer {
     private static func mean(_ values: [CGFloat]) -> CGFloat { values.isEmpty ? 0 : values.reduce(0, +) / CGFloat(values.count) }
     private static func rect(_ centre: CGPoint, _ size: CGSize) -> CGRect {
         CGRect(x: centre.x - size.width / 2, y: centre.y - size.height / 2, width: size.width, height: size.height)
+    }
+
+    private static func middle(_ points: [CGPoint]) -> CGPoint { CGPoint(x: mean(points.map(\.x)), y: mean(points.map(\.y))) }
+
+    /// How far a pen going from `a` to `b` turns there to go on to `c`: within half a turn, with its sign.
+    private static func turn(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> CGFloat {
+        (atan2(c.y - b.y, c.x - b.x) - atan2(b.y - a.y, b.x - a.x)).remainder(dividingBy: 2 * .pi)
     }
 
     private static func turned(_ point: CGPoint, about centre: CGPoint, by angle: CGFloat) -> CGPoint {
@@ -314,6 +467,10 @@ nonisolated enum ShapeRecognizer {
         guard squared > 0 else { return distance(p, a) }
         let t = min(1, max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / squared))
         return distance(p, CGPoint(x: a.x + t * dx, y: a.y + t * dy))
+    }
+
+    private static func distance(_ p: CGPoint, toPath path: [CGPoint]) -> CGFloat {
+        zip(path, path.dropFirst()).reduce(.infinity) { min($0, distance(p, toSegment: $1.0, $1.1)) }
     }
 
     /// The area a closed path goes around, with its sign.

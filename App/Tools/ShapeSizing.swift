@@ -7,7 +7,8 @@ extension RecognizedShape {
 
     /// The figure after the pencil went on from `start`, where it rested, to `end`. A line keeps
     /// the end it began at, and its other end follows the pencil, straight when nearly so; an
-    /// arrow, its tip. A closed figure keeps its middle, and grows and turns with the pencil.
+    /// arrow, its tip; a bend does too, and keeps its form. A closed figure keeps its middle,
+    /// and grows and turns with the pencil.
     nonisolated func carried(from start: CGPoint, to end: CGPoint) -> RecognizedShape {
         switch self {
         case .line(let a, let b):
@@ -21,11 +22,14 @@ extension RecognizedShape {
             let (scale, turn) = Self.grown(about: CGPoint(x: rect.midX, y: rect.midY), from: start, to: end)
             return .ellipse(Self.scaled(rect, by: scale), rotation: rect.width == rect.height ? 0 : Self.upright(rotation + turn))
         case .triangle(let a, let b, let c):
-            let centre = CGPoint(x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3)
-            let (scale, turn) = Self.grown(about: centre, from: start, to: end)
-            let move = CGAffineTransform(translationX: centre.x, y: centre.y).rotated(by: abs(turn) <= Self.steady ? 0 : turn)
-                .scaledBy(x: scale, y: scale).translatedBy(x: -centre.x, y: -centre.y)
+            let move = Self.move(about: Self.middle([a, b, c]), from: start, to: end)
             return .triangle(a.applying(move), b.applying(move), c.applying(move))
+        case .polygon(let corners):
+            let move = Self.move(about: Self.middle(corners), from: start, to: end)
+            return .polygon(corners.map { $0.applying(move) })
+        case .curve(let a, let pull, let b):
+            let move = Self.move(about: a, from: b, to: CGPoint(x: b.x + end.x - start.x, y: b.y + end.y - start.y))
+            return .curve(a, pull.applying(move), b.applying(move))
         }
     }
 
@@ -33,7 +37,7 @@ extension RecognizedShape {
     nonisolated var eighth: Int? {
         let (a, b) = switch self {
         case .line(let a, let b), .arrow(let a, let b): (a, b)
-        case .rectangle, .ellipse, .triangle: (CGPoint.zero, CGPoint.zero)
+        case .rectangle, .ellipse, .triangle, .polygon, .curve: (CGPoint.zero, CGPoint.zero)
         }
         guard a != b else { return nil }
         let turns = atan2(b.y - a.y, b.x - a.x) * 4 / .pi
@@ -46,6 +50,17 @@ extension RecognizedShape {
         let from = hypot(was.x, was.y)
         guard from > 1 else { return (1, 0) }
         return (max(0.1, hypot(now.x, now.y) / from), (atan2(now.y, now.x) - atan2(was.y, was.x)).remainder(dividingBy: 2 * .pi))
+    }
+
+    /// The same, as a move of the page's points.
+    private nonisolated static func move(about centre: CGPoint, from start: CGPoint, to end: CGPoint) -> CGAffineTransform {
+        let (scale, turn) = grown(about: centre, from: start, to: end)
+        return CGAffineTransform(translationX: centre.x, y: centre.y).rotated(by: abs(turn) <= steady ? 0 : turn)
+            .scaledBy(x: scale, y: scale).translatedBy(x: -centre.x, y: -centre.y)
+    }
+
+    private nonisolated static func middle(_ points: [CGPoint]) -> CGPoint {
+        CGPoint(x: points.map(\.x).reduce(0, +) / CGFloat(max(1, points.count)), y: points.map(\.y).reduce(0, +) / CGFloat(max(1, points.count)))
     }
 
     private nonisolated static func scaled(_ rect: CGRect, by scale: CGFloat) -> CGRect {

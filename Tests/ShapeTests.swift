@@ -204,6 +204,89 @@ struct ShapeTests {
         }
     }
 
+    /// Corners evenly round the middle, the first at the top; every second one `inner` from it, for a star.
+    nonisolated static func ring(_ count: Int, radius: CGFloat = 100, inner: CGFloat? = nil) -> [CGPoint] {
+        (0..<count).map { i in
+            let (r, angle) = (i % 2 == 0 ? radius : inner ?? radius, CGFloat(i) * 2 * .pi / CGFloat(count) - .pi / 2)
+            return CGPoint(x: 300 + r * cos(angle), y: 300 + r * sin(angle))
+        }
+    }
+
+    /// Figures drawn by going from corner to corner.
+    nonisolated static let cornered: [(name: String, corners: [CGPoint])] = [
+        ("a diamond", [CGPoint(x: 300, y: 200), CGPoint(x: 370, y: 300), CGPoint(x: 300, y: 400), CGPoint(x: 230, y: 300)]),
+        ("a wide diamond", [CGPoint(x: 300, y: 230), CGPoint(x: 420, y: 300), CGPoint(x: 300, y: 370), CGPoint(x: 180, y: 300)]),
+        ("five sides", ring(5)), ("six sides", ring(6)), ("seven sides", ring(7)), ("eight sides", ring(8)),
+        ("a star", ring(10, inner: 42)),
+        ("a house", [CGPoint(x: 220, y: 380), CGPoint(x: 220, y: 280), CGPoint(x: 300, y: 200), CGPoint(x: 380, y: 280), CGPoint(x: 380, y: 380)]),
+        ("a trapezoid", [CGPoint(x: 240, y: 230), CGPoint(x: 360, y: 230), CGPoint(x: 420, y: 370), CGPoint(x: 180, y: 370)]),
+        ("an L", [CGPoint(x: 200, y: 200), CGPoint(x: 280, y: 200), CGPoint(x: 280, y: 320), CGPoint(x: 400, y: 320), CGPoint(x: 400, y: 400), CGPoint(x: 200, y: 400)]),
+    ]
+
+    @Test(arguments: ShapeTests.cornered) func straightSidesFromCornerToCornerAreThatFigure(name: String, corners: [CGPoint]) {
+        for way in [corners, corners.reversed()] {
+            for turn in Self.turns {
+                for scale in Self.scales {
+                    for seed in 1...3 {
+                        let drawn = Hand.placed(Hand.wobbly(Hand.path(way + [way[0]]), seed: UInt64(seed)), turned: turn, scale: scale)
+                        guard case .polygon(let found) = ShapeRecognizer.recognize(drawn), found.count == corners.count else {
+                            Issue.record("\(name) at \(turn)° ×\(scale) seed \(seed): \(String(describing: ShapeRecognizer.recognize(drawn)))")
+                            continue
+                        }
+                        for corner in Hand.placed(corners, turned: turn, scale: scale) {
+                            #expect(found.contains { near($0, corner, 12 * scale) }, "\(name) at \(turn)° ×\(scale): a corner is off")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func aFigureThatIsNearlyEvenIsMadeEven() throws {
+        // Drawn a little turned, it stands straight, and its sides are one length.
+        for (corners, sides) in [(Self.ring(6), 6), (Self.ring(5), 5), (Self.ring(8), 8), (Self.cornered[0].corners, 4), (Self.ring(10, inner: 42), 10)] {
+            let drawn = Hand.placed(Hand.wobbly(Hand.path(corners + [corners[0]])), turned: 4)
+            guard case .polygon(let found) = try #require(ShapeRecognizer.recognize(drawn)) else { Issue.record("no polygon of \(sides)"); continue }
+            let lengths = found.indices.map { i in hypot(found[i].x - found[(i + 1) % sides].x, found[i].y - found[(i + 1) % sides].y) }
+            let (longest, shortest) = (try #require(lengths.max()), try #require(lengths.min()))
+            #expect(longest - shortest < 0.01, "\(sides) sides")
+            let top = try #require(found.min { $0.y < $1.y })
+            #expect(abs(top.x - found.map(\.x).reduce(0, +) / CGFloat(sides)) < 0.01, "\(sides) sides: not upright")
+        }
+    }
+
+    /// The star that is drawn without lifting: five strokes that cross. It comes back as the outline of one.
+    @Test func aStarOfFiveCrossingStrokesIsAStar() {
+        let tips = Self.ring(5)
+        for turn in Self.turns {
+            for scale in Self.scales {
+                let drawn = Hand.placed(Hand.wobbly(Hand.path([0, 2, 4, 1, 3, 0].map { tips[$0] })), turned: turn, scale: scale)
+                guard case .polygon(let found) = ShapeRecognizer.recognize(drawn), found.count == 10 else {
+                    Issue.record("no star at \(turn)° ×\(scale): \(String(describing: ShapeRecognizer.recognize(drawn)))")
+                    continue
+                }
+                for tip in Hand.placed(tips, turned: turn, scale: scale) { #expect(found.contains { near($0, tip, 12 * scale) }) }
+            }
+        }
+    }
+
+    @Test func oneEvenBendIsACurve() {
+        for (way, path) in [Hand.ellipse(centre, 100, 100, start: 0, turns: 0.3), Hand.ellipse(centre, 300, 300, start: 1, turns: 0.1)].enumerated() {
+            for turn in Self.turns {
+                for scale in [1, 2.5] as [CGFloat] { // at half the size it is as long as a letter
+                    for seed in 1...3 {
+                        let drawn = Hand.placed(Hand.wobbly(path, by: 2, seed: UInt64(seed)), turned: turn, scale: scale)
+                        guard case .curve(let from, _, let to) = ShapeRecognizer.recognize(drawn) else {
+                            Issue.record("no curve: way \(way) at \(turn)° ×\(scale) seed \(seed): \(String(describing: ShapeRecognizer.recognize(drawn)))")
+                            continue
+                        }
+                        #expect(near(from, drawn[0], 0.5) && near(to, drawn[drawn.count - 1], 0.5))
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: Writing
 
     /// Letters and digits that are written in one stroke, in a writing hand: 26 points high,
@@ -312,7 +395,6 @@ struct ShapeTests {
     @Test func whatIsNotClearlyAFigureIsLeftAsDrawn() {
         let c = centre
         let notFigures: [String: [CGPoint]] = [
-            "an arc": Hand.ellipse(c, 100, 100, start: 0, turns: 0.3),
             "a C": Hand.ellipse(c, 80, 100, start: 0.6, turns: 0.75),
             "a U": Hand.path([CGPoint(x: 200, y: 200), CGPoint(x: 200, y: 380), CGPoint(x: 360, y: 380), CGPoint(x: 360, y: 200)]),
             "a corner": Hand.path([CGPoint(x: 200, y: 200), CGPoint(x: 200, y: 380), CGPoint(x: 380, y: 380)]),
@@ -327,12 +409,7 @@ struct ShapeTests {
             },
             "a figure of eight": Hand.ellipse(CGPoint(x: 300, y: 240), 50, 60, start: 1.57, turns: 1) + Hand.ellipse(CGPoint(x: 300, y: 360), 55, 60, start: -1.57, turns: -1),
             "a circle drawn twice over": Hand.ellipse(c, 80, 80, turns: 2),
-            "a star": Hand.path((0...10).map { i in
-                let r: CGFloat = i % 2 == 0 ? 100 : 42
-                return CGPoint(x: c.x + r * cos(CGFloat(i) * .pi / 5 - .pi / 2), y: c.y + r * sin(CGFloat(i) * .pi / 5 - .pi / 2))
-            }),
             "a crescent": Hand.ellipse(c, 90, 90, start: -1.2, turns: 0.6) + Hand.ellipse(CGPoint(x: 330, y: 300), 70, 80, start: 1.1, turns: -0.4) + [Hand.ellipse(c, 90, 90, start: -1.2, turns: 0.6)[0]],
-            "a house": Hand.path([CGPoint(x: 220, y: 380), CGPoint(x: 220, y: 280), CGPoint(x: 300, y: 200), CGPoint(x: 380, y: 280), CGPoint(x: 380, y: 380), CGPoint(x: 220, y: 380)]),
             "a shaft with one barb": Hand.path([CGPoint(x: 200, y: 300), CGPoint(x: 400, y: 300), CGPoint(x: 366, y: 280)]),
             "a shaft with a long tail back": Hand.path([CGPoint(x: 200, y: 300), CGPoint(x: 400, y: 300), CGPoint(x: 260, y: 240), CGPoint(x: 400, y: 300), CGPoint(x: 260, y: 360)]),
         ]
@@ -375,6 +452,10 @@ struct ShapeTests {
             .ellipse(CGRect(x: 190, y: 230, width: 220, height: 140), rotation: -0.4),
             .ellipse(CGRect(x: 220, y: 220, width: 160, height: 160), rotation: 0),
             .triangle(CGPoint(x: 200, y: 380), CGPoint(x: 410, y: 360), CGPoint(x: 290, y: 210)),
+            .polygon(Self.ring(6)),
+            .polygon(Self.ring(10, inner: 42)),
+            .polygon([CGPoint(x: 220, y: 380), CGPoint(x: 220, y: 280), CGPoint(x: 300, y: 200), CGPoint(x: 380, y: 280), CGPoint(x: 380, y: 380)]),
+            .curve(CGPoint(x: 200, y: 200), CGPoint(x: 320, y: 220), CGPoint(x: 400, y: 340)),
         ]
         for figure in figures {
             let clean = ShapeRecognizer.stroke(for: figure, like: drawn)
@@ -397,7 +478,8 @@ struct ShapeTests {
             // And it is the same figure when it is looked at again.
             let again = try #require(ShapeRecognizer.recognize(clean, zoom: 1), "\(figure)")
             switch (figure, again) {
-            case (.line, .line), (.arrow, .arrow), (.rectangle, .rectangle), (.ellipse, .ellipse), (.triangle, .triangle): break
+            case (.line, .line), (.arrow, .arrow), (.rectangle, .rectangle), (.ellipse, .ellipse), (.triangle, .triangle), (.curve, .curve): break
+            case (.polygon(let was), .polygon(let now)): #expect(was.count == now.count)
             default: Issue.record("\(figure) came back as \(again)")
             }
         }
