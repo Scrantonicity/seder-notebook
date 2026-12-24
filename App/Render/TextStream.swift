@@ -41,14 +41,17 @@ nonisolated enum TextStream {
     /// one that goes on from it. Nil: nothing moves.
     static func pour(_ text: TextBody, next: TextBody?, in room: CGSize) -> Poured? {
         let length = text.string.utf16.count
+        // Most keys move nothing: the page is full, and the next one's first word has no room on it.
+        // One layout of this page says both.
+        if let next, !next.string.isEmpty, cut(joined(text, part(of: next, NSRange(location: 0, length: 300))), in: room) == length {
+            return counted(text, next)
+        }
         if let cut = cut(text, in: room) {
             guard cut < length else { return counted(text, next) }
             let (here, over) = split(text, at: cut)
             return Poured(here: here, rest: numbered(joined(over, next), after: here))
         }
         guard let next, !next.string.isEmpty else { return nil }
-        // Whether a line comes back is asked of the first paragraph alone: a key lays out one page and not two.
-        if cut(joined(text, firstParagraph(of: next)), in: room) == length { return counted(text, next) }
         let all = joined(text, next)
         guard let cut = cut(all, in: room), cut < all.string.utf16.count else {
             var rest = next
@@ -61,8 +64,17 @@ nonisolated enum TextStream {
         return Poured(here: here, rest: numbered(rest, after: here))
     }
 
+    /// The page's end is looked for in a part somewhat longer than most pages, then in longer ones:
+    /// a long text would be laid out whole for each page it goes over. An end near that of the part
+    /// says nothing, since its last words may lie otherwise when more follow.
     static func cut(_ text: TextBody, in room: CGSize) -> Int? {
-        text.string.isEmpty ? nil : TextLayout(text, width: room.width).cut(at: room.height)
+        let length = text.string.utf16.count
+        var some = 4_000
+        while some < length {
+            if let cut = TextLayout(part(of: text, NSRange(location: 0, length: some)), width: room.width).cut(at: room.height), cut < some - 1_000 { return cut }
+            some *= 4
+        }
+        return length == 0 ? nil : TextLayout(text, width: room.width).cut(at: room.height)
     }
 
     /// Nothing moves, but a list on the next page may count from another number now.
@@ -72,21 +84,27 @@ nonisolated enum TextStream {
         return rest == next ? nil : Poured(here: text, rest: rest)
     }
 
-    private static func firstParagraph(of text: TextBody) -> TextBody {
-        text.part(NSRange(location: 0, length: TextList.lines(of: text.string)[0].text.utf16.count))
-    }
-
     // MARK: Two texts, and one
+
+    /// `text.part(range)`, which asks once and not for every line of a long text what lines the range has.
+    private static func part(of text: TextBody, _ range: NSRange) -> TextBody {
+        var plain = text
+        plain.lines = [:]
+        var part = plain.part(range)
+        let inside = text.lines(in: NSIntersectionRange(range, NSRange(location: 0, length: text.string.utf16.count)))
+        for (place, line) in text.lines where inside.contains(place) { part.lines[place - inside.lowerBound] = line }
+        return part
+    }
 
     /// The text up to the letter at `cut`, and from it on.
     static func split(_ text: TextBody, at cut: Int) -> (TextBody, TextBody) {
         let all = text.string.utf16.count
-        var rest = text.part(NSRange(location: cut, length: all - cut))
+        var rest = part(of: text, NSRange(location: cut, length: all - cut))
         // The empty line after the last end has no letter to carry what it has.
         if text.string.hasSuffix("\n") {
             rest.lines[TextList.lines(of: rest.string).count - 1] = text.lines[TextList.lines(of: text.string).count - 1]
         }
-        return (text.part(NSRange(location: 0, length: cut)), rest)
+        return (part(of: text, NSRange(location: 0, length: cut)), rest)
     }
 
     /// `second` right after `first`, every letter and line of it looking as it did.

@@ -424,7 +424,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
-        things.addPage = { [weak self] in self?.addPage() }
+        things.pagesCame = { [weak self] in self?.reload() }
         things.scroll = { [weak self] in self?.move(by: $0) }
         things.turnTo = { [weak self] page in
             guard let self, onePage else { return }
@@ -616,13 +616,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard !closed, store.addWaitingPage(to: notebookID) else { return }
             reload()
         }
-    }
-
-    /// Typed text reached the end of the last page: the empty page that would follow it as the
-    /// student scrolls is there at once.
-    private func addPage() {
-        store.addWaitingPage(to: notebookID)
-        reload()
     }
 
     private func reportStrokes() {

@@ -222,6 +222,8 @@ final class NotebookStore {
     @ObservationIgnored private var indexOnDisk = 0
     /// Runs for the second after such a change was written.
     @ObservationIgnored private var indexSoon: Task<Void, Never>?
+    /// While `together` saves: whether a page got its first thing.
+    @ObservationIgnored private var firstWaits: Bool?
     /// How often ink that waits, and an index that waits, is tried again.
     private let retryEvery: Duration
     /// Page files known to hold what this build can read (or to be absent). Any other file is
@@ -1653,7 +1655,8 @@ final class NotebookStore {
         // The first ink on a page, and its first text, are what says that there is any: at once.
         let before = notebook(item.notebook)?.pages.first { $0.id == item.page }
         let again = item.part == .ink ? before?.revision != 0 : before?.elementsRevision != nil
-        mutate(item.notebook, soon: again) { notebook in
+        if !again, firstWaits != nil { firstWaits = true }
+        mutate(item.notebook, soon: again || firstWaits != nil) { notebook in
             guard let i = notebook.pages.firstIndex(where: { $0.id == item.page }) else { return }
             notebook.pages[i].revision += 1
             notebook.pages[i].waiting = nil // something is on it: a page like any other
@@ -1931,6 +1934,15 @@ final class NotebookStore {
         guard indexOnDisk < changes else { return } // a newer one was written meanwhile
         persistIndex(made)
         if made != nil { indexOnDisk = changes }
+    }
+
+    /// `saves` may put the first thing on many pages, as a long text does: the index is written
+    /// for all of them once, at the end.
+    func together(_ saves: () -> Void) {
+        firstWaits = false
+        saves()
+        if firstWaits == true { persistOldIndex() }
+        firstWaits = nil
     }
 
     private func persistOldIndex() {
