@@ -52,8 +52,8 @@ struct UnderlayTests {
     }
 
     private func layers(_ underlay: PageUnderlay) -> [CALayer] {
-        // The pages' own: not the marks of a search, and not what a finger holds.
-        (underlay.layer.sublayers ?? []).filter { !($0 is CAShapeLayer) && $0.delegate == nil }.sorted { $0.frame.minY < $1.frame.minY }
+        // The pages' own: not the marks of a search, not what a finger holds, and not the paper above.
+        (underlay.layer.sublayers ?? []).filter { $0 !== underlay.above && !($0 is CAShapeLayer) && $0.delegate == nil }.sorted { $0.frame.minY < $1.frame.minY }
     }
 
     private func picture(_ layer: CALayer) throws -> CGImage {
@@ -111,6 +111,19 @@ struct UnderlayTests {
         underlay.sync(contentOffset: CGPoint(x: 0, y: 6 * 456), zoomScale: 1, fit: 1)
         try await settle(underlay)
         #expect(Set(underlay.held.map(\.page)) == Set(pages.suffix(4).map(\.id)))
+    }
+
+    /// Under what floats over the first page there is its own paper, not the desk.
+    @Test func thePaperOfTheFirstPageReachesTheTopOfTheScreen() async throws {
+        let underlay = show(try await deck(3), notebook: store.liveNotebooks[0].id)
+        underlay.sync(contentOffset: CGPoint(x: 0, y: -66), zoomScale: 1, fit: 1)
+        #expect(!underlay.above.isHidden && underlay.above.frame == CGRect(x: 0, y: 0, width: 768, height: 67))
+        #expect(underlay.above.backgroundColor == PaperColor.white.fill.cgColor)
+        // Scrolled on, or with a page smaller than the screen, there is none.
+        underlay.sync(contentOffset: CGPoint(x: 0, y: 40), zoomScale: 1, fit: 1)
+        #expect(underlay.above.isHidden)
+        underlay.sync(contentOffset: CGPoint(x: -100, y: -66), zoomScale: 0.7, fit: 1)
+        #expect(underlay.above.isHidden)
     }
 
     /// A page that begins above the screen's top edge has a picture that begins there too.

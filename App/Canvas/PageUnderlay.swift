@@ -59,6 +59,8 @@ final class PageUnderlay: UIView {
     private var bucket = 1
     /// The pictures on screen, a layer each.
     private var shown: [UUID: CALayer] = [:]
+    /// The first page's own paper above it, up to the top of the screen, under what floats there.
+    let above = CALayer()
     /// Whether the last drawing held a page: then one more drawing is due to wipe it.
     private var drewPages = false
     private var reach = BackgroundCache.reach
@@ -78,6 +80,8 @@ final class PageUnderlay: UIView {
         clipsToBounds = true
         backgroundColor = .desk
         contentMode = .redraw
+        above.zPosition = 1 // over the page's hairline too
+        layer.addSublayer(above)
         NotificationCenter.default.addObserver(self, selector: #selector(memoryIsShort),
                                                name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
     }
@@ -95,6 +99,7 @@ final class PageUnderlay: UIView {
         let board = layout.isBoard ? pages.first { $0.id == layout.ids[0] } : nil
         ground.show(board)
         backgroundColor = board?.ground ?? .desk
+        above.backgroundColor = layout.slots.first.flatMap { self.pages[$0.id] }?.ground.cgColor
         failed.removeAll()
         plannedFor = nil
         place()
@@ -177,7 +182,10 @@ final class PageUnderlay: UIView {
     /// Puts the picture of each page on screen where the page is. This is all that a scroll
     /// step costs once the pictures are made.
     private func place() {
-        guard !layout.isBoard else { return ground.place(over: visible, offset: contentOffset, zoom: zoomScale) }
+        guard !layout.isBoard else {
+            above.isHidden = true
+            return ground.place(over: visible, offset: contentOffset, zoom: zoomScale)
+        }
         let slots = visibleSlots
         let visible = Set(slots.map(\.id))
         let step = BackgroundCache.bucket(zoom: zoomScale, fit: fit)
@@ -212,6 +220,10 @@ final class PageUnderlay: UIView {
             layer.removeFromSuperlayer()
             shown[id] = nil
         }
+        // A page smaller than the screen is seen whole, with the desk around it.
+        let top = (layout.slots.first?.frame.minY ?? 0) * zoomScale - contentOffset.y
+        above.isHidden = top <= 0 || zoomScale < fit * 0.999
+        above.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, top + 1))
         CATransaction.commit()
         if drawsPages || drewPages { setNeedsDisplay() }
     }
