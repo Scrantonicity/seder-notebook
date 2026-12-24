@@ -593,11 +593,7 @@ struct NotebookView: View {
         case .zoomOut: canvas.view?.zoom(up: false)
         case .fit: if notebook.isBoard { canvas.view?.showAllAsked() } else { canvas.view?.zoom(to: 1) }
         case .focus: focused.toggle()
-        case .share:
-            if let page {
-                canvas.view?.flush() // the export reads the ink from disk
-                export = ExportRequest(notebooks: [notebookID], page: page)
-            }
+        case .share: if page != nil { share(notebook, page: notebook.livePages.first { $0.id == page }) }
         case .print: startPrinting()
         case .library: dismiss()
         case .switcher: place.onList()

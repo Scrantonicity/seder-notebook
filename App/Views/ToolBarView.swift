@@ -424,7 +424,7 @@ struct ToolStrip: View {
         Button(action: action) {
             HStack(spacing: Space.s1) {
                 Image(icon: icon).font(.iconPill)
-                if !upright { Text(title).font(.app(.small, .medium)).lineLimit(1) }
+                if !upright { Text(title).font(.app(.small, .medium)).fixedSize() }
             }
             .foregroundStyle(chosen ? Color.iconOn : Color.icon)
             .padding(.horizontal, upright ? 0 : Space.s3)

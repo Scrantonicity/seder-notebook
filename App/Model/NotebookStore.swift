@@ -628,13 +628,15 @@ final class NotebookStore {
     /// change to the notebook and nothing is written for it: it goes into the index with
     /// whatever is written next, and always before anything that is put on it (`write`).
     /// A diary has all the pages it needs, and pages on their way in come first.
-    func addWaitingPage(to id: UUID) {
+    /// Says whether a page was added.
+    @discardableResult func addWaitingPage(to id: UUID) -> Bool {
         guard let i = notebooks.firstIndex(where: { $0.id == id }), let last = notebooks[i].livePages.last,
-              !notebooks[i].isBoard, !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return }
-        if case .running = imports[id]?.state { return }
+              !notebooks[i].isBoard, !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return false }
+        if case .running = imports[id]?.state { return false }
         var page = page(of: PageStyle(of: last), in: id)
         page.waiting = true
         notebooks[i].pages.append(page)
+        return true
     }
 
     /// The empty pages at the end that nothing was put on go, when the notebook is closed and
@@ -1790,7 +1792,7 @@ final class NotebookStore {
 
     /// The PDF a slide page shows: `<sha256>.pdf` in the notebook's `sources`.
     func sourceURL(notebook: UUID, source: String) -> URL {
-        folder(notebook).appending(path: "sources").appending(path: source)
+        folder(notebook).appending(path: "sources").appending(path: URL(fileURLWithPath: source).lastPathComponent)
     }
 
     /// Where the small picture of a page as it is now is kept: `<page>-<revision>e<elementsRevision>.png`.

@@ -285,7 +285,7 @@ nonisolated extension Timetable.Rule {
         let said = parts["BYDAY"]?.split(separator: ",").map { names.firstIndex(of: String($0)) } ?? []
         guard let every = parts["FREQ"].flatMap(Every.init(rawValue:)), !said.contains(nil), said.isEmpty || every == .day || every == .week, parts["BYSETPOS"] == nil else { return nil }
         let until = parts["UNTIL"].flatMap { Timetable.moment($0.contains("T") ? $0 : "\($0)T235959", in: zone) }
-        self.init(every: every, interval: max(1, parts["INTERVAL"].flatMap { Int($0) } ?? 1), days: said.compactMap { $0.map { $0 + 1 } },
+        self.init(every: every, interval: min(max(1, parts["INTERVAL"].flatMap { Int($0) } ?? 1), 1000), days: said.compactMap { $0.map { $0 + 1 } },
                   count: parts["COUNT"].flatMap { Int($0) }, until: until, weekStart: (parts["WKST"].flatMap { names.firstIndex(of: $0) } ?? 1) + 1)
     }
 }

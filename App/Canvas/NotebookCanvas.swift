@@ -604,8 +604,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         Task { [weak self] in
             guard let self else { return }
             goingOn = false
-            guard !closed else { return }
-            store.addWaitingPage(to: notebookID)
+            // Where none is added (a diary, pages on their way in) a reload would only ask again, without end.
+            guard !closed, store.addWaitingPage(to: notebookID) else { return }
             reload()
         }
     }

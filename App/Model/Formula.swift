@@ -40,6 +40,7 @@ nonisolated struct Formula: Hashable, Sendable {
         case spare(String)
         case nothingAfter(String)
         case twice(String)
+        case deep
     }
 
     let source: String
@@ -65,6 +66,7 @@ extension Formula.Problem {
         case .spare(let sign): "\u{2068}\(sign)\u{2069} מיותר"
         case .nothingAfter(let name): "חסר מה שבא אחרי \u{2068}\(name)\u{2069}"
         case .twice(let sign): "פעמיים \u{2068}\(sign)\u{2069} ברצף: צריך סוגריים מסולסלים"
+        case .deep: "יותר מדי חלקים זה בתוך זה"
         }
     }
 }
@@ -83,6 +85,8 @@ private nonisolated struct Reader {
     private var tokens: [Token] = []
     private var at = 0
     private var alphabet = Formula.Alphabet.italic
+    /// How many parts stand one inside the other where it reads. A file from outside may hold thousands.
+    private var depth = 0
 
     init(_ source: String) {
         let letters = Array(source)
@@ -272,6 +276,9 @@ private nonisolated struct Reader {
 
     /// `single`: one sign only, as `x^23` raises the 2 alone.
     private mutating func atom(single: Bool = false) throws(Problem) -> Node {
+        guard depth < 100 else { throw .deep }
+        depth += 1
+        defer { depth -= 1 }
         switch next() {
         case .open:
             at -= 1

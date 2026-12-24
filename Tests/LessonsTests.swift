@@ -190,6 +190,9 @@ import Testing
                              "BEGIN:VEVENT", "UID:5", "DTSTART;VALUE=DATE:20261106", "END:VEVENT")
         let starts = try starts(data, "2026-11-01", "2026-12-01")
         #expect(starts == ["2026-11-02T08:00:00Z", "2026-11-03T08:00:00Z", "2026-11-04T08:00:00Z", "2026-11-05T10:00:00Z", "2026-11-07T10:00:00Z"])
+        // A repeat that no calendar can hold ends too, and does not stop the app.
+        let far = Self.file("BEGIN:VEVENT", "UID:1", "DTSTART:20261102T080000Z", "RRULE:FREQ=WEEKLY;INTERVAL=9223372036854775807", "END:VEVENT")
+        #expect(try self.starts(far, "2026-11-01", "2027-12-01") == ["2026-11-02T08:00:00Z"])
         // A line that goes on in the next one, cut in the middle of a letter.
         var cut = Data("BEGIN:VCALENDAR\r\nX-WR-CALNAME:".utf8)
         let name = Data("שעות".utf8)

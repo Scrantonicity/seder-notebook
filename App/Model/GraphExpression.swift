@@ -200,6 +200,8 @@ nonisolated struct GraphExpression: Hashable, Sendable {
         }
 
         static func parts(of source: String) throws(Problem) -> [Part] {
+            // Nobody types so much; in a file from outside it may be brackets in brackets without end.
+            guard source.utf8.count <= 1000 else { throw .unreadable(source.prefix(8) + "…") }
             let alike: [Character: Character] = ["−": "-", "–": "-", "·": "*", "×": "*", "÷": "/", "∙": "*", "[": "(", "]": ")", "{": "(", "}": ")"]
             var parts: [Part] = [], letters = source.map { alike[$0] ?? $0 }[...]
             while let letter = letters.first {

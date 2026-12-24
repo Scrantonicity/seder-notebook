@@ -131,6 +131,13 @@ struct FormulaDrawingTests {
         #expect(ink.first >= 0 && ink.last < ink.height)
     }
 
+    /// A notebook that came from someone may hold anything.
+    @Test func partsInsideEachOtherWithoutEndAreRefused() {
+        #expect(throws: Formula.Problem.deep) { try Formula(String(repeating: #"\sqrt{"#, count: 20_000)) }
+        #expect((try? Formula(String(repeating: "{", count: 40) + "x" + String(repeating: "}", count: 40))) != nil)
+        #expect((try? GraphExpression(String(repeating: "(", count: 20_000))) == nil)
+    }
+
     @Test func aLongOneShrinksIntoItsBox() {
         let long = text((1...30).map { "x_{\($0)}" }.joined(separator: "+"))
         let size = TextLayout(long, width: 200, dark: false)
