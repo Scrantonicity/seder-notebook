@@ -8,11 +8,14 @@ import Foundation
 ///     <notebook>/audio/<id>.words.json      the words heard in a file (`SoundWords`)
 ///
 /// The rule it keeps is the store's: a recording is never lost by the app. A list that cannot
-/// be read is set aside, and a sound file that no list names comes back as a recording. A
-/// recording that was running when the app was closed is found with all that reached the disk.
+/// be read is set aside, and a sound file that no list names comes back as a recording. One that
+/// does not open is left as it is and tried again (`KeptFile`). A recording that was running when
+/// the app was closed is found with all that reached the disk.
 @Observable
 final class RecordingShelf {
-    private(set) var books: [UUID: RecordingBook] = [:]
+    private var lists: [UUID: KeptFile<RecordingBook>] = [:]
+    /// The notebooks whose list was gone over since it was read (`change`).
+    @ObservationIgnored private var healed: Set<UUID> = []
     /// Recordings that were cut short by the app being closed and were found since, by
     /// notebook: said to the student once.
     var found: [UUID: UUID] = [:]
@@ -26,48 +29,31 @@ final class RecordingShelf {
         (self.store, self.now) = (store, now)
     }
 
-    func book(_ notebook: UUID) -> RecordingBook { books[notebook] ?? RecordingBook() }
+    func book(_ notebook: UUID) -> RecordingBook { lists[notebook]?.value ?? RecordingBook() }
 
     func folder(_ notebook: UUID) -> URL { store.audioFolder(notebook) }
-
-    private func listURL(_ notebook: UUID) -> URL { folder(notebook).appending(path: "recordings.json") }
 
     func url(of sound: UUID, in notebook: UUID) -> URL? {
         book(notebook).sounds.first { $0.id == sound }.map { folder(notebook).appending(path: $0.file) }
     }
 
-    /// Reads the notebook's recordings, once in the app's run. A notebook with none costs one
-    /// look at the disk.
+    /// Reads the notebook's recordings, once in the app's run. While their list does not open nothing is
+    /// written and nothing is let go.
     func open(_ notebook: UUID) {
-        guard books[notebook] == nil else { return }
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: folder(notebook).path(percentEncoded: false)) else {
-            books[notebook] = RecordingBook()
-            return
-        }
-        var book = RecordingBook()
-        if let data = try? Data(contentsOf: listURL(notebook)) {
-            if let read = try? JSONDecoder().decode(RecordingBook.self, from: data), read.version == RecordingBook.current {
-                book = read
-            } else {
-                // Damaged, or of a later build: kept as it is, and the sound files speak for themselves.
-                try? fm.moveItem(at: listURL(notebook), to: listURL(notebook).appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
-            }
-        }
-        let read = book
-        heal(&book, in: notebook)
-        for file in book.purge(before: now().addingTimeInterval(-NotebookStore.trashLifetime)) {
-            remove(file, in: notebook)
-        }
-        books[notebook] = book
-        if book != read { write(notebook) }
+        guard lists[notebook] == nil else { return }
+        let list = KeptFile(folder(notebook).appending(path: "recordings.json"), empty: RecordingBook(), now: now, mend: { book in
+            // One of a later build is kept as it is, and the sound files speak for themselves.
+            guard book.version == RecordingBook.current else { throw CocoaError(.fileReadCorruptFile) }
+            return book
+        })
+        lists[notebook] = list
+        list.opened = { [weak self] in self?.change(notebook) { _ in } }
+        if list.found != .unopened { change(notebook) { _ in } }
     }
 
-    /// Gives back what a closed app left behind: the length of a recording that never ended,
-    /// and the sound files that no recording names.
-    private func heal(_ book: inout RecordingBook, in notebook: UUID) {
+    /// Gives back what a closed app left behind: the length of a recording that never ended.
+    private func close(_ book: inout RecordingBook, in notebook: UUID) {
         let folder = folder(notebook)
-        let fm = FileManager.default
         for i in book.recordings.indices where book.recordings[i].running != nil {
             for (c, clip) in book.recordings[i].clips.enumerated() {
                 guard let s = book.sounds.firstIndex(where: { $0.id == clip.sound }), book.sounds[s].seconds == 0,
@@ -87,9 +73,13 @@ final class RecordingShelf {
         }
         // Stopped before the first sound: nothing was recorded.
         book.recordings.removeAll { $0.clips.isEmpty && $0.running == nil }
+    }
+
+    /// Brings back the sound files that no recording names, each as a recording.
+    private func gather(_ book: inout RecordingBook, in notebook: UUID) {
         let known = Set(book.sounds.map(\.file))
         let keys: Set<URLResourceKey> = [.creationDateKey]
-        let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder(notebook), includingPropertiesForKeys: Array(keys))) ?? []
         for file in files where SoundImport.reads(file) && !known.contains(file.lastPathComponent) {
             guard let seconds = SoundWriter.seconds(of: file) else { continue }
             let made = (try? file.resourceValues(forKeys: keys))?.creationDate ?? now()
@@ -112,21 +102,22 @@ final class RecordingShelf {
 
     private func size(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 }
 
-    /// Every change goes through here: in memory, then on disk.
+    /// Every change goes through here: in memory, and on disk. The first one after the list was read goes
+    /// over what a closed app left behind, and lets go of what was in the trash for long enough.
     func change(_ notebook: UUID, _ change: (inout RecordingBook) -> Void) {
         open(notebook)
-        var book = book(notebook)
-        change(&book)
-        guard book != books[notebook] else { return }
-        books[notebook] = book
-        write(notebook)
-    }
-
-    private func write(_ notebook: UUID) {
-        guard store.notebook(notebook) != nil else { return } // deleted for good, with its folder
+        guard let list = lists[notebook], store.notebook(notebook) != nil else { return } // deleted for good, with its folder
         do {
-            try FileManager.default.createDirectory(at: folder(notebook), withIntermediateDirectories: true)
-            try JSONEncoder().encode(book(notebook)).write(to: listURL(notebook), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try list.change(keeping: true) { book in
+                guard !healed.contains(notebook) else { return change(&book) }
+                close(&book, in: notebook) // before the change: what it begins to record is not left behind
+                let was = book
+                change(&book)
+                guard list.found != .unopened || book != was else { return } // one that did not open is not begun anew for nothing
+                healed.insert(notebook)
+                gather(&book, in: notebook) // after the change: it may name a file that was just put there
+                for file in book.purge(before: now().addingTimeInterval(-NotebookStore.trashLifetime)) { remove(file, in: notebook) }
+            }
         } catch {
             // The sound itself is in its own file, and comes back without the list.
             store.lastError = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : "רשימת ההקלטות לא נשמרה: \(error.localizedDescription)"
@@ -136,8 +127,12 @@ final class RecordingShelf {
     // MARK: What the student arranges, which can be taken back
 
     func arrange(_ notebook: UUID, _ change: (inout RecordingBook) -> Void) {
-        let was = book(notebook).recordings
-        self.change(notebook, change)
+        self.change(notebook) { _ in } // a list that opens only now is gone over first: that is no step to take back
+        var was: [RecordingBook.Recording] = []
+        self.change(notebook) { book in
+            was = book.recordings
+            change(&book)
+        }
         if book(notebook).recordings != was { before[notebook, default: []].append(was) }
     }
 
@@ -158,12 +153,13 @@ final class RecordingShelf {
     }
 
     func deleteForever(_ id: UUID, in notebook: UUID) {
-        guard book(notebook).recording(id)?.deleted != nil else { return }
-        var files: [String] = []
-        change(notebook) {
-            $0.recordings.removeAll { $0.id == id }
-            files = $0.purge(before: .distantPast)
+        var files: [String]?
+        change(notebook) { book in
+            guard book.recording(id)?.deleted != nil else { return }
+            book.recordings.removeAll { $0.id == id }
+            files = book.purge(before: .distantPast)
         }
+        guard let files else { return }
         for file in files { remove(file, in: notebook) }
         forgetSteps(notebook)
     }
