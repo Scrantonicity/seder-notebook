@@ -23,6 +23,9 @@ enum Launch {
     /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
     /// "tools-palette" the small palette a squeeze of the pencil asks for;
     /// "tray" shows the page with Apple's tray asked for in the settings.
+    /// The lecture with two recordings: "sound-record" while one is made, "sound-player" with
+    /// the player in the middle of one, "sound-half" the same in a window half an iPad wide,
+    /// "sound-list" the recordings, "sound-clip" one that is trimmed, "sound-words" its words.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -95,6 +98,50 @@ enum Launch {
         }
         PDFImportJob.pause = .milliseconds(500)
         _ = try? store.importPDF(at: url, options: ImportOptions(title: "\(slides) שקפים", margin: .side, blankAfterEach: false))
+    }
+
+    /// The recorder and the player. A UI test and the screenshot script get a made-up microphone
+    /// and a silent player: nothing asks for permission, and no sound is made.
+    static func soundDesk(store: NotebookStore) -> SoundDesk {
+        sample == nil && !isUITest ? .ofDevice(store: store) : SoundDesk(store: store, microphone: .madeUp(), speaker: .silent(), settings: toolDefaults)
+    }
+
+    /// Two recordings in the lecture, and its ink as if it was written while the first ran, a
+    /// stroke every two seconds.
+    static func seedRecordings(_ desk: SoundDesk, in notebook: UUID) {
+        desk.shelf.open(notebook)
+        guard desk.shelf.book(notebook).recordings.isEmpty, let pages = desk.shelf.store.notebook(notebook)?.livePages else { return }
+        let began = Date.now.addingTimeInterval(-7200)
+        var second = 4.0
+        for page in pages {
+            let written = desk.shelf.store.drawing(notebook: notebook, page: page.id).strokes.map { stroke in
+                second += 2
+                return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: Array(stroke.path), creationDate: began.addingTimeInterval(second)))
+            }
+            desk.shelf.store.save(PKDrawing(strokes: written), notebook: notebook, page: page.id)
+        }
+        let sounds = [UUID(), UUID()]
+        desk.shelf.change(notebook) { book in
+            for (i, (sound, length)) in zip(sounds, [second + 20, 754]).enumerated() {
+                book.sounds.append(.init(id: sound, file: "\(sound.uuidString).aac", seconds: length))
+                book.spans.append(.init(sound: sound, at: began.addingTimeInterval(Double(i) * 3600), seconds: length))
+                book.recordings.append(.init(title: i == 0 ? "ההרצאה" : "שאלות אחרי ההרצאה", made: began.addingTimeInterval(Double(i) * 3600),
+                                             clips: [.init(sound: sound, from: 0, to: length)]))
+            }
+        }
+    }
+
+    /// One of the "sound-*" screens, on the notebook that is open.
+    static func showSound(_ screen: String, _ desk: SoundDesk?, in notebook: UUID) async -> RecordingOpen {
+        guard let desk else { return RecordingOpen() }
+        seedRecordings(desk, in: notebook)
+        guard let first = desk.shelf.book(notebook).live.first else { return RecordingOpen() }
+        switch screen {
+        case "sound-record": await desk.record(in: notebook)
+        case "sound-list", "sound-clip": return RecordingOpen(list: true)
+        default: await desk.play(first.id, in: notebook, at: first.seconds / 3)
+        }
+        return RecordingOpen(words: screen == "sound-words")
     }
 
     static let sampleTitle = "סטטיסטיקה א · הרצאה 3"
