@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 
 @main
@@ -7,6 +8,7 @@ struct SederNotebookApp: App {
     @State private var sound: SoundDesk
     @State private var copies: CopyDesk
     @State private var lessons: LessonDesk
+    @State private var doorway: Doorway
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -14,9 +16,15 @@ struct SederNotebookApp: App {
         let store = NotebookStore(directory: Launch.directory)
         _store = State(initialValue: store)
         _thumbnails = State(initialValue: Thumbnails(store: store))
-        _sound = State(initialValue: Launch.soundDesk(store: store))
+        let sound = Launch.soundDesk(store: store), doorway = Doorway()
+        _sound = State(initialValue: sound)
+        _doorway = State(initialValue: doorway)
         _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults))
         _lessons = State(initialValue: LessonDesk(store: store, source: Launch.lessonSource(), settings: Launch.toolDefaults))
+        // What Shortcuts and Siri ask is done by the same store the screens show.
+        AppDependencyManager.shared.add { store }
+        AppDependencyManager.shared.add { sound }
+        AppDependencyManager.shared.add { doorway }
     }
 
     var body: some Scene {
@@ -30,6 +38,7 @@ struct SederNotebookApp: App {
                 .environment(sound)
                 .environment(copies)
                 .environment(lessons)
+                .environment(doorway)
                 .onChange(of: phase) { if phase == .active { lessons.refresh() } }
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)

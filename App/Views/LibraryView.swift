@@ -9,6 +9,7 @@ struct LibraryView: View {
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
     @Environment(SoundDesk.self) private var sound: SoundDesk?
+    @Environment(Doorway.self) private var doorway: Doorway?
     /// The notebook that is open, if one is. It is set, never added to: a second tap on a card
     /// before the notebook is on screen must not open the notebook twice, since two canvases on
     /// one notebook write over each other's ink.
@@ -178,6 +179,13 @@ struct LibraryView: View {
             default: break
             }
         })
+        // Shortcuts or Siri asked for a notebook, maybe before this screen was up.
+        .onChange(of: doorway?.asked, initial: true) {
+            guard let asked = doorway?.asked else { return }
+            doorway?.asked = nil
+            guard store.liveNotebooks.contains(where: { $0.id == asked }), path != [asked] else { return }
+            unlocked([asked]) { path = [asked] }
+        }
         // Files that came while a page was being scanned wait for the scan.
         .onChange(of: scanning) { if !scanning, !arrived.isEmpty { showArrived() } }
         // The card is for the library: opening any notebook is an answer to it.
@@ -792,14 +800,14 @@ struct LibraryView: View {
 
     /// One tap: a notebook named for today, with the paper used last, open to write in.
     private func createAtOnce() {
-        land(store.create(title: freeTitle, style: firstPage).id)
+        land(store.createForToday().id)
     }
 
     /// The same, with a recording that starts as it opens. While one is on in another notebook
     /// the key does nothing: it would end it.
     private func recordAtOnce() {
         guard let sound, !sound.recorder.isOn else { return }
-        let made = store.create(title: freeTitle, style: firstPage).id
+        let made = store.createForToday().id
         land(made)
         Task { await sound.record(in: made) }
     }
