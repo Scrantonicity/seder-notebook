@@ -37,6 +37,19 @@ final class WritingWindowTarget: UIView {
         accessibilityHint = WindowWords.targetHint
         accessibilityIdentifier = "window.target"
         accessibilityTraits = .adjustable
+        // What the grip and the pinch do, for who cannot drag.
+        accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: WindowWords.larger) { [weak self] _ in self?.resize(by: 1.25) ?? false },
+            UIAccessibilityCustomAction(name: WindowWords.smaller) { [weak self] _ in self?.resize(by: 0.8) ?? false },
+        ]
+    }
+
+    private func resize(by factor: CGFloat) -> Bool {
+        guard let owner else { return false }
+        owner.grab()
+        owner.resize(by: factor)
+        owner.letGo()
+        return true
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }

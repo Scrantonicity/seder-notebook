@@ -113,6 +113,8 @@ enum WindowWords {
     static let strip = "כאן כותבים בגדול, והכתב נכנס קטן לדף"
     static let target = "המקום של חלון הכתיבה בדף"
     static let targetHint = "החלקה למעלה או למטה מזיזה אותו לאורך השורה"
+    static let larger = "הצגת חלק גדול יותר מהדף"
+    static let smaller = "הצגת חלק קטן יותר מהדף"
     static let back = "חזרה לאורך השורה"
     static let on = "המשך השורה"
     static let newLine = "שורה חדשה"
