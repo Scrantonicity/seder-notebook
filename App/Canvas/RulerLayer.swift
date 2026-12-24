@@ -25,8 +25,9 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     private var last: Ruler?
     /// An angle is being measured with it.
     private(set) var angle: RulerAngle?
-    /// The line a pen draws along it: which edge, and whether PencilKit has let go of the stroke.
-    private var line: (side: CGFloat, taken: Bool, steps: [HeldFigure.Step])?
+    /// The line a pen draws along it: which edge, whether PencilKit has let go of the stroke, and
+    /// the pen, which may be out of the hand before the pencil lifts.
+    private var line: (side: CGFloat, taken: Bool, steps: [HeldFigure.Step], pen: PKInkingTool)?
 
     /// It was put away with the fingers.
     var onClose: () -> Void = {}
@@ -141,7 +142,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
 
     /// The line that would be stamped, while a triangle is held; and the one a pen draws.
     private func showLine() {
-        guard let ruler, let tool = line?.taken == true ? canvas.tool as? PKInkingTool : pen(), hand.showsLine || isDrawing else {
+        guard let ruler, let tool = line?.taken == true ? line?.pen : pen(), hand.showsLine || isDrawing else {
             preview.isHidden = true
             return
         }
@@ -260,8 +261,9 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     /// A pen came down on the page. On the ruler, its line is the edge's as it moves; beside it, when
     /// it goes along it: words are still written close to a ruler.
     func penBegan(at first: HeldFigure.Step?) {
-        guard let ruler, let first, let side = ruler.side(of: first.place, near: RulerLook.near / canvas.zoomScale) else { return }
-        line = (side, false, [first])
+        guard let ruler, let first, let tool = canvas.tool as? PKInkingTool,
+              let side = ruler.side(of: first.place, near: RulerLook.near / canvas.zoomScale) else { return }
+        line = (side, false, [first], tool)
     }
 
     /// The pen went on; `steps` are all of its stroke.
@@ -289,7 +291,8 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
         self.line = nil
         guard line.taken else { return }
         preview.isHidden = true
-        guard let ruler, let tool = canvas.tool as? PKInkingTool else { return onMade([]) }
+        guard let ruler else { return onMade([]) }
+        let tool = line.pen
         let along = line.steps.map { step in
             var step = step
             step.place = ruler.line(ruler.read(step.place).x, 0, side: line.side, width: tool.width).0

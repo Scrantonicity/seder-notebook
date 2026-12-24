@@ -336,6 +336,20 @@ struct RulerLayerTests {
         #expect(strokes.count == 1)
     }
 
+    /// A squeeze or a tap on the pencil takes another tool before it lifts: the line was drawn all
+    /// the same, by the pen that drew it.
+    @Test(arguments: [ToolKind.eraser, .lasso, .highlighter]) func aLineAlongItOutlivesTheToolThatDrewIt(_ next: ToolKind) async throws {
+        let ruler = try #require(view.ruler.ruler), all = steps((0..<60).map { ruler.place(CGFloat($0) * 3, off: -ruler.half + 4) })
+        view.ruler.penBegan(at: all.first)
+        for end in 1...all.count { view.ruler.penWent(Array(all[..<end])) }
+        #expect(view.ruler.isDrawing)
+        tools.tap(next)
+        try await Task.sleep(for: .milliseconds(30))
+        view.ruler.penLifted()
+        #expect(strokes.map(\.ink.inkType) == [.pen] && !view.ruler.isDrawing)
+        #expect(view.paper.drawingGestureRecognizer.isEnabled == next.isCanvasTool)
+    }
+
     /// Words written close to it, and a line far from it, are PencilKit's own.
     @Test func whatIsWrittenBesideItIsNotItsOwn() throws {
         let ruler = try #require(view.ruler.ruler)
