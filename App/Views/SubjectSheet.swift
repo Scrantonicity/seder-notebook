@@ -57,6 +57,16 @@ struct SubjectMenu: View {
     }
 }
 
+/// In a narrow window a sheet comes from the bottom, and is no taller than it has to be. In a wide one
+/// it has no such stops: with them the iPad forgets how tall what it holds is.
+private struct FromBelow: ViewModifier {
+    let isNarrow: Bool, isLow: Bool
+
+    func body(content: Content) -> some View {
+        if isNarrow { content.presentationDetents(isLow ? [.medium, .large] : [.large]) } else { content }
+    }
+}
+
 /// A subject's name with its colour beside it, and the colours under it. For a subject that is
 /// already there also every shade, and small pictures in place of a colour, one key further in.
 struct SubjectSheet: View {
@@ -125,8 +135,7 @@ struct SubjectSheet: View {
         .frame(maxHeight: across == .compact ? .infinity : nil, alignment: .top)
         .background(Color.box)
         .fittedSheet()
-        // In a narrow window the sheet comes from the bottom, and is no taller than it has to be.
-        .presentationDetents(across == .compact && !more ? [.medium, .large] : [.large])
+        .modifier(FromBelow(isNarrow: across == .compact, isLow: !more))
         .task { if !offersMore { isTyping = true } }
     }
 
