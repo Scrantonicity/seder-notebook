@@ -49,17 +49,24 @@ nonisolated enum InkErase {
     }
 
     /// The other pieces of the lines of dashes or dots that `places` are of: a line is one line.
-    static func lines(of places: some Sequence<Int>, in strokes: [PKStroke]) -> Set<Int> {
+    /// `page`: where a stroke lies, on a canvas that holds several pages. The strokes of a page and
+    /// of its copy have the same moments, and are not pieces of one line.
+    static func lines(of places: some Sequence<Int>, in strokes: [PKStroke], page: (PKStroke) -> UUID?) -> Set<Int> {
         let places = Set(places)
-        let moments = Set(places.filter { strokes[$0].mask == nil }.map { strokes[$0].path.creationDate })
-        guard !moments.isEmpty else { return places }
-        return places.union(strokes.indices.filter { moments.contains(strokes[$0].path.creationDate) && strokes[$0].mask == nil })
+        let lines = Dictionary(grouping: places.filter { strokes[$0].mask == nil }) { strokes[$0].path.creationDate }
+        guard !lines.isEmpty else { return places }
+        return places.union(strokes.indices.filter { at in
+            guard strokes[at].mask == nil, let line = lines[strokes[at].path.creationDate], !places.contains(at) else { return false }
+            let there = page(strokes[at])
+            return line.contains { page(strokes[$0]) == there }
+        })
     }
 
     /// What one pass of the eraser over `gone` leaves of the strokes it touches, by their places.
     /// Where a marker lies on ink the marker goes first, and the ink only with a pass of its own.
-    /// `places`: the strokes that may be under it. `own`: that is not what an eraser that takes everything under it would have done.
-    static func pass(_ gone: CGPath, over strokes: [PKStroke], at places: some Sequence<Int>, whole: Bool) -> (pieces: [Int: [PKStroke]], own: Bool) {
+    /// `places`: the strokes that may be under it. `page`: as in `lines`. `own`: that is not what an eraser that takes everything under it would have done.
+    static func pass(_ gone: CGPath, over strokes: [PKStroke], at places: some Sequence<Int>, whole: Bool,
+                     page: (PKStroke) -> UUID? = { _ in nil }) -> (pieces: [Int: [PKStroke]], own: Bool) {
         var pieces: [Int: [PKStroke]] = [:], own = false
         for at in places {
             if let left = cut(strokes[at], by: gone) { pieces[at] = whole ? [] : left }
@@ -76,7 +83,7 @@ nonisolated enum InkErase {
             }
         }
         if whole {
-            for at in lines(of: pieces.keys, in: strokes) where pieces[at] == nil { (pieces[at], own) = ([], true) }
+            for at in lines(of: pieces.keys, in: strokes, page: page) where pieces[at] == nil { (pieces[at], own) = ([], true) }
         }
         return (pieces, own)
     }

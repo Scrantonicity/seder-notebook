@@ -37,17 +37,19 @@ nonisolated struct PageGroup: Codable, Equatable, Sendable {
     func holds(_ moment: TimeInterval) -> Bool { ink.contains { abs($0 - moment) < Self.slack } }
 
     /// All that comes with these strokes and things: whoever takes one of a group takes all of it,
-    /// and a line of dashes is one line.
-    static func whole(ink: [Int], things: Set<UUID>, among strokes: [PKStroke], on elements: [PageElement]) -> (ink: [Int], things: Set<UUID>) {
+    /// and a line of dashes is one line. `lies`: whether a stroke is on the page of `elements`. The
+    /// strokes of the page's copy have the same moments.
+    static func whole(ink: [Int], things: Set<UUID>, among strokes: [PKStroke], on elements: [PageElement],
+                      when lies: (PKStroke) -> Bool) -> (ink: [Int], things: Set<UUID>) {
         var (ink, things) = (Set(ink), things)
         let lines = Set(ink.filter { strokes[$0].mask == nil }.map { strokes[$0].path.creationDate })
         // A stroke that the eraser cut keeps its parts apart: each is taken by itself.
-        if !lines.isEmpty { ink.formUnion(strokes.indices.filter { lines.contains(strokes[$0].path.creationDate) && strokes[$0].mask == nil }) }
+        if !lines.isEmpty { ink.formUnion(strokes.indices.filter { lines.contains(strokes[$0].path.creationDate) && strokes[$0].mask == nil && lies(strokes[$0]) }) }
         for group in elements.compactMap(PageGroup.init) {
             let taken = !things.isDisjoint(with: group.things) || ink.contains { group.holds(moment(of: strokes[$0])) }
             guard taken else { continue }
             things.formUnion(group.things)
-            ink.formUnion(strokes.indices.filter { group.holds(moment(of: strokes[$0])) })
+            ink.formUnion(strokes.indices.filter { group.holds(moment(of: strokes[$0])) && lies(strokes[$0]) })
         }
         let there = Set(elements.filter { $0.isKnown && !$0.locked }.map(\.id))
         return (ink.sorted(), things.intersection(there))
