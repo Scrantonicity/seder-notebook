@@ -23,9 +23,19 @@ final class DragTests: XCTestCase {
         target.tap()
     }
 
+    /// What stands behind the key for more, by its name.
+    @MainActor private func more(_ name: String, in app: XCUIApplication) {
+        tap("notebook.more", in: app)
+        let row = app.buttons[name].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "\(name) is not behind the key for more")
+        row.tap()
+    }
+
+    /// Held over the place it is brought to for as long as a slow machine needs to show where it will
+    /// land: a hand lets go when it sees that.
     @MainActor private func drag(_ from: XCUIElement, to: XCUIElement, holding: Double) {
         XCTAssertTrue(from.waitForExistence(timeout: 10) && to.waitForExistence(timeout: 10))
-        from.press(forDuration: holding, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+        from.press(forDuration: holding, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 3)
     }
 
     /// Three pages, the last one squared, so that it is told from the others.
@@ -34,9 +44,9 @@ final class DragTests: XCTestCase {
         let app = launch("-uiTestDir")
         tap("library.new", in: app)
         XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
-        tap("notebook.addPage", in: app)
-        tap("notebook.addPage", in: app)
-        tap("notebook.paper", in: app)
+        more("עמוד חדש", in: app)
+        more("עמוד חדש", in: app)
+        more("נייר", in: app)
         tap("paper.grid", in: app)
         app.otherElements["PopoverDismissRegion"].firstMatch.tap()
         tap("notebook.pages", in: app)
@@ -74,13 +84,21 @@ final class DragTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 5), .completed, "the subject still says \(subject.label)")
     }
 
+    /// The sample library with every notebook on screen: what the drag above moved to another
+    /// subject is there at the next launch too, and leaves the subject shown first empty.
+    @MainActor private func everyNotebook() -> XCUIApplication {
+        let app = launch(sample: "subjects")
+        tap("sideBar.all", in: app)
+        return app
+    }
+
     @MainActor func testAPageInTheManager() { manager(holding: Self.short) }
     @MainActor func testAPageInTheStrip() { strip(holding: Self.short) }
     @MainActor func testANotebookOntoASubject() { library(holding: Self.short) }
 
     /// The drag is around the menu, and does not take the press from it.
     @MainActor func testAHeldNotebookOffersItsMenu() {
-        let app = launch(sample: "subjects")
+        let app = everyNotebook()
         let card = element("library.notebook", in: app)
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.press(forDuration: Self.long)
@@ -89,7 +107,7 @@ final class DragTests: XCTestCase {
 
     /// A notebook opens from its card, and goes back to a library that answers.
     @MainActor func testANotebookOpensAndGoesBackToItsCard() {
-        let app = launch(sample: "subjects")
+        let app = everyNotebook()
         for _ in 0..<2 {
             tap("library.notebook", in: app)
             XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
@@ -100,7 +118,7 @@ final class DragTests: XCTestCase {
 
     /// Pulled down with a finger, a page stays where it is: only the key goes back.
     @MainActor func testAPageIsNotPulledBackIntoItsCard() {
-        let app = launch(sample: "subjects")
+        let app = everyNotebook()
         tap("library.notebook", in: app)
         let canvas = element("canvas", in: app)
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
