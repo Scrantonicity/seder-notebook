@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct SederNotebookApp: App {
+    @UIApplicationDelegateAdaptor private var scenes: SceneChooser
     @State private var store: NotebookStore
     @State private var thumbnails: Thumbnails
     @State private var sound: SoundDesk
@@ -28,10 +29,11 @@ struct SederNotebookApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            LibraryView()
+        WindowGroup(for: WindowStart.self) { start in
+            LibraryView(start: start.wrappedValue)
                 .modifier(RecordingArrival(desk: sound))
                 .modifier(KeepsCopy(desk: copies))
+                .modifier(WearsLook())
                 .modifier(ClosesLocks(locks: store.locks, desk: sound))
                 .environment(store)
                 .environment(thumbnails)

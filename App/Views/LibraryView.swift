@@ -10,10 +10,15 @@ struct LibraryView: View {
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     @Environment(Doorway.self) private var doorway: Doorway?
-    /// The notebook that is open, if one is. It is set, never added to: a second tap on a card
-    /// before the notebook is on screen must not open the notebook twice, since two canvases on
-    /// one notebook write over each other's ink.
-    @State private var path: [UUID] = []
+    /// What a window that was asked for opens on; nil in the first one.
+    var start: WindowStart?
+    /// The notebooks open in this window: one, or two beside each other, and their tabs.
+    @State private var open = OpenNotebooks()
+    /// The same, as the system keeps it with the window, to put back when the app starts again.
+    @SceneStorage("open") private var kept: Data?
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.supportsMultipleWindows) private var supportsWindows
+    @Environment(\.openWindow) private var openWindow
     /// The shelf the student chose in the side bar. What is shown is `shelf`.
     @State private var chosenShelf = Library.Shelf.all
     @State private var inTrash = false
@@ -77,12 +82,22 @@ struct LibraryView: View {
     }
 
     /// The notebooks as the search sees them.
+    /// The notebook in use, if one is open. Setting it opens that one in the side in use, and
+    /// setting it to nothing goes back to the library.
+    private var path: [UUID] {
+        get { open.here.map { [$0.notebook] } ?? [] }
+        nonmutating set { if let id = newValue.first { open.open(id) } else { open.leave() } }
+    }
+
+    /// The one screen over the library: all the open notebooks are in it.
+    private struct Notebooks: Hashable {}
+
     private var searched: [FindNotebook] {
         store.liveNotebooks.filter { !store.isLocked($0) }.map { FindNotebook($0, in: store.folder($0.id)) }
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: Binding(get: { open.sides.isEmpty ? [] : [Notebooks()] }, set: { if $0.isEmpty { open.leave() } })) {
             GeometryReader { window in
                 // The side bar stays open where it leaves room for four notebooks in a row.
                 let wide = window.size.width >= 1000
@@ -103,9 +118,7 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: UUID.self) { id in
-                LockGate(notebook: id) { NotebookView(notebookID: id, finding: query, newNotebook: createAtOnce) { path = [$0] } }
-            }
+            .navigationDestination(for: Notebooks.self) { _ in SplitNotebooks(open: $open, finding: query, newNotebook: createAtOnce) }
             // The words are looked for in the pages too: typed text, and the text of PDFs.
             .task(id: query) {
                 guard !query.isEmpty else { return found = [] }
@@ -182,8 +195,8 @@ struct LibraryView: View {
                 Text(store.lastError ?? "")
             }
         }
-        // Above the pen tools in a notebook, near the bottom edge in the library.
-        .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? Space.s6 : Space.steps(34)) }
+        // A notebook has a line of its own, over its bar of tools.
+        .overlay(alignment: .bottom) { if path.isEmpty { UndoToast().padding(.bottom, Space.s6) } }
         .animation(Motion.calm, value: store.lastTrashed)
         .onOpenURL { arrive($0) }
         .focusedSceneValue(\.libraryKeys, isCovered ? nil : KeyAnswer(notebook: nil) { key in
@@ -195,8 +208,9 @@ struct LibraryView: View {
             }
         })
         // Shortcuts or Siri asked for a notebook, maybe before this screen was up.
-        .onChange(of: doorway?.asked, initial: true) {
-            guard let asked = doorway?.asked else { return }
+        .onChange(of: DoorwayAsk(notebook: doorway?.asked, inFront: phase == .active), initial: true) {
+            // Of several windows, the one in front answers.
+            guard phase == .active, let asked = doorway?.asked else { return }
             doorway?.asked = nil
             guard store.liveNotebooks.contains(where: { $0.id == asked }), path != [asked] else { return }
             unlocked([asked]) { path = [asked] }
@@ -213,8 +227,10 @@ struct LibraryView: View {
                 Task { await copies?.run() }
             }
         }
+        .onChange(of: open) { kept = open.kept }
         .task {
-            if Launch.isOrdinary { welcome = SampleNotebook.firstLaunch(store) }
+            putBack()
+            if Launch.isOrdinary, start == nil { welcome = SampleNotebook.firstLaunch(store) }
             Launch.importForTest(into: store)
             // The screenshot script: sample notebooks, and the screen it named. A screen that is
             // not one of the library's is in the lecture notebook.
@@ -284,9 +300,27 @@ struct LibraryView: View {
             case "forms": path = [Launch.seedForms(store)]
             case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
             case "find", "find-none", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
-            default: path = [lecture]
+            default: if let made = Launch.openNotebooks(screen, store, lecture: lecture) { open = made } else { path = [lecture] }
             }
         }
+    }
+
+    /// A window that comes back shows what it showed, and a new one what it was asked for. Not
+    /// for a picture of a screen, which starts from the same place each time.
+    private func putBack() {
+        guard Launch.sample == nil, open.sides.isEmpty else { return }
+        if let kept, Launch.isOrdinary || Launch.putsWindowsBack {
+            var was = OpenNotebooks(kept: kept)
+            was.keep(only: Set(store.liveNotebooks.map(\.id)))
+            open = was
+        } else if let notebook = start?.notebook, store.liveNotebooks.contains(where: { $0.id == notebook }) {
+            open.open(notebook, at: start?.page)
+        }
+    }
+
+    private struct DoorwayAsk: Equatable {
+        let notebook: UUID?
+        let inFront: Bool
     }
 
     /// Something stands over the library, and the keys are its own.
@@ -418,7 +452,7 @@ struct LibraryView: View {
     /// Back to the notebook that was open, when the files that came did not lead to another.
     private func goBack() {
         if picked == nil, arriving == nil, let left {
-            if path.isEmpty, store.liveNotebooks.contains(where: { $0.id == left }) { path = [left] }
+            if path.isEmpty, store.liveNotebooks.contains(where: { $0.id == left }) { open.back(to: left) }
             self.left = nil
         }
     }
@@ -754,6 +788,9 @@ struct LibraryView: View {
                         count: Library.dragged(notebook.id, chosen: chosen, order: order).count)
         }
         .contextMenu {
+            if supportsWindows {
+                Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebook.id)) }
+            }
             ForEach(Library.cardMenu(for: notebook, locked: store.locks.isOn(notebook.id)), id: \.self) { action in
                 switch action {
                 case .move:

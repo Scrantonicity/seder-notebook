@@ -290,6 +290,9 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
 
     // MARK: The laser
 
+    /// Told what is lit, each time it changes, while an audience watches.
+    var onLight: (([CALayer]) -> Void)?
+
     private var light: UIColor {
         let ink = tools?.style.ink(of: .laser) ?? [1, 0, 0, 1]
         return UIColor(red: ink[0], green: ink[1], blue: ink[2], alpha: 1)
@@ -297,6 +300,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
 
     private func shine(_ places: [CGPoint], isNew: Bool = false) {
         guard let tools, let last = places.last else { return }
+        defer { onLight?(trails + [dot]) }
         fading?.cancel()
         let width = tools.style.width(of: .laser)
         CATransaction.begin()
@@ -332,6 +336,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         CATransaction.setDisableActions(true)
         dot.isHidden = true
         CATransaction.commit()
+        onLight?(trails)
         guard !trails.isEmpty else { return }
         fading?.cancel()
         fading = Task { [weak self] in
@@ -353,6 +358,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         for trail in trails { trail.removeFromSuperlayer() }
         trails = []
         dot.isHidden = true
+        onLight?([])
     }
 
     /// The canvas scrolled or zoomed: what the laser showed is no longer where it was.

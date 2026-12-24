@@ -179,11 +179,13 @@ struct PageManager: View {
         // Around the menu, as in the strip: a page that is held and then moved is dragged, and the menu goes.
         .onDrag {
             dragged = page.id
-            return NSItemProvider(object: page.id.uuidString as NSString)
+            return PageDrag.provider(pages.map(\.id).filter(PageLayout.moving(page.id, chosen: chosen).contains), in: notebookID)
         } preview: {
             DragPicture(image: picture, count: PageLayout.moving(page.id, chosen: chosen).count)
         }
-        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
+        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
+            store.bringPages($0, from: $1, after: page.id, in: notebookID)
+        })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("עמוד \(number)")
         .accessibilityValue(page.style.title) // a page read aloud is told apart by its paper

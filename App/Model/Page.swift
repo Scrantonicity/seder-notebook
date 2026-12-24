@@ -73,6 +73,9 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     var narrow: Bool?
     /// True for the empty page the app keeps at the notebook's end, until it is written on.
     var waiting: Bool?
+    /// True only for the copy of a page that the screen shows at night (`shown`): its slide is
+    /// drawn with light and dark changed over. Never on a page of the store, so in no file.
+    var night: Bool?
 
     var lineSpacing: LineSpacing { spacing ?? .regular }
     var isBookmarked: Bool { bookmarked ?? false }
@@ -82,6 +85,16 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     func copy() -> Page {
         Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background, spacing: spacing,
              form: form, tint: tint, sheet: sheet, narrow: narrow)
+    }
+
+    /// The page as the screen shows it. At night a light page is shown on dark paper, and its ink
+    /// follows as on any dark paper; the page itself, its picture and what is shared stay as they are.
+    /// One the student gave dark paper, and a cover, are as they are at night too.
+    func shown(night: Bool) -> Page {
+        guard night, !paperColor.isDark, !isCover else { return self }
+        var page = self
+        (page.paperColor, page.tint, page.night) = (.dark, nil, true)
+        return page
     }
 
     /// This page a quarter clockwise, with an id of its own, and where a point of it goes. The

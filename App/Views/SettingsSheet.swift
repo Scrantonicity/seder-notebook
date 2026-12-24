@@ -20,6 +20,14 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.turnAnimation) private var turnAnimation = true
     @AppStorage(InputSettings.stayAwake) private var stayAwake = false
     @AppStorage(InputSettings.statusBar) private var statusBar = true
+    @AppStorage(InputSettings.switcher) private var switcher = true
+    @AppStorage(InputSettings.tabs) private var tabs = true
+    @AppStorage(InputSettings.pageCounter) private var pageCounter = true
+    @AppStorage(InputSettings.focusHelp) private var focusHelp = true
+    @AppStorage(AppLook.key) private var look = AppLook.system
+    @AppStorage(AppLook.from) private var darkFrom = AppLook.usual.from
+    @AppStorage(AppLook.to) private var darkTo = AppLook.usual.to
+    @AppStorage(InputSettings.pageNight) private var pageNight = false
     @AppStorage(InputSettings.showTips) private var showTips = true
     @AppStorage(Feel.key) private var feel = true
     @State private var arranging = Launch.sample == "order"
@@ -36,6 +44,7 @@ struct SettingsSheet: View {
         // The screens behind some of the rows have the system's own bar, with its way back.
         NavigationStack { list.toolbar(.hidden, for: .navigationBar) }
             .tint(switchTint)
+            .modifier(WearsLook()) // the sheet changes with what is chosen in it
             .frame(idealWidth: 640)
             .onChange(of: fresh) { fresh.save() }
             .sheet(isPresented: $arranging) { ToolOrderSheet(tools: tools).environment(\.layoutDirection, .rightToLeft) }
@@ -58,6 +67,7 @@ struct SettingsSheet: View {
                 pencil
                 gestures
                 view
+                night
                 newNotebook
                 safety
                 Section("עזרה") {
@@ -153,6 +163,10 @@ struct SettingsSheet: View {
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
+            toggle($focusHelp, "focusHelp", "questionmark", "עזרה כשרואים רק את הדף", focusHelp
+                ? "כפתור קטן בפינה מראה מה עושות האצבעות." : "אין כפתור עזרה בפינה.")
+            toggle($switcher, "switcher", "rectangle.righthalf.inset.filled.arrow.right", "החלקה מהקצה: רשימת המחברות", switcher
+                ? "אצבע שנכנסת מהקצה הימני פותחת את המחברות האחרונות." : "אצבע שנכנסת מהקצה הימני חוזרת לספרייה.")
         }
     }
 
@@ -188,8 +202,12 @@ struct SettingsSheet: View {
 
     private var view: some View {
         Section("תצוגה") {
+            toggle($tabs, "tabs", "menubar.rectangle", "לשוניות", tabs
+                ? "המחברות הפתוחות מופיעות מעל הדף, כשיש יותר מאחת." : "עוברים בין מחברות ברשימת המחברות.")
             toggle($onePage, "onePage", "rectangle.portrait", "דף אחד בכל פעם", onePage
                 ? "מדפדפים הצידה, דף אחרי דף." : "כל הדפים בגלילה אחת.")
+            toggle($pageCounter, "pageCounter", "number", "מספר הדף", pageCounter
+                ? "מופיע מעל הדף, עם חצים לדף הקודם ולדף הבא." : "מופיע רק מתחת לשם המחברת.")
             toggle($turnAnimation, "turnAnimation", "book.pages", "תנועה בדפדוף", turnAnimation
                 ? "הדף זז הצידה כשמדפדפים." : "הדף הבא מופיע מיד.")
             toggle($statusBar, "statusBar", "clock", "שעה וסוללה במחברת", statusBar
@@ -197,6 +215,28 @@ struct SettingsSheet: View {
             toggle($stayAwake, "stayAwake", "sun.max", "המסך נשאר דלוק", stayAwake
                 ? "האייפד לא ננעל כשמחברת פתוחה." : "האייפד ננעל כמו שנקבע בהגדרות שלו.")
         }
+    }
+
+    /// The app's own look, and whether the pages go with it.
+    private var night: some View {
+        Section("כהה ובהיר") {
+            Picker(selection: $look) {
+                ForEach(AppLook.allCases, id: \.self) { Text($0.name).tag($0) }
+            } label: {
+                SettingRow(icon: "circle.lefthalf.filled", title: "מראה האפליקציה", text: "הסרגלים, הספרייה והתפריטים.")
+            }
+            .accessibilityIdentifier("settings.look")
+            if look == .hours {
+                DatePicker("כהה משעה", selection: hour($darkFrom), displayedComponents: .hourAndMinute)
+                DatePicker("עד שעה", selection: hour($darkTo), displayedComponents: .hourAndMinute)
+            }
+            toggle($pageNight, "pageNight", "moon", "גם הדף כהה", pageNight
+                ? "כשהאפליקציה כהה, דף בהיר מוצג כהה והדיו בהיר. בקובץ ובשיתוף שום צבע לא משתנה." : "הדף נשאר בצבע שלו גם כשהאפליקציה כהה.")
+        }
+    }
+
+    private func hour(_ minute: Binding<Int>) -> Binding<Date> {
+        Binding(get: { AppLook.date(at: minute.wrappedValue) }, set: { minute.wrappedValue = AppLook.minute(of: $0) })
     }
 
     @ViewBuilder private var newNotebook: some View {

@@ -36,6 +36,8 @@
 # After it, taking hold of things: a loop around figures and writing, held at its end and once it
 # chose, also half an iPad wide; ink alone chosen; a figure's points; a box drawn in ink and
 # filled; and the ring of the eraser.
+# Pictures 170 to 178 are of how notebooks are shown: two beside each other, one notebook on two of
+# its pages, one above the other, the tabs, and the list of notebooks over the page.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -181,3 +183,12 @@ shoot 145-stickers-half-width 10 media-stickers-half
 shoot 146-sticker-made 10 media-sticker
 shoot 147-sound-tuned 10 sound-tone
 shoot 148-text-round-picture 8 media-flow
+shoot 170-two-notebooks 9 split
+shoot 171-one-notebook-twice 9 split-same
+shoot 172-one-above-the-other 9 split-column
+shoot 173-tabs 8 tabs
+shoot 174-list-of-notebooks 8 switcher
+shoot 175-night 8 night
+shoot 176-reading-only 8 reading
+shoot 177-typed-text-only 9 words-only
+shoot 178-page-for-an-audience 9 showing

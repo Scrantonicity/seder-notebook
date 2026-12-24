@@ -69,6 +69,8 @@ targets:
         UILaunchScreen: {}
         UIAppFonts: [Rubik-Regular.ttf, Rubik-Medium.ttf, Rubik-SemiBold.ttf]
         UIApplicationSupportsIndirectInputEvents: true
+        # Several windows, and what an outside screen shows (App/Views/Showing.swift).
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: true }
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

@@ -32,8 +32,21 @@ enum InputSettings {
     /// The time and the battery at the top of an open notebook.
     static let statusBar = "view.statusBar"
 
+    /// A finger drawn in from the edge opens the list of notebooks. Off: it goes back to the library.
+    static let switcher = "input.switcher"
+    /// The notebooks that are open, as tabs over the page.
+    static let tabs = "view.tabs"
+
+    /// The number of the page over the page, with arrows.
+    static let pageCounter = "view.pageCounter"
+    /// In focus, a small key that tells what the fingers do.
+    static let focusHelp = "view.focusHelp"
+
+    /// While the app is dark, light pages are shown dark too, unless a notebook has a choice of its own.
+    static let pageNight = "view.pageNight"
+
     /// What is off until the student turns it on: everything else is on.
-    static let offAtFirst: Set<String> = [scribbleErases, fingerDraws, systemTools, onePage, stayAwake]
+    static let offAtFirst: Set<String> = [scribbleErases, fingerDraws, systemTools, onePage, stayAwake, pageNight]
 
     /// A choice as it stands. Before the student chose, a finger does not write, the tools
     /// are the app's own, the pages are one scroll and the iPad locks as it is set to.

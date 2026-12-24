@@ -11,6 +11,10 @@ enum Launch {
     /// a space, as the folder the notebooks are kept under on a device has.
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
+    /// `-uiTestWindows`: the window shows again what it showed when the app was closed, as for a
+    /// student. The other UI tests start from the library.
+    static let putsWindowsBack = ProcessInfo.processInfo.arguments.contains("-uiTestWindows")
+
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
     /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import";
     /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "search"
@@ -59,6 +63,8 @@ enum Launch {
     /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
     /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
     /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
+    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
+    /// and "switcher".
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample

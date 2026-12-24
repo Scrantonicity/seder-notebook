@@ -104,6 +104,27 @@ struct LassoLayerTests {
         #expect(near(start(saved()[0]), CGPoint(x: 150, y: 300), 6) && saved().count == 3)
     }
 
+    /// The notebook is open beside itself, and the other side writes while ink is in the hand here.
+    @Test func whatIsInTheHandIsNotTakenForErasedWhenTheOtherSideWrites() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        let other = NotebookCanvasView(store: store, notebookID: notebook)
+        other.frame = CGRect(x: 0, y: 0, width: 590, height: 750)
+        other.layoutIfNeeded()
+        let side = try #require(other.subviews.compactMap { $0 as? PKCanvasView }.first)
+        around(CGRect(x: 80, y: 180, width: 100, height: 60))
+        drag(CGPoint(x: 130, y: 200), CGPoint(x: 130, y: 240), CGPoint(x: 130, y: 300), lifts: false)
+        #expect(canvas.drawing.strokes.count == 1)
+        side.drawing.strokes.append(testInk(at: CGPoint(x: 300, y: 400)).strokes[0])
+        other.canvasViewDrawingDidChange(side)
+        other.flush()
+        #expect(saved().count == 3)
+        lasso.end(at: [content(CGPoint(x: 130, y: 300))])
+        try await Task.sleep(for: .milliseconds(300)) // it takes the other's ink once the hand is empty
+        #expect(saved().count == 3 && canvas.drawing.strokes.count == 3)
+        other.flush()
+        #expect(saved().count == 3 && side.drawing.strokes.count == 3)
+    }
+
     @Test func whatTheHandLosesIsBackWhereItWas() async throws {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 230), CGPoint(x: 160, y: 230)))
         put(figure)

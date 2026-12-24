@@ -25,6 +25,12 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     /// How this notebook shows its pages: one at a time, or as one scroll. Absent: as the
     /// settings say for every notebook.
     var onePage: Bool?
+    /// Whether its light pages are shown dark. Nil for a notebook that does as the settings say.
+    var night: Bool?
+    /// True while it is only read: no touch writes on its pages.
+    var readOnly: Bool?
+    /// True while only its typed text is shown.
+    var textOnly: Bool?
 
     nonisolated var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// How many pages the student is told of. The empty one that waits at the end is not one yet.
@@ -430,7 +436,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject, onePage: original.onePage)
+                              subject: original.subject, onePage: original.onePage, night: original.night)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
@@ -803,6 +809,24 @@ final class NotebookStore {
         mutate(id, touch: false) { $0.onePage = on }
     }
 
+    /// Its light pages shown dark, or not; nil to do as the settings say. Its paper does not change.
+    func setNight(_ on: Bool?, in id: UUID) {
+        guard notebook(id)?.night != on else { return }
+        mutate(id, touch: false) { $0.night = on }
+    }
+
+    /// Only read, or written in again. Nothing on its pages changes.
+    func setReadOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.readOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.readOnly = on ? true : nil }
+    }
+
+    /// Only its typed text on the screen, or its pages again. Nothing on them changes.
+    func setTextOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.textOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.textOnly = on ? true : nil }
+    }
+
     // MARK: Clear, turn, copy and paste
 
     /// Whether something is written, typed or put on the page. By the size of its files alone.
@@ -1036,6 +1060,21 @@ final class NotebookStore {
         lastTrashed = .changed(PageChange(notebook: id, message: copies.count == 1 ? "הדף הודבק" : "\(copies.count) דפים הודבקו",
                                           made: Dictionary(uniqueKeysWithValues: copies.map { ($0.id, $0.revision) })))
         return copies.map(\.id)
+    }
+
+    /// Pages that were dragged here from another place where a notebook is open: this notebook's own
+    /// move, and those of another are copied, so that none is ever missing there. What was copied
+    /// for a paste stays copied.
+    func bringPages(_ pages: [UUID], from other: UUID, after page: UUID, in id: UUID) {
+        let live = notebook(id)?.livePages.map(\.id) ?? []
+        guard other != id else {
+            if let drop = PageLayout.drop(Set(pages), on: page, in: live) { movePages(pages, in: id, toLiveIndex: drop.index) }
+            return
+        }
+        let kept = clipboard
+        copyPages(pages, in: other)
+        pastePages(after: page, in: id)
+        clipboard = kept
     }
 
     /// The files of a page to a page of another notebook, or of the same one. What the page

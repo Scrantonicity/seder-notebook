@@ -131,6 +131,72 @@ struct InkLedger {
         onDisk[change.page] = change.drawing
     }
 
+    // MARK: The same notebook in two places
+
+    /// The canvas' drawing with a page's ink from another canvas taken in.
+    struct Joined {
+        let drawing: PKDrawing
+        fileprivate let page: UUID
+        fileprivate let theirs: PKDrawing
+        /// Per stroke of `theirs`, its fingerprint, and where in `drawing` it is; nil when it was
+        /// erased here and that is not written yet.
+        fileprivate let prints: [Int]
+        fileprivate let places: [Int?]
+    }
+
+    /// Another canvas gave the store `theirs`, the ink of `page` in the page's own space. What it
+    /// added comes in, what it erased or changed goes, and what was drawn or erased here since the
+    /// last save stays so. A stroke changed in both places is there twice: never lost.
+    /// Nil when this canvas does not hold the page. Call `took` once the canvas has the drawing.
+    func join(_ theirs: PKDrawing, on page: UUID, into drawing: PKDrawing) -> Joined? {
+        guard let origin = layout.frame(of: page)?.origin else { return nil }
+        let new = StrokeSplitter.moved(theirs.strokes, by: origin), prints = new.map(Self.fingerprint)
+        let sorted = sort(drawing), mine = sorted.pages[page] ?? ([], [])
+        let base = Set(saved[page] ?? []), here = Set(mine.prints), there = Set(prints)
+        var block: [PKStroke] = [], places: [Int?] = []
+        for (stroke, print) in zip(new, prints) {
+            let erased = base.contains(print) && !here.contains(print)
+            places.append(erased ? nil : block.count)
+            if !erased { block.append(stroke) }
+        }
+        for (stroke, print) in zip(mine.strokes, mine.prints) where !base.contains(print) && !there.contains(print) { block.append(stroke) }
+        // The page's strokes go where its first one was; those of the other pages keep their order.
+        var strokes: [PKStroke] = [], at: Int?
+        for stroke in drawing.strokes {
+            guard sorted.home[Self.fingerprint(stroke)] == page else {
+                strokes.append(stroke)
+                continue
+            }
+            if at == nil {
+                at = strokes.count
+                strokes += block
+            }
+        }
+        let start = at ?? strokes.count
+        if at == nil { strokes += block }
+        return Joined(drawing: PKDrawing(strokes: strokes), page: page, theirs: theirs, prints: prints, places: places.map { $0.map { $0 + start } })
+    }
+
+    /// The canvas was given `joined`, and holds `canvas` now: the other's ink is what is on disk.
+    mutating func took(_ joined: Joined, canvas: PKDrawing) {
+        home = sort(canvas).home
+        let strokes = canvas.strokes
+        let prints = zip(joined.prints, joined.places).map { print, place in place.flatMap { strokes.indices.contains($0) ? Self.fingerprint(strokes[$0]) : nil } ?? print }
+        for print in prints { home[print] = joined.page }
+        saved[joined.page] = prints
+        onDisk[joined.page] = joined.theirs
+    }
+
+    /// What to write for `change` while ink another canvas gave the store for its page (`theirs`)
+    /// is not on this canvas yet: both. Ask before `didSave`.
+    func whole(_ change: Change, with theirs: PKDrawing) -> PKDrawing {
+        let origin = layout.frame(of: change.page)?.origin ?? .zero
+        let prints = StrokeSplitter.moved(theirs.strokes, by: origin).map(Self.fingerprint)
+        let base = Set(saved[change.page] ?? []), here = Set(change.prints), there = Set(prints)
+        return PKDrawing(strokes: zip(theirs.strokes, prints).filter { !base.contains($0.1) || here.contains($0.1) }.map(\.0)
+            + zip(change.drawing.strokes, change.prints).filter { !base.contains($0.1) && !there.contains($0.1) }.map(\.0))
+    }
+
     /// The canvas' drawing per page, each in its page's own space. Every page has a key.
     func split(_ drawing: PKDrawing) -> [UUID: PKDrawing] {
         Dictionary(uniqueKeysWithValues: sort(drawing).pages.map { ($0.key, pageDrawing($0.value.strokes, of: $0.key)) })
