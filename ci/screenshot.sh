@@ -21,6 +21,8 @@
 # Then a page with typed text, a picture and a note among the writing: as it is; with the
 # picture chosen, cropped, and chosen in a window half an iPad wide; with the list being typed;
 # with the note chosen; while things are arranged; and with the page strip.
+# Then the papers: the templates, the papers at the foot of an empty page, the covers, pages of
+# forms, a new diary, its year, a month, a week and a day, and the library with covers.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -105,3 +107,13 @@ shoot 70-window 8 window
 shoot 72-window-half-width 8 window-half
 shoot 73-window-left-to-right 8 window-right
 shoot 74-window-next-line 8 window-on
+shoot 110-templates 8 templates
+shoot 111-empty-page-row 8 empty-row
+shoot 112-cover 8 cover
+shoot 113-forms 8 forms
+shoot 114-diary-new 8 diary
+shoot 115-diary-year 9 diary-year
+shoot 116-diary-month 9 diary-month
+shoot 117-diary-week 9 diary-week
+shoot 118-diary-day 9 diary-day
+shoot 119-covers 9 covers

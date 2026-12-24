@@ -207,6 +207,12 @@ struct LibraryView: View {
             case "bookmarks":
                 Launch.seedBookmarks(store, in: lecture)
                 path = [lecture]
+            case "templates", "cover", "diary":
+                try? await Task.sleep(for: .seconds(1))
+                (fromTemplate, newDiary, covering) = (screen == "templates", screen == "diary", screen == "cover" ? store.notebook(lecture) : nil)
+            case "covers": Launch.seedCovers(store)
+            case "forms": path = [Launch.seedForms(store)]
+            case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
             case "find", "find-none", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
             default: path = [lecture]
             }

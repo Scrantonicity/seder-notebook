@@ -433,7 +433,11 @@ struct NotebookView: View {
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
         case "bookmarks": stripOpen = true // two pages wear a ribbon
-        case "things-strip": stripOpen = true
+        case "things-strip", "forms": stripOpen = true
+        // The page that waits at the notebook's end, with the papers at its foot.
+        case "empty-row": if let last = store.notebook(notebookID)?.livePages.last { canvas.view?.scroll(to: last.id, animated: false) }
+        case _ where screen.hasPrefix("diary-"):
+            if let page = pages.first(where: { $0.form == Launch.diaryPage(screen)?.form }) { canvas.view?.scroll(to: page.id, animated: false) }
         case "things-mode": canvas.objects.mode = .objects
         case "things-picture", "things-half", "things-note", "things-text", "things-crop":
             guard let page = pages.first?.id, let things = canvas.view?.things,
