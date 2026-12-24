@@ -409,6 +409,35 @@ struct CanvasToolsTests {
         #expect(!canvas.isRulerActive && !handle.rulerOn)
     }
 
+    /// A short squeeze changes the tool; one that is held lends it until the fingers let go.
+    @Test func aSqueezeThatIsHeldLendsTheTool() throws {
+        let (view, canvas, _) = try open()
+        view.pencilSqueezed(.began, asks: .eraser, now: 10)
+        #expect(tools.tool == .eraser && canvas.tool is PKEraserTool)
+        view.pencilSqueezed(.goesOn, asks: .eraser, now: 10.5)
+        view.pencilSqueezed(.ended, asks: .eraser, now: 11)
+        #expect(tools.tool == .ballPen && (canvas.tool as? PKInkingTool)?.inkType == .pen)
+        view.pencilSqueezed(.began, asks: .eraser, now: 20)
+        view.pencilSqueezed(.ended, asks: .eraser, now: 20.1)
+        #expect(tools.tool == .eraser)
+        // Another tool taken meanwhile stays.
+        view.pencilSqueezed(.began, asks: .lastTool, now: 30)
+        #expect(tools.tool == .ballPen)
+        tools.tap(.highlighter)
+        view.pencilSqueezed(.ended, asks: .lastTool, now: 31)
+        #expect(tools.tool == .highlighter)
+        // What is not a tool opens once, when the squeeze ends.
+        var asked = 0
+        view.onPencilOptions = {
+            asked += 1
+            return true
+        }
+        view.pencilSqueezed(.began, asks: .options, now: 40)
+        #expect(asked == 0)
+        view.pencilSqueezed(.ended, asks: .options, now: 40.1)
+        #expect(asked == 1)
+    }
+
     /// A double tap or a squeeze of the pencil, as the iPad's settings have it.
     @Test func thePencilSwitchesToolsAndAsksForTheChoicesOfTheToolInHand() throws {
         let (view, canvas, _) = try open()

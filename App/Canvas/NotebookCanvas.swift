@@ -243,6 +243,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private var following = 0
     /// True while a stroke of a pen is under way, or waits to be finished.
     private var penStroke = false
+    /// The tool a squeeze of the pencil took, the one before it, and since when.
+    private var lent: (took: ToolKind, was: ToolKind, since: TimeInterval)?
     /// The choices of the pen the stroke under way is drawn with. The stroke was begun after
     /// `strokeSince`: one that says it is older is another stroke.
     private var strokeStyle = ToolStyle()
@@ -500,7 +502,36 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     @available(iOS 17.5, *)
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
-        if squeeze.phase == .ended { pencilAsked(InputSettings.squeezeAsk, at: squeeze.hoverPose?.location) }
+        let phase: Squeezed = switch squeeze.phase { case .began: .began; case .ended: .ended; case .cancelled: .cancelled; default: .goesOn }
+        pencilSqueezed(phase, asks: InputSettings.squeezeAsk, at: squeeze.hoverPose?.location)
+    }
+
+    enum Squeezed { case began, goesOn, ended, cancelled }
+
+    /// A squeeze this long is held: the tool it took goes when it does.
+    static let squeezeHeld: TimeInterval = 0.4
+
+    /// A squeeze that changes the tool does so at once. A short one leaves it so; one that is held
+    /// lends the tool, and the one before comes back when the fingers let go. What else it may ask
+    /// for opens when it ends.
+    func pencilSqueezed(_ phase: Squeezed, asks ask: PencilAsk, at point: CGPoint? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        switch phase {
+        case .began:
+            guard ask == .eraser || ask == .lastTool, let was = tools?.tool else { return }
+            pencilAsked(ask, at: point)
+            if let took = tools?.tool, took != was { lent = (took, was, now) }
+        case .goesOn: break
+        case .ended, .cancelled:
+            guard let lent else {
+                if phase == .ended, ask != .eraser, ask != .lastTool { pencilAsked(ask, at: point) }
+                return
+            }
+            self.lent = nil
+            // Another tool taken from the bar in the meantime stays.
+            guard phase == .cancelled || now - lent.since >= Self.squeezeHeld, tools?.tool == lent.took else { return }
+            tools?.tap(lent.was)
+            tookTool(at: point)
+        }
     }
 
     /// What the pencil asked of the tools; `point` is where it hovers over this view, when
