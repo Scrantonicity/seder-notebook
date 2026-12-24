@@ -45,16 +45,6 @@ struct ScreenTextTests {
         #expect(Words.pages(0) == "אין עמודים")
     }
 
-    @Test func theLibrarySaysWhetherEverythingIsSaved() {
-        let saved = SaveState.saved(Calendar.current.date(bySettingHour: 12, minute: 41, second: 0, of: now)!)
-        #expect(saved.libraryLine(empty: false) == "הכול נשמר באייפד · 12:41")
-        #expect(saved.libraryLine(empty: true) == "המחברות נשמרות באייפד")
-        #expect(SaveState.saving.libraryLine(empty: false) == "שומר…")
-        // A failure is said in the library too, also when the last notebook was just deleted.
-        #expect(SaveState.failed("אין מספיק מקום פנוי באייפד.").libraryLine(empty: false) == "לא נשמר · ננסה שוב")
-        #expect(SaveState.failed("אין מספיק מקום פנוי באייפד.").libraryLine(empty: true) == "לא נשמר · ננסה שוב")
-    }
-
     @Test func titlesCountWhatIsChosen() {
         #expect(Words.chosenPages(0) == "ניהול דפים")
         #expect(Words.chosenPages(1) == "עמוד אחד נבחר")

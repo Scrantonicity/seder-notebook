@@ -64,7 +64,7 @@ struct NotebookView: View {
                 // The strip is first: at the side where a right-to-left page starts.
                 HStack(spacing: 0) {
                     if stripOpen {
-                        PageStrip(notebookID: notebook.id, pages: pages, current: pages.isEmpty ? nil : pages[index].id,
+                        PageStrip(notebookID: notebook.id, pages: notebook.ownPages, current: pages.isEmpty ? nil : pages[index].id,
                                   canvas: canvas, jump: $jump, find: find, openContents: { contentsOpen = true }) { managing = true }
                             .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
@@ -162,6 +162,7 @@ struct NotebookView: View {
             .overlay(alignment: .bottomTrailing) {
                 if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusChip }
             }
+            .modifier(RecordingScreens(desk: sound, notebookID: notebook.id, canvas: canvas, focused: focused, open: $recordings))
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
             .modifier(WhileOpen())
             .focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID) { answer($0) })
@@ -213,8 +214,8 @@ struct NotebookView: View {
 
     // MARK: The bar
 
-    /// The way home and the notebook's name, the keys, and whether everything is saved: seven
-    /// things at most, in three boxes 44 points high.
+    /// The way home and the notebook's name, and the keys, in boxes 44 points high. That the
+    /// writing is saved goes without saying: only a save that failed takes a place of its own.
     private func bar(_ layout: PageBar, _ notebook: Notebook, pages: [Page], index: Int) -> some View {
         HStack(spacing: Space.s2) {
             HStack(spacing: 0) {
@@ -268,7 +269,7 @@ struct NotebookView: View {
                         .presented(with: store, thumbnails)
                 }
             }
-            SaveChip(notebookID: notebook.id)
+            SaveChip()
                 .fixedSize()
         }
         .padding(.horizontal, Space.s4)
@@ -302,7 +303,7 @@ struct NotebookView: View {
                 }
                 // Quiet while the student writes; in full while the pages are open beside the page.
                 HStack(spacing: Space.s1) {
-                    Text(Words.pageCount(index + 1, of: pages.count))
+                    Text(Words.pageCount(index + 1, of: max(index + 1, notebook.ownPages.count)))
                         .font(.app(.small))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -329,7 +330,7 @@ struct NotebookView: View {
         case .paper: paperOpen = true
         case .share:
             canvas.view?.flush() // the export reads the ink from disk
-            export = ExportRequest(notebooks: [notebook.id], page: pages.indices.contains(index) ? pages[index].id : nil)
+            export = ExportRequest(notebooks: [notebook.id], page: pages.indices.contains(index) && !pages[index].isWaiting ? pages[index].id : nil)
         }
     }
 

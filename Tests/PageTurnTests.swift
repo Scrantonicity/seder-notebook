@@ -185,7 +185,7 @@ struct PageTurnTests {
         let times = [1, 1, -1, -1].map { step in clock.measure { view.turn(step) } }
         #expect(canvas.drawing.strokes.count == 400)
         print("a turn to a page of 400 strokes:", times.map { $0.formatted(.units(allowed: [.milliseconds])) })
-        #expect(times.allSatisfy { $0 < .milliseconds(400) }) // a wide margin for a shared machine
+        #expect(times.allSatisfy { $0 < .milliseconds(400) * pace }) // a wide margin for a shared machine
     }
 }
 #endif

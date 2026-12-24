@@ -52,7 +52,8 @@ struct UnderlayTests {
     }
 
     private func layers(_ underlay: PageUnderlay) -> [CALayer] {
-        (underlay.layer.sublayers ?? []).sorted { $0.frame.minY < $1.frame.minY }
+        // The pages' own: not the marks of a search, and not what a finger holds.
+        (underlay.layer.sublayers ?? []).filter { !($0 is CAShapeLayer) && $0.delegate == nil }.sorted { $0.frame.minY < $1.frame.minY }
     }
 
     private func picture(_ layer: CALayer) throws -> CGImage {

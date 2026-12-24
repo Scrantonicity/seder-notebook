@@ -82,7 +82,7 @@ struct ExportSheet: View {
     /// The places from 0 of the pages asked for. Nil when what was typed is not pages of the notebook.
     private var places: [Int]? {
         guard let single, scope == .range else { return [] }
-        return PageRange.places(range, of: single.livePages.count)
+        return PageRange.places(range, of: single.ownPages.count)
     }
 
     /// The pages that go out, or nil for all of them.
@@ -92,7 +92,7 @@ struct ExportSheet: View {
         case .all: return nil
         case .this: return request.page.map { [$0] }
         case .chosen: return request.chosen
-        case .range: return places?.map { single.livePages[$0].id }
+        case .range: return places?.map { single.ownPages[$0].id }
         }
     }
 
@@ -114,7 +114,7 @@ struct ExportSheet: View {
 
     /// "3 עמודים" over "PDF · גודל מלא", and the key that opens the choices.
     private var summary: some View {
-        let count = pages?.count ?? notebooks.reduce(0) { $0 + $1.livePages.count }
+        let count = pages?.count ?? notebooks.reduce(0) { $0 + $1.ownPages.count }
         return HStack(spacing: Space.s4) {
             VStack(alignment: .leading, spacing: Space.nudge) {
                 Text(notebooks.count > 1 ? Words.pages(count) : [single?.title, Words.pages(count)].compactMap(\.self).joined(separator: " · "))
@@ -164,7 +164,7 @@ struct ExportSheet: View {
             if let single {
                 VStack(alignment: .leading, spacing: Space.s1) {
                     FormLabel("מה מייצאים")
-                    let live = single.livePages
+                    let live = single.ownPages
                     line(.all, "כל המחברת", Words.pages(live.count))
                     if let place = live.firstIndex(where: { $0.id == request.page }) { line(.this, "העמוד הזה", "עמוד \(place + 1)") }
                     if !request.chosen.isEmpty { line(.chosen, "העמודים שנבחרו", Words.pages(request.chosen.count)) }
@@ -189,7 +189,7 @@ struct ExportSheet: View {
                 }
             }
             // Asked only where there is something to leave out.
-            if notebooks.contains(where: { $0.livePages.contains { $0.paper != .blank } }) {
+            if notebooks.contains(where: { $0.ownPages.contains { $0.paper != .blank } }) {
                 Toggle(isOn: $lines) {
                     Text("עם השורות והמשבצות של הדף").font(.app(.body, .medium)).foregroundStyle(Color.text)
                 }

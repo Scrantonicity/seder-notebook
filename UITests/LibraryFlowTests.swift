@@ -73,7 +73,9 @@ final class LibraryFlowTests: XCTestCase {
 
         // Back in the library the trash holds it; "שחזור" puts it back.
         tap("notebook.home", in: app) // the bar's first key
-        openSideBar("trash", in: app)
+        openSideBar("settings", in: app)
+        for _ in 0..<6 where !element("settings.trash", in: app).isHittable { app.swipeUp() }
+        tap("settings.trash", in: app)
         tap("trash.restore", in: app)
         XCTAssertFalse(element("trash.restore", in: app).waitForExistence(timeout: 2))
         openSideBar("all", in: app)
@@ -110,7 +112,8 @@ final class LibraryFlowTests: XCTestCase {
         waitFor("manager.page.3", value: "משבצות", in: app)
         waitFor("manager.page.1", value: "שורות", in: app)
 
-        // Dragged onto the first page, it takes its place and the others move on.
+        // Dragged onto the first page, it takes its place and the others move on. Held there for as
+        // long as a slow machine needs to show where the page will land: a hand lets go when it sees that.
         element("manager.page.3", in: app).press(forDuration: 3, thenDragTo: element("manager.page.1", in: app),
                                                withVelocity: .slow, thenHoldForDuration: 3)
         waitFor("manager.page.1", value: "משבצות", in: app)
