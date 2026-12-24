@@ -60,7 +60,10 @@ extension ElementLayer: UIDropInteractionDelegate {
         if let data = pasteboard.data(forPasteboardType: Self.element), let element = PageElements.decode(data)?.first {
             paste(element, media: pasteboard.data(forPasteboardType: Self.media))
         } else if pasteboard.hasImages {
-            bring(pasteboard.itemProviders.filter(Self.isPicture).map(Self.reading))
+            let board = pasteboard
+            bring(board.itemProviders.enumerated().filter { Self.isPicture($0.element) }.map { place, provider in
+                Self.reading(provider) { board.data(forPasteboardType: $0, inItemSet: IndexSet(integer: place))?.first }
+            })
         } else if let text = TextBody(from: pasteboard), !Self.isBlank(text.string) {
             addText(text.string, dressed: text)
         } else if let string = pasteboard.string, !Self.isBlank(string) {
@@ -121,11 +124,14 @@ extension ElementLayer: UIDropInteractionDelegate {
     private static func isPicture(_ provider: NSItemProvider) -> Bool { provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
 
     /// A picture may be there in several forms, and not each of them can be opened, or comes at all.
-    static func reading(_ provider: NSItemProvider) -> () async throws -> Data {
+    /// `held`: where it may lie at hand. The providers of a clipboard may refuse what it itself gives.
+    static func reading(_ provider: NSItemProvider, held: @escaping (String) -> Data? = { _ in nil }) -> () async throws -> Data {
         {
             let from = ContinuousClock.now
             for type in forms(provider.registeredTypeIdentifiers) {
-                if let data = await data(type, of: provider), opens(data) { return data }
+                var found = held(type)
+                if found == nil { found = await data(type, of: provider) }
+                if let found, opens(found) { return found }
                 // It is not coming (a clipboard of another device): the others would be waited for as long.
                 if ContinuousClock.now - from > .seconds(15) { throw PictureError.absent }
             }
@@ -187,7 +193,7 @@ extension ElementLayer: UIDropInteractionDelegate {
             return
         }
         let pictures = session.items.map(\.itemProvider).filter(Self.isPicture)
-        guard pictures.isEmpty else { return bring(pictures.map(Self.reading), at: spot) }
+        guard pictures.isEmpty else { return bring(pictures.map { Self.reading($0) }, at: spot) }
         guard !drop(linkOf: session, at: spot) else { return }
         _ = session.loadObjects(ofClass: NSAttributedString.self) { [weak self] texts in
             guard let self, let text = (texts.first as? NSAttributedString).map(TextBody.init(styled:)), !Self.isBlank(text.string) else { return }
