@@ -118,7 +118,13 @@ struct NotebookView: View {
             }
             .modifier(RecordingScreens(desk: sound, notebookID: notebook.id, canvas: canvas, open: $recordings))
             .modifier(OnBoard(notebook: notebook, tools: tools, canvas: canvas, covered: covered))
-            .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
+            .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas,
+                              heard: sound?.recorder.isOn == false) { recording, second in
+                // Its words are what was looked for, so they open too, for this time only.
+                recordings.words = true
+                sound?.shelf.open(notebookID)
+                await sound?.play(recording, in: notebookID, at: second, playing: false)
+            })
             // The keys are for the side in use, and there may be two.
             .background {
                 if place.isActive {
@@ -628,6 +634,12 @@ struct NotebookView: View {
             find.query = screen == "find" ? "מחיר" : "אינטגרל"
             openFind()
             stripOpen = true
+        case "find-kinds", "find-heard":
+            Launch.seedHeard(sound, store, in: notebookID)
+            find.query = "מחיר"
+            openFind()
+            try? await Task.sleep(for: .seconds(1)) // it was looked for by now
+            if screen == "find-heard" { find.narrow(to: .heard) }
         case "contents": contentsOpen = true
         case "paper": paperOpen = true
         case "focus": focused = true

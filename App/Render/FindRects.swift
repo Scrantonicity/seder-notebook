@@ -5,7 +5,7 @@ extension Finder {
     /// Where each of `hits`, all of them on `page`, lies: in the page's own space, a rectangle for
     /// each line it takes. Empty for one that is no longer there.
     func rects(of hits: [FindHit], on page: Page, in folder: URL) -> [[CGRect]] {
-        let elements = hits.contains { $0.piece != .slide && $0.piece != .scan }
+        let elements = hits.contains { $0.kind == .typed || $0.kind == .pictures }
             ? PageElements.read(PageFiles(folder: folder, page: page.id).url(.elements)) : []
         return hits.map { hit in
             switch hit.piece {
@@ -27,6 +27,8 @@ extension Finder {
                     CGRect(x: $0.minX * size.width, y: (1 - $0.maxY) * size.height, width: $0.width * size.width, height: $0.height * size.height)
                         .applying(place)
                 }
+            case .ink: return words(writtenOn: page.id)?.frames(of: hit.range) ?? []
+            case .spoken: return [] // on no page
             case .picture(let id):
                 guard let element = elements.first(where: { $0.id == id }), let picture = element.picture, let words = words(in: picture) else { return [] }
                 return words.frames(of: hit.range).map { ElementGeometry.box(of: $0, in: picture, of: element) }

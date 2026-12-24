@@ -4,13 +4,20 @@ import Observation
 import SwiftUI
 
 /// A search inside the open notebook: the words, the places they are at, and the place the
-/// student stands on.
+/// student stands on. It can be narrowed to one kind of place.
 @Observable
 final class FindSession {
     var isOpen = false
     var query = ""
+    /// The places found, of the kind it is narrowed to.
     private(set) var hits: [FindHit] = []
+    /// Every place found. The kinds there are to choose from come from it.
+    private var all: [FindHit] = []
+    private(set) var kind: FindKind?
     private(set) var at = 0
+    /// Counts the times the student should be brought to `current`. A page that was changed or
+    /// read meanwhile adds places and brings nobody anywhere: they may be writing.
+    private(set) var jumps = 0
     /// The words that were searched last; `hits` answers them.
     private(set) var searched = ""
     /// The search opens with the notebook, from a search in the library. If the words are only in
@@ -29,6 +36,8 @@ final class FindSession {
     /// The words are there, and nothing answers them.
     var isEmpty: Bool { !words.isEmpty && searched == query && hits.isEmpty }
     private var words: String { FoldedText(query).string }
+    /// The kinds of places the words are in. Fewer than two leave nothing to choose.
+    var kinds: [FindKind] { FindKind.allCases.filter { kind in all.contains { $0.kind == kind } } }
     /// The pages the words are on, for the strip; nil while nothing is being looked for.
     var pages: Set<UUID>? { isOpen && !words.isEmpty && searched == query ? Set(hits.map(\.page)) : nil }
 
@@ -39,11 +48,27 @@ final class FindSession {
         let asked = query
         let found = await finder.hits(asked, in: notebook)
         guard !Task.isCancelled, asked == query else { return }
-        let stood = searched == asked ? current : nil
-        (hits, searched) = (found, asked)
-        at = stood.flatMap { found.firstIndex(of: $0) } ?? Self.first(in: found, from: tentative ? nil : page, order: order)
+        let stood = searched == asked ? current : nil, page = stood?.page ?? page
+        (all, searched) = (found, asked)
+        // Nothing of that kind any more: what was found is not hidden behind an old choice.
+        if let kind, !kinds.contains(kind) { self.kind = nil }
+        hits = narrowed
+        at = stood.flatMap { hits.firstIndex(of: $0) } ?? Self.first(in: hits, from: tentative ? nil : page, order: order)
+        if stood == nil, !hits.isEmpty { jumps += 1 }
         if tentative, found.isEmpty { close() }
         tentative = false
+    }
+
+    private var narrowed: [FindHit] { kind.map { kind in all.filter { $0.kind == kind } } ?? all }
+
+    /// Leaves only the places of one kind, or with nil all of them again. The place the student
+    /// stands on stays when it is one of them.
+    func narrow(to kind: FindKind?) {
+        let stood = current
+        self.kind = kind
+        hits = narrowed
+        at = stood.flatMap { hits.firstIndex(of: $0) } ?? 0
+        if current != stood { jumps += 1 }
     }
 
     /// The first place on `page` or after it; from the end the search goes on at the beginning.
@@ -57,11 +82,12 @@ final class FindSession {
     func step(_ by: Int) {
         guard !hits.isEmpty else { return }
         at = (at + by + hits.count) % hits.count
+        jumps += 1
     }
 
     /// To the first place on `page`, as after a tap on it in the strip.
     func stand(on page: UUID) {
-        if current?.page != page, let first = hits.firstIndex(where: { $0.page == page }) { at = first }
+        if current?.page != page, let first = hits.firstIndex(where: { $0.page == page }) { (at, jumps) = (first, jumps + 1) }
     }
 
     func open() {
@@ -70,7 +96,7 @@ final class FindSession {
 
     func close() {
         (isOpen, tentative) = (false, false)
-        (hits, at, searched) = ([], 0, "")
+        (all, hits, at, searched, kind) = ([], [], 0, "", nil)
         Task { await finder.close() }
     }
 
@@ -141,6 +167,17 @@ struct FindBar: View {
                 BarKey("סגירת החיפוש", "xmark", action: close)
                     .accessibilityIdentifier("find.close")
             }
+            if find.kinds.count > 1 {
+                ViewThatFits(in: .horizontal) {
+                    kinds
+                    ScrollView(.horizontal) { kinds.fixedSize() }.scrollIndicators(.hidden)
+                }
+                .padding(.horizontal, Space.s2)
+                .padding(.bottom, Space.s2)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("איפה לחפש")
+                .accessibilityIdentifier("find.kinds")
+            }
             if find.isEmpty {
                 Text(Words.nothingFound)
                     .font(.app(.small))
@@ -160,6 +197,12 @@ struct FindBar: View {
             if find.isOpen, count > 0 { AccessibilityNotification.Announcement(Words.found(find.at + 1, of: count)).post() }
         }
     }
+
+    /// Only the kinds the words were found in, and first all of them.
+    private var kinds: some View {
+        let options: [(FindKind?, String)] = [(nil, Words.kind(nil))] + find.kinds.map { (Optional($0), Words.kind($0)) }
+        return ChoiceRow(options: options, choice: Binding(get: { find.kind }, set: { find.narrow(to: $0) }))
+    }
 }
 
 /// Keeps the search, the marks on the page and the place on screen together.
@@ -169,6 +212,10 @@ struct Finding: ViewModifier {
     let notebook: Notebook
     let page: UUID?
     let canvas: CanvasHandle
+    /// False while a recording is made: no other one can be opened then.
+    let heard: Bool
+    /// Opens a recording at a second.
+    let hear: (UUID, Double) async -> Void
 
     private nonisolated struct Search: Equatable {
         let isOpen: Bool
@@ -186,14 +233,23 @@ struct Finding: ViewModifier {
 
     func body(content: Content) -> some View {
         // Nothing of the notebook is read for the search until it is open.
-        let place = find.isOpen ? FindNotebook(notebook, in: store.folder(notebook.id)) : nil
+        let place = find.isOpen ? FindNotebook(notebook, in: store.folder(notebook.id), heard: heard) : nil
+        let search = Search(isOpen: find.isOpen, query: find.query, notebook: place)
         content
-            .task(id: Search(isOpen: find.isOpen, query: find.query, notebook: place)) {
+            .task(id: search) {
                 guard let place else { return }
                 canvas.view?.flush()
                 await find.search(in: place, from: page, order: notebook.livePages.map(\.id))
                 // A picture or a scanned page that nobody read yet: what is in it joins what was found.
                 if await Finder.shared.look(through: place) {
+                    await find.search(in: place, from: page, order: notebook.livePages.map(\.id))
+                }
+            }
+            // What was written since the last time: read a page at a time while the pen rests, and
+            // each page that was read joins what was found.
+            .task(id: search, priority: .utility) {
+                guard let place else { return }
+                while await Finder.shared.readInk(in: place, may: { await penRests() }) {
                     await find.search(in: place, from: page, order: notebook.livePages.map(\.id))
                 }
             }
@@ -203,8 +259,13 @@ struct Finding: ViewModifier {
                 if !Task.isCancelled { canvas.view?.mark(found) }
             }
             // The place the search stands on, and a new word: into sight.
-            .task(id: "\(find.searched)|\(find.at)") {
+            .task(id: find.jumps) {
                 guard let hit = find.current else { return }
+                if case .spoken(let second) = hit.piece {
+                    // Not at every letter that is typed: a recording is opened from its file.
+                    guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+                    return await hear(hit.page, second)
+                }
                 let found = await find.marks(around: hit.page, in: notebook, folder: store.folder(notebook.id))
                 guard !Task.isCancelled else { return }
                 canvas.view?.mark(found)
@@ -215,5 +276,17 @@ struct Finding: ViewModifier {
             .task(priority: .utility) {
                 await Finder.shared.prepare(FindNotebook(notebook, in: store.folder(notebook.id)))
             }
+    }
+
+    /// Waits until the pen is off the page for a moment. False when nobody waits any longer.
+    private func penRests() async -> Bool {
+        var changes = store.inkChanges, rested = 0
+        while rested < 2 {
+            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return false }
+            // The other side of the screen may be written on too: its strokes are told of in the store.
+            let still = canvas.view?.things.penIsDown != true && store.inkChanges == changes
+            (changes, rested) = (store.inkChanges, still ? rested + 1 : 0)
+        }
+        return true
     }
 }

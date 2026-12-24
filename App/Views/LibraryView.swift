@@ -138,6 +138,10 @@ struct LibraryView: View {
             // What was brought in is read while nobody waits for it, so that the first search is quick.
             .task(id: searched, priority: .utility) {
                 for notebook in searched where !Task.isCancelled { await Finder.shared.prepare(notebook) }
+                // What was written by hand too, last: it takes the longest, and not on a battery that is saved.
+                for notebook in searched {
+                    while !Task.isCancelled, await Finder.shared.readInk(in: notebook, may: { open.sides.isEmpty && !ProcessInfo.processInfo.isLowPowerModeEnabled }) {}
+                }
             }
             .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
@@ -322,7 +326,7 @@ struct LibraryView: View {
             case "covers": Launch.seedCovers(store)
             case "forms": path = [Launch.seedForms(store)]
             case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
-            case "find", "find-none", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
+            case "find", "find-none", "find-kinds", "find-heard", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
             default: if let made = Launch.openNotebooks(screen, store, lecture: lecture) { open = made } else { path = [lecture] }
             }
         }
@@ -530,6 +534,7 @@ struct LibraryView: View {
                         .font(.app(.heading))
                         .foregroundStyle(Color.text2)
                         .accessibilityIdentifier("library.nothingHere")
+                    if !query.isEmpty { Text(Words.handwritingFound).font(.app(.note)).foregroundStyle(Color.text2) }
                     // The way on: the same words in all the notebooks, or all the notebooks again.
                     if !query.isEmpty {
                         Button { if shelf == .all { query = "" } else { show(.all) } } label: {

@@ -25,7 +25,8 @@ enum Launch {
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
     /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
-    /// one that is not, "contents" opens its contents, and "one-page" shows one page at a time.
+    /// one that is not, "find-kinds" for one that is also typed and said, "find-heard" only where it
+    /// was said (`LaunchLessons.swift`), "contents" opens its contents, and "one-page" shows one page at a time.
     /// "start" makes nothing: it opens the notebook the first launch made.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"

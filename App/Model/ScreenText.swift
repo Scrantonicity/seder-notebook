@@ -134,8 +134,20 @@ enum Words {
     /// In the bar of the search: "3 מתוך 12".
     static func found(_ number: Int, of count: Int) -> String { "\(number) מתוך \(count)" }
     /// When the search finds nothing. It says what is not searched, so that handwriting that is
-    /// on the page is not taken for lost.
-    static let nothingFound = "אין תוצאות. מחפשים בטקסט מוקלד ובטקסט של קבצים, ולא בכתב יד."
+    /// on the page is not taken for lost: the iPad reads none in Hebrew.
+    static let nothingFound = "אין תוצאות. " + handwritingFound
+    static let handwritingFound = "בכתב יד אפשר לחפש רק באנגלית."
+    /// What a search is narrowed to; nil is all of it.
+    static func kind(_ kind: FindKind?) -> String {
+        switch kind {
+        case nil: "הכול"
+        case .slides: "קבצים"
+        case .typed: "טקסט"
+        case .pictures: "תמונות"
+        case .written: "כתב יד"
+        case .heard: "הקלטות"
+        }
+    }
 
     /// The zoom, shown while pinching: "125%", where 100% is the page filling the width
     /// (`fit` is the canvas' zoom scale then). Empty before the canvas has a size.

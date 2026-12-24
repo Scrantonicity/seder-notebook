@@ -208,7 +208,7 @@ final class NotebookStore {
     /// Of those, the ones whose bytes are being made off the main actor (`save(later:)`).
     @ObservationIgnored private var encoding: [UUID: Task<Void, Never>] = [:]
     /// Counts what the canvas said of its ink (`inkChanged`).
-    @ObservationIgnored private var inkChanges = 0
+    @ObservationIgnored private(set) var inkChanges = 0
     @ObservationIgnored private var retry: Task<Void, Never>?
     /// How often ink that waits is tried again.
     private let retryEvery: Duration
