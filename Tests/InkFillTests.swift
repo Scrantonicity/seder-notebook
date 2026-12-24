@@ -53,10 +53,13 @@ struct InkFillTests {
 
     @Test func aWholePageIsLookedThroughAtOnce() {
         let size = PageGeometry.size
-        let walls = (0..<2000).map { i in Self.wall([CGPoint(x: CGFloat(i % 50) * 15, y: CGFloat(i / 50) * 27), CGPoint(x: CGFloat(i % 50) * 15 + 9, y: CGFloat(i / 50) * 27 + 12)], width: 2) }
+        let walls: [InkFill.Wall] = (0..<2000).map { i in
+            let from = CGPoint(x: CGFloat(i % 50 * 15), y: CGFloat(i / 50 * 27))
+            return Self.wall([from, CGPoint(x: from.x + 9, y: from.y + 12)], width: 2)
+        }
         let time = ContinuousClock().measure { _ = InkFill.outline(around: CGPoint(x: 13, y: 20), on: size, walls: walls + [Self.wall([CGPoint(x: -5, y: 1000), CGPoint(x: 800, y: 1000)])]) }
         print("MEASURE fill of a page with 2000 strokes:", time)
-        #expect(time < .seconds(5)) // not a release build
+        #expect(time < .seconds(5 * pace)) // not a release build
     }
 }
 
