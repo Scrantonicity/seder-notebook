@@ -33,10 +33,9 @@ struct FreshPage: View {
                 let chosen = page.paper == paper
                 Button { store.restyle(nil, in: notebookID, oneFamily: true) { $0.choose(paper) } } label: {
                     mark(paper.title, chosen: chosen) {
-                        Image(uiImage: sample(paper))
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                            .frame(width: Size.iconColumn, height: Size.iconColumn, alignment: .top)
+                        sign(paper)
+                            .frame(width: Size.iconColumn, height: Size.iconColumn)
+                            .background(Color.box)
                             .clipShape(RoundedRectangle(cornerRadius: Radius.small))
                             .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(chosen ? Color.keyFill : Color(UIColor.pageEdge), lineWidth: chosen ? Size.ring : Size.hair) }
                     }
@@ -54,10 +53,19 @@ struct FreshPage: View {
         .padding(Space.s1)
     }
 
-    private func sample(_ paper: Paper) -> UIImage {
-        var style = page.style
-        style.choose(paper)
-        return PaperPicker.sample(style)
+    /// The paper as a sign: in so small a picture of a page its lines are not seen.
+    private func sign(_ paper: Paper) -> some View {
+        Canvas { context, size in
+            let places = [0.27, 0.5, 0.73].map { $0 * size.width }, colour = GraphicsContext.Shading.color(Color.text3)
+            for y in places where paper != .blank {
+                if paper == .dotted {
+                    for x in places { context.fill(Path(ellipseIn: CGRect(x: x - 1.25, y: y - 1.25, width: 2.5, height: 2.5)), with: colour) }
+                } else {
+                    context.fill(Path(CGRect(x: 0, y: y - 0.5, width: size.width, height: 1)), with: colour)
+                    if paper == .grid { context.fill(Path(CGRect(x: y - 0.5, y: 0, width: 1, height: size.height)), with: colour) }
+                }
+            }
+        }
     }
 
     private func way(_ title: String, _ icon: String, _ said: String, _ source: BringPages.Source) -> some View {
