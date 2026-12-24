@@ -17,6 +17,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "2" # iPad only in v0.x
     DEVELOPMENT_TEAM: "" # CI passes it from the APPLE_TEAM_ID variable
     CODE_SIGN_STYLE: Automatic
+    FAULTS_KEY: "" # where faults are sent; only a TestFlight build is given it, and without it none are
 targets:
   SederNotebook:
     type: application
@@ -45,6 +46,14 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        FaultsKey: $(FAULTS_KEY)
+        # The copy of the notebooks in the student's iCloud (App/CloudPlace.swift), seen in the Files app.
+        # The entitlement for it is in ci/SederNotebook.entitlements, and testflight.yml signs with it.
+        NSUbiquitousContainers:
+          iCloud.study.seder.notebook:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: מחברת סדר
+            NSUbiquitousContainerSupportedFolderLevels: Any
         # Offered for these files in the share sheet and in "open in". A copy is handed over.
         CFBundleDocumentTypes:
           - CFBundleTypeName: PDF

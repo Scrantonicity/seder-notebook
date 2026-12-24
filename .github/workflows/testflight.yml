@@ -3,18 +3,23 @@ name: TestFlight
 # Archives the app, signs it with Apple's cloud-managed certificate and uploads it to
 # App Store Connect. Runs by hand (Actions → TestFlight → Run workflow) or on a v* tag.
 # Needs four repository secrets: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8
-# (an App Store Connect API team key with Admin access, for cloud signing).
+# (an App Store Connect API team key with Admin access, for cloud signing). With a fifth, POSTHOG_KEY,
+# the build sends the faults it notes (App/Model/Troubles.swift).
 on:
   workflow_dispatch:
     inputs:
       runner:
         description: The machine. macos-26-intel is slower, and often free when the others are all taken.
         default: macos-26
+      check:
+        description: Only sign the app and look at what came out. Nothing is uploaded.
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
 concurrency:
-  group: testflight
+  group: testflight${{ inputs.check && '-check' || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -55,8 +60,11 @@ jobs:
 
       # Unsigned: a signed archive needs a development profile, and Apple issues one only to a
       # team with a registered device. The export step below signs for App Store Connect.
-      # When the app gains an entitlement (iCloud, app groups), check the exported build carries it.
+      # An unsigned archive carries no entitlements and the export takes them from it, so the app is
+      # given a signature of nobody's that holds them.
       - name: Archive
+        env:
+          FAULTS_KEY: ${{ secrets.POSTHOG_KEY }}
         run: |
           xcodebuild archive \
             -project SederNotebook.xcodeproj -scheme SederNotebook \
@@ -64,20 +72,42 @@ jobs:
             -archivePath "$RUNNER_TEMP/SederNotebook.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            FAULTS_KEY="$FAULTS_KEY" \
             CODE_SIGNING_ALLOWED=NO \
             -quiet
+          [ -n "$FAULTS_KEY" ] || echo "::warning::No POSTHOG_KEY: this build does not send the faults it notes."
+          codesign --force --sign - --entitlements ci/SederNotebook.entitlements \
+            "$RUNNER_TEMP/SederNotebook.xcarchive/Products/Applications/SederNotebook.app"
 
-      - name: Sign and upload to App Store Connect
+      # Signed as for the store and kept here first: a build that lost its iCloud entitlement would
+      # run, and quietly back nothing up.
+      - name: Sign, and check that it carries the iCloud entitlement
         run: |
-          sed "s/TEAM_ID/$TEAM_ID/" ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          cat > "$RUNNER_TEMP/export.sh" <<'EOF'
+          set -euo pipefail
+          sed -e "s/TEAM_ID/$TEAM_ID/" -e "s/<string>upload</<string>$1</" ci/ExportOptions.plist > "$RUNNER_TEMP/$1.plist"
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/SederNotebook.xcarchive" \
-            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
-            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/$1.plist" \
+            -exportPath "$RUNNER_TEMP/$1" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/asc.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          EOF
+          bash "$RUNNER_TEMP/export.sh" export
+          unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
+          codesign -d --entitlements - --xml "$RUNNER_TEMP"/ipa/Payload/*.app > "$RUNNER_TEMP/has.plist"
+          for key in icloud-container-identifiers ubiquity-container-identifiers; do
+            /usr/libexec/PlistBuddy -c "Print :com.apple.developer.$key:0" "$RUNNER_TEMP/has.plist" | grep -qx iCloud.study.seder.notebook \
+              || { echo "::error::The signed app does not carry $key."; exit 1; }
+          done
+          echo "The signed app carries its iCloud entitlement." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload to App Store Connect
+        if: ${{ !inputs.check }}
+        run: |
+          bash "$RUNNER_TEMP/export.sh" upload
           echo "Uploaded build ${{ github.run_number }} of $(git describe --tags --always). It appears in TestFlight after Apple's processing (usually 5–30 minutes)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove the key
@@ -88,6 +118,7 @@ jobs:
   installable:
     name: Wait until it can be installed
     needs: upload
+    if: ${{ !inputs.check }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
