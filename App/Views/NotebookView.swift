@@ -57,9 +57,12 @@ struct NotebookView: View {
                     }
                     // The bar of tools floats over the page, and goes with the bars in focus.
                     let barShown = !focused && !systemTools && !pages.isEmpty
+                    // Another screen over the page puts Apple's tray away: it floats over every
+                    // screen, and would lie on that screen's own keys.
+                    let covered = managing || settingsOpen || export != nil
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
-                                       focused: focused, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
+                                       focused: focused || covered, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
                                        onPencilOptions: {
                                            // In focus there is no bar to open them from.
                                            guard barShown else { return false }
