@@ -42,7 +42,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             -quiet
 
+      # Also when a test failed: the pictures show what was built, and a failure is easier to read beside them.
       - name: Screenshot the app
+        if: ${{ !cancelled() }}
         run: ci/screenshot.sh "${{ steps.sim.outputs.udid }}"
 
       - uses: actions/upload-artifact@v7

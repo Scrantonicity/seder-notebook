@@ -275,14 +275,17 @@ struct StrokeSwapTests {
         #expect(canvas.finishLastStroke(style: ToolStyle(), rested: 1, hold: 0.6, pages: pages, undoManager: manager))
     }
 
-    /// Closes the undo step that is open, as the end of a turn of the run loop does.
+    /// The run loop turns until the undo step that is open closes. It is not closed by hand: the
+    /// undo manager opens one step for each turn, and would refuse the next one in this turn.
     private func closeStep() {
-        while manager.groupingLevel > 0 { manager.endUndoGrouping() }
+        for _ in 0..<100 where manager.groupingLevel > 0 {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+        }
     }
 
     /// The undo manager is the window's, and it outlives the canvas: another notebook opens in
     /// the same window. A step of a canvas that is gone does nothing, and holds nothing of it.
-    @Test func aStepOutlivesItsCanvasAndThenDoesNothing() throws {
+    @Test func aStepOutlivesItsCanvasAndThenDoesNothing() async throws {
         weak var gone: PKCanvasView?
         autoreleasepool {
             let canvas = PKCanvasView(frame: CGRect(x: 0, y: 0, width: 768, height: 1000))
@@ -292,9 +295,11 @@ struct StrokeSwapTests {
             closeStep()
             #expect(canvas.drawing.strokes.count == 2 && manager.canUndo)
         }
+        // PencilKit lets go of a canvas a moment after the app does.
+        for _ in 0..<100 where gone != nil { try await turn() }
         #expect(gone == nil)
         manager.undo()
-        closeStep()
+        try await turn()
         #expect(!manager.canRedo)
     }
 
