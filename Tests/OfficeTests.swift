@@ -3,6 +3,7 @@ import Foundation
 import PDFKit
 import Testing
 import UIKit
+import WebKit
 @testable import SederNotebook
 
 /// Files of an office suite come in as pages, made on the device. One at a time, since a test
@@ -63,6 +64,20 @@ import UIKit
         #expect(file.name == "slides")
         file.release()
         #expect(!FileManager.default.fileExists(atPath: file.pdf.path(percentEncoded: false)))
+    }
+
+    /// How the system lays out a file of several sheets: said in the run's log, so that the others can be read too.
+    @Test func theSheetsOfAFileAsTheSystemReadsThem() async throws {
+        let setup = WKWebViewConfiguration()
+        setup.defaultWebpagePreferences.allowsContentJavaScript = false
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 595, height: 842), configuration: setup)
+        let url = Self.files.appending(path: "grades.xlsx")
+        web.loadFileURL(url, allowingReadAccessTo: url)
+        try await until { !web.isLoading && web.url != nil }
+        let parts = "Array.from(document.querySelectorAll('a, iframe, frame, style, [id], [class]')).slice(0, 40).map(e => e.outerHTML.slice(0, 160).replace(/\\s+/g, ' ')).join('\\n')"
+        let read = try await web.evaluateJavaScript(parts, in: nil, contentWorld: .defaultClient) as? String ?? ""
+        for line in read.split(separator: "\n") { print("MEASURE sheets: \(line)") }
+        #expect(!read.isEmpty)
     }
 
     /// Text under the name of a document, a document cut short, and one closed with a password,
