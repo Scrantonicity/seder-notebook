@@ -2,7 +2,7 @@ import Foundation
 
 /// What a hand could not guess: said the first time it happens, in one line over the page, and
 /// never again until the student asks for it in the settings.
-nonisolated enum Tip: String, CaseIterable, Sendable {
+enum Tip: String, CaseIterable, Sendable {
     case text, `return`, scribble, undo
 
     /// `twoFingers`: a tap with two of them takes back.
