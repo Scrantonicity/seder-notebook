@@ -227,18 +227,22 @@ struct KeepsHistory: ViewModifier {
             .onDisappear { keep() }
     }
 
-    /// Asks for the few seconds it takes, since the app may be on its way out.
     private func keep() {
         flush()
         let id = notebookID, store = store
-        ProcessInfo.processInfo.performExpiringActivity(withReason: "history") { expired in
-            guard !expired else { return }
-            let done = DispatchSemaphore(value: 0)
-            Task { @MainActor in
-                _ = try? await store.keepVersion(of: id)
-                done.signal()
-            }
-            done.wait()
+        beforeLeaving("history") { _ = try? await store.keepVersion(of: id) }
+    }
+}
+
+/// Asks the system for the time some work takes, since the app may be on its way out.
+func beforeLeaving(_ reason: String, _ work: @escaping @MainActor () async -> Void) {
+    ProcessInfo.processInfo.performExpiringActivity(withReason: reason) { expired in
+        guard !expired else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await work()
+            done.signal()
         }
+        done.wait()
     }
 }

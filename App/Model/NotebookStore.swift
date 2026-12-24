@@ -3,7 +3,7 @@ import Observation
 import PencilKit
 
 /// A notebook: an ordered list of pages, each with its own paper.
-struct Notebook: Codable, Identifiable, Hashable {
+nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     var title: String
     var created: Date
@@ -37,6 +37,8 @@ nonisolated struct Subject: Codable, Identifiable, Hashable, Sendable {
     /// One of `palette`, by name. Nil, or a name this build does not know: no colour.
     var colour: String?
     var created: Date
+    /// The subject it is in. Absent: it stands by itself, as every subject did in earlier builds.
+    var parent: UUID?
 
     /// The colours a subject can have. The names are what is stored; the screen gives each its colour.
     static let palette = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
@@ -412,6 +414,33 @@ final class NotebookStore {
         subjects.append(subject)
         persistSubjects()
         return subject
+    }
+
+    /// The subject and before it those it is in, the outermost first.
+    func chain(to id: UUID?) -> [Subject] {
+        var chain: [Subject] = [], next = id
+        while let subject = subjects.first(where: { $0.id == next }), !chain.contains(where: { $0.id == subject.id }) {
+            chain.insert(subject, at: 0)
+            next = subject.parent
+        }
+        return chain
+    }
+
+    /// Finds the place a notebook that comes from a copy was in: each subject by its id, else by its
+    /// name in the same place, and one that is not here is made again. Returns the innermost.
+    func adopt(_ chain: [Subject]) -> UUID? {
+        var above: UUID?, made = false
+        for var wanted in chain {
+            if let here = subjects.first(where: { $0.id == wanted.id }) ?? subjects.first(where: { $0.parent == above && $0.name == wanted.name }) {
+                above = here.id
+                continue
+            }
+            wanted.parent = above
+            subjects.append(wanted)
+            (above, made) = (wanted.id, true)
+        }
+        if made { persistSubjects() }
+        return above
     }
 
     /// A name of nothing but spaces leaves the name as it is.

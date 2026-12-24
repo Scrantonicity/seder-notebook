@@ -22,8 +22,20 @@ struct SettingsSheet: View {
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
     @Environment(NotebookStore.self) private var store
+    @Environment(CopyDesk.self) private var copies: CopyDesk?
 
     var body: some View {
+        // The screens behind some of the rows have the system's own bar, with its way back.
+        NavigationStack { list.toolbar(.hidden, for: .navigationBar) }
+            .tint(switchTint)
+            .frame(idealWidth: 640)
+            .onChange(of: fresh) { fresh.save() }
+            // In a narrow window the sheet may stand at half height; the list scrolls.
+            .presentationDetents([.medium, .large])
+            .fittedSheet(vertical: false)
+    }
+
+    private var list: some View {
         VStack(spacing: 0) {
             SheetBar(title: "הגדרות") {
                 EmptyView()
@@ -38,6 +50,7 @@ struct SettingsSheet: View {
                 gestures
                 view
                 newNotebook
+                safety
                 Section("עזרה") {
                     Button { showTips = true } label: {
                         SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",
@@ -50,13 +63,7 @@ struct SettingsSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .tint(switchTint)
         }
-        .frame(idealWidth: 640)
-        .onChange(of: fresh) { fresh.save() }
-        // In a narrow window the sheet may stand at half height; the list scrolls.
-        .presentationDetents([.medium, .large])
-        .fittedSheet(vertical: false)
     }
 
     /// "0.4.0 (128)"
@@ -106,6 +113,18 @@ struct SettingsSheet: View {
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
+        }
+    }
+
+    /// What keeps the notebooks safe.
+    @ViewBuilder private var safety: some View {
+        if let copies {
+            Section("המחברות שלך") {
+                NavigationLink { CopyScreen(desk: copies) } label: {
+                    SettingRow(icon: "externaldrive", title: "גיבוי ועותקים", text: copies.standing)
+                }
+                .accessibilityIdentifier("settings.copies")
+            }
         }
     }
 
@@ -172,7 +191,7 @@ struct SettingsSheet: View {
 
 /// One row: a picture, what it is about, a line that says why, and at its end what the iPad's
 /// settings say or a tick.
-private struct SettingRow: View {
+struct SettingRow: View {
     let icon: String
     let title: String
     let text: String

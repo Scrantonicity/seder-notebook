@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
+    @Environment(CopyDesk.self) private var copies: CopyDesk?
     /// The notebook that is open, if one is. It is set, never added to: a second tap on a card
     /// before the notebook is on screen must not open the notebook twice, since two canvases on
     /// one notebook write over each other's ink.
@@ -143,7 +144,7 @@ struct LibraryView: View {
         // The card is for the library: opening any notebook is an answer to it.
         .onChange(of: path) {
             welcome = nil
-            if let open = path.first { lastOpened = open.uuidString }
+            if let open = path.first { lastOpened = open.uuidString } else { Task { await copies?.run() } }
         }
         .task {
             if Launch.isOrdinary { welcome = SampleNotebook.firstLaunch(store) }

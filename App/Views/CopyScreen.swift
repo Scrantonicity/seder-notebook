@@ -1,0 +1,216 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A copy of all the notebooks outside the app: one that keeps itself up to date in a folder the
+/// student chose, one made now, and the way back from either.
+struct CopyScreen: View {
+    let desk: CopyDesk
+    @Environment(NotebookStore.self) private var store
+    @State private var picking = false
+    /// What the folder that is being chosen is for.
+    @State private var purpose = Purpose.keep
+    @State private var found: Found?
+    /// What came of the last thing asked for here.
+    @State private var said: String?
+    @State private var working = false
+
+    private enum Purpose { case keep, copy, bring }
+
+    struct Found: Identifiable, Hashable {
+        let id = UUID()
+        let folder: URL
+        let copies: [CopyFound]
+        static func == (a: Found, b: Found) -> Bool { a.id == b.id }
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                if let place = desk.place {
+                    LabeledContent("התיקייה", value: place)
+                    LabeledContent("הגיבוי האחרון", value: desk.last.map(Words.moment) ?? "עוד לא הסתיים")
+                    if let failure = desk.failure {
+                        Text(failure).foregroundStyle(Color.caution).accessibilityIdentifier("copies.failure")
+                    }
+                    Button("לגבות עכשיו") { Task { await desk.run() } }.disabled(desk.progress != nil)
+                    Button("בחירת תיקייה אחרת") { pick(.keep) }
+                    Button("להפסיק את הגיבוי", role: .destructive) { desk.stop() }
+                } else {
+                    Button("בחירת תיקייה לגיבוי") { pick(.keep) }
+                        .accessibilityIdentifier("copies.keep")
+                    if let failure = desk.failure { Text(failure).foregroundStyle(Color.caution) }
+                }
+            } header: {
+                Text("גיבוי אוטומטי")
+            } footer: {
+                Text("כל מחברת שהשתנתה מועתקת לתיקייה כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. אפשר לבחור תיקייה באייפד, ב־iCloud Drive או בכל ענן שמופיע באפליקציית הקבצים. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
+            }
+            Section {
+                Button("עותק של כל המחברות") { pick(.copy) }
+                    .disabled(working || store.liveNotebooks.isEmpty)
+                    .accessibilityIdentifier("copies.copy")
+            } footer: {
+                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות.")
+            }
+            Section {
+                Button("החזרת מחברות מעותק") { pick(.bring) }
+                    .disabled(working)
+                    .accessibilityIdentifier("copies.bring")
+            } footer: {
+                Text("בוחרים את תיקיית הגיבוי, תיקייה של עותק או תיקייה של מחברת אחת. מה שכבר נמצא כאן לא משתנה.")
+            }
+            if let progress = desk.progress {
+                ProgressView(value: Double(progress.done), total: Double(max(progress.of, 1))) {
+                    Text("מועתקות מחברות: \(progress.done) מתוך \(progress.of)")
+                }
+            }
+            if let said { Text(said).accessibilityIdentifier("copies.said") }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("גיבוי ועותקים")
+        .navigationBarTitleDisplayMode(.inline)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+            if case .success(let folder) = result { Task { await use(folder) } }
+        }
+        .navigationDestination(item: $found) { found in
+            BringScreen(found: found.copies, folder: found.folder, copier: desk.copier) { said = $0 }
+        }
+    }
+
+    private func pick(_ purpose: Purpose) {
+        (self.purpose, said) = (purpose, nil)
+        picking = true
+    }
+
+    private func use(_ folder: URL) async {
+        working = true
+        defer { working = false }
+        do {
+            switch purpose {
+            case .keep: await desk.keep(in: folder)
+            case .copy: said = "העותק נשמר בתיקייה „\(try await desk.copyNow(to: folder))”."
+            case .bring:
+                let inside = folder.startAccessingSecurityScopedResource()
+                defer { if inside { folder.stopAccessingSecurityScopedResource() } }
+                found = Found(folder: folder, copies: try await desk.copier.find(in: folder))
+            }
+        } catch {
+            said = NotebookStore.isOutOfSpace(error) ? "אין מספיק מקום בתיקייה שנבחרה. עותק שלא הושלם נשאר שם." : error.localizedDescription
+        }
+    }
+}
+
+/// The notebooks a copy holds, and which of them to bring back.
+private struct BringScreen: View {
+    let found: [CopyFound]
+    let folder: URL
+    let copier: Copier
+    let done: (String) -> Void
+    @Environment(NotebookStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var chosen: Set<UUID> = []
+    @State private var progress: Int?
+    @State private var failure: String?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(found) { copy in
+                    let standing = store.standing(of: copy.record)
+                    Button { chosen.formSymmetricDifference([copy.id]) } label: {
+                        HStack(spacing: Space.s4) {
+                            VStack(alignment: .leading, spacing: Space.s1) {
+                                Text(copy.record.notebook.title).font(.app(.body, .medium)).foregroundStyle(Color.text)
+                                Text(Self.line(copy.record, standing)).font(.app(.note)).foregroundStyle(Color.text2)
+                            }
+                            Spacer()
+                            if standing != .same { SelectionMark(on: chosen.contains(copy.id)) }
+                        }
+                        .frame(minHeight: Size.control)
+                    }
+                    .disabled(standing == .same || progress != nil)
+                    .accessibilityAddTraits(chosen.contains(copy.id) ? .isSelected : [])
+                }
+            } footer: {
+                Text("מחברת שנמצאת כאן בגרסה אחרת נפתחת לידה, עם המילה „מהגיבוי” בשם.")
+            }
+            if let failure { Text(failure).foregroundStyle(Color.caution) }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("מה להחזיר")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(progress.map { "מוחזרות: \($0) מתוך \(chosen.count)" } ?? "החזרה") { Task { await bring() } }
+                    .disabled(chosen.isEmpty || progress != nil)
+                    .accessibilityIdentifier("copies.bringChosen")
+            }
+        }
+        .onAppear { chosen = Set(found.filter { store.standing(of: $0.record) == .absent }.map(\.id)) }
+    }
+
+    private static func line(_ record: CopyRecord, _ standing: NotebookStore.Standing) -> String {
+        let place = switch standing {
+        case .absent: "לא נמצאת כאן"
+        case .same: "כבר כאן"
+        case .different: "נמצאת כאן בגרסה אחרת"
+        }
+        return ([place] + record.subjects.suffix(1).map(\.name) + ["שונתה \(Words.moment(record.notebook.modified))"]).joined(separator: ", ")
+    }
+
+    private func bring() async {
+        let inside = folder.startAccessingSecurityScopedResource()
+        defer { if inside { folder.stopAccessingSecurityScopedResource() } }
+        var back = 0, failed: [String] = []
+        for copy in found where chosen.contains(copy.id) {
+            progress = back
+            do {
+                try await store.bringBack(copy, with: copier)
+                back += 1
+            } catch {
+                failed.append(NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription)
+            }
+        }
+        progress = nil
+        guard failed.isEmpty else {
+            chosen = []
+            return failure = "חזרו \(back). \(Set(failed).sorted().joined(separator: " "))"
+        }
+        done(back == 1 ? "חזרה מחברת אחת." : "חזרו \(back) מחברות.")
+        dismiss()
+    }
+}
+
+/// Keeps the automatic copy up to date: as the app opens and as it leaves the screen. The
+/// library does the same when a notebook is closed.
+struct KeepsCopy: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+    let desk: CopyDesk
+
+    func body(content: Content) -> some View {
+        content
+            .task { await desk.run() }
+            .onChange(of: phase) {
+                guard phase == .background else { return }
+                let desk = desk
+                beforeLeaving("copy") { await desk.run() }
+            }
+    }
+}
+
+extension CopyDesk {
+    /// How the automatic copy stands, in one line.
+    var standing: String {
+        guard let place else { return "אין גיבוי. אפשר לבחור תיקייה, והמחברות יגובו אליה מעצמן." }
+        if let failure { return failure }
+        return last.map { "הגיבוי האחרון ל„\(place)”: \(Words.moment($0))." } ?? "הגיבוי הראשון ל„\(place)” עוד לא הסתיים."
+    }
+}
+
+extension Words {
+    /// "היום, 14:05"
+    static func moment(_ date: Date) -> String {
+        "\(dayHead(date)), \(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()))"
+    }
+}
