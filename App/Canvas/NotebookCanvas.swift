@@ -353,6 +353,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// in between are not where the student is.
     private var settling = false
     private var dirty = false
+    /// How many times the ink changed, and true while a save compares it away from the main thread.
+    private var inkChanges = 0, comparing = false
     /// An empty page at the end is on its way.
     private var goingOn = false
     private var closed = false
@@ -364,6 +366,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// let the time pass without waiting for it; the app leaves them as they are.
     var wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     var now: @MainActor () -> ContinuousClock.Instant = { .now }
+    /// How a long notebook's ink is compared: a value too, so that a test can do things meanwhile.
+    var compare: @MainActor (InkLedger, PKDrawing) async -> InkLedger.Found = { await $0.found(in: $1) }
     /// When the oldest change that has not been handed to the store was made.
     private var unsavedSince: ContinuousClock.Instant?
     /// Every canvas that is open, in every window.
@@ -532,14 +536,18 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             lasso.letGo() // the ink it has in the hand is back on the canvas
             things.putInkBack()
             eraser.stop()
-            flush()
             let old = ledger.layout
             // Another page came in the place of one. The ink of the page that went is with the
             // store, on disk or on its way, and the store gives it back from there.
             let turned = (onePage || holdsOne) && old.ids != layout.ids
+            // Only empty pages came, after the last one, as while the student writes: no ink moves,
+            // so what was just drawn waits for its own save and the pen does not wait here.
+            let grew = !turned && !old.slots.isEmpty && layout.slots.starts(with: old.slots) && ledger.fits(layout)
+                && layout.ids.dropFirst(old.slots.count).allSatisfy { store.drawing(notebook: notebookID, page: $0).strokes.isEmpty }
+            if grew { things.flush() } else { flush() }
             // Ink of this notebook is not on disk yet. Keep the canvas as it is; the save that
             // goes through changes the notebook, and that brings us back here.
-            guard old.slots.isEmpty || turned || !store.hasUnsaved(in: notebookID) else { return }
+            guard old.slots.isEmpty || turned || grew || !store.hasUnsaved(in: notebookID) else { return }
             // An empty notebook became a board, or was opened as one: its zooms are others.
             if layout.isBoard != old.isBoard {
                 (openAt, opened, fitScale) = (layout.ids.first, nil, 0)
@@ -958,11 +966,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// True when something was given to the store.
     private func writeInk(later: Bool) -> Bool {
         things.flush()
-        saveTask?.cancel()
+        saveTask?.cancel() // also one that compares: `dirty` still says what it was to save
+        comparing = false
         saveDue = nil
         unsavedSince = nil
         let changes = dirty ? ledger.changed(in: inHand ?? canvas.drawing) : []
         dirty = false
+        give(changes, later: later)
+        return !changes.isEmpty
+    }
+
+    private func give(_ changes: [InkLedger.Change], later: Bool) {
         for change in changes {
             let ink = waiting[change.page].map { ledger.whole(change, with: $0) } ?? change.drawing
             if waiting[change.page] != nil { waiting[change.page] = ink }
@@ -970,7 +984,30 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             ledger.didSave(change) // the store has it from here, on disk or on its way
             for other in others { other.take(ink, on: change.page) }
         }
-        return !changes.isEmpty
+    }
+
+    /// `flush(later: true)` in a long notebook. What changed is found away from the main thread,
+    /// in the ink as it is when this begins, and given to the store as if no time had passed. Until
+    /// then the ink counts as unsaved, so whoever flushes meanwhile compares it all by itself and
+    /// ends this; and the ledger is not touched (`takeWaiting`). What is drawn meanwhile is saved after it.
+    private func saveAside() async {
+        things.flush()
+        let before = inkChanges
+        (comparing, saveDue, unsavedSince) = (true, nil, nil)
+        let found = await compare(ledger, inHand ?? canvas.drawing)
+        guard !Task.isCancelled else { return }
+        comparing = false
+        ledger.take(found)
+        dirty = inkChanges != before
+        give(found.changes, later: true)
+        for other in others { _ = other.writeInk(later: true) }
+        if let unsavedSince {
+            store.inkChanged() // what went to disk now is not the last of it
+            save(after: SaveTiming.wait(alreadyWaited: now() - unsavedSince))
+        } else {
+            store.inkSettled()
+        }
+        if handle?.board.isAway == true { lookForContent() }
     }
 
     // MARK: The same notebook in two places
@@ -1011,9 +1048,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// Shows what the others wrote. Not under a stroke, and not between the pencil's lift and the
     /// stroke's landing: then a moment later. A stroke that never lands holds nothing up for long.
     /// Not while a tool has ink in its hand either: what is off the canvas would be taken for erased.
+    /// And not while ink is compared: what that finds is put in the ledger as it was.
     private func takeWaiting() {
         guard !waiting.isEmpty else { return }
-        guard inHand == nil, !writing, !penStroke || lifted && Date().timeIntervalSince(liftedAt) > 0.5 else {
+        guard inHand == nil, !comparing, !writing, !penStroke || lifted && Date().timeIntervalSince(liftedAt) > 0.5 else {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(100))
                 self?.takeWaiting()
@@ -1032,13 +1070,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func save(after delay: Duration) {
         // A save whose wait is over is on its way and takes this change with it. Put off for a
         // new wait, it could be held back for as long as changes keep coming before its turn.
+        // And one that compares the ink begins the next itself: cut off by every new stroke, none would end.
+        if comparing { return }
         if let saveDue, saveDue <= now() { return }
         saveTask?.cancel()
         saveDue = now() + delay
         saveTask = Task { [weak self, wait] in
             // A wait that was cut short is not over: the next change, or a save, came first.
-            guard (try? await wait(delay)) != nil, !Task.isCancelled else { return }
-            self?.flush(later: true)
+            guard (try? await wait(delay)) != nil, !Task.isCancelled, let self else { return }
+            if ledger.isLong { await saveAside() } else { flush(later: true) }
         }
     }
 
@@ -1473,6 +1513,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         dirty = true
+        inkChanges += 1
         eraser.inkChanged()
         hover.inkChanged()
         reportStrokes()
