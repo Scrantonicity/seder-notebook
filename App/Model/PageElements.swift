@@ -410,6 +410,20 @@ nonisolated enum JSONValue: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated extension CGImage {
+    /// Whether nothing shows through it. Many a picture has room for that and uses none of it,
+    /// a screenshot for one: it is as opaque as a photo, and packs as well.
+    var isOpaque: Bool {
+        if [.none, .noneSkipFirst, .noneSkipLast].contains(alphaInfo) { return true }
+        // How far each pixel covers what is under it, a byte for each.
+        guard let cover = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+        cover.draw(self, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let bytes = cover.data else { return false }
+        return UnsafeRawBufferPointer(start: bytes, count: width * height).allSatisfy { $0 > 250 }
+    }
+}
+
 /// A picture ready to be kept in a notebook: the bytes to store and the name to store them
 /// under. Made from the bytes the student chose, which takes a moment for a large picture
 /// and needs no actor, so make it off the main one.
@@ -447,7 +461,7 @@ nonisolated struct PictureFile: Sendable {
                                         kCGImageSourceThumbnailMaxPixelSize: Self.longestSide]
         guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw PictureError.unreadable }
         // A picture that can be seen through stays so; any other becomes a JPEG.
-        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(small.alphaInfo)
+        let opaque = small.isOpaque
         let type = opaque ? UTType.jpeg : UTType.png
         let written = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(written, type.identifier as CFString, 1, nil) else { throw PictureError.unreadable }

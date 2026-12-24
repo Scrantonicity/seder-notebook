@@ -15,7 +15,7 @@ struct InkMomentsTests {
     /// Two A4 pages; the second starts at 1110.
     let pages: [UUID]
     let began = Date.now.addingTimeInterval(-3600)
-    let (sound, recording) = (UUID(), UUID())
+    let sound = UUID(), recording = UUID()
     let ear = FakeMicrophone()
 
     init() {
@@ -62,16 +62,23 @@ struct InkMomentsTests {
     }
 
     @Test func inkOfEveryPageHasItsMomentAndInkFromAnotherHourHasNone() async throws {
-        let (view, _) = try open()
+        let (view, canvas) = try open()
         await desk.play(recording, in: notebook, at: 20, playing: false)
         let veil = try await veil(on: view, marks: 3)
         #expect(veil.marks.map { $0.second.rounded() } == [10, 30, 50])
         #expect(veil.marks.map(\.page) == [pages[0], pages[1], pages[0]])
-        #expect(veil.waiting == 2, "at second 20 two were not yet written")
-        await desk.player.seek(to: 31)
+        // Only the first page is on screen, with the ink of seconds 10 and 50.
         #expect(veil.waiting == 1)
+        await desk.player.seek(to: 60)
+        #expect(veil.waiting == 0)
         await desk.player.seek(to: 0)
-        #expect(veil.waiting == 3)
+        #expect(veil.waiting == 2)
+        // On the second page is the ink of second 30.
+        canvas.contentOffset.y = 1110 * canvas.zoomScale
+        view.layoutIfNeeded()
+        #expect(veil.waiting == 1)
+        await desk.player.seek(to: 33)
+        #expect(veil.waiting == 0)
     }
 
     @Test func aTapOnInkGoesToItsMomentAlsoOnAnotherPage() async throws {
@@ -117,7 +124,7 @@ struct InkMomentsTests {
         store.save(PKDrawing(strokes: [ink(at: CGPoint(x: 100, y: 100), second: 10)]), notebook: notebook, page: pages[0])
         try FileManager.default.createDirectory(at: desk.shelf.folder(notebook), withIntermediateDirectories: true)
         try Data([1]).write(to: desk.shelf.folder(notebook).appending(path: "a.aac"))
-        store.movePages([pages[0]], in: notebook, toLiveIndex: 1)
+        store.movePages([pages[0]], in: notebook, toLiveIndex: 2)
         let copy = try #require(store.duplicateNotebook(notebook))
         desk.shelf.open(copy)
         #expect(desk.shelf.book(copy) == desk.shelf.book(notebook))
@@ -142,7 +149,8 @@ struct InkMomentsTests {
     }
 
     /// The pen's speed: what the app does for each stroke, with nothing on, while a recording
-    /// runs, and while one plays over the ink.
+    /// runs, and while one plays over the ink. What is added is held to a hundredth of the time
+    /// between two pictures on the fastest screen.
     @Test func thePenIsAsFastWhileRecordingAndPlaying() async throws {
         let (view, canvas) = try open()
         let clock = ContinuousClock()
@@ -165,9 +173,12 @@ struct InkMomentsTests {
         await desk.play(self.recording, in: notebook, at: 0)
         _ = try await veil(on: view, marks: 3)
         let playing = each(3) { desk.player.look() }
-        print("strokes a second: \(Int(plain)) with nothing on, \(Int(recording)) recording, \(Int(playing)) playing")
-        #expect(recording > plain / 3)
-        #expect(playing > plain / 3)
+        view.veil = nil
+        desk.player.close()
+        let after = each(4) {} // the drawing grew: what that costs is not the recording's
+        print("strokes a second: \(Int(plain)) with nothing on, \(Int(recording)) recording, \(Int(playing)) playing, \(Int(after)) with nothing on again")
+        #expect(1 / recording - 1 / plain < 1.0 / 12_000)
+        #expect(1 / playing - 1 / plain < 1.0 / 12_000)
         view.flush()
     }
 }

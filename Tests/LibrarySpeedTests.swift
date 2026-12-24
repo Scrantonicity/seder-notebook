@@ -41,7 +41,8 @@ import UIKit
         #expect(took < 4)
     }
 
-    #if canImport(UIKit)
+    // The local check on a Mac has no app to make a window for, and there a list out of one is not laid out.
+    #if canImport(UIKit) && !targetEnvironment(macCatalyst)
     /// The whole screen, drawn off screen: opened, then scrolled a row at a time to its end.
     @Test(arguments: Library.Layout.allCases)
     func theLibraryOpensAndScrolls(layout: Library.Layout) async throws {
@@ -58,18 +59,13 @@ import UIKit
         settings.set(layout.rawValue, forKey: Library.layoutKey)
         defer { settings.removePersistentDomain(forName: "library.speed") }
         let screen = UIHostingController(rootView: LibraryView().presented(with: store, Thumbnails(store: store)).defaultAppStorage(settings))
-        // In a window: an iPad lays out no list out of one. The local check on a Mac has no app to
-        // make a window for, and lays it out without.
-        #if !targetEnvironment(macCatalyst)
+        // In a window: a list out of one is not laid out on every system.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1180, height: 820))
-        window.rootViewController = screen
         defer { window.isHidden = true }
-        #endif
         let opened = clock.measure {
-            #if !targetEnvironment(macCatalyst)
+            window.rootViewController = screen
             window.isHidden = false
-            #endif
-            screen.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+            screen.view.frame = window.bounds
             screen.view.layoutIfNeeded()
         } / .milliseconds(1)
         let list = try #require(Self.scrollViews(in: screen.view).max { $0.contentSize.height < $1.contentSize.height })

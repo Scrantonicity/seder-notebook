@@ -474,7 +474,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// whose file could not be written is not added.
     func add(_ pictures: [PictureFile], at spot: Spot? = nil) {
         guard let spot = spot.flatMap({ layout.frame(of: $0.page) == nil ? nil : $0 }) ?? landing() else { return }
-        var new: [PageElement] = []
+        var new: [PageElement] = [], centre = spot.at
         for picture in pictures {
             guard let file = try? store.addPicture(picture, notebook: notebookID) else {
                 // Said here, where the student is, and not when they are back among the notebooks.
@@ -482,8 +482,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 store.lastError = nil
                 break
             }
-            let centre = free(spot.at, among: elements(on: spot.page) + new)
+            centre = free(centre, among: elements(on: spot.page))
             new.append(PageElement(frame: PageElement.landing(pictureOf: picture.size, centre: centre, page: size(of: spot.page)), kind: .picture(PictureBody(file: file))))
+            // A step aside from the last, also where the page's edge moved that one.
+            (centre.x, centre.y) = (centre.x + Self.aside, centre.y + Self.aside)
         }
         put(new, on: spot.page)
     }
