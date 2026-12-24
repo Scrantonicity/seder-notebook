@@ -32,6 +32,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         /// The element as it was then, and the part of it a crop kept.
         let element: PageElement
         let part: CGRect
+        /// Where two fingers hold it, on the page, since the second one came or `element` was as it is.
+        var pair: (CGPoint, CGPoint)?
+        /// The element before any finger held it.
+        var before: PageElement?
     }
 
     private struct Typing {
@@ -108,6 +112,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var tapesSeen: [PageSeen] = []
     /// What the eraser went over since it came down: gone from the screen, and from the page once it lifts.
     var erased: [UUID: Set<UUID>] = [:]
+    /// What the lasso has in the hand: a picture of it goes with the hand.
+    var inHand: Set<UUID> = [] { didSet { if inHand != oldValue { showTapes(on: tapesSeen); arrangeTapes() } } }
+    /// Asked before anything is pasted: true when it was all that the lasso copied, and is on the page.
+    var pasteFirst: () -> Bool = { false }
+    /// Where what is pasted lands, when the student pointed at a place.
+    var aim: Spot?
     /// The places a line can hold on to, while one is drawn or an end of it is dragged.
     let holds = CAShapeLayer()
     /// The lines that hold on to what a finger moves, drawn anew at each of its steps.
@@ -138,6 +148,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     private let tap = UITapGestureRecognizer()
     private let pan = UIPanGestureRecognizer()
+    /// The chosen figure is changed by its points, until something else is chosen.
+    private(set) var pointing = false
     /// What the finger that just came down holds.
     private var held: (grip: ElementGeometry.Grip, at: CGPoint)?
     /// The line of the chosen table it holds, and not the table.
@@ -147,6 +159,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var penDown = false
     /// The pencil came down on a strip that covers the page.
     private var opensTape = false
+    /// The pencil that writes came down on a handle of the chosen thing.
+    private var pencilHolds = false
+    private var chosenAt: TimeInterval = -.infinity
     private var penLiftedAt: TimeInterval = -.infinity
     private var coverAfterPen: CGFloat?
     private var startedHistory = false
@@ -168,7 +183,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         addSubview(around)
         tap.addTarget(self, action: #selector(tapped))
         pan.addTarget(self, action: #selector(panned))
-        pan.maximumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 2 // the second one sizes and turns what the first one holds
         for gesture in [tap, pan] {
             gesture.delegate = self
             canvas.addGestureRecognizer(gesture)
@@ -216,7 +231,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// What of it is drawn with the page.
     func shown(on page: UUID) -> [PageElement] {
-        let gone = (outOfPage?.page == page ? hiddenIDs : []).union(erased[page] ?? [])
+        let gone = (outOfPage?.page == page ? hiddenIDs : []).union(erased[page] ?? []).union(inHand)
         return gone.isEmpty ? elements(on: page) : elements(on: page).filter { !gone.contains($0.id) }
     }
 
@@ -285,6 +300,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// Where a thing lands that was not put by hand: the middle of what the student sees.
     func landing() -> Spot? {
+        if let aim { return aim }
         let inset = canvas.contentInset
         let seen = CGPoint(x: bounds.midX, y: (inset.top + bounds.height - inset.bottom) / 2)
         guard zoom > 0, let page = layout.nearestPage(to: (seen.y + offset.y) / zoom), let frame = layout.frame(of: page) else { return nil }
@@ -308,6 +324,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func choose(_ element: PageElement, on page: UUID) {
         letGo()
         chosen = Chosen(page: page, element: element)
+        chosenAt = ProcessInfo.processInfo.systemUptime
+        // With a tool that writes a figure is first changed by its points, with any other by its box.
+        pointing = mode == .ink && toolWrites
         arrange()
         tell()
         UIAccessibility.post(notification: .layoutChanged, argument: bar)
@@ -369,6 +388,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let objects else { return }
         if objects.doing != doing { objects.doing = doing }
         if objects.chosen != chosen?.element { objects.chosen = chosen?.element }
+        if objects.pointing != pointing { objects.pointing = pointing }
         if let caret = typing?.view.caret, objects.caret != caret { objects.caret = caret }
         let cell = typing.flatMap { typing in typing.cell.map { PageObjects.Cell(place: $0, text: typing.view.body) } }
         if objects.cell != cell { objects.cell = cell }
@@ -389,6 +409,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         case .edit, .write: type()
         case .crop: startCrop()
         case .style where chosen.element.pictureFile != nil: objects?.media = .look
+        case .points, .box:
+            pointing = action == .points
+            arrange()
+            tell()
         case .style: onStyle(chosen.element)
         case .more, .fit, .mirror, .flip, .front, .back, .replace, .open, .relink, .sticker, .toInk: performMedia(action, on: chosen)
         case .whole:
@@ -584,9 +608,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func grip(at point: CGPoint) -> ElementGeometry.Grip? {
         guard let chosen, typing == nil, !chosen.element.locked else { return nil }
         let at = self.point(point, on: chosen.page)
-        let grips = crop == nil ? ElementGeometry.grips(of: chosen.element) : ElementGeometry.corners + ElementGeometry.sides
+        let grips = crop == nil ? handles(of: chosen.element) : ElementGeometry.corners + ElementGeometry.sides
         return ElementGeometry.grip(at: ElementGeometry.local(at, in: crop?.whole ?? chosen.element), of: crop?.part ?? chosen.element.frame,
                                     among: grips, reach: Thing.handleReach / 2 / zoom, stem: Thing.turnStem / zoom)
+    }
+
+    /// The handles of the chosen element: of its box, or one for each of its points.
+    private func handles(of element: PageElement) -> [ElementGeometry.Grip] {
+        pointing ? element.pointGrips ?? ElementGeometry.grips(of: element) : ElementGeometry.grips(of: element)
     }
 
     /// Whether a touch at `point` of this view would move or size the chosen element.
@@ -609,7 +638,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// The finger that holds the element is at `point`. The element is under it at every moment:
     /// where it is, and not on its way there.
-    func drag(to point: CGPoint) {
+    /// `pair`: where both fingers are, while two hold it.
+    func drag(to point: CGPoint, pair: (CGPoint, CGPoint)? = nil) {
         if let from = boxing?.from {
             let at = self.point(point, on: from.page), page = CGRect(origin: .zero, size: size(of: from.page))
             let box = CGRect(x: min(from.at.x, at.x), y: min(from.at.y, at.y), width: abs(at.x - from.at.x), height: abs(at.y - from.at.y)).intersection(page)
@@ -620,6 +650,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if drag == nil {
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
+        }
+        let two = pair.map { (self.point($0, on: chosen.page), self.point($1, on: chosen.page)) }
+        if let now = drag, (now.pair == nil) != (two == nil) {
+            // A finger came or left: from here it goes on from how it is now.
+            drag = Drag(grip: .body, start: self.point(point, on: chosen.page), element: chosen.element, part: now.part, pair: two, before: now.before ?? now.element)
         }
         guard let drag else { return }
         let at = self.point(point, on: chosen.page), page = size(of: chosen.page)
@@ -636,13 +671,21 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         } else {
             switch drag.grip {
             case .body where rule != nil: chosen.element = ruled(drag.element, by: ElementGeometry.turned(by, by: -drag.element.angle), rule: rule!)
+            case .body where two != nil:
+                guard let two, let from = drag.pair else { return }
+                chosen.element = ElementGeometry.moved(drag.element.lettingGo.pinched(from: from, to: two), by: .zero, page: page, reach: 0).element
+            case .point(let corner, _, _): chosen.element = drag.element.moving(corner, by: by)
             case .body:
                 let others = elements(on: chosen.page).filter { $0.id != chosen.element.id && $0.canBeHeld }.map(ElementGeometry.bounds)
-                (chosen.element, lines) = ElementGeometry.moved(drag.element, by: by, page: page, reach: Space.s2 / zoom, others: others)
+                (chosen.element, lines) = ElementGeometry.moved(drag.element, by: by, page: page, reach: Space.s2 / zoom, others: others,
+                                                                ruling: self.page(chosen.page)?.ruling ?? ([], []))
                 chosen.element = chosen.element.lettingGo // a line taken by its middle leaves what it held
                 onSnap(lines == ElementGeometry.Guides() ? nil : lines, point)
             case .end(let first, _, _): chosen.element = self.drag(first, end: at, of: drag.element, on: chosen.page, at: point)
-            case .turn: chosen.element = ElementGeometry.turned(drag.element, from: drag.start, to: at)
+            case .turn:
+                chosen.element = ElementGeometry.turned(drag.element, from: drag.start, to: at)
+                let straight = chosen.element.angle != drag.element.angle && chosen.element.angle.truncatingRemainder(dividingBy: 45) == 0
+                onSnap(straight ? AnyHashable(chosen.element.angle) : nil, point)
             case .edge(let x, let y):
                 chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && x != 0 && y != 0)
                 if var text = drag.element.text {
@@ -685,7 +728,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             if !keeps { crop?.part = drag.part }
             return arrange()
         }
-        if !keeps { chosen?.element = drag.element }
+        if !keeps { chosen?.element = drag.before ?? drag.element }
         keepChosen()
         settleDown()
     }
@@ -694,7 +737,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     @objc private func panned() {
         switch pan.state {
-        case .began, .changed: drag(to: pan.location(in: self))
+        case .began, .changed:
+            let pair = pan.numberOfTouches == 2 ? (pan.location(ofTouch: 0, in: self), pan.location(ofTouch: 1, in: self)) : nil
+            drag(to: pair?.0 ?? pan.location(in: self), pair: pair)
         case .ended: drop()
         default: drop(keeps: false)
         }
@@ -712,19 +757,33 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if touch.type == .pencil {
             // It writes, whatever lies under it; but where a strip covers the page its tap opens it.
             opensTape = gesture === tap && covers(at: point)
-            if mode == .ink, toolWrites { return opensTape }
+            pencilHolds = gesture === pan && mode == .ink && toolWrites && pencilMayHold(at: point) && take(at: point)
+            if mode == .ink, toolWrites { return opensTape || pencilHolds }
         } else if isPalm(touch) {
             return false
         }
         if toolTakes(touch) { return false }
         guard gesture === pan else { return wantsTap(at: point) }
-        guard drag == nil else { return false }
-        if pan.numberOfTouches > 0 {
-            stopPan() // a second finger: these two scroll and zoom the page
+        if let first = holding, first !== touch, [.began, .moved, .stationary].contains(first.phase) {
+            if pan.numberOfTouches < 2, crop == nil, held?.grip == .body, isNear(point) { return true }
+            stopPan() // these two scroll and zoom the page
             return false
         }
+        guard drag == nil else { return false }
+        holding = touch
         return take(at: point, draws: touch.type == .pencil)
     }
+
+    /// The finger that came down first, while it is there.
+    private weak var holding: UITouch?
+
+    /// Whether a second finger at `point` means the thing the first one holds.
+    private func isNear(_ point: CGPoint) -> Bool {
+        guard let chosen else { return false }
+        return onScreen(ElementGeometry.bounds(of: chosen.element), of: chosen.page).insetBy(dx: -Self.nearby, dy: -Self.nearby).contains(point)
+    }
+
+    private static let nearby: CGFloat = 120
 
     /// Takes the touch from the finger.
     private func stopPan() {
@@ -738,6 +797,16 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard !isHand, canvas.drawingPolicy != .anyInput, let spot = spot(point) else { return false }
         return element(at: spot) != nil
     }
+
+    /// A pencil that writes takes hold of a handle only, never of the thing itself, and not at
+    /// once: who writes on fast beside a figure just made writes, whatever handle lies there.
+    func pencilMayHold(at point: CGPoint) -> Bool {
+        guard ProcessInfo.processInfo.systemUptime - chosenAt >= Self.settled, let grip = grip(at: point) else { return false }
+        return grip != .body
+    }
+
+    /// How long a thing is chosen before the pencil that writes can take its handles.
+    static let settled: TimeInterval = 0.8
 
     /// A hand that rests on the page while its pencil writes, or has just written, chooses and
     /// moves nothing.
@@ -754,8 +823,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// A finger on the chosen element moves it and does not scroll; where a finger or the pencil
     /// could write, it writes only once it is no tap and no drag of an element.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        if other === canvas.drawingGestureRecognizer { return mode != .ink || canvas.drawingPolicy == .anyInput || opensTape }
-        return gesture === pan && other === canvas.panGestureRecognizer
+        if other === canvas.drawingGestureRecognizer { return mode != .ink || canvas.drawingPolicy == .anyInput || opensTape || pencilHolds }
+        return gesture === pan && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
     }
 
     /// The pencil touched the page with a tool in hand. From here only it matters.
@@ -1243,14 +1312,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         around.center = centre
         around.transform = turn
         let grips: [ElementGeometry.Grip] = typing != nil || shown.locked ? []
-            : crop != nil ? ElementGeometry.corners + ElementGeometry.sides : ElementGeometry.grips(of: shown)
+            : crop != nil ? ElementGeometry.corners + ElementGeometry.sides : handles(of: shown)
         // Around letters that are typed the line stands a little away, so it is not taken for one.
         let line = typing != nil && !shown.hasGround ? own(shown.frame).insetBy(dx: -Space.s1, dy: -Space.s1) : own(crop?.part ?? shown.frame)
         around.show(line, whole: crop.map { own($0.whole.frame) }, grips: grips, locked: shown.locked, dark: isDark(page))
         placeBar(around: shown, on: page)
     }
 
-    private func showGuides(_ lines: ElementGeometry.Guides, on page: UUID?, box drawn: CGRect? = nil) {
+    func showGuides(_ lines: ElementGeometry.Guides, on page: UUID?, box drawn: CGRect? = nil) {
         let path = UIBezierPath()
         if let page, let frame = layout.frame(of: page) {
             let box = onScreen(CGRect(origin: .zero, size: frame.size), of: page)
@@ -1298,13 +1367,20 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             let at = onScreen(middle, of: page)
             box = box.union(CGRect(x: at.x + handle.x, y: at.y + handle.y, width: 0, height: 0).insetBy(dx: -Thing.handle, dy: -Thing.handle))
         }
-        let room = bounds.inset(by: UIEdgeInsets(top: canvas.contentInset.top, left: 0, bottom: canvas.contentInset.bottom, right: 0))
-            .insetBy(dx: Space.s2, dy: Space.s2)
-        let size = ElementBar.size(ElementAction.keys(for: element, cropping: crop != nil), room: room.width, traits: traitCollection)
+        let room = barRoom
+        bar.frame = Self.barFrame(around: box, size: ElementBar.size(ElementAction.keys(for: element, cropping: crop != nil, pointing: pointing), room: room.width, traits: traitCollection), in: room)
+        bringSubviewToFront(bar)
+    }
+
+    /// The part of the screen a bar can stand in.
+    var barRoom: CGRect {
+        bounds.inset(by: UIEdgeInsets(top: canvas.contentInset.top, left: 0, bottom: canvas.contentInset.bottom, right: 0)).insetBy(dx: Space.s2, dy: Space.s2)
+    }
+
+    static func barFrame(around box: CGRect, size: CGSize, in room: CGRect) -> CGRect {
         let (over, under) = (box.minY - Thing.barGap - size.height, box.maxY + Thing.barGap)
         let y = over >= room.minY ? over : under + size.height <= room.maxY ? under : room.minY
-        bar.frame = CGRect(x: min(max(room.minX, box.midX - size.width / 2), max(room.minX, room.maxX - size.width)), y: y, width: size.width, height: size.height)
-        bringSubviewToFront(bar)
+        return CGRect(x: min(max(room.minX, box.midX - size.width / 2), max(room.minX, room.maxX - size.width)), y: y, width: size.width, height: size.height)
     }
 
     override func willMove(toWindow newWindow: UIWindow?) {

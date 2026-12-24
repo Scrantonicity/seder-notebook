@@ -22,7 +22,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
 
     /// PencilKit's canvas takes the pencil itself with this tool. With the others the touch is
     /// the app's (`PageTouch`), or with the hand nobody's but the scroll's.
-    var isCanvasTool: Bool { inkType != nil || self == .eraser || self == .lasso }
+    var isCanvasTool: Bool { inkType != nil || self == .eraser }
 
     /// The tool that writes with an ink, by PencilKit's name for it ("com.apple.ink.pen").
     /// An ink that no tool here writes with is the ball pen's.
@@ -30,8 +30,8 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         self = Self.allCases.first { $0.inkType?.rawValue == inkType } ?? .ballPen
     }
 
-    /// Tapping the tool in hand opens its options. The lasso and the hand have none.
-    var hasOptions: Bool { self != .lasso && self != .hand }
+    /// Tapping the tool in hand opens its options. The hand has none.
+    var hasOptions: Bool { self != .hand }
 
     /// The tool's three widths, thin to thick, in PencilKit's own measure. For the eraser, its
     /// three sizes. PencilKit's own width for each ink is the middle one (the pencil's is its
@@ -161,6 +161,11 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     var eraser = EraserMode.whole
     /// After erasing, the tool that was in hand before the eraser comes back when the pencil lifts.
     var backToPen = false
+    /// The eraser takes the marker alone. Without it the marker goes first, and the ink under it
+    /// with another pass.
+    var onlyMarker = false
+    /// A highlighter that rests on a word of the page's file marks along the words from there.
+    var followsText = true
     /// Every highlighter stroke becomes the straight line between its ends; and every strip of tape.
     var alwaysStraight = false
     /// The row of colours as the student made it; nil while it is the tool's own.
@@ -176,6 +181,8 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     var pattern = TapeBody.Pattern.stripes
     /// The laser is a dot and leaves no trail.
     var dot = false
+    /// The lasso draws a box from corner to corner, and no loop.
+    var boxed = false
 
     /// The colours to choose from.
     func colours(of kind: ToolKind) -> [[CGFloat]] { row ?? kind.colours }

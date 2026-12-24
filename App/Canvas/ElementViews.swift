@@ -85,6 +85,18 @@ final class ElementFrame: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
+    /// The dashes go around what the lasso chose, for as long as it is chosen.
+    func march(_ on: Bool) {
+        guard on else { return line.removeAnimation(forKey: Self.marching) }
+        guard line.animation(forKey: Self.marching) == nil else { return }
+        let steps = CABasicAnimation(keyPath: "lineDashPhase")
+        (steps.fromValue, steps.toValue) = (0, Thing.dash.reduce(0) { $0 + $1.doubleValue })
+        (steps.duration, steps.repeatCount, steps.isRemovedOnCompletion) = (Thing.march, .infinity, false)
+        line.add(steps, forKey: Self.marching)
+    }
+
+    private static let marching = "marching"
+
     /// `box` is around the element, or the part of a picture that stays, from the point it turns
     /// around; `whole` the picture while it is cropped.
     func show(_ box: CGRect, whole: CGRect?, grips: [ElementGeometry.Grip], locked: Bool, dark: Bool) {

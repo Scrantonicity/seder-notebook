@@ -197,13 +197,19 @@ nonisolated struct TableBody: Codable, Hashable, Sendable {
         columns.swapAt(column, column + step)
     }
 
-    /// The table on a page whose things were all made smaller.
+    func coloured(_ colour: [CGFloat]) -> TableBody {
+        var table = self
+        table.cells = cells.map { $0.map { $0.coloured(colour) } }
+        return table
+    }
+
+    /// The table with everything in it made larger or smaller.
     /// ponytail: the margin inside a cell stays as it is, so a line that just fitted may be two.
-    func smaller(by part: CGFloat) -> TableBody {
+    func scaled(by part: CGFloat) -> TableBody {
         var table = self
         table.columns = columns.map { $0 * part }
         table.rows = rows.map { $0 * part }
-        table.cells = cells.map { $0.map { $0.smaller(by: part) } }
+        table.cells = cells.map { $0.map { $0.scaled(by: part) } }
         return table
     }
 

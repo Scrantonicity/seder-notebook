@@ -183,8 +183,8 @@ struct ToolBarOpen: Equatable {
 
 /// One of the choices a tool's panel holds.
 enum ToolOption: Equatable {
-    case width, colour, line, smoothing, save, opacity, alwaysStraight, eraserMode, backToPen
-    case figure, sides, route, heads, fill, pattern, trail, cover
+    case width, colour, line, smoothing, save, opacity, alwaysStraight, followsText, eraserMode, onlyMarker, backToPen
+    case figure, sides, route, heads, fill, pattern, trail, cover, loop
 }
 
 /// Whether the pen in hand can be saved: there is room for it in the row, it is in the row
@@ -202,17 +202,18 @@ extension ToolState {
 }
 
 extension ToolKind {
-    /// What the tool's panel of choices holds, from its top down. The lasso has no panel.
+    /// What the tool's panel of choices holds, from its top down. The hand has no panel.
     var options: [ToolOption] {
         switch self {
         case .ballPen, .fountainPen: [.width, .colour, .line, .smoothing, .save]
         case .pencil: [.width, .colour]
-        case .highlighter: [.width, .colour, .opacity, .alwaysStraight]
-        case .eraser: [.eraserMode, .width, .backToPen]
+        case .highlighter: [.width, .colour, .opacity, .line, .alwaysStraight, .followsText]
+        case .eraser: [.eraserMode, .width, .onlyMarker, .backToPen]
         case .shapes: [.figure, .sides, .route, .heads, .width, .colour, .line, .fill]
         case .tape: [.cover, .width, .colour, .pattern, .alwaysStraight]
         case .laser: [.trail, .width, .colour]
-        case .lasso, .hand: []
+        case .lasso: [.loop]
+        case .hand: []
         }
     }
 
@@ -362,6 +363,8 @@ enum ToolWords {
     static let opacity = "עוצמת הצבע"
     static let eraserMode = "מה נמחק"
     static let alwaysStraight = "תמיד ישר"
+    static let followsText = "היצמדות לטקסט ב\u{2011}PDF"
+    static let onlyMarker = "מחיקת מרקר בלבד"
     static let backToPen = "חזרה לעט כשמרימים"
     static let savePen = "שמירת העט"
     static let penSaved = "העט שמור"
@@ -382,6 +385,9 @@ enum ToolWords {
     static let pattern = "דוגמה"
     static let trail = "שביל שנעלם"
     static let dot = "נקודה בלבד"
+    static let loop = "איך בוחרים"
+    static let freeLoop = "חופשי"
+    static let boxLoop = "מלבן"
     static let coverAll = "כיסוי הכול"
     static let openAll = "חשיפת הכול"
     static let addColour = "הוספת צבע לשורה"

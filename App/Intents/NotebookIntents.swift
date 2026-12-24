@@ -4,6 +4,9 @@ import SwiftUI
 // What Shortcuts and Siri can ask of the app. All of it is in the app itself and does what a
 // key of the app does. A locked notebook is not opened, read or written from here: the app asks
 // for the password. The names of the notebooks are given, as in the library.
+//
+// What a request is made of belongs to no actor, which its protocols say by themselves: written
+// out, it is refused for the parts the system wraps.
 
 /// The way from a request to the library's screen, which opens the notebook it is given.
 @Observable
@@ -44,7 +47,7 @@ extension NotebookEntity {
     }
 }
 
-nonisolated struct NotebookQuery: EntityStringQuery {
+struct NotebookQuery: EntityStringQuery {
     @Dependency private var store: NotebookStore
 
     @MainActor func entities(for identifiers: [UUID]) async throws -> [NotebookEntity] {
@@ -69,7 +72,7 @@ nonisolated struct SubjectEntity: AppEntity {
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 }
 
-nonisolated struct SubjectQuery: EntityQuery {
+struct SubjectQuery: EntityQuery {
     @Dependency private var store: NotebookStore
 
     @MainActor func entities(for identifiers: [UUID]) async throws -> [SubjectEntity] {
@@ -135,7 +138,7 @@ extension TextBody {
 
 // MARK: What can be asked
 
-nonisolated struct OpenNotebookIntent: AppIntent {
+struct OpenNotebookIntent: AppIntent {
     static let title: LocalizedStringResource = "פתיחת מחברת"
     static let openAppWhenRun = true
     @Parameter(title: "מחברת") var notebook: NotebookEntity
@@ -147,7 +150,7 @@ nonisolated struct OpenNotebookIntent: AppIntent {
     }
 }
 
-nonisolated struct NewNotebookIntent: AppIntent {
+struct NewNotebookIntent: AppIntent {
     static let title: LocalizedStringResource = "מחברת חדשה"
     static let openAppWhenRun = true
     @Parameter(title: "שם") var name: String?
@@ -162,7 +165,7 @@ nonisolated struct NewNotebookIntent: AppIntent {
     }
 }
 
-nonisolated struct FindNotebooksIntent: AppIntent {
+struct FindNotebooksIntent: AppIntent {
     static let title: LocalizedStringResource = "חיפוש מחברות"
     static let description: IntentDescription? = "מחברות לפי השם, הנושא או המילים שבדפים."
     @Parameter(title: "מה לחפש") var words: String
@@ -175,7 +178,7 @@ nonisolated struct FindNotebooksIntent: AppIntent {
     }
 }
 
-nonisolated struct AddTextIntent: AppIntent {
+struct AddTextIntent: AppIntent {
     static let title: LocalizedStringResource = "הוספת טקסט למחברת"
     static let description: IntentDescription? = "הטקסט נכנס לדף חדש בסוף המחברת."
     @Parameter(title: "טקסט") var text: String
@@ -190,7 +193,7 @@ nonisolated struct AddTextIntent: AppIntent {
     }
 }
 
-nonisolated struct RenameNotebookIntent: AppIntent {
+struct RenameNotebookIntent: AppIntent {
     static let title: LocalizedStringResource = "שינוי שם של מחברת"
     @Parameter(title: "מחברת") var notebook: NotebookEntity
     @Parameter(title: "שם חדש") var name: String
@@ -206,7 +209,7 @@ nonisolated struct RenameNotebookIntent: AppIntent {
     }
 }
 
-nonisolated struct MoveNotebookIntent: AppIntent {
+struct MoveNotebookIntent: AppIntent {
     static let title: LocalizedStringResource = "העברת מחברת לנושא"
     @Parameter(title: "מחברת") var notebook: NotebookEntity
     @Parameter(title: "נושא") var subject: SubjectEntity
@@ -221,7 +224,7 @@ nonisolated struct MoveNotebookIntent: AppIntent {
     }
 }
 
-nonisolated struct StartRecordingIntent: AppIntent {
+struct StartRecordingIntent: AppIntent {
     static let title: LocalizedStringResource = "התחלת הקלטה"
     static let description: IntentDescription? = "ההקלטה מתחילה במחברת שבחרת, או במחברת חדשה."
     static let openAppWhenRun = true // the microphone is given only to an app on screen
@@ -241,7 +244,7 @@ nonisolated struct StartRecordingIntent: AppIntent {
     }
 }
 
-nonisolated struct StopRecordingIntent: AppIntent {
+struct StopRecordingIntent: AppIntent {
     static let title: LocalizedStringResource = "סיום ההקלטה"
     @Dependency private var sound: SoundDesk
 

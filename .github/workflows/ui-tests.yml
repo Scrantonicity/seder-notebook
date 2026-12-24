@@ -10,6 +10,9 @@ on:
       runner:
         description: The machine. macos-26-intel is slower, and often free when the others are all taken.
         default: macos-26
+      only:
+        description: One test or class alone, such as LibraryFlowTests/testReorderInPageManager. Empty runs them all.
+        default: ""
 
 concurrency:
   group: ui-tests-${{ github.ref }}
@@ -36,8 +39,10 @@ jobs:
         run: echo "udid=$(ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"
 
       - name: UI tests
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
-          xcodebuild test \
+          xcodebuild test ${ONLY:+"-only-testing:SederNotebookUITests/$ONLY"} \
             -project SederNotebook.xcodeproj -scheme SederNotebookUITests \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \

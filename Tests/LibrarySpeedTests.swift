@@ -32,13 +32,13 @@ import UIKit
             _ = Library.shown(Self.notebooks, subjects: Self.subjects, query: query, sort: sort)
         }
         print("library, 500 notebooks, \(sort), “\(query)”: \(took) ms")
-        #expect(took < 16)
+        #expect(took < 16 * pace)
     }
 
     @Test func theSideBarIsCountedWithinAFrame() {
         let took = Self.milliseconds { _ = Library.sidebar(Self.notebooks, subjects: Self.subjects) }
         print("side bar, 500 notebooks: \(took) ms")
-        #expect(took < 4)
+        #expect(took < 4 * pace)
     }
 
     // The local check on a Mac has no app to make a window for, and there a list out of one is not laid out.

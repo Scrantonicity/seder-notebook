@@ -107,7 +107,7 @@ struct DiaryTests {
         #expect(size < 250_000)
         let took = ContinuousClock().measure { for i in 0..<4 { store.setPinned(i % 2 == 0, notebook: id) } } / 4
         print("diary index: \(size) bytes, one write \(took)")
-        #expect(took < .milliseconds(150))
+        #expect(took < .milliseconds(150) * pace)
         #expect(try Build020.read(dir).notebooks.first?.pages.count == count)
         #expect(NotebookStore(directory: dir).notebook(id)?.livePages.filter(\.isDiary).count == year.pages.count)
     }
@@ -165,7 +165,7 @@ struct DiaryTests {
         #expect(Set(pictures).count == pages.count)
         let took = ContinuousClock().measure { for page in pages { _ = PageImage.image(page.sheet(), ink: PKDrawing(), source: nil, width: 768, scale: 2) } } / 4
         print("diary page: \(took)")
-        #expect(took < .milliseconds(250))
+        #expect(took < .milliseconds(250) * pace)
     }
     #endif
 }

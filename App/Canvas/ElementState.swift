@@ -32,19 +32,19 @@ enum BlockSheet: Hashable, Identifiable {
 
 /// What can be done with the chosen element.
 enum ElementAction: CaseIterable {
-    case edit, crop, style, write, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
+    case edit, crop, style, write, points, box, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
     /// Behind the key of more (`more(for:)`).
     case more, fit, mirror, flip, front, back, replace, open, relink, sticker, toInk
 
     /// The keys over an element, in their order. A locked one is only unlocked: so nothing is
     /// moved or deleted by mistake.
-    static func keys(for element: PageElement, cropping: Bool = false) -> [ElementAction] {
+    static func keys(for element: PageElement, cropping: Bool = false, pointing: Bool = false) -> [ElementAction] {
         if cropping { return [.whole, .done] }
         if element.locked { return [.unlock] }
         let first: [ElementAction] = switch element.kind {
         case .text: [.edit]
         case .picture(let picture): (picture.url == nil ? [] : [.open]) + [.crop, .style]
-        case .shape: [.style, .write]
+        case .shape: [.style, .write] + (element.pointGrips == nil ? [] : [pointing ? .box : .points])
         case .tape, .unknown: []
         }
         return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete] + (more(for: element).isEmpty ? [] : [.more])
@@ -79,6 +79,8 @@ final class PageObjects {
     /// Set by the layer, and read by the bars.
     var doing: Doing = .nothing
     var chosen: PageElement?
+    /// A chosen figure is changed by its points, and not by its box.
+    var pointing = false
     var caret = Caret()
     /// The screen that asks for a picture, while it is open.
     var asking: Source?

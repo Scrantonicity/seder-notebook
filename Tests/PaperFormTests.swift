@@ -156,8 +156,9 @@ struct PaperDrawTests {
         }
         #expect(try boxes(PageStyle()) == [PageGeometry.size])
         let mixed = try boxes(PageStyle(size: .a5), then: .a4)
-        // 148 and 210 millimetres, in points of an inch.
-        #expect(abs(mixed[0].width - 419.5) < 0.2 && abs(mixed[0].height - 595.3) < 2)
+        // 148 and 210 millimetres, in points of an inch. The page has an A4's proportions, which
+        // are an A5's to within a millimetre of its height.
+        #expect(abs(mixed[0].width - 419.5) < 0.2 && abs(mixed[0].height - 595.3) < 2.8)
         #expect(abs(mixed[1].width - 595.3) < 0.2)
     }
 

@@ -45,6 +45,8 @@ struct ToolOptions: View {
                             .accessibilityLabel(ToolWords.opacity)
                     }
                 case .alwaysStraight: toggle(ToolWords.alwaysStraight, $tools.style.alwaysStraight)
+                case .followsText: toggle(ToolWords.followsText, $tools.style.followsText)
+                case .onlyMarker: toggle(ToolWords.onlyMarker, $tools.style.onlyMarker)
                 case .backToPen: toggle(ToolWords.backToPen, $tools.style.backToPen)
                 case .save: save
                 case .figure: section(ToolWords.figure) { grid { FigureKeys(tools: tools) } }
@@ -64,6 +66,7 @@ struct ToolOptions: View {
                     }
                 case .trail: Choice(values: [false, true], name: { $0 ? ToolWords.dot : ToolWords.trail }, selection: $tools.style.dot)
                 case .cover: CoverKey(canvas: canvas)
+                case .loop: Choice(title: ToolWords.loop, values: [false, true], name: { $0 ? ToolWords.boxLoop : ToolWords.freeLoop }, selection: $tools.style.boxed)
                 }
             }
         }

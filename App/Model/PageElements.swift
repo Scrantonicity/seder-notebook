@@ -161,13 +161,14 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         switch kind {
         case .shape(var shape):
             shape.width *= part
+            shape.cuts = shape.cuts?.map { ShapeBody.Cut(way: $0.way, width: $0.width * part) }
             element.kind = .shape(shape)
         case .tape(var tape):
             tape.width *= part
             element.kind = .tape(tape)
         case .text, .picture, .unknown: break
         }
-        element.letters = element.letters?.smaller(by: part)
+        element.letters = element.letters?.scaled(by: part)
         return element
     }
 

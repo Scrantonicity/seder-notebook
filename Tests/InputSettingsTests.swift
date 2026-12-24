@@ -111,7 +111,8 @@ extension InputSettingsTests {
         // Taps with two, three and four fingers, of fingers only: a resting pencil is no finger.
         let taps = (canvas.gestureRecognizers ?? []).compactMap { $0 as? UITapGestureRecognizer }
             .filter { $0.allowedTouchTypes == [NSNumber(value: UITouch.TouchType.direct.rawValue)] }
-        #expect(taps.map(\.numberOfTouchesRequired).sorted() == [2, 3, 4])
+        // One finger follows a link of a diary.
+        #expect(taps.map(\.numberOfTouchesRequired).sorted() == [1, 2, 3, 4])
 
         // Ink that carries the angle of a pencil that is rolled between the fingers.
         if #available(iOS 17.5, *) {

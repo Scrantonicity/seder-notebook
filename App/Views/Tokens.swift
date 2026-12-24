@@ -373,6 +373,8 @@ nonisolated enum Thing {
     static let stickerSide: CGFloat = 48
     static let stickerLetters: CGFloat = 17
     static let stickerSign: CGFloat = 26
+    /// The time in which its dashes go on by one, around what the lasso chose.
+    static let march: TimeInterval = 0.5
     /// How dark the rest of a picture is while it is cropped.
     static let cropShade: CGFloat = 0.45
 }

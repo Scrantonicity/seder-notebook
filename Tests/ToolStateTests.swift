@@ -95,7 +95,7 @@ struct ToolStateTests {
         #expect(tools.tap(.highlighter))
         #expect(tools.tool == .highlighter && tools.before == .ballPen) // a second tap changes nothing
         #expect(!tools.tap(.lasso))
-        #expect(!tools.tap(.lasso)) // the lasso has no options
+        #expect(tools.tap(.lasso))
         #expect(tools.tool == .lasso && tools.before == .highlighter)
     }
 
