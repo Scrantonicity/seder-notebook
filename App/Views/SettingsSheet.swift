@@ -15,6 +15,7 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.systemTools) private var systemTools = false
     @AppStorage(InputSettings.scribbleErases) private var scribbleErases = false
     @AppStorage(InputSettings.inkFills) private var inkFills = true
+    @AppStorage("text.pencil") private var pencilTypes = true
     @AppStorage(InputSettings.pinchZoom) private var pinchZoom = true
     @AppStorage(InputSettings.twoFingerUndo) private var twoFingerUndo = true
     @AppStorage(InputSettings.threeFingerRedo) private var threeFingerRedo = true
@@ -202,6 +203,8 @@ struct SettingsSheet: View {
                     ? "מחזיקים את העט בתוך צורה סגורה, והיא מתמלאת בצבע." : "החזקה בתוך צורה סגורה לא צובעת אותה.")
                 toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases
                     ? "מקשקשים עם העט על מה שכתוב, והוא נמחק." : "קשקוש נשאר על הדף כמו כל קו.")
+                toggle($pencilTypes, "pencilTypes", "textformat", "כתב יד הופך לטקסט", pencilTypes
+                    ? "כשכלי הטקסט נבחר, האותיות שכותבים בעט הופכות למוקלדות. ה-iPad לא קורא כתב יד בעברית." : "כשכלי הטקסט נבחר, העט רק מציב תיבות.")
                 toggle($tools.snapsOnHold, "snapsOnHold", "line.diagonal", "קו ישר וצורות בהחזקה", tools.snapsOnHold
                     ? "מציירים, מחזיקים את העט במקום, והציור מתיישר." : "הציור נשאר כמו שצויר.")
                 if tools.snapsOnHold {
