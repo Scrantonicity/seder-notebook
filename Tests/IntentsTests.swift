@@ -50,5 +50,15 @@ struct IntentsTests {
         #expect(throws: AskProblem.locked) { try store.answering(NotebookEntity(locked, in: store)) }
         #expect(throws: AskProblem.gone) { try store.answering(NotebookEntity(gone, in: store)) }
     }
+
+    @Test func aReminderOfWhatIsOpenLeadsBackToTheNotebook() {
+        let notebook = store.create(title: "אלגברה"), activity = NSUserActivity(activityType: Doorway.open)
+        Doorway.tell(notebook, in: activity)
+        #expect(activity.title == "אלגברה")
+        #expect(Doorway.notebook(in: activity) == notebook.id)
+        #expect(Doorway.notebook(in: NSUserActivity(activityType: Doorway.open)) == nil)
+        // The iPad gives only the kinds the app says it has.
+        #expect((Bundle.main.object(forInfoDictionaryKey: "NSUserActivityTypes") as? [String])?.contains(Doorway.open) == true)
+    }
 }
 #endif

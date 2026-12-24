@@ -222,6 +222,7 @@ struct LibraryView: View {
             default: break
             }
         })
+        .onContinueUserActivity(Doorway.open) { doorway?.asked = Doorway.notebook(in: $0) }
         // Shortcuts or Siri asked for a notebook, maybe before this screen was up.
         .onChange(of: DoorwayAsk(notebook: doorway?.asked, inFront: phase == .active), initial: true) {
             // Of several windows, the one in front answers.

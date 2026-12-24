@@ -145,6 +145,8 @@ struct NotebookView: View {
                 onFocus(on)
             }
             .task { await showSampleScreen(pages) }
+            // The name of a locked notebook is told to no one.
+            .userActivity(Doorway.open, isActive: place.isActive && !store.hasLock(notebook)) { Doorway.tell(notebook, in: $0) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
             .modifier(RenameAlert(renaming: $renaming))
