@@ -70,3 +70,16 @@ nonisolated struct PageFiles: Sendable {
         }
     }
 }
+
+nonisolated extension FileManager {
+    /// The bytes of a file, nil when there is no such file. One that is there and does not open throws:
+    /// what it holds is not known, and nobody may take it for nothing.
+    func data(at url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    /// The names in a folder, none when there is no such folder. One that does not say them throws.
+    func names(in folder: URL) throws -> [String] {
+        do { return try contentsOfDirectory(atPath: folder.path(percentEncoded: false)) } catch CocoaError.fileReadNoSuchFile { return [] }
+    }
+}

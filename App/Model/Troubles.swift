@@ -12,6 +12,8 @@ final class Troubles {
         /// Notebooks, or pages, that were on disk and not in the list, and are back in it.
         case notebooksRecovered, pagesRecovered
         case pageUnreadable, subjectsUnreadable, saveFailed, backupFailed
+        /// A list that has a file of its own could not be opened (`KeptFile`).
+        case listUnopened
         /// The app stopped in the middle (`CrashWatch`).
         case crashed
     }
