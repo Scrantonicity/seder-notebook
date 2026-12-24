@@ -55,8 +55,34 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// True for a page the student marked to find again. Absent for any other, and in an index
     /// an earlier build wrote.
     var bookmarked: Bool?
+    /// What the student called the mark. Absent for a mark with no name of its own, and in an index
+    /// an earlier build wrote.
+    var bookmarkName: String?
+    /// How far apart its lines are. Absent for the regular distance, and in an index an earlier
+    /// build wrote.
+    var spacing: LineSpacing?
 
+    var lineSpacing: LineSpacing { spacing ?? .regular }
     var isBookmarked: Bool { bookmarked ?? false }
+
+    /// A page like this one with an id of its own and nothing on it: the same size, paper and
+    /// slide. The mark to find it again is this page's alone.
+    func copy() -> Page {
+        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background, spacing: spacing)
+    }
+
+    /// This page a quarter clockwise, with an id of its own, and where a point of it goes. The
+    /// page stays as wide as every other, so what is on it is drawn larger or smaller.
+    func turned() -> (page: Page, transform: CGAffineTransform) {
+        let scale = size.width / size.height
+        let transform = CGAffineTransform(a: 0, b: scale, c: -scale, d: 0, tx: size.width, ty: 0)
+        var page = copy()
+        page.size = CGSize(width: size.width, height: size.width * scale)
+        page.background?.slideRect = background?.slideRect.applying(transform) ?? .zero
+        page.background?.turn = ((background?.turn ?? 0) + 1) % 4
+        (page.bookmarked, page.bookmarkName) = (bookmarked, bookmarkName)
+        return (page, transform)
+    }
 
     /// Written by hand, here and in `PageBackground`: CGSize and CGRect are Hashable only from
     /// iPadOS 18. A synthesised hash compiles for 17 without a warning and fails there at run time.
@@ -74,6 +100,9 @@ nonisolated struct PageBackground: Codable, Hashable {
     var pageIndex: Int
     /// Where the slide sits on the page.
     var slideRect: CGRect
+    /// Quarter turns clockwise the student gave the slide. Absent for one that was not turned, and
+    /// in an index an earlier build wrote.
+    var turn: Int?
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(source)

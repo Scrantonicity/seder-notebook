@@ -1,0 +1,60 @@
+import SwiftUI
+
+/// What is done to pages as pages, from the strip, the page manager or the keyboard. The ink
+/// on the canvas goes to disk first: a page's files are what is copied, cleared and turned.
+/// All of it can be taken back (`NotebookStore.lastTrashed`).
+struct PageActions {
+    let store: NotebookStore
+    let canvas: CanvasHandle
+    let notebookID: UUID
+
+    /// Does it to the pages, and goes to the page that came of it when there is one to go to.
+    func callAsFunction(_ action: PageLayout.StripAction, on pages: [UUID]) {
+        canvas.view?.flush()
+        switch action {
+        case .bookmark, .unbookmark:
+            for page in pages { store.setBookmark(action == .bookmark, page: page, in: notebookID) }
+        case .blankAfter: go(to: store.addBlankPages(to: notebookID, after: pages).first)
+        case .copy: store.copyPages(pages, in: notebookID)
+        case .cut: store.cutPages(pages, in: notebookID)
+        case .paste: go(to: store.pastePages(after: pages.last, in: notebookID).first)
+        case .duplicate: store.duplicatePages(pages, in: notebookID)
+        case .turn: store.turnPages(pages, in: notebookID)
+        case .clear: store.clearPages(pages, in: notebookID)
+        case .trash: store.trashPages(pages, in: notebookID)
+        }
+    }
+
+    private func go(to page: UUID?) {
+        if let page { canvas.view?.scroll(to: page, animated: true) }
+    }
+
+    /// The choices of a menu, for one page or several.
+    func buttons(_ actions: [PageLayout.StripAction], on pages: [UUID]) -> some View {
+        ForEach(actions, id: \.self) { action in
+            Button(action.key.title, systemImage: action.key.icon, role: action == .trash ? .destructive : nil) { self(action, on: pages) }
+        }
+    }
+}
+
+/// A page as a place to drop dragged pages on.
+struct PageDrop: DropDelegate {
+    let page: UUID
+    @Binding var dragged: UUID?
+    @Binding var target: UUID?
+    let move: () -> Void
+
+    func validateDrop(info: DropInfo) -> Bool { dragged != nil }
+    func dropEntered(info: DropInfo) { target = page }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+    func dropExited(info: DropInfo) {
+        if target == page { target = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        move()
+        (dragged, target) = (nil, nil)
+        return true
+    }
+}

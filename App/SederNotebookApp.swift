@@ -25,5 +25,6 @@ struct SederNotebookApp: App {
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))
         }
+        .commands { AppKeys() }
     }
 }

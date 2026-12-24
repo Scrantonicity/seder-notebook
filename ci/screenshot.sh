@@ -93,3 +93,11 @@ shoot 82-sound-half-width 8 sound-half
 shoot 83-sound-list 8 sound-list
 shoot 84-sound-clip 8 sound-clip
 shoot 85-sound-words 8 sound-words
+shoot 60-find 9 find
+shoot 61-find-nothing 9 find-none
+shoot 62-contents 8 contents
+shoot 63-one-page 8 one-page
+shoot 64-paper-turned 8 paper
+shoot 65-page-manager-turned 8 manager
+shoot 66-settings-turned 7 settings
+shoot 67-new-notebook-turned 7 new

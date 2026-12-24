@@ -22,6 +22,9 @@ struct Notebook: Codable, Identifiable, Hashable {
     /// is no longer among the subjects counts as none, and is left as it is.
     /// Kept with the subjects in `subjects.json`, not in the index (`NotebookStore`).
     var subject: UUID?
+    /// How this notebook shows its pages: one at a time, or as one scroll. Absent: as the
+    /// settings say for every notebook.
+    var onePage: Bool?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     var isPinned: Bool { pinned ?? false }
@@ -64,17 +67,41 @@ enum SaveState: Equatable {
     }
 }
 
-/// What just went to the trash, for the line that offers to put it back.
+/// What was just done that can be taken back, for the line that offers it: what went to the
+/// trash, or another change to a notebook's pages.
 enum Trashed: Equatable {
-    case pages([UUID], in: UUID), notebook(UUID), notebooks([UUID])
+    case pages([UUID], in: UUID), notebook(UUID), notebooks([UUID]), changed(PageChange)
 
     var message: String {
         switch self {
         case .pages(let ids, _): ids.count == 1 ? "הדף הועבר לסל" : "\(ids.count) דפים הועברו לסל"
         case .notebook: "המחברת הועברה לסל"
         case .notebooks(let ids): "\(ids.count) מחברות הועברו לסל"
+        case .changed(let change): change.message
         }
     }
+}
+
+/// A change to a notebook's pages that is taken back in one step (`NotebookStore.takeBack`).
+/// No page is written over: a page that is cleared or turned goes to the trash as it was, and
+/// another stands in its place.
+struct PageChange: Equatable {
+    let notebook: UUID
+    /// What was done, in the words the student is shown.
+    let message: String
+    /// The pages that went to the trash with it.
+    var gone: [UUID] = []
+    /// The pages it made, each with its revision as it was made.
+    var made: [UUID: Int] = [:]
+    /// The live pages in the order they had, when the order is what changed.
+    var order: [UUID]?
+}
+
+/// Pages that were copied, for a paste into the same notebook or another. They are named, not
+/// held: the paste copies their files.
+struct PageClipboard: Equatable {
+    let notebook: UUID
+    let pages: [UUID]
 }
 
 /// Local-first storage. Everything lives on the device:
@@ -129,12 +156,15 @@ final class NotebookStore {
     private(set) var saveState: SaveState
     /// When ink last reached disk; before the first save of this run, when the app opened.
     private(set) var lastSaved: Date
-    /// What last went to the trash. The line that offers the undo clears it when it goes away.
+    /// What last went to the trash, or was done to pages. The line that offers the undo clears
+    /// it when it goes away.
     var lastTrashed: Trashed?
     /// Asked at each save of a page's text and pictures. While something is recorded or played
     /// in that notebook the answer is who to tell of those the page did not have before: they
     /// are tied to that moment. At any other time it is nil, and costs nothing.
     @ObservationIgnored var tieNewElements: ((_ notebook: UUID) -> ((_ elements: [UUID]) -> Void)?)?
+    /// The pages the student last copied or cut.
+    private(set) var clipboard: PageClipboard?
     /// Imports under way, and those that ended with something to tell the student, by notebook.
     var imports: [UUID: PDFImportJob] = [:]
     /// Ink, text and pictures that did not reach disk, in the order they were saved, which is the
@@ -288,8 +318,12 @@ final class NotebookStore {
 
     @discardableResult
     func create(title: String, paper: Paper = .lined, paperColor: PaperColor = .white) -> Notebook {
-        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(),
-                                pages: [Page(id: UUID(), paper: paper, paperColor: paperColor)])
+        create(title: title, style: PageStyle(paper: paper, color: paperColor))
+    }
+
+    @discardableResult
+    func create(title: String, style: PageStyle) -> Notebook {
+        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(), pages: [style.page()])
         notebooks.append(notebook)
         persistIndex()
         return notebook
@@ -337,8 +371,8 @@ final class NotebookStore {
         do {
             try fm.createDirectory(at: folder(copy), withIntermediateDirectories: true)
             for page in original.livePages {
-                let copied = Page(id: UUID(), size: page.size, paper: page.paper, paperColor: page.paperColor, background: page.background,
-                                  elementsRevision: page.elementsRevision, bookmarked: page.bookmarked)
+                var copied = page.copy()
+                (copied.elementsRevision, copied.bookmarked, copied.bookmarkName) = (page.elementsRevision, page.bookmarked, page.bookmarkName)
                 try files(notebook: id, page: page.id).copy(to: files(notebook: copy, page: copied.id))
                 pages.append(copied)
             }
@@ -355,7 +389,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject)
+                              subject: original.subject, onePage: original.onePage)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
@@ -427,14 +461,17 @@ final class NotebookStore {
 
     // MARK: Pages
 
-    /// Adds a blank A4 page after `page` (or at the end) and returns its id. It takes the paper
-    /// and colour of `page`, or of the last page that is not in the trash.
+    /// Adds a blank page after `page` (or at the end) and returns its id. It takes the paper,
+    /// colour and size of `page`, or of the last page that is not in the trash; after a slide it
+    /// is an A4 page. `size`: the sheet the student asked for, whatever the page before it is.
     @discardableResult
-    func addPage(to id: UUID, after page: UUID? = nil) -> UUID? {
+    func addPage(to id: UUID, after page: UUID? = nil, size: (sheet: PaperSize, sideways: Bool)? = nil) -> UUID? {
         guard let notebook = notebook(id) else { return nil }
         let before = notebook.pages.firstIndex { $0.id == page }
         let model = before.map { notebook.pages[$0] } ?? notebook.livePages.last
-        let newPage = Page(id: UUID(), paper: model?.paper ?? .lined, paperColor: model?.paperColor ?? .white)
+        var style = model.map(PageStyle.init(of:)) ?? PageStyle()
+        if let size { (style.size, style.sideways) = (size.sheet, size.sideways) }
+        let newPage = style.page()
         mutate(id) { $0.pages.insert(newPage, at: before.map { $0 + 1 } ?? $0.pages.endIndex) }
         return newPage.id
     }
@@ -452,14 +489,14 @@ final class NotebookStore {
     /// the page the student sees; `lastError` says so, and the other pages are copied.
     func duplicatePages(_ ids: [UUID], in id: UUID) {
         retryFailedSaves()
+        var made: [UUID: Int] = [:]
         mutate(id) { notebook in
             for original in notebook.livePages where ids.contains(original.id) {
                 guard !unsaved.contains(where: { $0.page == original.id }) else {
                     lastError = "הדף לא שוכפל: יש בו כתיבה שעדיין לא נשמרה."
                     continue
                 }
-                let copy = Page(id: UUID(), size: original.size, paper: original.paper,
-                                paperColor: original.paperColor, background: original.background)
+                let copy = original.copy()
                 do {
                     try files(notebook: id, page: original.id).copy(to: files(notebook: id, page: copy.id))
                 } catch {
@@ -468,7 +505,11 @@ final class NotebookStore {
                 }
                 guard let at = notebook.pages.firstIndex(where: { $0.id == original.id }) else { continue }
                 notebook.pages.insert(copy, at: at + 1)
+                made[copy.id] = copy.revision
             }
+        }
+        if !made.isEmpty {
+            lastTrashed = .changed(PageChange(notebook: id, message: made.count == 1 ? "הדף שוכפל" : "\(made.count) דפים שוכפלו", made: made))
         }
     }
 
@@ -476,6 +517,13 @@ final class NotebookStore {
     /// pages as they stand before the move (what SwiftUI's `onMove` gives). A page in the trash
     /// keeps its index in `pages`; the live pages are reordered around it.
     func movePages(_ ids: [UUID], in id: UUID, toLiveIndex: Int) {
+        let before = notebook(id)?.livePages.map(\.id) ?? []
+        defer {
+            if notebook(id)?.livePages.map(\.id) != before {
+                let count = before.filter(ids.contains).count
+                lastTrashed = .changed(PageChange(notebook: id, message: count == 1 ? "הדף הוזז" : "\(count) דפים הוזזו", order: before))
+            }
+        }
         mutate(id) { notebook in
             let live = notebook.livePages
             let moving = live.filter { ids.contains($0.id) }
@@ -492,17 +540,19 @@ final class NotebookStore {
     /// `oneFamily` is for a choice the student makes on screen. The canvas shows all the ink of
     /// a notebook in one way, as on light paper or as on dark, so beside a dark page the writing
     /// on a light one could not be seen. A colour that crosses from light to dark or back is
-    /// then given to every page; the pages not chosen keep their own ruling.
-    func setPaper(_ paper: Paper, color: PaperColor, pages: [UUID]?, in id: UUID, oneFamily: Bool = false) {
+    /// then given to every page; the pages not chosen keep their own ruling. `spacing` nil
+    /// leaves the distance between the lines as it is on each page.
+    func setPaper(_ paper: Paper, color: PaperColor, spacing: LineSpacing? = nil, pages: [UUID]?, in id: UUID, oneFamily: Bool = false) {
         mutate(id) { notebook in
             for i in notebook.pages.indices {
                 var page = notebook.pages[i]
                 if pages?.contains(page.id) ?? true {
                     (page.paper, page.paperColor) = (paper, color)
+                    if let spacing { page.spacing = spacing == .regular ? nil : spacing }
                 } else if oneFamily, page.paperColor.isDark != color.isDark {
                     page.paperColor = color
                 }
-                guard page.paper != notebook.pages[i].paper || page.paperColor != notebook.pages[i].paperColor else { continue }
+                guard page != notebook.pages[i] else { continue }
                 page.revision += 1
                 notebook.pages[i] = page
             }
@@ -518,11 +568,184 @@ final class NotebookStore {
         }
     }
 
+    /// Gives the mark of a page a name of its own; an empty one takes the name away.
+    func nameBookmark(_ name: String, page: UUID, in id: UUID) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate(id, touch: false) { notebook in
+            if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].bookmarkName = name.isEmpty ? nil : name }
+        }
+    }
+
     /// Remembers where the student is. Not a change to the notebook, so `modified` stays.
     /// ponytail: one index write per page change; debounce in the caller if scrolling shows it.
     func setLastPage(_ page: UUID, in id: UUID) {
         guard notebook(id)?.lastPage != page else { return }
         mutate(id, touch: false) { $0.lastPage = page }
+    }
+
+    /// One page at a time or one scroll, for this notebook alone. Not a change to the notebook.
+    func setOnePage(_ on: Bool, in id: UUID) {
+        guard notebook(id)?.onePage != on else { return }
+        mutate(id, touch: false) { $0.onePage = on }
+    }
+
+    // MARK: Clear, turn, copy and paste
+
+    /// Whether something is written, typed or put on the page. By the size of its files alone:
+    /// an emptied page leaves a file of ink of 42 bytes, and one of elements of 44.
+    func isWritten(_ page: UUID, in id: UUID) -> Bool {
+        let page = files(notebook: id, page: page)
+        func holds(_ part: PageFiles.Part, over empty: Int) -> Bool {
+            ((try? page.url(part).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > empty
+        }
+        return unsaved.contains { $0.page == page.page } || holds(.ink, over: 128) || holds(.elements, over: 64)
+    }
+
+    /// Takes everything the student put on the pages off them; the paper and the slide stay. The
+    /// page as it was goes to the trash, and an empty one like it stands in its place, so what
+    /// was written is there for 30 days after the undo is gone. An empty page is left alone.
+    func clearPages(_ ids: [UUID], in id: UUID) {
+        let written = notebook(id)?.livePages.filter { ids.contains($0.id) && isWritten($0.id, in: id) } ?? []
+        replace(written.map { page in
+            var empty = page.copy()
+            (empty.bookmarked, empty.bookmarkName) = (page.bookmarked, page.bookmarkName)
+            return (old: page, new: empty)
+        }, in: id, saying: written.count == 1 ? "הדף נוקה" : "\(written.count) דפים נוקו")
+    }
+
+    /// Turns pages that show a slide a quarter clockwise, with what is written on them. A page
+    /// of paper is left as it is. The page as it was goes to the trash, and the turned one
+    /// stands in its place. A page with something that cannot be read, or that still waits to
+    /// be written, is not turned.
+    /// ponytail: typed text and pictures move with the slide and stay upright, since an element
+    /// has no angle; turn them too once it has one. Three turns leave two pages in the trash.
+    func turnPages(_ ids: [UUID], in id: UUID) {
+        retryFailedSaves()
+        var turned: [(old: Page, new: Page)] = []
+        for page in notebook(id)?.livePages ?? [] where ids.contains(page.id) && page.background != nil {
+            let (new, transform) = page.turned()
+            let inkFile = pageURL(notebook: id, page: page.id), made = files(notebook: id, page: new.id)
+            let hasInk = FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false))
+            let ink: (drawing: PKDrawing, whole: Bool)? = hasInk ? Self.ink(at: inkFile) : (PKDrawing(), true)
+            guard !unsaved.contains(where: { $0.page == page.id }), let ink, ink.whole,
+                  let elements = storedElements(notebook: id, page: page.id) else {
+                lastError = "הדף לא סובב: יש בו תוכן שלא נקרא או שעדיין לא נשמר."
+                continue
+            }
+            do {
+                if !ink.drawing.strokes.isEmpty {
+                    try Unsaved(notebook: id, page: new.id, content: .ink(ink.drawing.transformed(using: transform))).data()
+                        .write(to: made.url(.ink), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
+                if !elements.isEmpty {
+                    let moved = elements.map { element in
+                        var element = element
+                        let centre = CGPoint(x: element.frame.midX, y: element.frame.midY).applying(transform)
+                        element.frame.origin = CGPoint(x: centre.x - element.frame.width / 2, y: centre.y - element.frame.height / 2)
+                        return element
+                    }
+                    try PageElements.encode(moved).write(to: made.url(.elements), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                }
+            } catch {
+                try? made.remove()
+                lastError = "הדף לא סובב: \(error.localizedDescription)"
+                continue
+            }
+            turned.append((old: page, new: new))
+        }
+        replace(turned, in: id, saying: turned.count == 1 ? "הדף סובב" : "\(turned.count) דפים סובבו")
+    }
+
+    /// Puts each new page in the place of the old one, which goes to the trash.
+    private func replace(_ pages: [(old: Page, new: Page)], in id: UUID, saying message: String) {
+        guard !pages.isEmpty else { return }
+        let date = now()
+        mutate(id) { notebook in
+            for (old, new) in pages {
+                guard let at = notebook.pages.firstIndex(where: { $0.id == old.id }) else { continue }
+                notebook.pages[at].deletedAt = date
+                notebook.pages.insert(new, at: at + 1)
+                if notebook.lastPage == old.id { notebook.lastPage = new.id }
+            }
+        }
+        lastTrashed = .changed(PageChange(notebook: id, message: message, gone: pages.map(\.old.id),
+                                          made: Dictionary(uniqueKeysWithValues: pages.map { ($0.new.id, $0.new.revision) })))
+    }
+
+    /// Remembers the pages for a paste, in the order they have in the notebook.
+    func copyPages(_ ids: [UUID], in id: UUID) {
+        let pages = notebook(id)?.livePages.map(\.id).filter(ids.contains) ?? []
+        if !pages.isEmpty { clipboard = PageClipboard(notebook: id, pages: pages) }
+    }
+
+    /// Copies the pages and sends them to the trash, from where a paste still takes them.
+    func cutPages(_ ids: [UUID], in id: UUID) {
+        copyPages(ids, in: id)
+        trashPages(ids, in: id)
+    }
+
+    /// Puts a copy of the copied pages after `page`, or at the end, with everything on them, and
+    /// returns the new ids. As in `duplicatePages`, a page that still waits to be written is not
+    /// copied. A page that comes from light paper to a dark notebook, or the other way, takes
+    /// the colour of the pages there: the canvas shows the ink of a notebook in one way.
+    @discardableResult
+    func pastePages(after page: UUID? = nil, in id: UUID) -> [UUID] {
+        guard let clipboard, let target = notebook(id) else { return [] }
+        retryFailedSaves()
+        let there = notebook(clipboard.notebook)?.pages ?? []
+        let beside = target.pages.first { $0.id == page } ?? target.livePages.last
+        var copies: [Page] = [], reason: String?
+        for wanted in clipboard.pages {
+            guard let original = there.first(where: { $0.id == wanted }) else {
+                reason = "הדף שהועתק כבר נמחק."
+                continue
+            }
+            guard !unsaved.contains(where: { $0.page == wanted }) else {
+                reason = "יש בו כתיבה שעדיין לא נשמרה."
+                continue
+            }
+            var copy = original.copy()
+            if let beside, beside.paperColor.isDark != copy.paperColor.isDark { copy.paperColor = beside.paperColor }
+            do {
+                try copyFiles(of: original, in: clipboard.notebook, to: copy.id, in: id)
+                copies.append(copy)
+            } catch {
+                reason = error.localizedDescription
+            }
+        }
+        if let reason { lastError = "דף אחד או יותר לא הודבקו: \(reason)" }
+        guard !copies.isEmpty else { return [] }
+        mutate(id) { notebook in
+            let at = notebook.pages.firstIndex { $0.id == page }.map { $0 + 1 } ?? notebook.pages.endIndex
+            notebook.pages.insert(contentsOf: copies, at: at)
+        }
+        lastTrashed = .changed(PageChange(notebook: id, message: copies.count == 1 ? "הדף הודבק" : "\(copies.count) דפים הודבקו",
+                                          made: Dictionary(uniqueKeysWithValues: copies.map { ($0.id, $0.revision) })))
+        return copies.map(\.id)
+    }
+
+    /// The files of a page to a page of another notebook, or of the same one. What the page
+    /// shows from elsewhere in its folder (its slide's PDF, its pictures) goes first, so that a
+    /// failure leaves a spare file and never a page without them.
+    private func copyFiles(of page: Page, in id: UUID, to copy: UUID, in target: UUID) throws {
+        let fm = FileManager.default
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path(percentEncoded: false)) }
+        try fm.createDirectory(at: folder(target), withIntermediateDirectories: true)
+        if id != target {
+            var beside: [(from: URL, to: URL)] = []
+            if let source = page.background?.source {
+                beside.append((sourceURL(notebook: id, source: source), sourceURL(notebook: target, source: source)))
+            }
+            for picture in (storedElements(notebook: id, page: page.id) ?? []).compactMap(\.pictureFile) {
+                beside.append((mediaURL(notebook: id, file: picture), mediaURL(notebook: target, file: picture)))
+            }
+            // Each is named by its content, so a file of that name there is the same file.
+            for (from, to) in beside where exists(from) && !exists(to) {
+                try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: from, to: to)
+            }
+        }
+        try files(notebook: id, page: page.id).copy(to: files(notebook: target, page: copy))
     }
 
     // MARK: Trash
@@ -566,18 +789,52 @@ final class NotebookStore {
         lastTrashed = .notebooks(live)
     }
 
-    /// Puts back what last went to the trash, each page in its place.
+    /// Takes back what was last done: what went to the trash comes back, each page in its place.
     func undoTrash() {
-        switch lastTrashed {
+        if let lastTrashed { takeBack(lastTrashed) }
+        lastTrashed = nil
+    }
+
+    /// Takes back one thing that was done. Leaves `lastTrashed` as it is.
+    func takeBack(_ what: Trashed) {
+        switch what {
         case .pages(let ids, let id):
             mutate(id) { notebook in
                 for i in notebook.pages.indices where ids.contains(notebook.pages[i].id) { notebook.pages[i].deletedAt = nil }
             }
         case .notebook(let id): restoreNotebook(id)
         case .notebooks(let ids): ids.forEach(restoreNotebook)
-        case nil: break
+        case .changed(let change): takeBack(change)
         }
-        lastTrashed = nil
+    }
+
+    /// The pages that went come back, and the pages that were made go: for good when nothing
+    /// was done on them since, else to the trash with what was written on them.
+    private func takeBack(_ change: PageChange) {
+        guard let pages = notebook(change.notebook)?.pages else { return }
+        // A page that was deleted for good since cannot come back, so what stands for it stays.
+        guard change.gone.allSatisfy({ gone in pages.contains { $0.id == gone } }) else { return }
+        // Ink the canvas still holds may be on one of them (`inkChanged`).
+        let settled = saveState != .saving
+        let untouched = pages.filter { page in
+            settled && change.made[page.id] == page.revision && !unsaved.contains { $0.page == page.id }
+        }.map(\.id)
+        let date = now()
+        mutate(change.notebook) { notebook in
+            for i in notebook.pages.indices {
+                let page = notebook.pages[i]
+                if change.gone.contains(page.id) { notebook.pages[i].deletedAt = nil }
+                if change.made[page.id] != nil, page.deletedAt == nil { notebook.pages[i].deletedAt = date }
+            }
+            if let last = notebook.lastPage, change.made[last] != nil { notebook.lastPage = change.gone.first }
+            if let order = change.order {
+                let live = Dictionary(uniqueKeysWithValues: notebook.livePages.map { ($0.id, $0) })
+                var next = order.compactMap { live[$0] }.makeIterator()
+                // A page that was added since keeps its place.
+                notebook.pages = notebook.pages.map { $0.deletedAt == nil && order.contains($0.id) ? next.next() ?? $0 : $0 }
+            }
+        }
+        deleteForever(pages: untouched, in: change.notebook)
     }
 
     func restoreNotebook(_ id: UUID) {
@@ -587,24 +844,31 @@ final class NotebookStore {
     /// Removes a page that is in the trash: its files, its record, and its slide's PDF if no
     /// other page shows it. Does nothing to a live page.
     func deleteForever(page: UUID, in id: UUID) {
-        guard let notebook = notebook(id), let record = notebook.pages.first(where: { $0.id == page }),
-              record.deletedAt != nil else { return }
-        unsaved.removeAll { $0.page == page } // deleted for good, with whatever was still to be written
-        do {
-            try files(notebook: id, page: page).remove()
-        } catch {
-            lastError = "הדף לא נמחק: \(error.localizedDescription)"
-            return
+        deleteForever(pages: [page], in: id)
+    }
+
+    private func deleteForever(pages ids: [UUID], in id: UUID) {
+        var gone: [Page] = []
+        for page in notebook(id)?.pages ?? [] where ids.contains(page.id) && page.deletedAt != nil {
+            unsaved.removeAll { $0.page == page.id } // deleted for good, with whatever was still to be written
+            do {
+                try files(notebook: id, page: page.id).remove()
+                gone.append(page)
+            } catch {
+                lastError = "הדף לא נמחק: \(error.localizedDescription)"
+            }
         }
+        guard !gone.isEmpty else { return }
+        let names = Set(gone.map(\.id))
         mutate(id, touch: false) { notebook in
-            notebook.pages.removeAll { $0.id == page }
-            if notebook.lastPage == page { notebook.lastPage = nil }
+            notebook.pages.removeAll { names.contains($0.id) }
+            if let last = notebook.lastPage, names.contains(last) { notebook.lastPage = nil }
         }
         // A picture of the page is the page: it goes too.
-        Self.removeThumbnails(in: folder(id).appending(path: "thumbs"), page: page, except: nil)
+        for page in names { Self.removeThumbnails(in: folder(id).appending(path: "thumbs"), page: page, except: nil) }
         // After the record, so a failure here leaves a spare file and never a page without its slide.
-        if let source = record.background?.source,
-           !notebook.pages.contains(where: { $0.id != page && $0.background?.source == source }) {
+        let shown = Set(notebook(id)?.pages.compactMap(\.background?.source) ?? [])
+        for source in Set(gone.compactMap(\.background?.source)).subtracting(shown) {
             try? remove(sourceURL(notebook: id, source: source))
         }
         // Its pictures stay: one that was on another page too can come back there with an

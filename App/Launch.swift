@@ -20,6 +20,8 @@ enum Launch {
     /// name; "export" opens the choices for a notebook on its way out, and "import-several",
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
+    /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
+    /// one that is not, "contents" opens its contents, and "one-page" shows one page at a time.
     /// "start" makes nothing: it opens the notebook the first launch made.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
@@ -54,6 +56,7 @@ enum Launch {
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
+        case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
             let pen = PKInkingTool.InkType.pen.rawValue
@@ -222,6 +225,16 @@ enum Launch {
         for page in pages.indices where page == 0 || page == 2 { store.setBookmark(true, page: pages[page].id, in: notebook) }
     }
 
+    /// The notebook made of slides, with one bookmark that has a name.
+    static func seedDeck(_ store: NotebookStore) -> UUID? {
+        guard let deck = store.liveNotebooks.first(where: { $0.title == "מבוא לכלכלה · הרצאה 4" }) else { return nil }
+        if let last = deck.livePages.last {
+            store.setBookmark(true, page: last.id, in: deck.id)
+            store.nameBookmark("לחזור לפני הבחינה", page: last.id, in: deck.id)
+        }
+        return deck.id
+    }
+
     /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
     /// or the deck locked with a password.
     static func files(for screen: String) -> [URL] {
@@ -366,7 +379,8 @@ enum Launch {
                 stroke([CGPoint(x: centre.x - 200, y: centre.y + 2), CGPoint(x: centre.x + 200, y: centre.y)], PKInk(.pen, color: blue), width: 2.4)]
     }
 
-    /// Three slides, as a lecturer's deck: a title slide and two with a heading and points.
+    /// Three slides, as a lecturer's deck: a title slide and two with a heading and points, and
+    /// a table of contents.
     static func slides() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "sample-slides.pdf")
         let bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
@@ -383,7 +397,10 @@ enum Launch {
             ("שיווי משקל", ["המחיר שבו הכמות המבוקשת שווה לכמות המוצעת", "מחיר גבוה ממנו: עודף היצע", "מחיר נמוך ממנו: עודף ביקוש"]),
             ("מחיר מקסימום", ["הממשלה קובעת מחיר שאסור לעבור", "מתחת לשיווי המשקל נוצר מחסור", "דוגמה: פיקוח על שכר דירה"]),
         ]
+        let table = decks.enumerated().map { [kCGPDFOutlineTitle: $1.0, kCGPDFOutlineDestination: $0 + 2] as [CFString: Any] }
         try UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: url) { context in
+            CGPDFContextSetOutline(context.cgContext, [kCGPDFOutlineChildren: [
+                [kCGPDFOutlineTitle: "היצע וביקוש", kCGPDFOutlineDestination: 1, kCGPDFOutlineChildren: table] as [CFString: Any]]] as CFDictionary)
             context.beginPage()
             navy.setFill()
             context.fill(bounds)

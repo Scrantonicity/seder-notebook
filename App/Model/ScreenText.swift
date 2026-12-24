@@ -111,8 +111,15 @@ enum Words {
 
     /// In the strip, when only marked pages are asked for and no page is marked.
     static let noBookmarks = "אין דפים עם סימנייה"
-    /// The key at the head of the strip that leaves only the marked pages.
+    static let nothingWritten = "עוד לא נכתב כאן כלום"
+    /// The choice at the head of the strip that leaves only the marked pages.
     static let onlyBookmarks = "רק סימניות"
+
+    /// In the bar of the search: "3 מתוך 12".
+    static func found(_ number: Int, of count: Int) -> String { "\(number) מתוך \(count)" }
+    /// When the search finds nothing. It says what is not searched, so that handwriting that is
+    /// on the page is not taken for lost.
+    static let nothingFound = "אין תוצאות. מחפשים בטקסט מוקלד ובטקסט של קבצים, ולא בכתב יד."
 
     /// The zoom, shown while pinching: "125%", where 100% is the page filling the width
     /// (`fit` is the canvas' zoom scale then). Empty before the canvas has a size.
@@ -267,24 +274,45 @@ enum PageLayout {
         pages.enumerated().map { StripPage(number: $0.offset + 1, page: $0.element) }.filter { !onlyBookmarks || $0.page.isBookmarked }
     }
 
-    /// What a long press on a page in the strip offers.
+    /// What is offered for a page, by a long press on it or by the key under the page on screen.
     enum StripAction: Hashable {
-        case bookmark, unbookmark, blankAfter, duplicate, trash
+        case bookmark, unbookmark, blankAfter, copy, cut, paste, duplicate, turn, clear, trash
 
         var key: Words.Key {
             switch self {
             case .bookmark: Words.bookmark(on: false)
             case .unbookmark: Words.bookmark(on: true)
             case .blankAfter: Words.Key(title: "דף ריק אחרי", icon: "plus")
+            case .copy: Words.Key(title: "העתק", icon: "doc.on.doc")
+            case .cut: Words.Key(title: "גזור", icon: "scissors")
+            case .paste: Words.Key(title: "הדבק אחרי", icon: "doc.on.clipboard")
             case .duplicate: Words.Key(title: "שכפל", icon: "plus.square.on.square")
+            case .turn: Words.Key(title: "סובב", icon: "rotate.right")
+            case .clear: Words.Key(title: "נקה את הדף", icon: "eraser")
             case .trash: Words.Key(title: "העבר לסל", icon: "trash")
             }
         }
     }
 
-    /// What a long press on `page` offers, in order: a marked page is offered to lose its mark.
-    static func stripMenu(for page: Page) -> [StripAction] {
-        [page.isBookmarked ? .unbookmark : .bookmark, .blankAfter, .duplicate, .trash]
+    /// What is offered for `page`, in order: a marked page to lose its mark, a page of a slide
+    /// to be turned, and a paste once pages were copied (`pasting`).
+    static func stripMenu(for page: Page, pasting: Bool = false) -> [StripAction] {
+        [page.isBookmarked ? .unbookmark : .bookmark, .blankAfter, .duplicate, .copy, .cut]
+            + (pasting ? [.paste] : []) + (page.background == nil ? [] : [.turn]) + [.clear, .trash]
+    }
+
+    /// Which pages the strip shows.
+    enum StripShows: String, CaseIterable, Identifiable {
+        case all, bookmarks, written
+
+        var id: Self { self }
+        var key: Words.Key {
+            switch self {
+            case .all: Words.Key(title: "כל הדפים", icon: "rectangle.portrait.on.rectangle.portrait")
+            case .bookmarks: Words.Key(title: Words.onlyBookmarks, icon: "bookmark")
+            case .written: Words.Key(title: "רק דפים שכתוב בהם", icon: "pencil.line")
+            }
+        }
     }
 
     /// The pages a drag that starts on `dragged` takes along: every chosen page when it is

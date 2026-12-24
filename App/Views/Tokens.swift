@@ -165,6 +165,8 @@ extension UIColor {
     static let side = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.957, green: 0.953, blue: 0.973, alpha: 1) }
     /// The line around a page on the desk.
     static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
+    /// What a search found, marked on the page: light blue, over white slides and dark paper alike.
+    static let found = UIColor(red: 0.30, green: 0.68, blue: 1, alpha: 1)
     static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.1) }
 
     /// The hues of the six colours of a subject, a little muted so that a dot of one sits

@@ -19,8 +19,11 @@ struct PageManager: View {
     @State private var target: UUID?
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
-    @State private var paperBefore: [UUID: (Paper, PaperColor)] = [:]
+    @State private var paperBefore: [UUID: PageStyle] = [:]
     @State private var export: ExportRequest?
+    /// Pages chosen by their numbers.
+    @State private var rangeOpen = false
+    @State private var range = ""
 
     private var pages: [Page] { store.notebook(notebookID)?.livePages ?? [] }
     /// The chosen pages in the order they have in the notebook.
@@ -78,6 +81,10 @@ struct PageManager: View {
                 .disabled(undo.isEmpty)
                 .accessibilityIdentifier("manager.undo")
                 Spacer()
+                Button { rangeOpen = true } label: { Text("טווח").modifier(LinkLook()) }
+                    .accessibilityLabel("בחירה לפי מספרי עמודים")
+                    .accessibilityIdentifier("manager.range")
+                    .popover(isPresented: $rangeOpen) { rangeChoice }
                 Button {
                     chosen = chosen.isEmpty ? Set(pages.map(\.id)) : []
                 } label: {
@@ -89,6 +96,27 @@ struct PageManager: View {
         .padding(.horizontal, Space.s6)
         .frame(height: Size.line)
         .padding(.top, Space.s1)
+    }
+
+    private var rangeChoice: some View {
+        let places = PageRange.places(range, of: pages.count)
+        func choose() {
+            guard let places else { return }
+            chosen = Set(places.map { pages[$0].id })
+            (rangeOpen, range) = (false, "")
+        }
+        return VStack(alignment: .leading, spacing: Space.s4) {
+            FormLabel("אילו עמודים לבחור")
+            RangeField(text: $range, count: pages.count)
+                .onSubmit(choose)
+            Button("בחירה", action: choose)
+                .buttonStyle(KeyStyle(wide: true))
+                .disabled(places == nil)
+                .accessibilityIdentifier("manager.range.choose")
+        }
+        .padding(Space.s6)
+        .frame(width: 340)
+        .presentationCompactAdaptation(.popover)
     }
 
     private var grid: some View {
@@ -143,6 +171,13 @@ struct PageManager: View {
         } preview: {
             DragPicture(image: picture, count: PageLayout.moving(page.id, chosen: chosen).count)
         }
+        .contextMenu {
+            // On one of the chosen pages, for all of them.
+            let on = isChosen ? chosenInOrder : [page.id]
+            ForEach(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), id: \.self) { one in
+                Button(one.key.title, systemImage: one.key.icon, role: one == .trash ? .destructive : nil) { act(one, on: on) }
+            }
+        }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("עמוד \(number)")
@@ -152,24 +187,64 @@ struct PageManager: View {
     }
 
     private var actions: some View {
-        HStack(spacing: Space.s1) {
-            action("העבר לסל", "trash", tint: .caution, id: "trash") { trash() }
-            action("שכפל", "square.on.square", id: "duplicate") { duplicate() }
-            action("נייר", "doc.text", id: "paper") { paperOpen = true }
-                .popover(isPresented: $paperOpen) {
-                    PaperPopover(notebookID: notebookID, pages: chosenInOrder)
-                        .presented(with: store, thumbnails)
-                }
-            action("ייצוא", "square.and.arrow.up", id: "export") { exportChosen() }
+        // The words go before a key does.
+        ViewThatFits(in: .horizontal) {
+            bar(wordless: false)
+            bar(wordless: true)
         }
-        .disabled(chosen.isEmpty)
         .modifier(ActionBar())
     }
 
-    private func action(_ title: String, _ icon: String, tint: Color = .text, id: String,
+    private func bar(wordless: Bool) -> some View {
+        HStack(spacing: Space.s1) {
+            Group {
+                action("העבר לסל", "trash", tint: .caution, wordless, id: "trash") { act(.trash) }
+                    .keyboardShortcut(.delete, modifiers: [])
+                action("שכפל", "square.on.square", wordless, id: "duplicate") { act(.duplicate) }
+                    .keyboardShortcut("d")
+                action("העתק", "doc.on.doc", wordless, id: "copy") { act(.copy) }
+                    .keyboardShortcut("c")
+            }
+            .disabled(chosen.isEmpty)
+            if store.clipboard != nil {
+                // After the chosen pages, and with none chosen at the end.
+                action("הדבק", "doc.on.clipboard", wordless, id: "paste") { act(.paste) }
+                    .keyboardShortcut("v")
+            }
+            Group {
+                action("נייר", "doc.text", wordless, id: "paper") { paperOpen = true }
+                    .popover(isPresented: $paperOpen) {
+                        PaperPopover(notebookID: notebookID, pages: chosenInOrder)
+                            .presented(with: store, thumbnails)
+                    }
+                action("ייצוא", "square.and.arrow.up", wordless, id: "export") { exportChosen() }
+                Menu {
+                    let marked = pages.filter { chosen.contains($0.id) }.allSatisfy(\.isBookmarked)
+                    let slides = pages.contains { chosen.contains($0.id) && $0.background != nil }
+                    ForEach([marked ? .unbookmark : .bookmark, .cut] + (slides ? [.turn] : []) + [PageLayout.StripAction.clear], id: \.self) { one in
+                        Button(one.key.title, systemImage: one.key.icon) { act(one) }
+                    }
+                } label: {
+                    ActionLabel(title: "עוד", icon: "ellipsis", wordless: true)
+                }
+                .accessibilityIdentifier("manager.more")
+            }
+            .disabled(chosen.isEmpty)
+        }
+        // A menu's own key works only while the menu is open.
+        .background {
+            Button("גזור") { act(.cut) }
+                .keyboardShortcut("x")
+                .disabled(chosen.isEmpty)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func action(_ title: String, _ icon: String, tint: Color = .text, _ wordless: Bool, id: String,
                         perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            ActionLabel(title: title, icon: icon, tint: tint)
+            ActionLabel(title: title, icon: icon, tint: tint, wordless: wordless)
         }
         .buttonStyle(PressStyle())
         .accessibilityIdentifier("manager.\(id)")
@@ -177,27 +252,23 @@ struct PageManager: View {
 
     // MARK: What the actions do
 
-    private func trash() {
-        let ids = chosenInOrder
-        canvas.view?.flush() // the ink is written in the layout it was drawn in
-        store.trashPages(ids, in: notebookID)
-        chosen = []
-        undo.append {
-            for id in ids { store.restorePage(id, in: notebookID) }
-            store.lastTrashed = nil
-        }
+    /// Does it to the chosen pages, or to those given, as one step to undo.
+    private func act(_ action: PageLayout.StripAction, on given: [UUID]? = nil) {
+        store.lastTrashed = nil
+        PageActions(store: store, canvas: canvas, notebookID: notebookID)(action, on: given ?? chosenInOrder)
+        remember()
+        // A page that was cleared or turned stands in another's place.
+        let live = Set(pages.map(\.id))
+        if case .changed(let change)? = store.lastTrashed, !change.gone.isEmpty, !chosen.isEmpty { chosen.formUnion(change.made.keys) }
+        chosen.formIntersection(live)
     }
 
-    private func duplicate() {
-        canvas.view?.flush() // a copy takes the ink that is on disk
-        let before = Set(pages.map(\.id))
-        store.duplicatePages(chosenInOrder, in: notebookID)
-        let copies = pages.map(\.id).filter { !before.contains($0) }
+    private func remember() {
+        guard let done = store.lastTrashed else { return }
         undo.append {
-            // A copy that is taken back is gone: it holds nothing its original does not.
-            store.trashPages(copies, in: notebookID)
-            for id in copies { store.deleteForever(page: id, in: notebookID) }
+            store.takeBack(done)
             store.lastTrashed = nil
+            chosen.formIntersection(pages.map(\.id))
         }
     }
 
@@ -207,24 +278,22 @@ struct PageManager: View {
         let moving = PageLayout.moving(dragged, chosen: chosen)
         guard let drop = PageLayout.drop(moving, on: page, in: before) else { return }
         canvas.view?.flush()
+        store.lastTrashed = nil
         store.movePages(Array(moving), in: notebookID, toLiveIndex: drop.index)
-        undo.append {
-            // ponytail: one index write per page; one write for the whole order if a long notebook shows it.
-            for (index, id) in before.enumerated() { store.movePages([id], in: notebookID, toLiveIndex: index) }
-        }
+        remember()
     }
 
     /// Paper is chosen in the popover, which changes the pages as the student taps. What it
     /// changed is one step to undo.
     private func paperChoice(open: Bool) {
         if open {
-            paperBefore = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, ($0.paper, $0.paperColor)) })
+            paperBefore = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, PageStyle(of: $0)) })
             return
         }
         let before = paperBefore
-        guard pages.contains(where: { page in before[page.id].map { $0 != (page.paper, page.paperColor) } ?? false }) else { return }
+        guard pages.contains(where: { page in before[page.id].map { $0 != PageStyle(of: page) } ?? false }) else { return }
         undo.append {
-            for (id, paper) in before { store.setPaper(paper.0, color: paper.1, pages: [id], in: notebookID) }
+            for (id, old) in before { store.setPaper(old.paper, color: old.color, spacing: old.spacing, pages: [id], in: notebookID) }
         }
     }
 
@@ -258,27 +327,5 @@ struct DragPicture: View {
                     .padding(Space.s1)
             }
         }
-    }
-}
-
-/// A page of the grid as a place to drop the dragged pages on.
-private struct PageDrop: DropDelegate {
-    let page: UUID
-    @Binding var dragged: UUID?
-    @Binding var target: UUID?
-    let move: () -> Void
-
-    func validateDrop(info: DropInfo) -> Bool { dragged != nil }
-    func dropEntered(info: DropInfo) { target = page }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-
-    func dropExited(info: DropInfo) {
-        if target == page { target = nil }
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        move()
-        (dragged, target) = (nil, nil)
-        return true
     }
 }

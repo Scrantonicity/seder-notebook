@@ -32,9 +32,13 @@ struct BookmarkScreenTests {
         #expect(Words.bookmark(on: false) == Words.Key(title: "סימנייה", icon: "bookmark"))
         #expect(Words.bookmark(on: true) == Words.Key(title: "הסרת הסימנייה", icon: "bookmark.slash"))
         typealias Action = PageLayout.StripAction
-        #expect(PageLayout.stripMenu(for: page()) == [.bookmark, .blankAfter, .duplicate, .trash])
-        #expect(PageLayout.stripMenu(for: page(false)) == [.bookmark, .blankAfter, .duplicate, .trash])
-        #expect(PageLayout.stripMenu(for: page(true)) == [.unbookmark, .blankAfter, .duplicate, .trash])
+        #expect(PageLayout.stripMenu(for: page()) == [.bookmark, .blankAfter, .duplicate, .copy, .cut, .clear, .trash])
+        #expect(PageLayout.stripMenu(for: page(false)) == [.bookmark, .blankAfter, .duplicate, .copy, .cut, .clear, .trash])
+        #expect(PageLayout.stripMenu(for: page(true)) == [.unbookmark, .blankAfter, .duplicate, .copy, .cut, .clear, .trash])
+        // A page of a slide can be turned, and copied pages can be put after any page.
+        var slide = page()
+        slide.background = PageBackground(source: "ab12.pdf", pageIndex: 0, slideRect: CGRect(x: 0, y: 0, width: 768, height: 432))
+        #expect(PageLayout.stripMenu(for: slide, pasting: true) == [.bookmark, .blankAfter, .duplicate, .copy, .cut, .paste, .turn, .clear, .trash])
         #expect([Action.bookmark, .unbookmark].map(\.key) == [Words.bookmark(on: false), Words.bookmark(on: true)])
         #expect([Action.blankAfter, .duplicate, .trash].map(\.key.title) == ["דף ריק אחרי", "שכפל", "העבר לסל"])
     }
