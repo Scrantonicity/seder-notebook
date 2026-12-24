@@ -379,6 +379,10 @@ struct LibraryTests {
 
         #expect(Library.quickRows(list, opened: opened).map(\.label) == ["אחרונות · 2", "מועדפות · 1"])
         #expect(Library.quickRows([], opened: opened).isEmpty)
+        // The first screen: those opened last, and after them those written in last.
+        list[1].modified = list[1].modified.addingTimeInterval(9000)
+        #expect(Library.latest(list, opened: opened, count: 8).map(\.title) == ["א", "ג", "ב"])
+        #expect(Library.latest(list, opened: [], count: 1).map(\.title) == ["ב"])
         #expect(Library.shown(list, on: .opened, sort: .name, opened: opened).map(\.title) == ["א", "ג"])
         #expect(Library.shown(list, on: .pinned).map(\.title) == ["ב"])
         #expect(Library.standing(.opened, notebooks: list, subjects: [], opened: opened) == .opened)

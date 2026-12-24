@@ -1,8 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The library: every notebook with its first page as its face, the trash, and whether
-/// something failed to save. A notebook opens over all of it.
+/// The library: a dark frame with the rail of places on it, and on the frame the sheet of the place
+/// that was chosen. The first screen, all the notebooks, a subject, a search, or the trash. A
+/// notebook opens over all of it.
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
@@ -19,11 +20,13 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.supportsMultipleWindows) private var supportsWindows
     @Environment(\.openWindow) private var openWindow
-    /// The shelf the student chose in the side bar. What is shown is `shelf`.
+    /// The first screen is shown, and not a shelf of notebooks.
+    @State private var atHome = true
+    /// The shelf the student chose. What is shown is `shelf`.
     @State private var chosenShelf = Library.Shelf.all
     @State private var inTrash = false
-    /// In a window too narrow to keep the side bar open, whether it is drawn over the notebooks.
-    @State private var sideBarOpen = false
+    /// The field that finds is open.
+    @State private var searching = false
     /// The notebooks chosen while choosing; nil when not choosing.
     @State private var chosen: Set<UUID>?
     /// What is typed in the field over the notebooks.
@@ -66,8 +69,10 @@ struct LibraryView: View {
     @State private var export: ExportRequest?
     /// The subject whose name and look are being changed.
     @State private var editing: Subject?
-    /// The subject on screen among those in another one that the student asked to delete.
+    /// The subject on screen, when the student asked to delete it.
     @State private var deleting: UUID?
+    /// What is dragged over the subjects inside the one on screen.
+    @State private var drag = SubjectDragging()
     /// What waits for the password of something that is locked.
     @State private var asking: UnlockAsk?
     /// What will be locked once there is a password.
@@ -76,12 +81,22 @@ struct LibraryView: View {
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
     @State private var welcome: UUID?
 
-    /// The shelf on screen: the chosen one while the side bar still lists it, else everything.
+    /// The shelf on screen: the chosen one while there still is one, else everything.
     private var shelf: Library.Shelf {
         Library.standing(chosenShelf, notebooks: store.notebooks, subjects: store.subjects, opened: opened)
     }
 
     private var opened: [UUID] { Library.notebooks(inDrag: openedLast) }
+
+    private var place: LibraryPlace {
+        if inTrash { return .trash }
+        if searching || !query.isEmpty { return .search }
+        if atHome { return .home }
+        return Library.landing(on: shelf).map(LibraryPlace.subject) ?? .notebooks
+    }
+
+    /// The subject whose screen this is, also while something is looked for in it.
+    private var subject: Subject? { inTrash || atHome ? nil : Library.landing(on: shelf).flatMap { id in store.subjects.first { $0.id == id } } }
 
     private var notebooks: [Notebook] {
         Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort, opened: opened)
@@ -105,26 +120,27 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: Binding(get: { open.sides.isEmpty ? [] : [Notebooks()] }, set: { if $0.isEmpty { open.leave() } })) {
             GeometryReader { window in
-                // The side bar stays open where it leaves room for three notebooks in a row.
-                let wide = window.size.width >= 800
-                HStack(spacing: 0) {
-                    if wide {
-                        sideBar.frame(width: LibraryGrid.sideBar)
-                    }
-                    pane(wide: wide, width: window.size.width - (wide ? LibraryGrid.sideBar : 0))
-                }
-                .overlay(alignment: .leading) {
-                    ZStack(alignment: .leading) {
-                        if !wide && sideBarOpen {
-                            Color.scrim.ignoresSafeArea().onTapGesture { sideBarOpen = false }.transition(.opacity)
-                            sideBar.frame(width: LibraryGrid.sideBar)
-                                .onSubmit { sideBarOpen = false } // what was found is under it
-                                .transition(Motion.isStill ? .opacity : .move(edge: .leading))
-                        }
-                    }
-                    .animation(Motion.calm, value: sideBarOpen)
+                let wide = window.size.width >= LibraryGrid.rail
+                let across = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+                across {
+                    if wide { rail(isFlat: false) }
+                    pane(width: window.size.width - (wide ? Size.rail + Size.frameEdge : 0))
+                        .clipShape(UnevenRoundedRectangle(cornerRadii: RectangleCornerRadii(
+                            topLeading: wide ? Radius.sheet : 0, bottomLeading: Radius.sheet, bottomTrailing: Radius.sheet, topTrailing: wide ? Radius.sheet : 0
+                        ), style: .continuous))
+                        .padding(.trailing, wide ? Size.frameEdge : 0)
+                        .padding(.bottom, wide ? Size.frameEdge : 0)
+                        .ignoresSafeArea(.container, edges: wide ? .bottom : [])
+                    if !wide { rail(isFlat: true) }
                 }
             }
+            // The frame wears the dark of the course that is entered.
+            .background {
+                (subject.map { Color($0.tones.ink) } ?? Color.frame)
+                    .ignoresSafeArea()
+                    .animation(Motion.tide, value: subject?.id)
+            }
+            .background { LightStatusBar(isOn: open.sides.isEmpty) }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Notebooks.self) { _ in
                 SplitNotebooks(open: $open, finding: query, newNotebook: createAtOnce)
@@ -229,6 +245,7 @@ struct LibraryView: View {
             }
         }
         // A notebook has a line of its own, over its bar of tools.
+        .modifier(SubjectAsk(subject: subject, asked: $deleting))
         .overlay(alignment: .bottom) { if path.isEmpty { UndoToast().padding(.bottom, Space.s6) } }
         .animation(Motion.calm, value: store.lastTrashed)
         .onOpenURL { arrive($0) }
@@ -279,12 +296,18 @@ struct LibraryView: View {
             guard let lecture = Launch.seedSample(store) else { return }
             try? store.locks.remove() // what the picture of the lock left
             switch screen {
-            case "library", "board-library", "copying": break
-            case "list": _ = Launch.seedSubjects(store)
-            case "many": Launch.seedMany(store)
+            case "library": _ = Launch.seedSubjects(store)
+            case "board-library", "copying": atHome = false
+            case "list":
+                _ = Launch.seedSubjects(store)
+                atHome = false
+            case "many":
+                Launch.seedMany(store)
+                atHome = false
+            case "home": Launch.seedMany(store)
             case "subjects":
-                // One subject chosen: its notebooks, and the side bar with every subject.
-                if let subject = Launch.seedSubjects(store) { chosenShelf = .subject(subject) }
+                // One subject chosen: its notebooks, and the rail with every subject.
+                if let subject = Launch.seedSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "search":
                 // A search in progress, among notebooks of which one is pinned.
                 _ = Launch.seedSubjects(store)
@@ -296,6 +319,7 @@ struct LibraryView: View {
             case "chosen":
                 // Two notebooks chosen, with what can be done to them.
                 _ = Launch.seedSubjects(store)
+                atHome = false
                 chosen = Set(notebooks.prefix(2).map(\.id))
             case "trash": inTrash = true
             case "new":
@@ -305,7 +329,7 @@ struct LibraryView: View {
                 Launch.seedLock(store, on: lecture)
                 path = [lecture]
             case "lessons", "low-room": _ = Launch.seedSubjects(store)
-            case "inner": if let subject = Launch.seedInnerSubjects(store) { chosenShelf = .subject(subject) }
+            case "inner": if let subject = Launch.seedInnerSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "new-subject":
                 _ = Launch.seedSubjects(store)
                 try? await Task.sleep(for: .seconds(1)) // a sheet asked for before the window is up is not shown
@@ -340,7 +364,9 @@ struct LibraryView: View {
             case "templates", "cover", "diary":
                 try? await Task.sleep(for: .seconds(1))
                 (fromTemplate, newDiary, covering) = (screen == "templates", screen == "diary", screen == "cover" ? store.notebook(lecture) : nil)
-            case "covers": Launch.seedCovers(store)
+            case "covers":
+                Launch.seedCovers(store)
+                atHome = false
             case "forms": path = [Launch.seedForms(store)]
             case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
             case "find", "find-none", "find-kinds", "find-heard", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
@@ -400,33 +426,40 @@ struct LibraryView: View {
         do { try store.locks.unlock(id) } catch { store.lastError = "השינוי לא נשמר: \(error.localizedDescription)" }
     }
 
-    // MARK: The side bar
+    // MARK: The rail
 
-    private var sideBar: some View {
-        LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), quick: Library.quickRows(store.notebooks, opened: opened),
-                       shelf: shelf, inTrash: inTrash, query: $query, naming: $naming, acts: subjectActs,
-                       show: { open($0) }) {
-            settingsOpen = true
-            sideBarOpen = false
+    private func rail(isFlat: Bool) -> some View {
+        LibraryRail(place: place, isFlat: isFlat, naming: $naming, acts: subjectActs, go: { go($0) }) { settingsOpen = true }
+    }
+
+    /// A place the student chose on the rail, on the first screen or in a subject.
+    private func go(_ place: LibraryPlace) {
+        switch place {
+        case .home: show()
+        case .notebooks: show(home: false)
+        case .subject(let id): open(.subject(id))
+        case .search:
+            // In the subject that is on screen, or in everything.
+            (inTrash, chosen) = (false, nil)
+            searching = true
+        case .trash: show(trash: true)
         }
     }
 
     private var subjectActs: SubjectActs {
         SubjectActs(edit: { subject in
-            sideBarOpen = false
             unlocked([], subjects: [subject.id]) { editing = subject }
         }, add: { naming = SubjectNaming(open: true, parent: $0) }, unlocked: { unlocked($0, subjects: $1, $2) }, lock: { lock($0) }, removeLock: { removeLock($0) })
     }
 
     /// A shelf the student chose. That of a locked subject opens with the password.
     private func open(_ shelf: Library.Shelf) {
-        if let subject = Library.landing(on: shelf) { unlocked([], subjects: [subject]) { show(shelf) } } else { show(shelf) }
+        if let subject = Library.landing(on: shelf) { unlocked([], subjects: [subject]) { show(shelf, home: false) } } else { show(shelf, home: false) }
     }
 
-    private func show(_ shelf: Library.Shelf = .all, trash: Bool = false) {
-        (chosenShelf, inTrash) = (shelf, trash)
-        chosen = nil
-        sideBarOpen = false
+    private func show(_ shelf: Library.Shelf = .all, home: Bool = true, trash: Bool = false) {
+        (chosenShelf, atHome, inTrash) = (shelf, home, trash)
+        (chosen, query, searching) = (nil, "", false)
     }
 
     // MARK: Subjects
@@ -451,7 +484,8 @@ struct LibraryView: View {
         if let open {
             path = [open]
         } else {
-            (query, inTrash, chosen) = ("", false, nil)
+            (query, searching, inTrash, chosen) = ("", false, false, nil)
+            if Library.landing(on: shelf) == nil { atHome = false }
         }
     }
 
@@ -513,95 +547,39 @@ struct LibraryView: View {
     // MARK: The notebooks, or the trash
 
     /// On both sides of everything in the pane.
-    static let margin = Space.s6
+    static let margin = Space.s8
 
-    private func pane(wide: Bool, width: CGFloat) -> some View {
+    private func pane(width: CGFloat) -> some View {
         // Found and put in order once for each drawing of the screen, however many notebooks there are.
-        let shown = notebooks
+        let shown = place == .home ? [] : notebooks
         return VStack(alignment: .leading, spacing: 0) {
-            // Level with the first row of the side bar.
             HStack(spacing: Space.s2) {
-                if !wide { sideBarKey }
+                head
                 Spacer(minLength: Space.s3)
                 keys(shown)
             }
-            .frame(minHeight: Size.control)
+            .frame(minHeight: Size.bar)
             .padding(.horizontal, Self.margin)
-            .padding(.top, Space.s1)
-            HStack(spacing: 0) {
-                if !inTrash, chosen == nil, let outer { wayOut(to: outer).padding(.leading, -Space.s3) }
-                Text(title)
-                    .font(.appTitle(.title))
-                    .foregroundStyle(Color.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .accessibilityAddTraits(.isHeader)
+            if !inTrash { LowRoomLine { storageOpen = true } }
+            // What was there goes at once, and what comes rises a little into its place.
+            ZStack(alignment: .top) {
+                content(shown, width: width)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .id(standing)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: Motion.isStill ? 0 : Motion.rise)), removal: .identity))
             }
-            .frame(minHeight: Size.control)
-            .padding(.horizontal, Self.margin)
-            .padding(.top, Space.s4)
-            .padding(.bottom, inTrash ? Space.s2 : Space.s4)
-
-            // The field is in the side bar. Where that is closed, what is looked for stays in sight.
-            if !wide, !inTrash, !sideBarOpen, !query.isEmpty {
-                SearchField(query: $query).padding(.horizontal, Self.margin).padding(.bottom, Space.s4)
-            }
-            if !inTrash, !isChoosing { LowRoomLine { storageOpen = true } }
-            if inTrash {
-                TrashView()
-            } else if store.liveNotebooks.isEmpty {
-                lessonsRow
-                EmptyLibrary(create: createAtOnce)
-            } else if shown.isEmpty {
-                innerSubjects
-                VStack(alignment: .leading, spacing: Space.s2) {
-                    Text(Words.nothingHere(on: shelf, query: query))
-                        .font(.app(.heading))
-                        .foregroundStyle(Color.text2)
-                        .accessibilityIdentifier("library.nothingHere")
-                    if !query.isEmpty { Text(Words.handwritingFound).font(.app(.note)).foregroundStyle(Color.text2) }
-                    // The way on: the same words in all the notebooks, or all the notebooks again.
-                    if !query.isEmpty {
-                        Button { if shelf == .all { query = "" } else { show(.all) } } label: {
-                            Text(shelf == .all ? "כל המחברות" : "חיפוש בכל המחברות").modifier(LinkLook())
-                        }
-                        .accessibilityIdentifier("library.searchAll")
-                    }
-                }
+            .animation(Motion.calm, value: standing)
+            SaveLine()
                 .padding(.horizontal, Self.margin)
-                .frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                items(shown, width: width - 2 * Self.margin)
-                // A new notebook grows into its place and the others make room. What the keyboard
-                // finds is there at once.
-                .animation(query.isEmpty ? Motion.move : nil, value: shown.map(\.id))
-                // The last row clears the bar of what can be done to the chosen ones.
-                .contentMargins(.bottom, chosen == nil ? Space.s9 : Space.steps(30), for: .scrollContent)
-                // Another shelf is another list: its cards are there, and do not travel from this one.
-                .id(shelf)
-                .overlay(alignment: .bottom) {
-                    ZStack {
-                        if chosen != nil {
-                            actions(shown)
-                                .padding(.horizontal, Space.s4)
-                                .padding(.bottom, Space.s6)
-                                .transition(Motion.isStill ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-                        }
-                    }
-                    .animation(Motion.move, value: chosen == nil)
-                }
-            }
-            if !wide {
-                SaveLine()
-                    .padding(.horizontal, Self.margin)
-                    .padding(.top, Space.s4)
-                    .padding(.bottom, Space.s6)
-            }
+                .padding(.vertical, Space.s3)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(.systemBackground))
+        .background(Color.ground)
         .overlay {
-            if landing { Color.landing.overlay { Rectangle().strokeBorder(Color.text2, lineWidth: Size.ring) }.allowsHitTesting(false) }
+            if landing {
+                Color.landing.overlay { RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous).strokeBorder(Color.text2, lineWidth: Size.ring) }
+                    .allowsHitTesting(false)
+            }
         }
         .onDrop(of: PickedFile.types, isTargeted: $landing) { providers in
             Task {
@@ -612,69 +590,187 @@ struct LibraryView: View {
         }
         .overlay {
             // Over the notebooks, and gone with the notebook it offers.
-            if let welcome, !inTrash, shelf == .all, store.notebook(welcome)?.deletedAt == nil {
-                // A little under the middle, clear of the notebook it offers.
+            if let welcome, place == .home, store.notebook(welcome)?.deletedAt == nil {
                 WelcomeCard(open: { path = [welcome] }, later: { self.welcome = nil })
-                    .padding(.top, Space.steps(32))
                     .transition(.opacity)
             }
         }
         .animation(Motion.calm, value: welcome)
     }
 
-    /// Notebooks are being chosen, and what else stands over them is put away.
-    private var isChoosing: Bool { chosen != nil && !sweep.isOn }
+    /// What the content of the sheet is of. While something is typed to be found the list stays, and
+    /// only what is in it changes.
+    private var standing: AnyHashable { place == .search ? AnyHashable("search") : place == .notebooks ? AnyHashable(shelf) : AnyHashable(place) }
 
-    /// Today's lessons, over all the notebooks.
-    @ViewBuilder private var lessonsRow: some View {
-        if let lessons, shelf == .all, query.isEmpty, !isChoosing {
-            LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { path = [$0] } record: { record(in: $0) }
-        }
-    }
-
-    /// The subject that the one on screen is in.
-    private var outer: Subject? {
-        guard let subject = Library.landing(on: shelf) else { return nil }
-        return store.chain(to: subject).dropLast().last
-    }
-
-    private func wayOut(to subject: Subject) -> some View {
-        Button { open(.subject(subject.id)) } label: {
-            Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
-        }
-        .accessibilityLabel("חזרה אל \(subject.name)")
-        .accessibilityIdentifier("library.outerSubject")
-    }
-
-    /// The subjects in the one on screen, over its notebooks.
-    @ViewBuilder private var innerSubjects: some View {
-        if let id = Library.landing(on: shelf), query.isEmpty, !isChoosing {
-            let inner = store.subjects.filter { $0.parent == id }
-            if !inner.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: LibraryGrid.leastInWide), spacing: Space.s3)], alignment: .leading, spacing: Space.s3) {
-                    ForEach(inner) { subject in
-                        SubjectTile(subject: subject, acts: subjectActs, deleting: $deleting) { open(.subject(subject.id)) }
+    /// The start of the sheet's bar: where this is, or the field that finds.
+    @ViewBuilder private var head: some View {
+        if let chosen {
+            name(Words.chosenNotebooks(chosen.count))
+        } else {
+            switch place {
+            case .home: EmptyView()
+            case .trash: name("סל מחזור")
+            case .notebooks: name("מחברות")
+            case .search:
+                SearchField(query: $query, hint: subject.map { "חיפוש ב\($0.name)" } ?? "חיפוש בכל המחברות", typesAtOnce: searching)
+                Button("ביטול") { (query, searching) = ("", false) }
+                    .buttonStyle(KeyStyle())
+                    .accessibilityIdentifier("library.endSearch")
+            case .subject:
+                if let subject {
+                    let outer = store.chain(to: subject.id).dropLast().last
+                    Button { if let outer { open(.subject(outer.id)) } else { go(.home) } } label: {
+                        KeyWords(title: outer?.name ?? "בית", icon: "chevron.backward").modifier(KeyLook())
                     }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel("חזרה אל \(outer?.name ?? "הבית")")
+                    .accessibilityIdentifier("library.back")
                 }
-                .padding(.horizontal, Self.margin)
-                .padding(.bottom, Space.s6)
             }
         }
     }
 
-    /// In a narrow window: opens the side bar over the notebooks, also for notebooks that are
-    /// dragged to it on their way to a subject.
-    private var sideBarKey: some View {
-        Button { sideBarOpen = true } label: {
-            Label("הצגת הסרגל", icon: "sidebar.leading")
-                .labelStyle(.iconOnly)
-                .font(.iconBar)
-                .foregroundStyle(Color.text2)
-                .modifier(TapTarget())
+    private func name(_ text: String) -> some View {
+        Text(text)
+            .font(.appTitle(.title))
+            .foregroundStyle(Color.text)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .contentTransition(Motion.isStill ? .identity : .numericText())
+            .animation(Motion.calm, value: chosen?.count)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private func content(_ shown: [Notebook], width: CGFloat) -> some View {
+        if inTrash {
+            TrashView()
+        } else if place == .home {
+            home(width: width)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                if place == .notebooks { tabs.padding(.bottom, Space.s5) }
+                if shown.isEmpty {
+                    ScrollView {
+                        over
+                        nothing.padding(.horizontal, Self.margin).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                } else {
+                    items(shown, width: width - 2 * Self.margin)
+                        // A new notebook grows into its place and the others make room. What the keyboard
+                        // finds is there at once.
+                        .animation(query.isEmpty ? Motion.move : nil, value: shown.map(\.id))
+                        // The last row clears the bar of what can be done to the chosen ones.
+                        .contentMargins(.bottom, chosen == nil ? Space.s9 : Space.steps(30), for: .scrollContent)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if chosen != nil, !shown.isEmpty {
+                        actions(shown)
+                            .padding(.horizontal, Space.s4)
+                            .padding(.bottom, Space.s6)
+                            .transition(Motion.isStill ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .animation(Motion.move, value: chosen == nil)
+            }
         }
-        .onDrop(of: [NotebookDrag.type], isTargeted: Binding(get: { false }, set: { if $0 { sideBarOpen = true } })) { _ in false }
-        .padding(.leading, -Space.s2)
-        .accessibilityIdentifier("library.sideBar")
+    }
+
+    /// The parts of all the notebooks: everything, and each of the others while it has any.
+    private var tabs: some View {
+        let rows = Library.sidebar(store.notebooks, subjects: store.subjects)
+        return ShelfTabs(rows: Array(rows.prefix(1)) + Library.quickRows(store.notebooks, opened: opened) + rows.filter { $0.shelf == .noSubject },
+                         shelf: shelf) { open($0) }
+    }
+
+    private var nothing: some View {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            Text(Words.nothingHere(on: shelf, query: query))
+                .font(.app(.heading))
+                .foregroundStyle(Color.text2)
+                .accessibilityIdentifier("library.nothingHere")
+            // The way on: the same words in all the notebooks.
+            if !query.isEmpty {
+                Text(Words.handwritingFound).font(.app(.note)).foregroundStyle(Color.text2)
+                if shelf != .all {
+                    Button { (chosenShelf, atHome) = (.all, true) } label: { Text("חיפוש בכל המחברות").modifier(LinkLook()) }
+                        .buttonStyle(PressStyle())
+                        .accessibilityIdentifier("library.searchAll")
+                }
+            }
+        }
+    }
+
+    // MARK: The first screen
+
+    private func home(width: CGFloat) -> some View {
+        LibraryHome(width: width, quick: [
+            QuickWay(id: "board", title: Words.newBoard, icon: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) },
+            QuickWay(id: "record", title: "הקלטה", icon: "mic", isOff: sound?.recorder.isOn ?? true) { recordAtOnce() },
+            QuickWay(id: "import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true },
+        ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
+            if let lessons {
+                LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { path = [$0] } record: { record(in: $0) }
+            }
+        } latest: {
+            let latest = Library.latest(store.notebooks, opened: opened, count: 8), order = latest.map(\.id)
+            // Three and a bit of the fourth, so that it is seen to go on.
+            let card = min(LibraryGrid.latest, (width - Self.margin - 3 * LibraryGrid.gap) / (width < 600 ? 2.3 : 3.3))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: LibraryGrid.gap) {
+                    ForEach(latest) { notebook in
+                        item(notebook, order: order, sweeps: false) {
+                            NotebookCard(notebook: notebook, subject: Library.subject(of: notebook, in: store.subjects), width: card, chosen: $0)
+                        }
+                        .transition(Motion.grown)
+                    }
+                }
+                .padding(.horizontal, Self.margin)
+                // Room for the shadows.
+                .padding(.top, Space.s1)
+                .padding(.bottom, Space.s7)
+                .animation(Motion.move, value: order)
+            }
+            .padding(.bottom, -Space.s7)
+        }
+    }
+
+    /// What stands over the notebooks and rolls with them: the subject they are in, and the subjects in it.
+    @ViewBuilder private var over: some View {
+        if let subject, place != .search {
+            let inner = store.subjects.filter { $0.parent == subject.id }
+            HStack(alignment: .center, spacing: Space.s6) {
+                CourseFolder(subject: subject).frame(width: Size.folder)
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text(subject.name)
+                        .font(.appTitle(.title))
+                        .foregroundStyle(Color.text)
+                        .lineLimit(3)
+                        .minimumScaleFactor(0.7)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(Words.notebooks(Library.notebooks(store.notebooks, on: shelf, subjects: store.subjects).count))
+                        .font(.app(.label))
+                        .foregroundStyle(Color.text2)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .contextMenu { SubjectMenu(store: store, subject: subject, acts: subjectActs, deleting: $deleting) }
+            .padding(.horizontal, Self.margin)
+            .padding(.top, Space.s2)
+            .padding(.bottom, Space.s8)
+            if !inner.isEmpty {
+                FolderGrid {
+                    ForEach(inner) { one in
+                        FolderKey(subject: one, among: inner, acts: subjectActs, drag: $drag, name: "library.innerSubject") { open(.subject(one.id)) }
+                    }
+                }
+                .padding(.horizontal, Self.margin)
+                .padding(.bottom, Space.s8)
+            }
+        }
     }
 
     /// The notebooks, as pictures or as lines, under what stands over them.
@@ -685,8 +781,7 @@ struct LibraryView: View {
             let grid = LibraryGrid(width: width)
             let here = Library.landing(on: shelf)
             ScrollView {
-                lessonsRow
-                innerSubjects
+                over
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: LibraryGrid.gap, alignment: .top), count: grid.columns),
                           alignment: .leading, spacing: Space.s5) {
                     ForEach(shown) { notebook in
@@ -702,13 +797,10 @@ struct LibraryView: View {
         case .list:
             // The system's own list, for the swipe that puts a notebook in the trash.
             List {
-                Group {
-                    lessonsRow
-                    innerSubjects
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
+                over
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
                 ForEach(shown) { notebook in
                     VStack(spacing: 0) {
                         item(notebook, order: order) {
@@ -739,13 +831,6 @@ struct LibraryView: View {
         unlocked([notebook.id]) { store.trashNotebook(notebook.id) }
     }
 
-    private var title: String {
-        if inTrash { return "סל מחזור" }
-        if let chosen { return Words.chosenNotebooks(chosen.count) }
-        let rows = Library.sidebar(store.notebooks, subjects: store.subjects) + Library.quickRows(store.notebooks, opened: opened)
-        return rows.first { $0.shelf == shelf }?.title ?? Library.everything
-    }
-
     @ViewBuilder private func keys(_ shown: [Notebook]) -> some View {
         if inTrash {
             if !store.trashItems.isEmpty {
@@ -764,19 +849,10 @@ struct LibraryView: View {
             if let copies { CopyRing(desk: copies) }
             more(shown)
             // A tap makes a notebook and opens it. The choices are under a long press.
-            // An empty library has the same key in its middle, and only there.
-            if !store.liveNotebooks.isEmpty {
+            // An empty library has the same key in the middle of its first screen, and only there.
+            if !(place == .home && store.liveNotebooks.isEmpty) {
                 Menu { otherKinds } label: {
-                    HStack(spacing: Space.s1) {
-                        Image(icon: "plus").font(.iconSmall.weight(.semibold))
-                        Text("חדשה").font(.app(.label, .medium)).lineLimit(1)
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, Space.s4)
-                    .frame(minHeight: Size.capsule)
-                    .background(Color.keyFill, in: Capsule())
-                    .frame(minHeight: Size.control)
-                    .contentShape(Rectangle())
+                    KeyWords(title: "מחברת", icon: "plus").labelStyle(.titleAndIcon).modifier(KeyLook(filled: true))
                 } primaryAction: {
                     createAtOnce()
                 }
@@ -795,8 +871,12 @@ struct LibraryView: View {
     private func more(_ shown: [Notebook]) -> some View {
         Menu {
             Section {
-                if !shown.isEmpty {
-                    Button("בחירת מחברות", icon: "checkmark.circle") { chosen = [] }.accessibilityIdentifier("library.choose")
+                if !store.liveNotebooks.isEmpty {
+                    Button("בחירת מחברות", icon: "checkmark.circle") {
+                        if place == .home { show(home: false) }
+                        chosen = []
+                    }
+                    .accessibilityIdentifier("library.choose")
                 }
                 Menu {
                     Picker("סדר", selection: $sort) {
@@ -809,6 +889,9 @@ struct LibraryView: View {
                 }
                 .accessibilityIdentifier("library.sort")
                 Button(layout.other.title, icon: layout.other.icon) { layout = layout.other }.accessibilityIdentifier("library.layout")
+            }
+            if let subject {
+                Section { Menu("הנושא \(subject.name)", icon: "folder") { SubjectMenu(store: store, subject: subject, acts: subjectActs, deleting: $deleting) } }
             }
             Section { bringingIn }
             Section {
@@ -916,7 +999,7 @@ struct LibraryView: View {
 
     /// A notebook in the library, drawn as `look` draws it: a tap opens it or chooses it, a long
     /// press offers what can be done, and it can be dragged to a subject.
-    private func item(_ notebook: Notebook, order: [UUID], look: (_ chosen: Bool?) -> some View) -> some View {
+    private func item(_ notebook: Notebook, order: [UUID], sweeps: Bool = true, look: (_ chosen: Bool?) -> some View) -> some View {
         let isChosen = chosen?.contains(notebook.id) ?? false
         return Button {
             if sweep.isOn {
@@ -932,7 +1015,7 @@ struct LibraryView: View {
             look(chosen == nil ? nil : isChosen)
         }
         .buttonStyle(PressStyle())
-        .background { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen) }
+        .background { if sweeps { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen) } }
         // Under the menu and the drag, so that the card alone grows into the screen.
         .opens(notebook.id, in: cards)
         .contentShape([.dragPreview, .contextMenuPreview],

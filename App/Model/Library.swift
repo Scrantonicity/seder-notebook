@@ -63,7 +63,7 @@ enum Library {
         var label: String { "\(title) · \(count)" }
     }
 
-    static let everything = "כל המחברות"
+    static let everything = "הכול"
     static let noSubject = "ללא נושא"
     static let openedLast = "אחרונות"
     static let pinned = "מועדפות"
@@ -83,6 +83,15 @@ enum Library {
             let count = self.notebooks(notebooks, on: shelf, subjects: [], opened: opened).count
             return count == 0 ? nil : Row(shelf: shelf, title: title, count: count, colour: nil)
         }
+    }
+
+    /// The notebooks of the first screen: those opened last, in that order, and after them those
+    /// written in last. `opened`: the ids of the first.
+    static func latest(_ notebooks: [Notebook], opened: [UUID], count: Int) -> [Notebook] {
+        let known = shown(notebooks, on: .opened, opened: opened)
+        let ids = Set(known.map(\.id))
+        let rest = notebooks.filter { $0.deletedAt == nil && !ids.contains($0.id) }.sorted { $0.modified > $1.modified }
+        return Array((known + rest).prefix(count))
     }
 
     /// The subject a notebook is under, when that subject is still in the list.

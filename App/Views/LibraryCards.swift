@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A notebook in the library: a white card with its first page over the top of it, and under the
-/// page its name, the day it was last written in, and its subject.
+/// A notebook in the library: a white card, its first page lying on the colour of its subject, and
+/// under the page its name, the day it was last written in, and its subject.
 struct NotebookCard: View {
     @Environment(NotebookStore.self) private var store
     @Environment(\.dynamicTypeSize) private var textSize
@@ -25,21 +25,17 @@ struct NotebookCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             picture
-            Color.hair.frame(height: Size.hair)
             words
         }
         .frame(width: width)
-        .clipShape(shape)
         // The shadow is the box's alone: a page and words are not drawn again for it.
-        .background { shape.fill(Color.box).modifier(Lifted()) }
-        .overlay {
-            shape.strokeBorder(chosen == true ? Color.accent : Color.edge, lineWidth: chosen == true ? Size.ring : 0.5)
-        }
+        .background { shape.fill(Color.box).modifier(Lifted(high: false)) }
+        .overlay { shape.strokeBorder(Color.accent, lineWidth: Size.ring).opacity(chosen == true ? 1 : 0) }
         .overlay(alignment: .topLeading) {
             if let chosen {
-                SelectionMark(on: chosen).padding(Space.s2).transition(.scale(scale: Motion.seed).combined(with: .opacity))
+                SelectionMark(on: chosen).padding(Space.s3).transition(.scale(scale: Motion.seed).combined(with: .opacity))
             } else if notebook.isSample {
-                SampleTag().padding(Space.s2)
+                SampleTag().padding(Space.s3)
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -49,40 +45,53 @@ struct NotebookCard: View {
                     .foregroundStyle(Color.accent)
                     .frame(width: Space.s6, height: Space.s6)
                     .background(Color.box, in: Circle())
-                    .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
-                    .padding(Space.s2)
+                    .padding(Space.s3)
                     .transition(.scale(scale: Motion.seed).combined(with: .opacity))
                     .accessibilityHidden(true)
             }
         }
         .animation(Motion.give, value: chosen)
-        .animation(Motion.give, value: notebook.isPinned)
+        .animation(Motion.land, value: notebook.isPinned)
         .contentShape(shape)
     }
 
-    /// The page fills the top of the card to its edges, whatever its shape, from the corner its
-    /// writing starts at.
+    /// The top of the first page, as a paper that lies on the subject's colour and goes on under the
+    /// card's words. Where there are more pages, another shows behind it.
     private var picture: some View {
-        Color.field
-            .frame(height: width * LibraryGrid.page)
-            .overlay(alignment: face.count == 1 && face.allSatisfy(Self.isLow) ? .center : .topLeading) {
+        let room = width - 2 * Space.s2, paper = room * LibraryGrid.paper
+        let ground = (Library.subject(of: notebook, in: store.subjects)?.tones ?? .plain).ground
+        let sheet = UnevenRoundedRectangle(topLeadingRadius: Radius.small, topTrailingRadius: Radius.small, style: .continuous)
+        return Color(ground)
+            .frame(height: room * LibraryGrid.page)
+            .overlay(alignment: .top) {
                 if store.isLocked(notebook) {
-                    Image(icon: "lock.fill").font(.iconBar).foregroundStyle(Color.text3)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Image(icon: "lock.fill").font(.iconLarge).foregroundStyle(Color.text3).frame(maxHeight: .infinity)
                 } else {
-                    VStack(spacing: Size.hair) {
-                        ForEach(face) { page in
-                            // Lines of handwriting are small on a card, so the app's own upright paper comes
-                            // closer. A cover, a slide and a printed page are whole across.
-                            let closer = !Self.isLow(page) && !page.isCover && page.background == nil
-                            PageThumbnail(notebook: notebook.id, page: page)
-                                .frame(width: width * (closer ? LibraryGrid.zoom : 1))
-                                .fixedSize(horizontal: false, vertical: true)
+                    ZStack(alignment: .top) {
+                        if notebook.pageCount > 1 {
+                            sheet.fill(Color(notebook.livePages.last?.ground ?? .paper)).opacity(0.6)
+                                .frame(width: paper, height: room * LibraryGrid.page)
+                                .rotationEffect(.degrees(-5), anchor: .top)
                         }
+                        VStack(spacing: Size.hair) {
+                            ForEach(face) { page in
+                                // Lines of handwriting are small on a card, so the app's own upright paper comes
+                                // closer. A cover, a slide and a printed page are whole across.
+                                let closer = !Self.isLow(page) && !page.isCover && page.background == nil
+                                PageThumbnail(notebook: notebook.id, page: page)
+                                    .frame(width: paper * (closer ? LibraryGrid.zoom : 1))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(width: paper, alignment: .topLeading)
+                            }
+                        }
+                        .clipShape(sheet)
+                        .shadow(color: Color(UIColor.hex(0x1C2E54)).opacity(0.1), radius: 4, y: 2)
                     }
+                    .padding(.top, room * (1 - LibraryGrid.paper) / 2)
                 }
             }
-            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+            .padding([.horizontal, .top], Space.s2)
     }
 
     private var words: some View {
@@ -127,7 +136,7 @@ struct SubjectChip: View {
             .lineLimit(1)
             .padding(.horizontal, Space.s2)
             .padding(.vertical, Space.nudge)
-            .background(Color.pale(.subject(subject.colour, shade: subject.shade)), in: Capsule())
+            .background(Color(subject.tones.ground), in: Capsule())
     }
 }
 

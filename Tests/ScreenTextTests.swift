@@ -175,8 +175,16 @@ struct ScreenTextTests {
         }
     }
 
+    @Test func theFirstScreenSaysWhatDayItIs() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Jerusalem"))
+        #expect(Words.today(Date(timeIntervalSince1970: 1_798_100_000), calendar: calendar) == "יום חמישי, 24 בדצמבר")
+    }
+
     @Test func theLibrarysCardsFillTheRowInEveryWindow() {
-        // Beside the side bar: an iPad upright and on its side. Without it: a narrow window.
+        // Beside the rail: an iPad upright and on its side. Without it: a narrow window.
+        #expect(LibraryGrid(width: 672).columns == 3)
+        #expect(LibraryGrid(width: 1032).columns == 5)
         #expect(LibraryGrid(width: 490).columns == 3)
         #expect(LibraryGrid(width: 836).columns == 4)
         #expect(LibraryGrid(width: 542).columns == 3)

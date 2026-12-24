@@ -9,8 +9,7 @@ import UIKit
 /// than a screen is wanted.
 @Observable
 final class LibrarySweep: NSObject {
-    /// While the fingers are down. What stands over the notebooks waits with its going until they
-    /// are up, so that nothing moves under them.
+    /// While the fingers are down.
     private(set) var isOn = false
 
     @ObservationIgnored fileprivate var order: [UUID] = []

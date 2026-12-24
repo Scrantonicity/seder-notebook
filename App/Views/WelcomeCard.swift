@@ -43,7 +43,7 @@ struct SampleTag: View {
             .foregroundStyle(Color.text2)
             .padding(.horizontal, Space.s2)
             .frame(minHeight: Space.s5)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.small))
+            .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.small))
             .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.edge) }
     }
 }

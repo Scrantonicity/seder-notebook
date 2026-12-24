@@ -224,8 +224,14 @@ struct CourseFolder: View {
     var subject: Subject?
     /// Something is held over it, and would go in.
     var isOpen = false
-    /// The words on a folder that is not there yet.
+    /// A folder that is not there yet.
     var plus = false
+
+    private struct Look: Hashable {
+        let family: String
+        let colour: String?
+        let shade: Int?
+    }
 
     var body: some View {
         let out = Motion.isStill ? 0 : isOpen ? 0.075 : isPressed ? 0.035 : 0
@@ -238,8 +244,16 @@ struct CourseFolder: View {
                     paper(Color.box, w, h, inset: 0.025).offset(x: -w * (0.045 + out))
                 }
                 if let subject {
-                    CourseCover(family: subject.art, tones: subject.tones)
-                        .overlay { if let emoji = subject.emoji { ZStack { Color(subject.tones.soft); Text(emoji).font(.system(size: w * 0.36)) } } }
+                    ZStack {
+                        // Another drawing, or another colour, comes in over the one that was.
+                        CourseCover(family: subject.art, tones: subject.tones)
+                            .id(Look(family: subject.art, colour: subject.colour, shade: subject.shade))
+                            .transition(.opacity)
+                        if let emoji = subject.emoji {
+                            ZStack { Color(subject.tones.soft); Text(emoji).font(.system(size: w * 0.36)) }.transition(.opacity)
+                        }
+                    }
+                        .animation(Motion.calm, value: subject)
                         .clipShape(FolderCover())
                         .background { FolderCover().fill(Color(subject.tones.pale)).shadow(color: ink.opacity(0.14), radius: 6, y: 5) }
                 } else {

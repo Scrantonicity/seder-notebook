@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The look of a key the app draws: filled for the one that acts, outlined for the others,
-/// 44 points high. A modifier, so that a menu's label can wear it too.
+/// The look of a key the app draws: ink with white words for the one that acts, a soft capsule for
+/// the others, 44 points high. A modifier, so that a menu's label can wear it too.
 struct KeyLook: ViewModifier {
     var filled = false
     var tint = Color.text
@@ -14,8 +14,9 @@ struct KeyLook: ViewModifier {
             .foregroundStyle(filled ? .white : tint)
             .padding(.horizontal, Space.s5)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: Size.control)
-            // The key that acts is the accent's; the others lie on a soft ground, with no line around them.
-            .background(filled ? Color.keyFill : Color.field, in: Capsule())
+            .background {
+                if filled { RoundedRectangle(cornerRadius: Radius.key, style: .continuous).fill(Color.keyFill) } else { Capsule().fill(Color.field) }
+            }
             .contentShape(Rectangle())
     }
 }
@@ -30,8 +31,8 @@ struct KeyStyle: ButtonStyle {
         configuration.label
             .modifier(KeyLook(filled: filled, tint: tint, wide: wide))
             .scaleEffect(configuration.isPressed ? Motion.press : 1)
-            .opacity(configuration.isPressed ? 0.75 : isEnabled ? 1 : 0.4)
-            .animation(Motion.give, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.8 : isEnabled ? 1 : 0.4)
+            .animation(configuration.isPressed ? Motion.quick : Motion.give, value: configuration.isPressed)
     }
 }
 
@@ -56,7 +57,7 @@ struct RoundKey: View {
                 .font(.iconRow.weight(.medium))
                 .foregroundStyle(filled ? .white : Color.icon)
                 .frame(width: Size.control, height: Size.control)
-                .background(filled ? Color.accent : raised ? Color.box : Color.field, in: Circle())
+                .background(filled ? Color.keyFill : raised ? Color.box : Color.field, in: Circle())
                 .contentShape(Circle())
                 .opacity(isEnabled ? 1 : 0.4)
         }
@@ -121,8 +122,8 @@ struct SearchField: View {
     var hint = "חיפוש לפי שם או נושא"
     /// Whose field it is, for the tests.
     var name = "library"
-    /// On the side bar's grey the field is white with a line around it, and a little lower.
-    var isOnSide = false
+    /// The keyboard comes with it.
+    var typesAtOnce = false
     @FocusState private var isTyping: Bool
 
     var body: some View {
@@ -156,26 +157,19 @@ struct SearchField: View {
         .padding(.leading, Space.s3)
         .padding(.trailing, query.isEmpty ? Space.s3 : 0)
         .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
-        .background {
-            if isOnSide {
-                RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                    .fill(Color.box)
-                    .strokeBorder(isTyping ? Color.accent : Color.hair, lineWidth: Size.hair)
-                    .padding(.vertical, (Size.control - Size.capsule) / 2)
-            } else {
-                RoundedRectangle(cornerRadius: Radius.key).fill(Color.field)
-            }
-        }
+        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
         // The whole of it is the field, and not only the line the words stand on.
         .contentShape(Rectangle())
         .onTapGesture { isTyping = true }
+        .onAppear { if typesAtOnce { isTyping = true } }
     }
 }
 
-/// A few words side by side, one of them chosen.
+/// A few words side by side in one soft box, and the chosen one on a white key that slides to it.
 struct ChoiceRow<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
     @Binding var choice: Value
+    @Namespace private var places
 
     init(options: [(Value, String)], choice: Binding<Value>) {
         self.options = options.map { (value: $0.0, title: $0.1) }
@@ -183,7 +177,7 @@ struct ChoiceRow<Value: Hashable>: View {
     }
 
     var body: some View {
-        HStack(spacing: Space.s2) {
+        HStack(spacing: 0) {
             ForEach(options, id: \.value) { option in
                 let chosen = option.value == choice
                 Button { choice = option.value } label: {
@@ -192,14 +186,23 @@ struct ChoiceRow<Value: Hashable>: View {
                         .foregroundStyle(chosen ? Color.text : Color.text2)
                         .padding(.horizontal, Space.s2)
                         .frame(maxWidth: .infinity, minHeight: Size.control)
-                        .background(chosen ? Color.field : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(chosen ? Color.text2 : Color.edge) }
+                        .background {
+                            if chosen {
+                                RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+                                    .fill(Color.box)
+                                    .modifier(Lifted(high: false))
+                                    .matchedGeometryEffect(id: Motion.isStill ? option.title : "", in: places)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
+        .padding(Space.s1)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
+        .animation(Motion.move, value: choice)
     }
 }
 
@@ -260,7 +263,7 @@ extension View {
     }
 
     /// The one current thing wears a highlighter stroke low behind its word, as a marker drawn
-    /// under it would: the chosen row of the side bar, the page on screen in the strip.
+    /// under it would: the page on screen in the strip.
     func marked(_ on: Bool, _ step: TextStep = .body) -> some View {
         font(.app(step, on ? .medium : .regular))
             .foregroundStyle(Color.text)
@@ -325,8 +328,8 @@ struct SelectionMark: View {
     var body: some View {
         ZStack {
             // A white ring keeps the mark clear of whatever page it sits on.
-            Circle().fill(Color(.systemBackground)).padding(-Space.nudge)
-            Circle().fill(on ? Color.keyFill : Color(.systemBackground))
+            Circle().fill(Color.box).padding(-Space.nudge)
+            Circle().fill(on ? Color.keyFill : Color.box)
             Circle().strokeBorder(Color.text.opacity(on ? 0 : 0.22), lineWidth: Size.ring)
             if on {
                 Image(icon: "checkmark")

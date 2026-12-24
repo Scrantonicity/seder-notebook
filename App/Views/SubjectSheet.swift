@@ -57,41 +57,6 @@ struct SubjectMenu: View {
     }
 }
 
-/// A subject inside the one on screen: a tap opens it, and notebooks let go on it go into it.
-struct SubjectTile: View {
-    @Environment(NotebookStore.self) private var store
-    let subject: Subject
-    let acts: SubjectActs
-    @Binding var deleting: UUID?
-    let open: () -> Void
-    @State private var isTarget = false
-
-    var body: some View {
-        let count = Library.notebooks(store.notebooks, on: .subject(subject.id), subjects: store.subjects).count
-        Button(action: open) {
-            HStack(spacing: Space.s3) {
-                SubjectMark(subject: subject)
-                Text(subject.name).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(1)
-                if store.locks.isOn(subject.id) { Image(icon: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול") }
-                Spacer(minLength: 0)
-                Text("\(count)").font(.app(.label)).foregroundStyle(Color.text3).monospacedDigit()
-            }
-            .padding(.horizontal, Space.s4)
-            .frame(minHeight: Size.field)
-            .background(isTarget ? Color.landing : Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .onDrop(of: [NotebookDrag.type], isTargeted: $isTarget) { providers in
-            NotebookDrag.take(providers) { ids in acts.unlocked(ids, []) { store.setSubject(subject.id, notebooks: ids) } }
-        }
-        .contextMenu { SubjectMenu(store: store, subject: subject, acts: acts, deleting: $deleting) }
-        .modifier(SubjectDeletion(subject: subject, asked: $deleting))
-        .accessibilityLabel("נושא: \(subject.name) · \(Words.notebooks(count))")
-        .accessibilityIdentifier("library.innerSubject")
-    }
-}
-
 /// A subject's name with its colour beside it, and the colours under it. For a subject that is
 /// already there also every shade, and small pictures in place of a colour, one key further in.
 struct SubjectSheet: View {
@@ -163,9 +128,12 @@ struct SubjectSheet: View {
     }
 
     private var content: some View {
-        VStack(spacing: Space.s4) {
+        VStack(spacing: Space.s5) {
+            // The folder as it will stand in the library: the drawing follows the name as it is typed.
+            CourseFolder(subject: marked)
+                .frame(width: across == .compact ? Size.folder : Size.folderLarge)
+                .padding(.bottom, Space.s1)
             HStack(spacing: Space.s3) {
-                SubjectMark(subject: marked)
                 TextField("שם הנושא", text: $shown.name)
                     .focused($isTyping)
                     .submitLabel(.done)

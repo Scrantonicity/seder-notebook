@@ -59,6 +59,8 @@ nonisolated enum Size {
     static let toast: CGFloat = 56
     /// The head of a sheet.
     static let head: CGFloat = 60
+    /// The bar at the top of the library's sheet.
+    static let bar: CGFloat = 68
     /// The round mark on something that can be chosen.
     static let mark: CGFloat = 28
     /// The box a row's picture sits in, the same in every row.
@@ -75,10 +77,11 @@ nonisolated enum Size {
     static let railKey = CGSize(width: 64, height: 56)
     /// The air between the sheet and the edges of its dark frame.
     static let frameEdge: CGFloat = 8
-    /// The dot of a subject's colour beside its name.
-    static let subjectDot: CGFloat = 12
-    /// The same dot where the subject is a place to go: a row of the side bar.
-    static let rowDot: CGFloat = 14
+    /// The folder of a subject at the head of its screen, and where a new one is made.
+    static let folder: CGFloat = 92
+    static let folderLarge: CGFloat = 132
+    /// A wide key with a picture and a word, one of a few under the date.
+    static let quick: CGFloat = 56
     /// The one filled key of a screen and the side bar's field as they are drawn; a finger finds
     /// them on the whole of `control`.
     static let capsule: CGFloat = 38
@@ -283,6 +286,11 @@ nonisolated struct CourseTones: Equatable {
         "yellow": .init(0x63440A, 0xB08218, 0xE0C67E, 0xF8F0DE, 0x432D05), "red": .init(0x6B1626, 0xA8304A, 0xE59DAA, 0xFBE9EB, 0x4A0D19),
         "sky": .init(0x0B4866, 0x3DB2E3, 0x9CDCF5, 0xE0F3FB, 0x07324A),
     ]
+    /// The ground behind its papers: pale, and on a dark screen its dark.
+    var ground: UIColor {
+        let (light, dark) = (pale, ink)
+        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
     /// The ground of a small sign: between the colour and its dark.
     var tile: UIColor { deep.mixed(with: main, 0.52) }
 }
@@ -371,7 +379,9 @@ extension Font {
         .custom("Assistant-SemiBold", size: step.size, relativeTo: step.style)
     }
 
-    // The system's pictures, in the few sizes the app uses.
+    // The pictures, in the few sizes the app uses.
+    /// On the library's rail, over a word.
+    static let iconRail = Font.system(size: 23)
     /// In a bar of keys.
     static let iconBar = Font.system(size: 19)
     /// At the start of a row, and inside a key beside its word.

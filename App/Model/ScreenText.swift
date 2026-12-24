@@ -64,6 +64,11 @@ enum Words {
         "\(age(of: notebook.modified, now: now)) · \(length(of: notebook))"
     }
 
+    /// The day over the library's first screen: "יום חמישי, 24 בדצמבר".
+    static func today(_ now: Date, calendar: Calendar = .current) -> String {
+        now.formatted(Date.FormatStyle(locale: Locale(identifier: "he"), calendar: calendar, timeZone: calendar.timeZone).weekday(.wide).day().month(.wide))
+    }
+
     /// How much there is in it: "4 עמודים". A board has no pages to count.
     static func length(of notebook: Notebook) -> String { notebook.isBoard ? board : pages(notebook.pageCount) }
 
@@ -341,8 +346,14 @@ enum PageLayout {
 /// with one gap between them, and the cards as wide as fills the row.
 struct LibraryGrid: Equatable {
     static let sideBar: CGFloat = 296
+    /// From this width the rail stands beside the notebooks, and under it lies below them.
+    static let rail: CGFloat = 600
+    /// A subject's folder is no narrower and no wider than this.
+    static let folder: ClosedRange<CGFloat> = 128...190
     /// The most the field that finds a notebook is wide.
     static let search: CGFloat = 320
+    /// The cards of the first screen are no wider.
+    static let latest: CGFloat = 208
     /// A list narrower than this has no room for columns beside a notebook's name.
     static let wordless: CGFloat = 640
     /// Between two cards, and between two rows of them.
@@ -353,12 +364,14 @@ struct LibraryGrid: Equatable {
     /// The page's part of a card, for each point of the card's width, and how much larger than the
     /// card the page is drawn, so that the writing on it can be told.
     static let page: CGFloat = 1.1
+    /// How much of the picture's width the paper takes.
+    static let paper: CGFloat = 0.84
     static let zoom: CGFloat = 1.2
     let columns: Int
     let card: CGFloat
 
     init(width: CGFloat) {
-        let least = width < 700 ? Self.least : Self.leastInWide
+        let least = width < 600 ? Self.least : Self.leastInWide
         columns = max(1, Int((width + Self.gap) / (least + Self.gap)))
         card = max(0, (width - CGFloat(columns - 1) * Self.gap) / CGFloat(columns))
     }
