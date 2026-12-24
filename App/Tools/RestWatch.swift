@@ -12,9 +12,14 @@ nonisolated struct RestWatch<Touch: Hashable> {
     /// How long the touch that wrote had rested when it lifted; nil while one is down.
     private var rested: TimeInterval?
 
+    /// The pencil is on the screen.
+    var pencilDown: Bool { writing != nil && isPencil }
+
     /// A touch came down at `point`, in the screen's points, at `time` (a touch's `timestamp`).
+    /// There is one pencil: one that comes down is the one that writes, also when the last
+    /// one was never seen to lift.
     mutating func began(_ touch: Touch, pencil: Bool, at point: CGPoint, time: TimeInterval) {
-        guard writing == nil || (pencil && !isPencil) else { return }
+        guard writing == nil || pencil else { return }
         (writing, isPencil, rest, rested) = (touch, pencil, Rest(), nil)
         rest.moved(to: point, at: time)
     }

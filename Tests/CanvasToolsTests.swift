@@ -254,6 +254,91 @@ struct CanvasToolsTests {
         #expect(canvas.drawing.strokes.count > 7)
     }
 
+    /// PencilKit may tell of a stroke only after its lift, and then the pencil can be down again
+    /// already. The stroke it tells of is the earlier one, not the one being written.
+    @Test func aStrokeToldOfOnlyAfterTheNextPenDownIsNotTakenForTheNextOne() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.line = .dotted
+        tools.style.smoothing = .off
+        try await turn()
+        view.canvasViewDidBeginUsingTool(canvas)
+        let first = now(drawn)
+        view.canvasViewDidEndUsingTool(canvas)
+        view.canvasViewDidBeginUsingTool(canvas)
+        add(first, to: canvas)
+        view.canvasViewDrawingDidChange(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count == 1)
+        // The stroke of the second pen-down is told of now, and is finished as ever.
+        add(now(drawn), to: canvas)
+        view.canvasViewDrawingDidChange(canvas)
+        try await turn()
+        try await turn()
+        #expect(canvas.drawing.strokes.count > 5)
+        #expect(canvas.drawing.strokes.first?.path.count == first.path.count)
+    }
+
+    /// The pencil came down and lifted and PencilKit made no stroke of it (a pinch began). The
+    /// strokes after it are finished, each of them.
+    @Test func afterAStrokeThatCameToNothingTheNextOnesAreFinished() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.line = .dotted
+        tools.style.smoothing = .off
+        try await turn()
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        var strokes = 0
+        for _ in 0..<2 {
+            pencilDraws(drawn, on: view, canvas)
+            try await turn()
+            try await turn()
+            #expect(canvas.drawing.strokes.count > strokes + 5)
+            strokes = canvas.drawing.strokes.count
+        }
+    }
+
+    /// A stroke steadied moves between its ends and keeps them. It is another stroke, and the
+    /// page's file has it as it is on the screen.
+    @Test func aSteadiedStrokeReachesThePagesFile() async throws {
+        let (view, canvas, _) = try open()
+        tools.style.smoothing = .high
+        try await turn()
+        view.canvasViewDidBeginUsingTool(canvas)
+        add(now(drawn), to: canvas)
+        view.canvasViewDrawingDidChange(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        view.flush() // the page is written with the stroke as the hand drew it
+        try await turn()
+        try await turn()
+        view.flush()
+        view.leave()
+        let page = try #require(store.notebook(notebook)?.pages.first)
+        let onScreen = try #require(canvas.drawing.strokes.first).path.map(\.location)
+        let onDisk = try #require(NotebookStore(directory: store.directory).drawing(notebook: notebook, page: page.id).strokes.first).path.map(\.location)
+        #expect(onScreen != drawn.path.map(\.location) && onScreen.count == onDisk.count)
+        // On disk a point is counted from its page's corner.
+        let corner = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: page.id)).origin
+        for (screen, disk) in zip(onScreen, onDisk) {
+            #expect(abs(screen.x - corner.x - disk.x) < 0.01 && abs(screen.y - corner.y - disk.y) < 0.01)
+        }
+    }
+
+    /// The undo steps of a notebook are its window's, and the window stays when the notebook
+    /// is closed: they go with the notebook, and the ink is on disk.
+    @Test func closingTheNotebookTakesItsUndoStepsAlong() async throws {
+        let (view, canvas, _) = try open()
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        view.leave() // the screen is covered, or the app goes to the background: undo stays
+        #expect(manager.canUndo)
+        NotebookCanvas.dismantleUIView(view, coordinator: ())
+        #expect(!manager.canUndo)
+        let page = try #require(store.notebook(notebook)?.pages.first)
+        #expect(NotebookStore(directory: store.directory).drawing(notebook: notebook, page: page.id).strokes.count == 1)
+    }
+
     @Test func aStrokeHeldAtItsEndBecomesALineAndTheFirstUndoReturnsItAsDrawn() async throws {
         let (view, canvas, _) = try open()
         tools.style.smoothing = .off
@@ -365,6 +450,55 @@ struct CanvasToolsTests {
         #expect(view.interactions.contains { $0 is UIPencilInteraction })
     }
 
+    /// A screen, and what is presented over it.
+    final class Screen: UIViewController {
+        var over: UIViewController?
+        override var presentedViewController: UIViewController? { over }
+
+        convenience init(_ style: UIModalPresentationStyle, over: UIViewController? = nil) {
+            self.init()
+            modalPresentationStyle = style
+            self.over = over
+        }
+    }
+
+    /// Under a sheet the student does not see the tools change, so the pencil's gestures do
+    /// nothing. A panel of the bar leaves the page in sight, and they work.
+    @Test func thePencilsGesturesDoNothingUnderASheet() throws {
+        let (view, _, _) = try open()
+        let screen = Screen(.fullScreen)
+        screen.view.addSubview(view)
+        screen.over = Screen(.pageSheet)
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .ballPen)
+        screen.over = Screen(.popover, over: Screen(.pageSheet)) // a sheet that a panel opened
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .ballPen)
+        screen.over = Screen(.popover)
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .eraser)
+        screen.over = nil
+        view.pencilAsked(.eraser)
+        #expect(tools.tool == .ballPen)
+    }
+
+    /// The bar is told what paper its colours are seen on, for the tools it is given at any time.
+    @Test func theBarIsToldWhenThePaperIsDark() async throws {
+        let page = try #require(store.notebook(notebook)?.pages.first)
+        let (view, _, _) = try open()
+        try await turn()
+        #expect(!tools.darkPaper)
+        store.setPaper(page.paper, color: .dark, pages: nil, in: notebook)
+        view.reload()
+        view.layoutIfNeeded()
+        try await turn()
+        #expect(tools.darkPaper)
+        let others = ToolState(defaults: defaults, notebook: notebook)
+        view.tools = others
+        try await turn()
+        #expect(others.darkPaper)
+    }
+
     /// The page can always be scrolled clear of the bar: the canvas keeps room for it past the
     /// last page, or before the first, where the bar is docked.
     @Test func theCanvasKeepsRoomForTheBarSoThePageScrollsClearOfIt() throws {
@@ -431,6 +565,19 @@ struct CanvasToolsTests {
         view.frame.size.height = 750
         view.layoutIfNeeded()
         #expect(abs(top * canvas.zoomScale - canvas.contentOffset.y - (onScreen + 41)) < 0.5)
+    }
+
+    /// A tap on the top of the screen scrolls to the first page. That is the student's scroll
+    /// too: a bar that comes or goes does not bring the page the notebook opened on back.
+    @Test func aScrollToTheTopIsNotUndoneByAChangeOfHeight() throws {
+        store.setLastPage(try #require(store.addPage(to: notebook)), in: notebook)
+        let (view, canvas, _) = try open()
+        #expect(canvas.contentOffset.y > 0)
+        canvas.contentOffset.y = -canvas.contentInset.top
+        view.scrollViewDidScrollToTop(canvas)
+        view.frame.size.height = 709
+        view.layoutIfNeeded()
+        #expect(canvas.contentOffset.y < 100)
     }
 
     /// The way back to Apple's tray: with the switch on, the tray sets the tool and nothing is
