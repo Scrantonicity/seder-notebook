@@ -101,3 +101,7 @@ shoot 64-paper-turned 8 paper
 shoot 65-page-manager-turned 8 manager
 shoot 66-settings-turned 7 settings
 shoot 67-new-notebook-turned 7 new
+shoot 70-window 8 window
+shoot 72-window-half-width 8 window-half
+shoot 73-window-left-to-right 8 window-right
+shoot 74-window-next-line 8 window-on

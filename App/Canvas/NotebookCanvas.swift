@@ -76,6 +76,8 @@ final class CanvasHandle {
     fileprivate(set) var rulerOn = false
     /// The text, the pictures and the notes on the pages.
     @ObservationIgnored let objects = PageObjects()
+    /// The strip at the bottom that shows part of the page enlarged, to write in.
+    let writing = WritingWindow()
 }
 
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
@@ -176,7 +178,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             oldValue?.removeFromSuperview()
             if let veil {
                 insertSubview(veil, belowSubview: zoomPill) // over the texts and pictures too: they wait for their moment as ink does
-                veil.handIsBusy = { [weak things] in things.map { $0.doing != .nothing || $0.objects?.mode != .ink } ?? false }
+                veil.handIsBusy = { [weak things] in things.map { $0.doing != .nothing || $0.objects?.mode != .ink || $0.windowIsOpen() } ?? false }
             }
             syncUnderlay()
         }
@@ -257,6 +259,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
         underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
+        things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
@@ -381,6 +384,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         applyStyle()
         prepareTurns()
         reportStrokes()
+        handle?.writing.pagesChanged(on: self)
     }
 
     private func reportStrokes() {
@@ -419,6 +423,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             picker.colorUserInterfaceStyle = canvas.overrideUserInterfaceStyle == .dark ? .dark : .light
             toolPicker = picker
             setRuler(false) // the tray has a ruler of its own
+            handle?.writing.close() // and its tools do not reach the writing window
             removeInteraction(pencil) // and the pencil's gestures are the tray's
             picker.addObserver(canvas) // from here the tray sets the canvas' tool
         } else {
@@ -517,6 +522,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                 self.followTools()
             }
         }
+        handle?.writing.toolChanged()
     }
 
     /// Takes back the last step, as the bar's key and a tap with two fingers do.
@@ -556,10 +562,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.drawingPolicy = InputSettings.drawingPolicy(fingerDraws: fingerDraws)
         turning.set(on: onePage, fingerDraws: fingerDraws)
         applyPinch()
+        handle?.writing.toolChanged()
     }
 
     /// There is no pinch to turn off before the canvas has its zoom limits.
     private func applyPinch() {
+        guard handle?.writing.isOpen != true else { return } // the pinch is the writing window's
         canvas.pinchGestureRecognizer?.isEnabled = InputSettings.isOn(InputSettings.pinchZoom, in: settings)
     }
 
@@ -696,7 +704,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let scale = (bounds.width - 2 * side) / layout.contentSize.width
         // And room for the bar of tools, over the first page or under the last.
         let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
-        let inset = UIEdgeInsets(top: room.top, left: side, bottom: max(room.bottom, things.covered), right: side)
+        let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
+        let inset = UIEdgeInsets(top: room.top, left: side, bottom: max(room.bottom + window, things.covered), right: side)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         if scale != fitScale {
@@ -748,6 +757,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
+        handle?.writing.follow()
     }
 
     /// Keeps the paper inside the view the canvas zooms, under the ink, the size of the screen
@@ -990,6 +1000,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if penStroke { added = true }
         finishStroke()
         reportHistory()
+        handle?.writing.inkChanged()
     }
 
     // A stroke of a pen is finished once, when the pencil has lifted from it and it is in the
@@ -1103,5 +1114,89 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         rememberPage()
+    }
+}
+
+// MARK: The writing window
+
+/// What the writing window (`WritingWindow`) needs of the canvas it writes for.
+extension NotebookCanvasView {
+    var paper: PKCanvasView { canvas }
+    var behind: PageUnderlay { underlay }
+    var livePages: [Page] { pages }
+    var layout: NotebookLayout { ledger.layout }
+    var currentPage: UUID? { current }
+    var fit: CGFloat { fitScale }
+    var keptSettings: UserDefaults { settings }
+
+    /// The pages, with where writing starts on the paper of each.
+    var sheets: [WritingWindowFrame.Sheet] {
+        pages.compactMap { page in
+            guard let frame = layout.frame(of: page.id) else { return nil }
+            let spacing: CGFloat? = switch page.paper {
+            case .lined, .cornell: PaperRenderer.lineSpacing
+            case .grid, .dotted: PaperRenderer.gridSpacing
+            case .blank: nil
+            }
+            // The one printed margin is the column of headings, at the right.
+            return WritingWindowFrame.Sheet(id: page.id, frame: frame, firstLine: PaperRenderer.topMargin, spacing: spacing,
+                         right: page.paper == .cornell ? PaperRenderer.cueWidth + Space.s2 : Space.s6, left: Space.s6)
+        }
+    }
+
+    /// The part of the canvas that nothing covers.
+    private var clearPart: CGRect { canvas.bounds.inset(by: canvas.contentInset) }
+
+    /// What is in view of the notebook, in its own space.
+    var visible: CGRect {
+        guard canvas.zoomScale > 0 else { return .zero }
+        return clearPart.applying(CGAffineTransform(scaleX: 1 / canvas.zoomScale, y: 1 / canvas.zoomScale))
+    }
+
+    /// Scrolls no more than it takes for `rect` to be in view, with some of the page around it.
+    func reveal(_ rect: CGRect) {
+        layoutIfNeeded()
+        let zoom = canvas.zoomScale
+        let place = rect.applying(CGAffineTransform(scaleX: zoom, y: zoom)).insetBy(dx: -Space.s4, dy: -Space.s6)
+        let clear = clearPart
+        func shift(_ low: CGFloat, _ high: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat {
+            low < from ? low - from : max(0, min(high - to, low - from))
+        }
+        let by = CGPoint(x: shift(place.minX, place.maxX, clear.minX, clear.maxX), y: shift(place.minY, place.maxY, clear.minY, clear.maxY))
+        guard by != .zero else { return }
+        let (offset, inset) = (canvas.contentOffset, canvas.contentInset)
+        // Never past the page's edge: the room around the rect is not worth that.
+        func within(_ value: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat { max(from, min(value, max(from, to))) }
+        let next = CGPoint(x: within(offset.x + by.x, -inset.left, canvas.contentSize.width + inset.right - canvas.bounds.width),
+                           y: within(offset.y + by.y, -inset.top, canvas.contentSize.height + inset.bottom - canvas.bounds.height))
+        guard next != offset else { return }
+        canvas.setContentOffset(next, animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
+    }
+
+    /// While the window is open the page itself is not written on or zoomed: a tap moves the
+    /// window there, and a pinch changes how much of the page it shows.
+    func lend(_ on: Bool) {
+        penStroke = false // a stroke that was cancelled here is not the one that comes from the window
+        if on { things.letGo() }
+        canvas.drawingGestureRecognizer.isEnabled = !on && handle?.objects.mode != .objects
+        if on { canvas.pinchGestureRecognizer?.isEnabled = false } else { applyPinch() }
+        setNeedsLayout()
+    }
+
+    /// The last pen, when what is in hand does not write.
+    func takePen() {
+        guard let tools, !tools.tool.worksInWindow else { return }
+        tools.tap(tools.before.inkType == nil ? .ballPen : tools.before)
+        followTools()
+    }
+
+    /// The pencil lifted from erasing in the window: the pen comes back when it was set so.
+    func liftedAfterErasing() {
+        if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
+    }
+
+    /// Fingers tapped the window as they do the page.
+    func tapped(fingers: Int) {
+        if fingers == 2 { twoFingerTap() } else { threeFingerTap() }
     }
 }
