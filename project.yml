@@ -42,6 +42,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר אל המחברת.
+        NSMicrophoneUsageDescription: המיקרופון משמש להקלטת הרצאה בתוך מחברת. ההקלטה נשמרת באייפד.
+        NSSpeechRecognitionUsageDescription: זיהוי הדיבור משמש לתמלול הקלטות, באייפד עצמו. השמע לא נשלח לשום מקום.
+        UIBackgroundModes: [audio] # a recording goes on behind another app and with the screen locked
         UILaunchScreen: {}
         UIAppFonts: [Rubik-Regular.ttf, Rubik-Medium.ttf, Rubik-SemiBold.ttf]
         UIApplicationSupportsIndirectInputEvents: true

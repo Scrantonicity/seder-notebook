@@ -131,6 +131,10 @@ final class NotebookStore {
     private(set) var lastSaved: Date
     /// What last went to the trash. The line that offers the undo clears it when it goes away.
     var lastTrashed: Trashed?
+    /// Asked at each save of a page's text and pictures. While something is recorded or played
+    /// in that notebook the answer is who to tell of those the page did not have before: they
+    /// are tied to that moment. At any other time it is nil, and costs nothing.
+    @ObservationIgnored var tieNewElements: ((_ notebook: UUID) -> ((_ elements: [UUID]) -> Void)?)?
     /// Imports under way, and those that ended with something to tell the student, by notebook.
     var imports: [UUID: PDFImportJob] = [:]
     /// Ink, text and pictures that did not reach disk, in the order they were saved, which is the
@@ -340,7 +344,8 @@ final class NotebookStore {
             }
             // What the pages show from the notebook's own folders. Both hold files named by
             // their hash, so a copy of a folder is a copy of every file a page may name.
-            for shared in [folder(id).appending(path: "sources", directoryHint: .isDirectory), mediaFolder(id)]
+            // The recordings go along: they are tied to ink by its time, which the copy keeps.
+            for shared in [folder(id).appending(path: "sources", directoryHint: .isDirectory), mediaFolder(id), audioFolder(id)]
             where fm.fileExists(atPath: shared.path(percentEncoded: false)) {
                 try fm.copyItem(at: shared, to: folder(copy).appending(path: shared.lastPathComponent, directoryHint: .isDirectory))
             }
@@ -607,7 +612,7 @@ final class NotebookStore {
     }
 
     /// What a notebook's folder holds beside the files of its pages, by name.
-    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json"]
+    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json", "audio"]
 
     /// Removes the pictures that no page of their notebook names: taken off a page, left by a
     /// page that was deleted for good, or added and never put on a page. Runs when the store
@@ -855,6 +860,10 @@ final class NotebookStore {
         }
         // Ink that the canvas still holds is not on disk because this was written.
         let inkOnItsWay = saveState == .saving
+        if let tie = tieNewElements?(notebook) {
+            let was = Set(self.elements(notebook: notebook, page: page).map(\.id))
+            tie(elements.map(\.id).filter { !was.contains($0) })
+        }
         let written = take(Unsaved(notebook: notebook, page: page, content: .elements(elements)))
         if inkOnItsWay, case .saved = saveState { saveState = .saving }
         if !written, let n = notebooks.firstIndex(where: { $0.id == notebook }),
@@ -954,6 +963,11 @@ final class NotebookStore {
     /// The file of a page's ink.
     func pageURL(notebook: UUID, page: UUID) -> URL {
         files(notebook: notebook, page: page).url(.ink)
+    }
+
+    /// Where the notebook's recordings are (`RecordingShelf`).
+    func audioFolder(_ notebook: UUID) -> URL {
+        folder(notebook).appending(path: "audio", directoryHint: .isDirectory)
     }
 
     /// Where the notebook's pictures are kept.
