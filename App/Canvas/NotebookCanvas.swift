@@ -166,6 +166,19 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// How long the pencil had rested at the end of the stroke it lifted from.
     lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
 
+    /// Lies over the ink while a recording is open in the player, and moves with it. Nil at any other time.
+    var veil: InkVeil? {
+        didSet {
+            guard veil !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let veil {
+                insertSubview(veil, belowSubview: zoomPill) // over the texts and pictures too: they wait for their moment as ink does
+                veil.handIsBusy = { [weak things] in things.map { $0.doing != .nothing || $0.objects?.mode != .ink } ?? false }
+            }
+            syncUnderlay()
+        }
+    }
+
     private let store: NotebookStore
     private let notebookID: UUID
     /// Where the student's choices of the "pen and finger" sheet are kept.
@@ -669,6 +682,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         hostUnderlay()
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
+        veil?.follow(canvas, layout: ledger.layout, pages: pages)
     }
 
     /// Keeps the paper inside the view the canvas zooms, under the ink, the size of the screen
@@ -761,6 +775,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let since = unsavedSince ?? now
         unsavedSince = since
         save(after: SaveTiming.wait(alreadyWaited: now - since))
+        veil?.refresh()
         if penStroke { added = true }
         finishStroke()
         reportHistory()

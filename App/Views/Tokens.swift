@@ -85,6 +85,24 @@ enum Size {
     static let hair: CGFloat = 1
     /// The frame around what is chosen.
     static let ring: CGFloat = 2
+    /// The line a recording's position is dragged along, the round grip on it, and the strips
+    /// that hold the two ends of the part to keep.
+    static let track: CGFloat = 4
+    static let knob: CGFloat = 16
+    static let clipEdge = CGSize(width: 12, height: 40)
+    /// A bar of the level meter, quiet and loud.
+    static let meterBar: CGFloat = 3
+    static let meter: ClosedRange<CGFloat> = 3...18
+    /// The words of a recording, open beside the page.
+    static let transcript: CGFloat = 320
+}
+
+/// What was not yet written at the second that is heard, under the page's own paper.
+enum Veil {
+    /// How much of the ink the paper covers: enough left to see that something will come.
+    static let strength: Float = 0.75
+    /// How much wider than the ink it lies, so the ink's soft edge is not left as an outline.
+    static let edge: CGFloat = 1.5
 }
 
 extension Color {

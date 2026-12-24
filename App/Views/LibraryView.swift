@@ -232,6 +232,7 @@ struct LibraryView: View {
 
     /// A file from another app. It comes as a copy made for this one, and several come one by one.
     private func arrive(_ url: URL) {
+        guard !SoundImport.reads(url) else { return } // `RecordingArrival` asks where it goes
         arrived.append(url)
         if !scanning { showArrived() }
     }

@@ -4,6 +4,7 @@ struct NotebookView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(\.dismiss) private var dismiss
+    @Environment(SoundDesk.self) private var sound: SoundDesk?
     let notebookID: UUID
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
@@ -24,6 +25,8 @@ struct NotebookView: View {
     @State private var open = ToolBarOpen()
     /// How high the bar of tools is now, for the room the canvas keeps for it.
     @State private var barHeight = ToolBarLayout.height
+    /// What of the recordings stands open.
+    @State private var recordings = RecordingOpen()
     /// Where the student left the bar of tools.
     @AppStorage(ToolBarDock.key) private var dock = ToolBarDock.bottom
     /// Apple's tray of tools in the place of the app's bar.
@@ -41,12 +44,13 @@ struct NotebookView: View {
             VStack(spacing: 0) {
                 if !focused {
                     GeometryReader { row in
-                        bar(PageBar(width: row.size.width), notebook, pages: pages, index: index)
+                        bar(PageBar(width: row.size.width - (sound == nil ? 0 : RecordingKeys.room)), notebook, pages: pages, index: index)
                     }
                     .frame(height: Size.control)
                     .padding(.top, Space.s2)
                     .padding(.bottom, Space.s3)
                 }
+                if let sound { RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings) }
                 // The strip is first: at the side where a right-to-left page starts.
                 HStack(spacing: 0) {
                     if stripOpen {
@@ -59,7 +63,7 @@ struct NotebookView: View {
                     let barShown = !focused && !systemTools && !pages.isEmpty
                     // Another screen over the page puts Apple's tray away: it floats over every
                     // screen, and would lie on that screen's own keys.
-                    let covered = managing || settingsOpen || export != nil
+                    let covered = managing || settingsOpen || export != nil || recordings.list
                     // While a text is typed, or the page is in another mode than the pen's, the
                     // bar of that stands in its place, and the page keeps the room it had.
                     let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
@@ -117,6 +121,11 @@ struct NotebookView: View {
                             .transition(.opacity)
                         }
                     }
+                    if let sound, recordings.words {
+                        Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
+                        TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.words = false }
+                            .containerRelativeFrame(.horizontal) { width, _ in min(Size.transcript, width * 0.45) }
+                    }
                 }
             }
             // The strip's ground runs to the top of the screen, behind the bar.
@@ -129,12 +138,13 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["tools-half", "tools-more", "things-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "sound-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
                 if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusChip }
             }
+            .modifier(RecordingScreens(desk: sound, notebookID: notebook.id, canvas: canvas, focused: focused, open: $recordings))
             .task { await showSampleScreen(pages) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
@@ -178,6 +188,11 @@ struct NotebookView: View {
             }
             .modifier(BarBox())
             Spacer(minLength: 0)
+            if let sound {
+                RecordingKeys(desk: sound, notebookID: notebook.id) { recordings.list = true }
+                    .modifier(BarBox())
+                    .fixedSize()
+            }
             HStack(spacing: 0) {
                 ForEach(layout.keys, id: \.self) { key in
                     BarKey(key.title, key.icon, on: key == .pages && stripOpen || key == .paper && paperOpen) { press(key, notebook, pages: pages, index: index) }
@@ -328,6 +343,7 @@ struct NotebookView: View {
         case "tools-more": open.more = true
         // As after a squeeze of the pencil over the page.
         case "tools-palette": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
+        case _ where screen.hasPrefix("sound-"): recordings = await Launch.showSound(screen, sound, in: notebookID)
         default:
             // "tools-highlighter": that tool in hand, with its choices open.
             if screen.hasPrefix("tools-"), let kind = ToolKind(rawValue: String(screen.dropFirst(6))) {
@@ -402,7 +418,7 @@ private extension PageBar.Key {
 }
 
 /// A box of the bar, on the ground around the page.
-private struct BarBox: ViewModifier {
+struct BarBox: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(height: Size.control)

@@ -87,3 +87,9 @@ shoot 54-things-note-chosen 8 things-note
 shoot 55-things-arranged 8 things-mode
 shoot 56-things-page-strip 8 things-strip
 shoot 57-things-half-width 8 things-half
+shoot 80-sound-record 8 sound-record
+shoot 81-sound-player 8 sound-player
+shoot 82-sound-half-width 8 sound-half
+shoot 83-sound-list 8 sound-list
+shoot 84-sound-clip 8 sound-clip
+shoot 85-sound-words 8 sound-words
