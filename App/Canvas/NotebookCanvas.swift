@@ -306,6 +306,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
         underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
+        underlay.films.isHeld = { [weak canvas] in [.began, .changed].contains(canvas?.drawingGestureRecognizer.state) }
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         underlay.media = store.mediaFolder(notebookID)

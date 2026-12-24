@@ -1,7 +1,9 @@
 #if canImport(UIKit)
+import ImageIO
 import PencilKit
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 @testable import SederNotebook
 
 /// Pictures and what is like them on the real canvas: each act is one step to take back.
@@ -84,6 +86,41 @@ struct MediaLayerTests {
         objects.perform(.toInk)
         try await until { objects.trouble != nil }
         #expect(onPage().count == 1 && canvas.drawing.strokes.isEmpty)
+    }
+
+    // MARK: Moving pictures
+
+    /// Two moments, red and blue.
+    private func film() throws -> Data {
+        let data = NSMutableData()
+        let file = try #require(CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, 2, nil))
+        for colour in [UIColor.red, .blue] {
+            let moment = photo(80, 40) {
+                $0.setFillColor(colour.cgColor)
+                $0.fill(CGRect(x: 0, y: 0, width: 80, height: 40))
+            }
+            let time = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary
+            CGImageDestinationAddImage(file, try #require(moment.cgImage), time)
+        }
+        #expect(CGImageDestinationFinalize(file))
+        return data as Data
+    }
+
+    /// It plays over the page's picture, stands still under another thing, and goes with its page's change.
+    @Test func aMovingPicturePlaysOnThePage() async throws {
+        let file = try store.addPicture(PictureFile(film()), notebook: notebook)
+        #expect(file.hasSuffix(".gif"))
+        let moving = PageElement(frame: CGRect(x: 100, y: 200, width: 160, height: 80), kind: .picture(PictureBody(file: file)))
+        things.put([moving], on: page)
+        things.letGo()
+        try await turn()
+        view.behind.refresh()
+        #expect(view.behind.films.playing == (MovingPictures.areWanted ? [moving.id] : []))
+        let over = PageElement(frame: CGRect(x: 120, y: 220, width: 50, height: 50), kind: .picture(PictureBody(file: file)), z: 5)
+        things.set([moving, over], on: page)
+        #expect(!view.behind.films.playing.contains(moving.id))
+        things.set([], on: page)
+        #expect(view.behind.films.playing.isEmpty && view.behind.films.superview == nil)
     }
 
     // MARK: On their way

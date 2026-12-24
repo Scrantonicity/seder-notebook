@@ -96,15 +96,23 @@ nonisolated extension PictureBody {
                width: part.width, height: part.height)
     }
 
-    /// Whether its file is one of moving pictures.
-    var moves: Bool { file.lowercased().hasSuffix(".gif") }
-
     var url: URL? { link.flatMap(URL.init(string:)) }
 }
 
 nonisolated extension PageElement {
     var picture: PictureBody? {
         if case .picture(let picture) = kind { picture } else { nil }
+    }
+
+    /// The picture with another look; anything else as it is.
+    func dressed(_ change: (inout PictureLook) -> Void) -> PageElement {
+        guard var picture else { return self }
+        var look = picture.look ?? PictureLook()
+        change(&look)
+        picture.look = look.orNil
+        var element = self
+        element.kind = .picture(picture)
+        return element
     }
 
     /// The picture as its file has it: whole, and with nothing done to it. The part that was seen
@@ -156,5 +164,26 @@ nonisolated extension PageElements {
             element.z = places[element.id] ?? element.z
             return element
         }
+    }
+
+    /// The moving pictures of a page that play where they lie: those with nothing over them. One
+    /// that plays is drawn over the page's picture, so it would cover what covers it. Tape does
+    /// not count, since a strip is over all of them.
+    static func playing(_ elements: [PageElement]) -> [PageElement] {
+        guard elements.contains(where: { $0.picture?.isMoving == true }) else { return [] }
+        let pile = pile(elements).filter { $0.tape == nil }
+        return pile.enumerated().filter { at, element in
+            guard let picture = element.picture, picture.isMoving, element.frame.width > 0, element.frame.height > 0 else { return false }
+            let box = ElementGeometry.bounds(of: element)
+            return !pile[(at + 1)...].contains { ElementGeometry.bounds(of: $0).intersects(box) }
+        }.map(\.element)
+    }
+
+    /// What of a page is in its picture while those play: one that plays leaves only the words
+    /// under it, or its first moment would be seen behind it.
+    static func still(_ elements: [PageElement]) -> [PageElement] {
+        let ids = Set(playing(elements).map(\.id))
+        guard !ids.isEmpty else { return elements }
+        return elements.map { ids.contains($0.id) ? $0.dressed { $0.opacity = 0 } : $0 }
     }
 }

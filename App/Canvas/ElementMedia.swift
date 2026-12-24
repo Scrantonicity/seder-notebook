@@ -84,16 +84,3 @@ extension ElementLayer {
         }
     }
 }
-
-extension PageElement {
-    /// The picture with another look; anything else as it is.
-    func dressed(_ change: (inout PictureLook) -> Void) -> PageElement {
-        guard var picture else { return self }
-        var look = picture.look ?? PictureLook()
-        change(&look)
-        picture.look = look.orNil
-        var element = self
-        element.kind = .picture(picture)
-        return element
-    }
-}

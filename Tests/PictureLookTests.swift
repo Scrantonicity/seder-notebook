@@ -81,6 +81,25 @@ struct PictureLookTests {
         #expect(PageElements.pile(last).map(\.id) == [all[2].id, all[0].id, all[1].id])
         #expect(PageElements.sent(all[2].id, toFront: true, in: all) == nil) // it is there
     }
+
+    // MARK: Moving pictures
+
+    private func film(_ frame: CGRect, z: Int, file: String = "a.gif") -> PageElement {
+        PageElement(frame: frame, kind: .picture(PictureBody(file: file)), z: z)
+    }
+
+    /// One plays only where nothing lies on it; what the page's picture then has of it is its words.
+    @Test func aMovingPicturePlaysWhereNothingCoversIt() {
+        let box = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let free = film(box, z: 0), still = film(box.offsetBy(dx: 0, dy: 300), z: 1, file: "a.png")
+        #expect(PageElements.playing([free, still]).map(\.id) == [free.id])
+        let over = film(box.offsetBy(dx: 50, dy: 50), z: 2, file: "a.png")
+        #expect(PageElements.playing([free, still, over]).isEmpty)
+        #expect(PageElements.still([free, still, over]) == [free, still, over])
+        let under = film(box.offsetBy(dx: 50, dy: 50), z: -1, file: "a.png")
+        let page = PageElements.still([free, still, under])
+        #expect(page.map { $0.picture?.look?.opacity ?? 1 } == [0, 1, 1] && page.map(\.id) == [free.id, still.id, under.id])
+    }
 }
 
 #if canImport(UIKit)

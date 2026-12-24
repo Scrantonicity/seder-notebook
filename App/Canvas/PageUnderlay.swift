@@ -20,6 +20,9 @@ final class PageUnderlay: UIView {
     var elements: (UUID) -> [PageElement] = { _ in [] }
     /// The folder those pictures are kept in.
     var media: URL?
+    /// Whether a moving picture plays here.
+    var plays = true
+    let films = MovingPictures()
     /// Called with a page whose picture just changed on screen.
     var onPicture: ((UUID) -> Void)?
 
@@ -104,7 +107,14 @@ final class PageUnderlay: UIView {
     /// Whether the page is on screen as it is now, with everything that lies on it.
     func isCurrent(_ page: UUID) -> Bool {
         guard let picture = picture(of: page) else { return true } // drawn as it is
-        return picture.elements == elements(page)
+        return picture.elements == still(page)
+    }
+
+    private var canPlay: Bool { plays && MovingPictures.areWanted }
+
+    /// What lies on a page without what plays over it.
+    private func still(_ page: UUID) -> [PageElement] {
+        canPlay ? PageElements.still(elements(page)) : elements(page)
     }
 
     /// The sharp picture, or until it is made one from another zoom step.
@@ -152,7 +162,18 @@ final class PageUnderlay: UIView {
         let slots = visibleSlots
         let visible = Set(slots.map(\.id))
         let step = BackgroundCache.bucket(zoom: zoomScale, fit: fit)
-        if visible != plannedFor || step != bucket { plan(visible, step) }
+        if visible != plannedFor || step != bucket {
+            let moving: [(page: UUID, element: PageElement)] = canPlay ? slots.flatMap { slot in
+                PageElements.playing(elements(slot.id)).map { (page: slot.id, element: $0) }
+            } : []
+            films.show(moving, media: media)
+            if moving.isEmpty { films.removeFromSuperview() } else if films.superview == nil { addSubview(films) }
+            plan(visible, step)
+        }
+        films.frame = bounds
+        films.place(zoom: zoomScale) { at, page in
+            layout.frame(of: page).map { CGPoint(x: ($0.minX + at.x) * zoomScale - contentOffset.x, y: ($0.minY + at.y) * zoomScale - contentOffset.y) }
+        }
 
         var drawsPages = false
         CATransaction.begin()
@@ -201,7 +222,7 @@ final class PageUnderlay: UIView {
             return (page.id, BackgroundCache.bytes(width: size.width, height: size.height))
         }
         wanted = BackgroundCache.wanted(weights, visible: visible, reach: reach)
-        let ready = Set(pictures.filter { $0.key.bucket == step && $0.value.elements == elements($0.key.page) }.map(\.key.page))
+        let ready = Set(pictures.filter { $0.key.bucket == step && $0.value.elements == still($0.key.page) }.map(\.key.page))
         pictures = pictures.filter {
             BackgroundCache.keeps(page: $0.key.page, bucket: $0.key.bucket, current: step, wanted: wanted, visible: visible, ready: ready)
         }
@@ -221,7 +242,7 @@ final class PageUnderlay: UIView {
         let look = page.look
         let file = page.background.flatMap { sourceURL($0.source) }
         let fit = fit
-        let (drawn, media) = (elements(page.id), media)
+        let (drawn, media) = (still(page.id), media)
         tasks[key] = Task { [weak self, renderer] in
             let outcome = await renderer.picture(look, source: file, elements: drawn, media: media, width: size.width, height: size.height)
             guard let self else { return }
@@ -255,7 +276,7 @@ final class PageUnderlay: UIView {
             ctx.saveGState()
             ctx.translateBy(x: slot.frame.minX, y: slot.frame.minY)
             ctx.clip(to: CGRect(origin: .zero, size: page.size))
-            PageImage.drawBackground(page, source: page.background.flatMap { source($0.source) }, elements: elements(page.id), media: media, in: ctx)
+            PageImage.drawBackground(page, source: page.background.flatMap { source($0.source) }, elements: still(page.id), media: media, in: ctx)
             ctx.restoreGState()
             // A hairline, so a page stands out from the ground whatever its colour.
             ctx.setStrokeColor(UIColor.pageEdge.cgColor)
