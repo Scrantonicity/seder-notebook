@@ -159,6 +159,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private let settings: UserDefaults
     private let canvas = PKCanvasView()
     private let underlay = PageUnderlay()
+    /// What a search found, marked over the paper and under the ink.
+    private lazy var marks = FindMarks(in: underlay)
     private let rest = RestWatcher(target: nil, action: nil)
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
@@ -321,6 +323,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         self.pages = pages
         canvas.isUserInteractionEnabled = !pages.isEmpty // no page, nothing to write on
         underlay.show(pages, layout: layout)
+        marks.lay(out: layout)
         syncUnderlay()
         updateCurrentPage()
         applyStyle()
@@ -545,6 +548,33 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.setContentOffset(CGPoint(x: canvas.contentOffset.x, y: y - canvas.contentInset.top), animated: animated)
     }
 
+    /// Marks what a search found; empty marks take them away.
+    func mark(_ found: FindMarks.Marks) {
+        marks.show(found, layout: ledger.layout)
+        syncUnderlay()
+    }
+
+    /// Brings `rect` of `page` into sight, at the zoom the student is at. Nothing moves when it
+    /// already is: the next place found on the same screen is only marked.
+    func reveal(_ rect: CGRect, on page: UUID) {
+        opened = nil
+        reload()
+        guard fitScale > 0, let frame = ledger.layout.frame(of: page) else {
+            openAt = page
+            return
+        }
+        let (zoom, inset) = (canvas.zoomScale, canvas.contentInset)
+        let mark = rect.offsetBy(dx: frame.minX, dy: frame.minY).applying(CGAffineTransform(scaleX: zoom, y: zoom))
+        // The bar of the search lies over the top of the page.
+        let room = canvas.bounds.inset(by: inset).inset(by: UIEdgeInsets(top: 80, left: 0, bottom: 24, right: 0))
+        var offset = canvas.contentOffset
+        if mark.minY < room.minY || mark.maxY > room.maxY { offset.y = mark.midY - inset.top - canvas.bounds.inset(by: inset).height / 3 }
+        if mark.minX < room.minX || mark.maxX > room.maxX { offset.x = mark.midX - canvas.bounds.width / 2 }
+        offset.x = min(max(offset.x, -inset.left), max(-inset.left, canvas.contentSize.width - canvas.bounds.width + inset.right))
+        offset.y = min(max(offset.y, -inset.top), max(-inset.top, canvas.contentSize.height - canvas.bounds.height + inset.bottom))
+        if offset != canvas.contentOffset { canvas.setContentOffset(offset, animated: !UIAccessibility.isReduceMotionEnabled) }
+    }
+
     /// The student is going away (another app, the home screen, back to the library):
     /// everything is written now, with the page to open on next time.
     @objc func leave() {
@@ -622,6 +652,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func syncUnderlay() {
         hostUnderlay()
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
+        marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
     }
 
     /// Keeps the paper inside the view the canvas zooms, under the ink, the size of the screen

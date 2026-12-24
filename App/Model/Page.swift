@@ -74,6 +74,9 @@ nonisolated struct PageBackground: Codable, Hashable {
     var pageIndex: Int
     /// Where the slide sits on the page.
     var slideRect: CGRect
+    /// Quarter turns clockwise the student gave the slide. Absent for one that was not turned, and
+    /// in an index an earlier build wrote.
+    var turn: Int?
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(source)

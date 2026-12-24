@@ -114,6 +114,12 @@ enum Words {
     /// The key at the head of the strip that leaves only the marked pages.
     static let onlyBookmarks = "רק סימניות"
 
+    /// In the bar of the search: "3 מתוך 12".
+    static func found(_ number: Int, of count: Int) -> String { "\(number) מתוך \(count)" }
+    /// When the search finds nothing. It says what is not searched, so that handwriting that is
+    /// on the page is not taken for lost.
+    static let nothingFound = "אין תוצאות. מחפשים בטקסט מוקלד ובטקסט של קבצים, ולא בכתב יד."
+
     /// The zoom, shown while pinching: "125%", where 100% is the page filling the width
     /// (`fit` is the canvas' zoom scale then). Empty before the canvas has a size.
     static func zoom(_ scale: CGFloat, fit: CGFloat) -> String {

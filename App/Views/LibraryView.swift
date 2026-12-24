@@ -19,6 +19,8 @@ struct LibraryView: View {
     @State private var chosen: Set<UUID>?
     /// What is typed in the field over the notebooks.
     @State private var query = ""
+    /// The notebooks that have those words on their pages.
+    @State private var found: Set<UUID> = []
     @AppStorage(Library.sortKey) private var sort = Library.Sort.recent
     @AppStorage(Library.layoutKey) private var layout = Library.Layout.grid
     /// The notebook opened last, by its id.
@@ -47,7 +49,12 @@ struct LibraryView: View {
     }
 
     private var notebooks: [Notebook] {
-        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, sort: sort)
+        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort)
+    }
+
+    /// The notebooks as the search sees them.
+    private var searched: [FindNotebook] {
+        store.liveNotebooks.map { FindNotebook($0, in: store.folder($0.id)) }
     }
 
     var body: some View {
@@ -72,7 +79,17 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0) }
+            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0, finding: query) }
+            // The words are looked for in the pages too: typed text, and the text of PDFs.
+            .task(id: query) {
+                guard !query.isEmpty else { return found = [] }
+                let notebooks = await Finder.shared.notebooks(with: query, in: searched)
+                if !Task.isCancelled { found = notebooks }
+            }
+            // What was brought in is read while nobody waits for it, so that the first search is quick.
+            .task(id: searched, priority: .utility) {
+                for notebook in searched where !Task.isCancelled { await Finder.shared.prepare(notebook) }
+            }
             .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
             }

@@ -29,8 +29,13 @@ struct NotebookView: View {
     /// Apple's tray of tools in the place of the app's bar.
     @AppStorage(InputSettings.systemTools) private var systemTools = false
 
-    init(notebookID: UUID) {
+    /// The search in this notebook.
+    @State private var find: FindSession
+
+    /// `finding`: the words of the search in the library the notebook was opened from.
+    init(notebookID: UUID, finding: String = "") {
         self.notebookID = notebookID
+        _find = State(initialValue: FindSession(query: finding))
         _tools = State(initialValue: ToolState(defaults: Launch.toolDefaults, notebook: notebookID))
     }
 
@@ -51,7 +56,7 @@ struct NotebookView: View {
                 HStack(spacing: 0) {
                     if stripOpen {
                         PageStrip(notebookID: notebook.id, pages: pages, current: pages.isEmpty ? nil : pages[index].id,
-                                  canvas: canvas, jump: $jump) { managing = true }
+                                  canvas: canvas, jump: $jump, find: find) { managing = true }
                             .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                     }
@@ -84,6 +89,7 @@ struct NotebookView: View {
                         }
                         .overlay(alignment: .top) {
                             VStack(spacing: Space.s2) {
+                                if find.isOpen && !focused { FindBar(find: find) { closeFind() } }
                                 // Slides are added in the middle of the notebook only after the ink is written.
                                 ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
                                     .animation(Motion.calm, value: store.imports[notebook.id]?.state)
@@ -122,6 +128,7 @@ struct NotebookView: View {
             .overlay(alignment: .bottomTrailing) {
                 if focused { focusChip }
             }
+            .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
             .task { await showSampleScreen(pages) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
@@ -198,6 +205,7 @@ struct NotebookView: View {
     private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
         let page = pages.indices.contains(index) ? pages[index] : nil
         return Menu {
+            Button("חיפוש במחברת", systemImage: "magnifyingglass") { openFind() }
             Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
             // The page on screen is marked to find again, or loses its mark.
             if let page {
@@ -283,6 +291,16 @@ struct NotebookView: View {
         }
     }
 
+    private func openFind() {
+        focused = false // the bar of the search is one of the bars
+        find.open()
+    }
+
+    private func closeFind() {
+        find.close()
+        canvas.view?.showTools() // the keyboard was the field's
+    }
+
     /// The screenshot script names the screen it wants (`Launch.sample`).
     private func showSampleScreen(_ pages: [Page]) async {
         guard let screen = Launch.sample, screen != "notebook" else { return }
@@ -297,6 +315,10 @@ struct NotebookView: View {
                 canvas.view?.scroll(to: first, animated: false)
             }
         case "manager": managing = true
+        case "find", "find-none":
+            find.query = screen == "find" ? "ממוצע" : "אינטגרל"
+            openFind()
+            stripOpen = true
         case "paper": paperOpen = true
         case "focus": focused = true
         case "tools-more": open.more = true

@@ -26,31 +26,7 @@ enum Library {
     /// A text as searching sees it: no vowel points or accents (Hebrew, Arabic or Latin), no
     /// capitals, no marks of a short form (חדו״א is חדוא), a final letter as the letter it is
     /// (ם is מ), and every run of anything else that is not a letter or a digit as one space.
-    nonisolated static func folded(_ text: String) -> String {
-        var out = String.UnicodeScalarView()
-        var gap = false
-        for scalar in text.decomposedStringWithCompatibilityMapping.lowercased().unicodeScalars {
-            // Nearly all of what is typed, and it costs nothing to know: every name is folded
-            // again at each letter of a search.
-            if ("a"..."z").contains(scalar) || ("א"..."ת").contains(scalar) {
-                if gap, !out.isEmpty { out.append(" ") }
-                gap = false
-                out.append(finalLetters[scalar] ?? scalar)
-                continue
-            }
-            let properties = scalar.properties
-            if properties.generalCategory == .nonspacingMark || properties.generalCategory == .enclosingMark { continue }
-            if shortFormMarks.contains(scalar) { continue }
-            if properties.isAlphabetic || properties.numericType != nil {
-                if gap, !out.isEmpty { out.append(" ") }
-                gap = false
-                out.append(scalar)
-            } else {
-                gap = true
-            }
-        }
-        return String(out)
-    }
+    nonisolated static func folded(_ text: String) -> String { FoldedText(text).string }
 
     /// How `a` and `b` stand by name: by letters alone (points, accents and capitals
     /// do not count), with a number in a name read as a number.
@@ -60,10 +36,10 @@ enum Library {
 
     private nonisolated static let hebrew = Locale(identifier: "he")
     /// Gershayim and geresh, and the quotation marks typed in their place.
-    private nonisolated static let shortFormMarks: Set<Unicode.Scalar> = ["\u{05F4}", "\u{05F3}", "\"", "'", "\u{2019}", "\u{2018}", "\u{201D}", "\u{201C}"]
+    nonisolated static let shortFormMarks: Set<Unicode.Scalar> = ["\u{05F4}", "\u{05F3}", "\"", "'", "\u{2019}", "\u{2018}", "\u{201D}", "\u{201C}"]
     /// The letters that are written another way at the end of a word, so that part of a word is
     /// found in it: "תרגילים" by "תרגילימ" and the other way.
-    private nonisolated static let finalLetters: [Unicode.Scalar: Unicode.Scalar] = ["ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ"]
+    nonisolated static let finalLetters: [Unicode.Scalar: Unicode.Scalar] = ["ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ"]
 
     /// What the side bar chooses between: every notebook, those under one subject, or those under none.
     nonisolated enum Shelf: Hashable, Sendable {
@@ -122,14 +98,16 @@ enum Library {
     /// The notebooks the library shows: those on the chosen shelf that answer what was typed by
     /// their name and their subject's together, in the chosen order, pinned ones first. Every
     /// word typed must be there, whole or as part of a word; nothing typed finds everything.
+    /// `content` are the notebooks whose pages hold the words (`Finder`): they are found by that.
     /// Give it the store's notebooks and subjects; notebooks in the trash are left out.
     static func shown(_ notebooks: [Notebook], on shelf: Shelf = .all, subjects: [Subject] = [], query: String = "",
-                      sort: Sort = .recent) -> [Notebook] {
+                      content: Set<UUID> = [], sort: Sort = .recent) -> [Notebook] {
         var found = self.notebooks(notebooks, on: shelf, subjects: subjects)
         let words = folded(query).split(separator: " ")
         if !words.isEmpty {
             let names = Dictionary(subjects.map { ($0.id, folded($0.name)) }) { first, _ in first }
             found = found.filter { notebook in
+                if content.contains(notebook.id) { return true }
                 let text = folded(notebook.title) + " " + (notebook.subject.flatMap { names[$0] } ?? "")
                 return words.allSatisfy { text.contains($0) }
             }

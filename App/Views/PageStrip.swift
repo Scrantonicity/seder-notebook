@@ -11,6 +11,8 @@ struct PageStrip: View {
     let current: UUID?
     let canvas: CanvasHandle
     @Binding var jump: JumpBack
+    /// The search in the notebook: while it looks for something, only the pages that have it are here.
+    let find: FindSession
     /// Opens the page manager.
     let manage: () -> Void
     /// Only the pages the student marked. Back to every page each time the strip is opened.
@@ -30,7 +32,12 @@ struct PageStrip: View {
                         VStack(spacing: 0) { head }
                     }
                     .padding(.bottom, -Space.s2)
-                    if onlyBookmarks && shown.isEmpty {
+                    if let found = find.pages {
+                        Text(Words.pages(found.count))
+                            .font(.app(.small))
+                            .foregroundStyle(Color.text3)
+                            .accessibilityIdentifier("strip.found")
+                    } else if onlyBookmarks && shown.isEmpty {
                         Text(Words.noBookmarks)
                             .font(.app(.small))
                             .foregroundStyle(Color.text3)
@@ -43,7 +50,7 @@ struct PageStrip: View {
                         let (page, number) = (item.page, item.number)
                         cell(page, number: number)
                         // Among marked pages alone there is no saying where a new page would go.
-                        if page.id == current && !onlyBookmarks {
+                        if page.id == current && !filtered {
                             Button { addBlank(after: page.id) } label: {
                                 Label("דף ריק אחרי עמוד \(number)", systemImage: "plus")
                                     .labelStyle(.iconOnly)
@@ -62,7 +69,7 @@ struct PageStrip: View {
                             .accessibilityIdentifier("strip.addAfterCurrent")
                         }
                     }
-                    if !onlyBookmarks {
+                    if !filtered {
                         Button { addBlank(after: pages.last?.id) } label: {
                             Image(systemName: "plus")
                                 .font(.iconBar)
@@ -92,14 +99,30 @@ struct PageStrip: View {
     }
 
     private var shown: [PageLayout.StripPage] {
-        PageLayout.strip(pages, onlyBookmarks: onlyBookmarks)
+        let shown = PageLayout.strip(pages, onlyBookmarks: onlyBookmarks)
+        guard let found = find.pages else { return shown }
+        return shown.filter { found.contains($0.page.id) }
     }
+
+    /// Some of the pages are not shown: there is no saying where a new one would go.
+    private var filtered: Bool { onlyBookmarks || find.pages != nil }
 
     /// The head of the strip: the way to the page manager, and the key that leaves only the
     /// marked pages.
     @ViewBuilder private var head: some View {
         Button(action: manage) { Text("בחירה").modifier(LinkLook()) }
             .accessibilityIdentifier("strip.choose")
+        Button { find.isOpen ? find.close() : find.open() } label: {
+            Label("חיפוש במחברת", systemImage: "magnifyingglass")
+                .labelStyle(.iconOnly)
+                .font(.iconRow)
+                .foregroundStyle(find.isOpen ? Color.text : Color.text2)
+                .frame(width: Size.control, height: Size.control)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(find.isOpen ? .isSelected : [])
+        .accessibilityIdentifier("strip.find")
         Button { onlyBookmarks.toggle() } label: {
             Label(Words.onlyBookmarks, systemImage: onlyBookmarks ? "bookmark.fill" : "bookmark")
                 .labelStyle(.iconOnly)
@@ -170,6 +193,8 @@ struct PageStrip: View {
     }
 
     private func open(_ page: UUID) {
+        // Among the pages found, a page is opened at the place found on it.
+        if find.pages != nil { return find.stand(on: page) }
         jump.jump(from: current, to: page)
         canvas.view?.scroll(to: page, animated: true)
     }
