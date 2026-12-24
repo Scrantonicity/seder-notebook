@@ -215,7 +215,14 @@ private final class PageVeil {
     private var begun: Int?
     private let longest: Double
 
-    var waiting: Int { marks.count - (begun ?? 0) }
+    /// The strokes drawn pale, counted in what is drawn.
+    var waiting: Int {
+        var count = 0
+        for line in toCome.values {
+            line.path?.applyWithBlock { if $0.pointee.type == .moveToPoint { count += 1 } }
+        }
+        return count
+    }
 
     init(frame: CGRect, paper: UIColor, marks: [InkMark]) {
         self.marks = marks
@@ -265,7 +272,10 @@ private final class PageVeil {
     private func showToCome() {
         var paths: [CGFloat: CGMutablePath] = [:]
         for mark in marks[(begun ?? 0)...] {
-            paths[mark.width.rounded(.up), default: CGMutablePath()].addPath(mark.path)
+            let width = mark.width.rounded(.up)
+            let path = paths[width] ?? CGMutablePath()
+            path.addPath(mark.path)
+            paths[width] = path
         }
         for width in toCome.keys where paths[width] == nil { toCome.removeValue(forKey: width)?.removeFromSuperlayer() }
         for (width, path) in paths {
