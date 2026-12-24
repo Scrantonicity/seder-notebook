@@ -21,8 +21,8 @@ extension Label where Title == Text, Icon == Image {
 }
 
 extension Button where Label == SwiftUI.Label<Text, Image> {
-    init(_ title: some StringProtocol, icon: String, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) {
-        self.init(role: role, action: action) { SwiftUI.Label(title, icon: icon) }
+    init(_ title: some StringProtocol, icon: String, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        self.init(role: role, action: { action() }) { SwiftUI.Label(title, icon: icon) }
     }
 }
 
