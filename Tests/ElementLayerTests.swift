@@ -432,7 +432,7 @@ struct ElementLayerTests {
         objects.perform(.done)
         let cropped = try #require(onPage().first)
         #expect(objects.doing == .chosen && abs(cropped.frame.width - 200) < 0.01 && abs(cropped.frame.minX - 100) < 0.01)
-        guard case .picture(let picture) = cropped.kind else { return Issue.record("no picture") }
+        guard case .picture(let picture) = cropped.kind else { Issue.record("no picture"); return }
         #expect(abs((picture.crop?.width ?? 0) - 0.5) < 0.001 && picture.crop?.minX == 0)
         try await turn()
         // Looked at again and left as it was: no step.
