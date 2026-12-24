@@ -424,7 +424,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         for picture in pictures {
             guard let file = try? store.addPicture(picture, notebook: notebookID) else {
                 // Said here, where the student is, and not when they are back among the notebooks.
-                (objects?.trouble, store.lastError) = (store.lastError, nil)
+                objects?.trouble = store.lastError
+                store.lastError = nil
                 break
             }
             let centre = free(spot.at, among: elements(on: spot.page) + new)
