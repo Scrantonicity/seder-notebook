@@ -180,7 +180,7 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
         return UIGraphicsImageRenderer(size: part.size, format: format).image { context in
             context.cgContext.translateBy(x: -part.minX, y: -part.minY)
             PageImage.drawBackground(page, source: source.flatMap(PDFDocument.init(url:)), elements: elements, media: media,
-                                     part: page.isBoard ? part : nil, in: context.cgContext)
+                                     in: context.cgContext, part: page.isBoard ? part : nil)
         }.cgImage
     }
 
