@@ -17,6 +17,7 @@ struct SederNotebookApp: App {
     var body: some Scene {
         WindowGroup {
             LibraryView()
+                .modifier(RecordingArrival(desk: sound))
                 .environment(store)
                 .environment(thumbnails)
                 .environment(sound)
