@@ -21,6 +21,7 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.showTips) private var showTips = true
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
+    @State private var startingOver = false
     @Environment(NotebookStore.self) private var store
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
@@ -59,18 +60,33 @@ struct SettingsSheet: View {
                     }
                     .disabled(showTips) // they are already on their way
                     .accessibilityIdentifier("settings.showTips")
-                    LabeledContent("גרסה", value: Self.version)
-                        .accessibilityIdentifier("settings.version")
+                    NavigationLink { AboutScreen() } label: {
+                        SettingRow(icon: "info.circle", title: "על האפליקציה", text: "גרסה \(AboutScreen.version)")
+                    }
+                    .accessibilityIdentifier("settings.version")
+                }
+                Section {
+                    Button("איפוס ההגדרות", role: .destructive) { startingOver = true }
+                        .accessibilityIdentifier("settings.startOver")
+                } footer: {
+                    Text("העטים והבחירות חוזרים להיות כמו בהתחלה. המחברות לא משתנות.")
                 }
             }
             .formStyle(.grouped)
+            .alert("לאפס את ההגדרות?", isPresented: $startingOver) {
+                Button("איפוס", role: .destructive) { startOver() }
+                Button("ביטול", role: .cancel) {}
+            } message: {
+                Text("העטים השמורים, הצבעים, סרגל הכלים וכל הבחירות שבהגדרות יחזרו להיות כמו בהתחלה. המחברות, הסיסמה, הגיבוי והיומן נשארים כמו שהם.")
+            }
         }
     }
 
-    /// "0.4.0 (128)"
-    private static var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        return "\(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))"
+    private func startOver() {
+        StartOver.clear(.standard)
+        if Launch.toolDefaults != .standard { StartOver.clear(Launch.toolDefaults) }
+        tools.startOver()
+        fresh = NewNotebook.saved()
     }
 
     // MARK: Sections
@@ -130,6 +146,10 @@ struct SettingsSheet: View {
                         ? "מחברות ונושאים שננעלו נפתחים בסיסמה." : "אפשר לקבוע סיסמה ולנעול מחברת או נושא.")
                 }
                 .accessibilityIdentifier("settings.locks")
+                NavigationLink { StorageScreen() } label: {
+                    SettingRow(icon: "internaldrive", title: "מקום באייפד", text: "כמה תופסות המחברות, וכמה נשאר.")
+                }
+                .accessibilityIdentifier("settings.storage")
             }
         }
         if let lessons {

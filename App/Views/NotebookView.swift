@@ -15,6 +15,7 @@ struct NotebookView: View {
     @State private var stripOpen = false
     @State private var managing = false
     @State private var historyOpen = false
+    @State private var printing = false
     @State private var paperOpen = false
     @State private var contentsOpen = false
     /// The way back after a jump through the page strip.
@@ -209,6 +210,7 @@ struct NotebookView: View {
                 HistoryScreen(notebookID: notebook.id, open: openNotebook).presented(with: store, thumbnails)
             }
             .modifier(KeepsHistory(notebookID: notebook.id) { canvas.view?.flush() })
+            .modifier(Prints(notebookID: notebook.id, asked: $printing) { canvas.view?.showTools() })
             .onChange(of: paperOpen || contentsOpen) { _, open in
                 if !open { canvas.view?.showTools() }
             }
@@ -297,6 +299,7 @@ struct NotebookView: View {
                 canvas.view?.flush() // the version of now is read from disk
                 historyOpen = true
             }
+            Button("הדפסה", systemImage: "printer") { startPrinting() }
             Button("הגדרות", systemImage: "gearshape") { settingsOpen = true }
         } label: {
             VStack(alignment: .leading, spacing: Space.nudge) {
@@ -405,11 +408,17 @@ struct NotebookView: View {
                 canvas.view?.flush() // the export reads the ink from disk
                 export = ExportRequest(notebooks: [notebookID], page: page)
             }
+        case .print: startPrinting()
         case .library: dismiss()
         case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
         case .newNotebook: newNotebook()
         case .choosePage: break // the library's
         }
+    }
+
+    private func startPrinting() {
+        canvas.view?.flush() // the pages are read from disk
+        printing = true
     }
 
     private func openFind() {

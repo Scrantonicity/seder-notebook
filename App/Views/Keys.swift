@@ -8,7 +8,7 @@ nonisolated enum KeyAsk: Hashable, Sendable {
     case newPage, nextPage, previousPage, firstPage, lastPage, manager
     case zoomIn, zoomOut, fit, focus
     case tool(Int), lastTool, eraser, colour(Int), nextColour, previousColour, width(Int)
-    case share, library
+    case share, print, library
 }
 
 /// One key: its name in the menu and in the list that holding ⌘ shows.
@@ -36,7 +36,7 @@ struct AppKey: Identifiable {
                         AppKey(.manager, "כל הדפים", "p", [.command, .option])]
     static let view = [AppKey(.zoomIn, "הגדלה", "+"), AppKey(.zoomOut, "הקטנה", "-"), AppKey(.fit, "לרוחב המסך", "0", .control),
                        AppKey(.focus, "רק הדף", "f", [.command, .shift])]
-    static let notebook = [AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
+    static let notebook = [AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.print, "הדפסה", "p"), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
     /// The tools as they stand in the bar, and after them the pens the student saved.
     static let tools = (0..<9).map { place in
         let kinds = ToolKind.allCases

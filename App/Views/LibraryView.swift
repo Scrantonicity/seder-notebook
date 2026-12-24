@@ -8,6 +8,7 @@ struct LibraryView: View {
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
+    @Environment(SoundDesk.self) private var sound: SoundDesk?
     /// The notebook that is open, if one is. It is set, never added to: a second tap on a card
     /// before the notebook is on screen must not open the notebook twice, since two canvases on
     /// one notebook write over each other's ink.
@@ -31,6 +32,7 @@ struct LibraryView: View {
     @State private var naming = SubjectNaming()
     @State private var creating = false
     @State private var settingsOpen = false
+    @State private var storageOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedFiles?
     /// Files another app handed over, on their way to the import sheet.
@@ -124,6 +126,12 @@ struct LibraryView: View {
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
                 SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
+            }
+            .sheet(isPresented: $storageOpen) {
+                NavigationStack {
+                    StorageScreen().toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום") { storageOpen = false } } }
+                }
+                .presented(with: store, thumbnails)
             }
             .modifier(RenameAlert(renaming: $renaming))
             .modifier(AsksToUnlock(asked: $asking))
@@ -219,7 +227,7 @@ struct LibraryView: View {
 
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
-        !path.isEmpty || creating || settingsOpen || pickingFile || scanning || naming.open
+        !path.isEmpty || creating || settingsOpen || storageOpen || pickingFile || scanning || naming.open
             || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil
     }
 
@@ -371,6 +379,7 @@ struct LibraryView: View {
             .padding(.top, Space.s7)
             .padding(.bottom, inTrash ? Space.s4 : Space.s6)
 
+            if !inTrash, chosen == nil { LowRoomLine { storageOpen = true } }
             if inTrash {
                 TrashView()
             } else if store.liveNotebooks.isEmpty {
@@ -557,9 +566,21 @@ struct LibraryView: View {
                 KeyWords(title: "ייבוא", icon: "arrow.down.doc", wordless: width < LibraryGrid.wordless).modifier(KeyLook())
             }
             .accessibilityIdentifier("library.import")
+            // One tap from the library to a lecture that is being recorded. In a narrow window it
+            // is under a long press on the next key.
+            if let sound, width >= LibraryGrid.wordless {
+                Button { recordAtOnce() } label: { Image(systemName: "mic").modifier(KeyLook()) }
+                    .buttonStyle(PressStyle())
+                    .disabled(sound.recorder.isOn)
+                    .accessibilityLabel(Self.recording)
+                    .accessibilityIdentifier("library.record")
+            }
             // A tap makes a notebook and opens it. The choices are under a long press.
             Menu {
                 Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
+                if sound != nil {
+                    Button(Self.recording, systemImage: "mic") { recordAtOnce() }.disabled(sound?.recorder.isOn ?? true)
+                }
                 bringingIn
             } label: {
                 KeyWords(title: "חדש", icon: "plus", wordless: width < LibraryGrid.tight).modifier(KeyLook(filled: true))
@@ -574,6 +595,7 @@ struct LibraryView: View {
     }
 
     private static let choosingPaper = "מחברת עם בחירת נייר"
+    private static let recording = "הקלטה במחברת חדשה"
 
     /// The ways a file or a printed page becomes a notebook.
     @ViewBuilder private var bringingIn: some View {
@@ -750,6 +772,15 @@ struct LibraryView: View {
     /// One tap: a notebook named for today, with the paper used last, open to write in.
     private func createAtOnce() {
         land(store.create(title: freeTitle, style: firstPage).id)
+    }
+
+    /// The same, with a recording that starts as it opens. While one is on in another notebook
+    /// the key does nothing: it would end it.
+    private func recordAtOnce() {
+        guard let sound, !sound.recorder.isOn else { return }
+        let made = store.create(title: freeTitle, style: firstPage).id
+        land(made)
+        Task { await sound.record(in: made) }
     }
 
     /// The page chosen in the settings for a new notebook, or that of the notebook made last.
