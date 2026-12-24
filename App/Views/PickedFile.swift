@@ -115,13 +115,14 @@ struct PickedFile: Identifiable {
     /// The file's name without its ending: the notebook's name unless the student types another.
     var name: String { url.deletingPathExtension().lastPathComponent }
 
-    /// "קובץ PDF · 40 עמודים · 6.1 מ״ב"
+    /// "קובץ PDF · 40 עמודים · 6.1 מ״ב". The mark behind the kind keeps the number after "PDF"
+    /// in its place: digits behind Latin letters are read along with them.
     var details: String {
         let size = bytes >= 1_000_000 ? String(format: "%.1f מ״ב", Double(bytes) / 1_000_000) : "\(max(1, bytes / 1000)) ק״ב"
         let place = folders.dropFirst().last.map { "\($0) · " } ?? ""
         if isPicture { return "\(place)תמונה · \(size)" }
         if isLocked { return "\(place)קובץ PDF · נפתח עם סיסמה · \(size)" }
-        return "\(place)\(office?.words ?? "קובץ PDF") · \(document.pageCount == 1 ? "עמוד אחד" : "\(document.pageCount) עמודים") · \(size)"
+        return "\(place)\(office?.words ?? "קובץ PDF")\u{200F} · \(document.pageCount == 1 ? "עמוד אחד" : "\(document.pageCount) עמודים") · \(size)"
     }
 }
 

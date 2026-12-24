@@ -200,7 +200,7 @@ struct FilesInTests {
         let right = file.unlock("1234")
         #expect(right)
         #expect(!file.isLocked && file.password == "1234")
-        #expect(file.details.hasPrefix("קובץ PDF · 2 עמודים · "))
+        #expect(file.details.hasPrefix("קובץ PDF\u{200F} · 2 עמודים · "))
         #expect(file.previews.count == Margin.choices.count)
     }
 
