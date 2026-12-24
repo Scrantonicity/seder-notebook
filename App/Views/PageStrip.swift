@@ -26,6 +26,8 @@ struct PageStrip: View {
     /// The page being dragged to another place, and the page it is over.
     @State private var dragged: UUID?
     @State private var target: UUID?
+    /// What a page's menu asked of the templates.
+    @State private var template: TemplateAsk?
 
     /// An upright page in the strip; a slide may be as wide as `slide`.
     static let page = CGSize(width: 80, height: 112)
@@ -100,12 +102,14 @@ struct PageStrip: View {
         .onAppear { canvas.view?.flush() }
         .onChange(of: shows) { findWritten() }
         .onChange(of: pages) { findWritten() }
+        .modifier(AnsweringTemplates(ask: $template, notebookID: notebookID, canvas: canvas) { canvas.view?.scroll(to: $0, animated: true) })
     }
 
     private var actions: PageActions { PageActions(store: store, canvas: canvas, notebookID: notebookID) }
 
-    private func menu(for page: Page) -> some View {
+    @ViewBuilder private func menu(for page: Page) -> some View {
         actions.buttons(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), on: [page.id])
+        PaperButtons(page: page.id, on: [page.id], notebookID: notebookID, ask: $template)
     }
 
     /// A key under the page on screen. The small box is the picture; its half of the row answers.

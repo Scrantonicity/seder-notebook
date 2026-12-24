@@ -228,11 +228,11 @@ nonisolated extension Page {
     /// The distance the student chose for its lines, else the paper's `own`.
     func distance(own: CGFloat) -> CGFloat { lineSpacing.points(own: own, on: size, sheet: named) }
 
-    /// The name in `form` of a page that shows a template of the student's own: a PDF of one
-    /// page, kept as a slide is (`background`).
-    static let own = "own"
+    /// What the name in `form` of a page that shows a template of the student's own begins with.
+    /// After it comes the hash of the template, a PDF of one page, kept as a slide is (`background`).
+    static let own = "own."
 
-    var isOwn: Bool { form == Self.own }
+    var isOwn: Bool { form?.hasPrefix(Self.own) ?? false }
     var isCover: Bool { form?.hasPrefix("cover.") ?? false }
     var isDiary: Bool { form?.hasPrefix("diary.") ?? false }
 
@@ -245,7 +245,9 @@ nonisolated extension Page {
 
     /// Takes the paper of `style`: ruling, colour, distance and margins, all but the sheet. A
     /// cover stays the cover it is and a diary's page keeps its days: they take the colour,
-    /// which says how the ink on them is shown.
+    /// which says how the ink on them is shown. A page of a file keeps the file's page, whatever
+    /// template is chosen for it. The store gives a page with a template of the student's own the
+    /// file it shows (`NotebookStore.keepTemplate`).
     mutating func wear(_ style: PageStyle) {
         paperColor = style.color
         guard !isCover else { return }
@@ -253,7 +255,9 @@ nonisolated extension Page {
         spacing = style.spacing == .regular ? nil : style.spacing
         narrow = style.narrow == true ? true : nil
         guard !isDiary else { return }
-        if isOwn, style.form != Self.own { background = nil }
+        let own = style.form?.hasPrefix(Self.own) ?? false
+        if own, !isOwn, background != nil { return }
+        if isOwn, style.form != form { background = nil }
         (paper, form) = (style.paper, style.form)
     }
 

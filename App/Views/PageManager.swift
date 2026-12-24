@@ -21,6 +21,8 @@ struct PageManager: View {
     /// The pages' paper as it was when the paper choice opened.
     @State private var paperBefore: [Page] = []
     @State private var export: ExportRequest?
+    /// What a page's menu asked of the templates.
+    @State private var template: TemplateAsk?
     /// Pages chosen by their numbers.
     @State private var rangeOpen = false
     @State private var range = ""
@@ -50,6 +52,7 @@ struct PageManager: View {
         }
         .sheet(item: $export) { ExportSheet(request: $0).presented(with: store, thumbnails) }
         .onChange(of: paperOpen) { _, open in paperChoice(open: open) }
+        .modifier(AnsweringTemplates(ask: $template, notebookID: notebookID, canvas: canvas))
         // The pictures are drawn from the pages' files, and so is a copy of a page.
         .onAppear { canvas.view?.flush() }
     }
@@ -177,6 +180,7 @@ struct PageManager: View {
             ForEach(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), id: \.self) { one in
                 Button(one.key.title, systemImage: one.key.icon, role: one == .trash ? .destructive : nil) { act(one, on: on) }
             }
+            PaperButtons(page: page.id, on: on, notebookID: notebookID, ask: $template) { remember() }
         }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
         .accessibilityElement(children: .ignore)

@@ -8,6 +8,10 @@ struct PaperPopover: View {
     let pages: [UUID]
     /// A new page of the sheet that was chosen, after the last of `pages`.
     var onNewPage: ((PaperSize, Bool) -> Void)?
+    /// A new page from a template, in the same place.
+    var onTemplate: ((PageStyle) -> Void)?
+    @Environment(Thumbnails.self) private var thumbnails
+    @State private var choosing = false
 
     var body: some View {
         let live = store.notebook(notebookID)?.livePages ?? []
@@ -47,6 +51,13 @@ struct PaperPopover: View {
                         Text("עמוד חדש בגודל אחר").modifier(LinkLook()).frame(maxWidth: .infinity)
                     }
                     .accessibilityIdentifier("paper.newPage")
+                }
+                if let onTemplate {
+                    Button { choosing = true } label: { Text("עמוד חדש מתבנית").modifier(LinkLook()).frame(maxWidth: .infinity) }
+                        .accessibilityIdentifier("paper.newFromTemplate")
+                        .sheet(isPresented: $choosing) {
+                            TemplatePicker(adding: "הוספה", style: PageStyle(of: page), onChoose: onTemplate).presented(with: store, thumbnails)
+                        }
                 }
             }
             .padding(.horizontal, Space.s6)

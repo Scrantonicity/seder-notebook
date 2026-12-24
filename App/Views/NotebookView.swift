@@ -266,10 +266,13 @@ struct NotebookView: View {
             .fixedSize()
             .popover(isPresented: $paperOpen) {
                 if pages.indices.contains(index) {
-                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id]) { size, sideways in
+                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id], onNewPage: { size, sideways in
                         paperOpen = false
                         addPage(to: notebook, after: pages[index].id, size: (size, sideways))
-                    }
+                    }, onTemplate: { style in
+                        paperOpen = false
+                        addPage(to: notebook, after: pages[index].id, style: style)
+                    })
                         .presented(with: store, thumbnails)
                 }
             }
@@ -364,9 +367,9 @@ struct NotebookView: View {
         .accessibilityIdentifier("notebook.focusChip")
     }
 
-    private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil) {
+    private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil, style: PageStyle? = nil) {
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
-        if let added = store.addPage(to: notebook.id, after: page, size: size) {
+        if let added = store.addPage(to: notebook.id, after: page, size: size, style: style) {
             canvas.view?.scroll(to: added, animated: true)
         }
     }

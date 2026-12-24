@@ -185,7 +185,7 @@ nonisolated extension PageStyle {
     /// pages. There is one cover and one page for each day, so those are not made again.
     init(of page: Page) {
         self = page.style
-        if page.isCover || page.isDiary || page.isOwn { form = nil }
+        if page.isCover || page.isDiary { form = nil }
         if page.isCover { tint = nil }
     }
 }

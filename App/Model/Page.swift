@@ -117,6 +117,15 @@ nonisolated struct PageBackground: Codable, Hashable {
     /// in an index an earlier build wrote.
     var turn: Int?
 
+    /// In the same place on a page of another size, or smaller when it does not fit there.
+    func fitting(_ page: CGSize) -> PageBackground {
+        let part = min(1, page.height / max(1, slideRect.maxY))
+        var fitted = self
+        fitted.slideRect = CGRect(x: page.width - (page.width - slideRect.minX) * part, y: slideRect.minY * part,
+                                  width: slideRect.width * part, height: slideRect.height * part)
+        return fitted
+    }
+
     func hash(into hasher: inout Hasher) {
         hasher.combine(source)
         hasher.combine(pageIndex)

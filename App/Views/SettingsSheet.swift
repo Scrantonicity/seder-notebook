@@ -142,7 +142,7 @@ struct SettingsSheet: View {
             Text("למשל: \(fresh.title())")
         }
         Section {
-            toggle(Binding(get: { fresh.page != nil }, set: { fresh.page = $0 ? Library.lastPaper(store.notebooks) : nil }),
+            toggle(Binding(get: { fresh.page != nil }, set: { fresh.page = $0 ? Library.lastPaper(store.notebooks, shelf: store.templates) : nil }),
                    "newPaper", "doc.text", "נייר קבוע למחברות חדשות", fresh.page != nil
                        ? "כל מחברת חדשה מתחילה בנייר הזה." : "מחברת חדשה מתחילה בנייר של המחברת הקודמת.")
             if let page = fresh.page {

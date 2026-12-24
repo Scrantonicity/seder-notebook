@@ -1,4 +1,3 @@
-import PencilKit
 import SwiftUI
 
 /// A new notebook: its name and the paper of its first page. Everything is already chosen
@@ -48,7 +47,7 @@ struct NewNotebookSheet: View {
     /// The first page as it will look, beside the name and the paper.
     var form: some View {
         HStack(alignment: .top, spacing: Space.s7) {
-            Image(uiImage: PageImage.image(style.page(), ink: PKDrawing(), source: nil, width: 200, scale: 2))
+            Image(uiImage: store.templates.picture(style, width: 200))
                 .clipShape(RoundedRectangle(cornerRadius: Radius.key))
                 .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color(UIColor.pageEdge)) }
                 .accessibilityHidden(true)

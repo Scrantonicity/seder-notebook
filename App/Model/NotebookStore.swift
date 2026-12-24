@@ -192,6 +192,10 @@ final class NotebookStore {
     nonisolated static let notKept = "השינוי האחרון בטקסט או בתמונה לא נשמר."
 
     let directory: URL
+    /// The papers to start a page from: the student's own, and those they use most.
+    let templates: TemplateShelf
+    /// The background a paste puts on other pages.
+    private(set) var look: PageLook?
     /// The clock, injected so tests can move it.
     private let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
@@ -209,6 +213,7 @@ final class NotebookStore {
 
     init(directory: URL, now: @escaping () -> Date = Date.init, retryEvery: Duration = .seconds(5)) {
         self.directory = directory
+        templates = TemplateShelf(directory: directory)
         self.now = now
         self.retryEvery = retryEvery
         let opened = now()
@@ -325,7 +330,8 @@ final class NotebookStore {
 
     @discardableResult
     func create(title: String, style: PageStyle) -> Notebook {
-        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(), pages: [style.page()])
+        let id = UUID()
+        let notebook = Notebook(id: id, title: title, created: now(), modified: now(), pages: [page(of: style, in: id)])
         notebooks.append(notebook)
         persistIndex()
         return notebook
@@ -466,14 +472,21 @@ final class NotebookStore {
     /// Adds a blank page after `page` (or at the end) and returns its id. It takes the paper,
     /// colour and size of `page`, or of the last page that is not in the trash; after a slide it
     /// is an A4 page. `size`: the sheet the student asked for, whatever the page before it is.
+    /// `style`: all of its paper, from the templates. Its colour is then the student's choice too,
+    /// but the family of the notebook's paper, light or dark, stays: its ink is shown in one way.
     @discardableResult
-    func addPage(to id: UUID, after page: UUID? = nil, size: (sheet: PaperSize, sideways: Bool)? = nil) -> UUID? {
+    func addPage(to id: UUID, after page: UUID? = nil, size: (sheet: PaperSize, sideways: Bool)? = nil, style wanted: PageStyle? = nil) -> UUID? {
         guard let notebook = notebook(id) else { return nil }
         let before = notebook.pages.firstIndex { $0.id == page }
         let model = before.map { notebook.pages[$0] } ?? notebook.livePages.last
         var style = model.map(PageStyle.init(of:)) ?? PageStyle()
+        if let wanted {
+            let beside = style
+            style = wanted
+            if model != nil, wanted.color.isDark != beside.color.isDark { (style.color, style.tint) = (beside.color, beside.tint) }
+        }
         if let size { (style.size, style.sideways) = (size.sheet, size.sideways) }
-        let newPage = style.page()
+        let newPage = self.page(of: style, in: id, sized: size != nil)
         mutate(id) { $0.pages.insert(newPage, at: before.map { $0 + 1 } ?? $0.pages.endIndex) }
         return newPage.id
     }
@@ -557,6 +570,9 @@ final class NotebookStore {
         let chosen = pages.map(Set.init)
         guard var model = notebook(id)?.pages.first(where: { chosen?.contains($0.id) ?? true })?.style else { return }
         change(&model)
+        let template = keepTemplate(model.form, in: id)
+        // A template that cannot be read changes nothing: the page would stay without paper.
+        if template == nil, model.form?.hasPrefix(Page.own) ?? false { return }
         mutate(id) { notebook in
             for i in notebook.pages.indices {
                 var page = notebook.pages[i], style = page.style
@@ -566,10 +582,66 @@ final class NotebookStore {
                     (style.color, style.tint) = (model.color, model.tint)
                 }
                 page.wear(style)
+                if page.isOwn, page.background == nil, page.form == model.form { page.background = template?.on(page.size) }
                 guard page != notebook.pages[i] else { continue }
                 page.revision += 1
                 notebook.pages[i] = page
             }
+        }
+    }
+
+    /// The background that was copied last (`copyLook`). For as long as the app runs.
+    struct PageLook {
+        let notebook: UUID
+        /// The page as it was when it was copied.
+        let page: Page
+    }
+
+    /// An empty page of `style` for this notebook. One with a template of the student's own is of
+    /// the template's size, unless the student asked for a sheet (`sized`).
+    private func page(of style: PageStyle, in id: UUID, sized: Bool = false) -> Page {
+        var page = style.page()
+        guard page.isOwn else { return page }
+        guard let template = keepTemplate(page.form, in: id) else {
+            page.form = nil
+            return page
+        }
+        if !sized { (page.size, page.sheet) = (template.size, nil) }
+        page.background = template.on(page.size)
+        return page
+    }
+
+    /// A template of the student's own as a page of a notebook shows it: a page of a file among
+    /// the notebook's sources, whole, in the middle of the page.
+    private struct KeptTemplate {
+        let source: String
+        let size: CGSize
+
+        func on(_ page: CGSize) -> PageBackground {
+            let part = min(page.width / size.width, page.height / size.height)
+            let shown = CGSize(width: size.width * part, height: size.height * part)
+            return PageBackground(source: source, pageIndex: 0, slideRect: CGRect(x: (page.width - shown.width) / 2, y: (page.height - shown.height) / 2,
+                                                                                 width: shown.width, height: shown.height))
+        }
+    }
+
+    /// Copies the template a page names to the notebook, which then shows it also after the
+    /// template is deleted. Nil for any other paper, and when it cannot be read.
+    private func keepTemplate(_ form: String?, in id: UUID) -> KeptTemplate? {
+        guard let form, form.hasPrefix(Page.own) else { return nil }
+        let name = String(form.dropFirst(Page.own.count)), source = name + ".pdf"
+        let copy = sourceURL(notebook: id, source: source), fm = FileManager.default
+        do {
+            // Named by its content, so a file of that name is that template.
+            if !fm.fileExists(atPath: copy.path(percentEncoded: false)) {
+                try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: templates.file(name), to: copy)
+            }
+            guard let size = TemplateShelf.size(of: copy) else { throw ImportError.unreadable }
+            return KeptTemplate(source: source, size: size)
+        } catch {
+            lastError = "התבנית לא נפתחה, והנייר לא השתנה."
+            return nil
         }
     }
 
@@ -761,10 +833,8 @@ final class NotebookStore {
         func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path(percentEncoded: false)) }
         try fm.createDirectory(at: folder(target), withIntermediateDirectories: true)
         if id != target {
+            if let source = page.background?.source { try copySource(source, from: id, to: target) }
             var beside: [(from: URL, to: URL)] = []
-            if let source = page.background?.source {
-                beside.append((sourceURL(notebook: id, source: source), sourceURL(notebook: target, source: source)))
-            }
             for picture in (storedElements(notebook: id, page: page.id) ?? []).compactMap(\.pictureFile) {
                 beside.append((mediaURL(notebook: id, file: picture), mediaURL(notebook: target, file: picture)))
             }
@@ -775,6 +845,58 @@ final class NotebookStore {
             }
         }
         try files(notebook: id, page: page.id).copy(to: files(notebook: target, page: copy))
+    }
+
+    /// The PDF behind a page, for a page of another notebook. Named by its content, so a file of
+    /// that name there is the same file.
+    private func copySource(_ source: String, from id: UUID, to target: UUID) throws {
+        let fm = FileManager.default
+        let from = sourceURL(notebook: id, source: source), to = sourceURL(notebook: target, source: source)
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path(percentEncoded: false)) }
+        guard id != target, exists(from), !exists(to) else { return }
+        try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: from, to: to)
+    }
+
+    // MARK: A background alone
+
+    /// Remembers what lies behind a page, for `pasteLook`: its paper and the page of a file it
+    /// shows, without the ink and the things on it.
+    func copyLook(of page: UUID, in id: UUID) {
+        guard let page = notebook(id)?.pages.first(where: { $0.id == page }) else { return }
+        look = PageLook(notebook: id, page: page)
+    }
+
+    /// Puts the copied background behind the live pages in `ids`. What is on them stays, and so
+    /// does each page's size: a page of a file is made as small as it has to be. A page of a
+    /// dark notebook takes no light background's colour, nor the other way. One step to take back.
+    func pasteLook(on ids: [UUID], in id: UUID) {
+        guard let look, let before = notebook(id)?.livePages.filter({ ids.contains($0.id) && !$0.isCover && !$0.isDiary }), !before.isEmpty else { return }
+        if let source = look.page.background?.source {
+            do {
+                try copySource(source, from: look.notebook, to: id)
+            } catch {
+                lastError = "הרקע לא הודבק: \(error.localizedDescription)"
+                return
+            }
+            guard FileManager.default.fileExists(atPath: sourceURL(notebook: id, source: source).path(percentEncoded: false)) else {
+                lastError = "הרקע לא הודבק: המחברת שממנה הועתק כבר נמחקה."
+                return
+            }
+        }
+        mutate(id) { notebook in
+            for i in notebook.pages.indices where before.contains(where: { $0.id == notebook.pages[i].id }) {
+                var page = notebook.pages[i], style = PageStyle(of: look.page)
+                if style.color.isDark != page.paperColor.isDark { (style.color, style.tint) = (page.paperColor, page.tint) }
+                page.background = nil
+                page.wear(style)
+                page.background = look.page.background.map { $0.fitting(page.size) }
+                guard page != notebook.pages[i] else { continue }
+                page.revision += 1
+                notebook.pages[i] = page
+            }
+        }
+        offerPaperBack(to: before, in: id)
     }
 
     // MARK: Trash
