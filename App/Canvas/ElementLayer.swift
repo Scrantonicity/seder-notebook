@@ -390,7 +390,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         case .crop: startCrop()
         case .style where chosen.element.pictureFile != nil: objects?.media = .look
         case .style: onStyle(chosen.element)
-        case .more, .fit, .mirror, .flip, .front, .back, .replace, .open, .sticker, .toInk: performMedia(action, on: chosen)
+        case .more, .fit, .mirror, .flip, .front, .back, .replace, .open, .relink, .sticker, .toInk: performMedia(action, on: chosen)
         case .whole:
             guard let whole = crop?.whole.frame else { return }
             crop?.part = whole

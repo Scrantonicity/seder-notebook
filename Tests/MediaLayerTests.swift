@@ -123,6 +123,35 @@ struct MediaLayerTests {
         #expect(view.behind.films.playing.isEmpty && view.behind.films.superview == nil)
     }
 
+    // MARK: Links
+
+    /// A card leads where it should, keeps its place and look when another part of the site is
+    /// taken, and each is one step to take back.
+    @Test func aLinkIsAPictureThatOpens() async throws {
+        let url = try #require(WebLink.url(typed: "example.com/a")), video = try #require(WebLink.url(typed: "youtu.be/abc"))
+        let data = try #require(LinkCard(title: "דף", isVideo: false).drawn())
+        await things.add(data, leadingTo: url, title: " דף ", for: LinkAsk(url: url))
+        let card = try #require(onPage().first)
+        #expect(card.picture?.url == url && card.picture?.look?.caption == "דף")
+        #expect(ElementAction.keys(for: card).first == .open && ElementAction.more(for: card).contains(.relink))
+        var opened: [URL] = []
+        things.openLink = { opened.append($0) }
+        things.choose(card, on: page)
+        objects.perform(.open)
+        #expect(opened == [url] && objects.watching == nil)
+        try await turn()
+
+        let other = try #require(photo(300, 300).pngData())
+        await things.add(other, leadingTo: video, title: "הרצאה", for: LinkAsk(url: video, changing: (page, card)))
+        let now = try #require(onPage().first)
+        #expect(onPage().count == 1 && now.id == card.id && now.picture?.url == video && now.frame.width == card.frame.width)
+        objects.perform(.open)
+        #expect(opened == [url] && objects.watching == video)
+        try await turn()
+        manager.undo()
+        #expect(onPage().first?.picture == card.picture)
+    }
+
     // MARK: On their way
 
     private func photo(_ width: CGFloat, _ height: CGFloat, _ draw: (CGContext) -> Void = { _ in }) -> UIImage {

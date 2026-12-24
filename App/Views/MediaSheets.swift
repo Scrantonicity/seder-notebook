@@ -18,10 +18,14 @@ struct MediaSheets: ViewModifier {
                         }
                     }
                 case .order(let tray): TraySheet(tray: tray) { objects.layer?.bring($0) }
+                case .link(let ask): LinkSheet(ask: ask) { await objects.layer?.add($0, leadingTo: $1, title: $2, for: ask) }
                 case .replace, .scan: EmptyView()
                 }
             }
             .modifier(PageScan(canvas: canvas))
+            .overlay {
+                if let url = objects.watching { WatchPanel(url: url) { objects.watching = nil } }
+            }
             .onChange(of: objects.media) { _, now in
                 if now == nil { canvas.view?.showTools() }
             }

@@ -34,7 +34,7 @@ enum BlockSheet: Hashable, Identifiable {
 enum ElementAction: CaseIterable {
     case edit, crop, style, write, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
     /// Behind the key of more (`more(for:)`).
-    case more, fit, mirror, flip, front, back, replace, open, sticker, toInk
+    case more, fit, mirror, flip, front, back, replace, open, relink, sticker, toInk
 
     /// The keys over an element, in their order. A locked one is only unlocked: so nothing is
     /// moved or deleted by mistake.
@@ -93,6 +93,8 @@ final class PageObjects {
     var sheet: BlockSheet?
     /// The screen of pictures and what is like them, while it is open (`MediaSheets`).
     var media: MediaSheet?
+    /// The video that plays beside the page.
+    var watching: URL?
     /// What went wrong, in the words the student is shown.
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?

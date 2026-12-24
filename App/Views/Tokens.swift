@@ -108,6 +108,9 @@ enum Size {
     static let pictureLook: CGFloat = 200
     /// A picture on its way to the page, in the list that sets their order.
     static let trayPicture: CGFloat = 56
+    /// A video beside the page.
+    static let watch = CGSize(width: 400, height: 290)
+    static let watchLarge = CGSize(width: 680, height: 450)
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
 }

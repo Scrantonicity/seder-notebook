@@ -10,6 +10,8 @@ enum MediaSheet: Hashable, Identifiable {
     case order(PictureTray)
     /// A paper before the camera.
     case scan
+    /// A site or a video, by its address.
+    case link(LinkAsk)
 
     var id: Self { self }
 }
@@ -18,7 +20,7 @@ extension ElementAction {
     /// What lies behind the key of more, in the menu's order.
     static func more(for element: PageElement) -> [ElementAction] {
         switch element.kind {
-        case .picture(let picture): [.fit, .mirror, .flip, .front, .back, .replace] + (picture.isMoving ? [] : [.toInk])
+        case .picture(let picture): [.fit, .mirror, .flip, .front, .back, .replace] + (picture.url == nil ? [] : [.relink]) + (picture.isMoving ? [] : [.toInk])
         case .text, .shape: [.front, .back]
         case .tape, .unknown: []
         }
@@ -51,7 +53,8 @@ extension ElementLayer {
             replacing = (page, element.id)
             objects?.media = .replace
         case .toInk: trace(element, on: page)
-        case .open: if let url = element.picture?.url { openLink(url) }
+        case .open: if let url = element.picture?.url { follow(url) }
+        case .relink: objects?.media = .link(LinkAsk(url: element.picture?.url, changing: (page, element)))
         default: break
         }
     }

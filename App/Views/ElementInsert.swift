@@ -36,6 +36,7 @@ struct InsertKey: View {
                     Button("סריקת מסמך…", systemImage: "doc.viewfinder") { objects.show(.scan) }
                 }
                 Button("תמונה מקובץ", systemImage: "folder") { objects.insert(.file) }
+                Button("קישור לאתר או לסרטון…", systemImage: "link") { objects.show(.link(LinkAsk())) }
                 Button("הדבקה", systemImage: "doc.on.clipboard") { objects.insert(.paste) }
             }
             Section {

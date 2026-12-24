@@ -108,6 +108,7 @@ extension ElementAction {
         case .open: "פתיחת הקישור"
         case .sticker: "שמירה כמדבקה"
         case .toInk: "הפיכה לכתב יד"
+        case .relink: "שינוי הקישור"
         }
     }
 
@@ -136,6 +137,7 @@ extension ElementAction {
         case .open: "arrow.up.forward.square"
         case .sticker: "face.smiling"
         case .toInk: "scribble.variable"
+        case .relink: "link"
         }
     }
 
