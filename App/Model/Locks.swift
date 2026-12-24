@@ -25,13 +25,13 @@ final class Locks {
         var until: Date?
     }
 
-    private(set) var kept: Kept?
+    var kept: Kept? { file.value }
     /// What was opened since the app was last on the screen.
     private(set) var opened: Set<UUID> = []
-    /// Said once, when the file could not be read and nothing is locked any more.
+    /// Said once, when the file could not be read or did not open, and nothing is locked.
     let trouble: String?
 
-    private let url: URL
+    private let file: KeptFile<Kept?>
     private let now: () -> Date
     /// How long it takes to try one password on the iPad: some tenths of a second.
     private let rounds: Int
@@ -39,15 +39,13 @@ final class Locks {
     nonisolated static let free = 5
 
     init(directory: URL, now: @escaping () -> Date = Date.init, rounds: Int = 300_000) {
-        (url, self.now, self.rounds) = (directory.appending(path: "locks.json"), now, rounds)
-        guard let data = try? Data(contentsOf: url) else { trouble = nil; return }
-        if let read = try? JSONDecoder().decode(Kept.self, from: data) {
-            trouble = nil
-            kept = read
-        } else {
-            // It is set aside and the notebooks open: what was written comes before who may see it.
-            try? FileManager.default.moveItem(at: url, to: directory.appending(path: "locks.json.corrupt-\(Int(now().timeIntervalSince1970))"))
-            trouble = "הנעילות לא נקראו, ולכן המחברות פתוחות. אפשר לקבוע סיסמה חדשה בהגדרות."
+        let file = KeptFile<Kept?>(directory.appending(path: "locks.json"), empty: nil, now: now)
+        (self.file, self.now, self.rounds) = (file, now, rounds)
+        // The notebooks open: what was written comes before who may see it.
+        trouble = switch file.found {
+        case .none, .read: nil
+        case .damaged: "הנעילות לא נקראו, ולכן המחברות פתוחות. אפשר לקבוע סיסמה חדשה בהגדרות."
+        case .unopened: "הנעילות לא נפתחו עכשיו, ולכן המחברות פתוחות. כדאי לסגור את האפליקציה ולפתוח אותה שוב."
         }
     }
 
@@ -60,23 +58,22 @@ final class Locks {
     /// The first password, or another in place of the one there is. What is locked stays so.
     func setPassword(_ password: String, hint: String, face: Bool) throws {
         let salt = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
-        var next = kept ?? Kept(salt: salt, rounds: rounds, hash: Data())
-        (next.salt, next.rounds, next.hash) = (salt, rounds, Self.hash(password, salt: salt, rounds: rounds))
+        let hash = Self.hash(password, salt: salt, rounds: rounds)
         let hint = hint.trimmingCharacters(in: .whitespacesAndNewlines)
-        (next.hint, next.face, next.wrong, next.until) = (hint.isEmpty ? nil : hint, face, 0, nil)
-        try write(next)
+        try file.change { kept in
+            var next = kept ?? Kept(salt: salt, rounds: rounds, hash: hash)
+            (next.salt, next.rounds, next.hash) = (salt, rounds, hash)
+            (next.hint, next.face, next.wrong, next.until) = (hint.isEmpty ? nil : hint, face, 0, nil)
+            kept = next
+        }
     }
 
-    func setFace(_ face: Bool) throws {
-        guard var next = kept else { return }
-        next.face = face
-        try write(next)
-    }
+    func setFace(_ face: Bool) throws { try file.change { $0?.face = face } }
 
     /// No password, and nothing locked.
     func remove() throws {
-        if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { try FileManager.default.removeItem(at: url) }
-        (kept, opened) = (nil, [])
+        try file.clear()
+        opened = []
     }
 
     /// How long until a password is taken again. Nil: now.
@@ -88,11 +85,14 @@ final class Locks {
 
     /// Whether this is the password. After some wrong ones it takes longer each time.
     func check(_ password: String) -> Bool {
-        guard var next = kept, wait == nil else { return false }
-        let right = Self.hash(password, salt: next.salt, rounds: next.rounds) == next.hash
-        next.wrong = right ? 0 : next.wrong + 1
-        next.until = next.wrong < Self.free ? nil : now().addingTimeInterval(min(30 * pow(2, Double(next.wrong - Self.free)), 900))
-        if next != kept { kept = next; try? write(next) }
+        guard let there = kept, wait == nil else { return false }
+        let right = Self.hash(password, salt: there.salt, rounds: there.rounds) == there.hash
+        try? file.change(keeping: true) { kept in
+            guard var next = kept else { return }
+            next.wrong = right ? 0 : next.wrong + 1
+            next.until = next.wrong < Self.free ? nil : now().addingTimeInterval(min(30 * pow(2, Double(next.wrong - Self.free)), 900))
+            kept = next
+        }
         return right
     }
 
@@ -108,37 +108,33 @@ final class Locks {
     // MARK: What is locked
 
     func lock(notebooks: Set<UUID> = [], subjects: Set<UUID> = []) throws {
-        guard var next = kept else { return }
-        next.notebooks.formUnion(notebooks)
-        next.subjects.formUnion(subjects)
-        try write(next)
+        try file.change { kept in
+            kept?.notebooks.formUnion(notebooks)
+            kept?.subjects.formUnion(subjects)
+        }
         opened.subtract(notebooks.union(subjects))
     }
 
     func unlock(_ id: UUID) throws {
-        guard var next = kept, isOn(id) else { return }
-        next.notebooks.remove(id)
-        next.subjects.remove(id)
-        try write(next)
+        try file.change { kept in
+            kept?.notebooks.remove(id)
+            kept?.subjects.remove(id)
+        }
     }
 
     /// A copy of a notebook that is locked by itself is locked too, and open if that one is.
     func carry(from id: UUID, to copy: UUID) {
-        guard var next = kept, next.notebooks.contains(id) else { return }
-        next.notebooks.insert(copy)
-        do { try write(next) } catch { kept = next } // locked for this run of the app at the least
-        if opened.contains(id) { opened.insert(copy) }
+        // When it cannot be written it is locked for this run of the app at the least.
+        try? file.change(keeping: true) { kept in
+            if kept?.notebooks.contains(id) == true { kept?.notebooks.insert(copy) }
+        }
+        if isOn(copy), opened.contains(id) { opened.insert(copy) }
     }
 
     func open(_ ids: some Sequence<UUID>) { opened.formUnion(ids) }
 
     /// Everything that was opened is closed again, but for what is in use in the background.
     func closeAll(except busy: Set<UUID> = []) { opened.formIntersection(busy) }
-
-    private func write(_ next: Kept) throws {
-        try JSONEncoder().encode(next).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        kept = next
-    }
 }
 
 extension NotebookStore {
