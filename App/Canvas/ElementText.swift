@@ -557,6 +557,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
         case #selector(toggleBoldface), #selector(toggleItalics), #selector(toggleUnderline(_:)): true
+        case #selector(pasteAndMatchStyle(_:)): board.hasStrings
         default: super.canPerformAction(action, withSender: sender)
         }
     }
@@ -584,6 +585,19 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     override func paste(_ sender: Any?) {
         guard let text = TextBody(from: board) else { return super.paste(sender) }
+        put(text)
+    }
+
+    /// Only the letters, as the ones they come among look. A formula stays one.
+    override func pasteAndMatchStyle(_ sender: Any?) {
+        guard var text = TextBody(from: board) ?? board.string.map({ TextBody(string: $0) }) else { return }
+        let place = selectedRange.length > 0 ? own(selectedRange.location) : nextLook
+        text.take(text.dressed(NSRange(location: 0, length: text.string.utf16.count)) { look in
+            let formula = look.formula
+            look = place
+            look.formula = formula
+        })
+        setTyping(place)
         put(text)
     }
 
@@ -660,7 +674,11 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     private static let voice = AVSpeechSynthesizer()
 
     func menu(over range: NSRange, _ suggested: [UIMenuElement]) -> UIMenu? {
-        guard range.length > 0 else { return nil }
+        var suggested = suggested
+        if board.hasStrings, !Self.has(#selector(pasteAndMatchStyle(_:)), in: suggested) {
+            suggested.append(UIAction(title: "הדבקה בעיצוב של המקום", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.pasteAndMatchStyle(nil) })
+        }
+        guard range.length > 0 else { return UIMenu(children: suggested) }
         let words = (body.string as NSString).substring(with: range)
         let marked = body.look(in: range).behind != nil
         let mark = UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage(systemName: "highlighter")) { [weak self] _ in
@@ -668,6 +686,11 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         }
         let speak = UIAction(title: "הקראה", image: UIImage(systemName: "speaker.wave.2")) { _ in Self.speak(words) }
         return UIMenu(children: suggested + [mark, speak])
+    }
+
+    /// Whether the system's own menu already has a row that does `action`.
+    private static func has(_ action: Selector, in menus: [UIMenuElement]) -> Bool {
+        menus.contains { ($0 as? UICommand)?.action == action || ($0 as? UIMenu).map { has(action, in: $0.children) } == true }
     }
 
     /// Reads `words` aloud in the language they are in; asked again, it stops.

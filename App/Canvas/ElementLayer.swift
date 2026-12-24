@@ -1019,8 +1019,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             loose = nil
             set(all, on: chosen.page)
         }
-        // A box wider than its letters was made so by hand, for every other one ends where they do.
-        let drawn = drawn || from == nil && chosen.element.frame.width > trimmed(chosen.element).frame.width + 1
+        let drawn = drawn || from == nil && isDrawn(chosen.element, page: size(of: chosen.page))
         let before = elements(on: chosen.page)
         var element = from == nil && !drawn ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
         if element.text != nil { element = element.flowing(round: before) }
@@ -1071,10 +1070,25 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// The box ends where its text does, so that a tap beside the text is beside it.
     private func trimmed(_ element: PageElement) -> PageElement {
-        guard let text = element.text, text.block == nil, text.padding == 0, element.angle == 0,
-              let width = TextLayout(text, width: element.frame.width).widthOnOneLineEach else { return element }
-        return ElementGeometry.resized(element, to: CGSize(width: max(ElementGeometry.least, width), height: element.frame.height),
+        guard let text = element.text, element.angle == 0, let width = letters(of: element) else { return element }
+        return ElementGeometry.resized(element, to: CGSize(width: max(ElementGeometry.least, width) + 2 * text.padding, height: element.frame.height),
                                        holding: ElementGeometry.anchor(of: text), -1)
+    }
+
+    /// How wide the letters of a text are that lie in a box of their own making; nil when a line
+    /// goes on in the next one.
+    private func letters(of element: PageElement) -> CGFloat? {
+        guard let text = element.text, text.block == nil, text.note == nil else { return nil }
+        let layout = TextLayout(text, width: element.room.width)
+        return text.ground == nil ? layout.widthOnOneLineEach : layout.widestLine
+    }
+
+    /// Whether the student gave the box its width: every other one ends where its letters do, and
+    /// breaks a line only where the page has no more room.
+    private func isDrawn(_ element: PageElement, page: CGSize) -> Bool {
+        guard let text = element.text, text.block == nil, text.note == nil else { return false }
+        let own = letters(of: element) == nil ? ElementGeometry.roomy(element, page: page).frame.width : trimmed(element).frame.width
+        return abs(element.frame.width - own) > 1
     }
 
     private func textChanged() {
@@ -1092,6 +1106,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             let by = old.padding - new.padding
             element.frame = element.frame.insetBy(dx: by, dy: by)
             element.kind = .text(new)
+            if new.padding == 0, !typing.drawn { element = roomy(element, page: size(of: page)) }
             chosen?.element = element
             if new.padding > 0 { lift() } else { hide() }
         } else if new.padding == 0, !typing.drawn, ElementGeometry.anchor(of: new) != ElementGeometry.anchor(of: old) {
@@ -1202,7 +1217,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// The box is as high as its lines, from its top; a figure grows when they need more room.
     private func fitText() {
-        guard let typing, var element = chosen?.element else { return }
+        guard let typing, var element = chosen?.element, let page = chosen?.page else { return }
+        // A ground is seen, so its box grows with every letter; without one, the room is there from the start.
+        if !typing.drawn, let text = element.text, text.ground != nil, text.block == nil { element = trimmed(ElementGeometry.roomy(element, page: size(of: page))) }
         typing.view.bounds.size.width = element.room.width
         let lines = typing.view.linesHeight, height = element.height(ofLines: lines, least: typing.least)
         element = ElementGeometry.resized(element, to: CGSize(width: element.frame.width, height: height), holding: 0, -1)

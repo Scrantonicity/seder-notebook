@@ -85,6 +85,27 @@ struct ElementTextTests {
         #expect(view.body.size == 14 && view.body.runs.isEmpty)
     }
 
+    @Test func lettersArePastedInTheLookOfTheirPlace() throws {
+        view.board = .withUniqueName()
+        type("אחת שתיים")
+        choose("אחת")
+        view.dress { ($0.bold, $0.colour) = (true, [1, 0, 0, 1]) }
+        view.copy(nil)
+        choose("שתיים")
+        view.toggle(\.italic)
+        view.selectedRange = NSRange(location: 9, length: 0)
+        view.pasteAndMatchStyle(nil)
+        #expect(view.body.string == "אחת שתייםאחת")
+        #expect(view.body.look(in: NSRange(location: 4, length: 8)) == .init(italic: true))
+        view.selectedRange = NSRange(location: 12, length: 0)
+        view.paste(nil)
+        #expect(view.body.look(in: NSRange(location: 12, length: 3)).bold) // the other way keeps its own
+        // With nothing chosen the row is there; the system's own row is not doubled.
+        #expect(try #require(view.menu(over: view.selectedRange, [])).children.count == 1)
+        let own = UICommand(title: "", action: #selector(UIResponderStandardEditActions.pasteAndMatchStyle(_:)))
+        #expect(try #require(view.menu(over: view.selectedRange, [UIMenu(children: [own])])).children.count == 1)
+    }
+
     @Test func looksAreOfTheLettersChosenAndGoOnAsTheyAreTyped() {
         type("אחת שתיים שלוש")
         choose("שתיים")

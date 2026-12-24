@@ -515,10 +515,11 @@ nonisolated enum TextLook {
         case .comment: colour(0x5D6C79, 0x9AA5B1)
         }
     }
-    /// Behind letters that were marked.
-    static let marker: [CGFloat] = [1, 0.902, 0.42, 1]
-    static let behinds: [(name: String, parts: [CGFloat])] = [("צהוב", marker), ("ירוק", [0.71, 0.929, 0.686, 1]), ("כחול", [0.686, 0.859, 1, 1]),
-                                                              ("ורוד", [1, 0.765, 0.835, 1]), ("אפור", [0.86, 0.86, 0.86, 1])]
+    /// Behind letters that were marked: a strong colour that the paper is seen through.
+    static let marker: [CGFloat] = [1, 0.8, 0, behind]
+    static let behinds: [(name: String, parts: [CGFloat])] = [("צהוב", marker), ("ירוק", [0.2, 0.78, 0.35, behind]), ("כחול", [0, 0.48, 1, behind]),
+                                                              ("ורוד", [1, 0.18, 0.45, behind]), ("אפור", [0.4, 0.4, 0.4, behind])]
+    private static let behind: CGFloat = 0.27
     /// Under a whole box: paler, for a lot of letters lie on it.
     static let grounds: [(name: String, parts: [CGFloat])] = [("צהוב", [0.984, 0.949, 0.796, 1]), ("ירוק", [0.882, 0.941, 0.867, 1]), ("כחול", [0.875, 0.922, 0.969, 1]),
                                                               ("ורוד", [0.976, 0.894, 0.902, 1]), ("אפור", [0.925, 0.925, 0.925, 1])]

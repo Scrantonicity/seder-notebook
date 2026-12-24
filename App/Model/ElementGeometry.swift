@@ -112,7 +112,7 @@ nonisolated enum ElementGeometry {
     /// A text's box as wide as the page lets it be from the side its lines hold to: how it is
     /// typed in, so that a short line does not break at the end of the word it had.
     static func roomy(_ element: PageElement, page: CGSize) -> PageElement {
-        guard let text = element.text, text.padding == 0, element.angle == 0 else { return element }
+        guard let text = element.text, text.note == nil, element.angle == 0 else { return element }
         let (frame, x) = (element.frame, anchor(of: text))
         let width = switch x {
         case _ where page.isEndless: page.sheet.width * 0.6

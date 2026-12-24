@@ -13,6 +13,7 @@ struct TextBar: View {
     @State var choosingColour = false
     @State private var saved = SavedTextStyle.all(.standard)
     @State private var pickingFont = false
+    @State private var sortingStyles = false
     @State private var linking = false
     @State private var link = ""
 
@@ -26,6 +27,7 @@ struct TextBar: View {
             .frame(height: Self.height)
             .modifier(FloatingSurface())
             .padding(Self.margin)
+            .sheet(isPresented: $sortingStyles, onDismiss: goOn) { styleList }
             .sheet(isPresented: $pickingFont, onDismiss: goOn) {
                 FontPicker { family in
                     Fonts.used(family)
@@ -208,11 +210,11 @@ struct TextBar: View {
                     Button("לשמור את הסגנון הזה", systemImage: "plus") { objects.write { keep(saved + [$0.worn]) } }
                 }
                 if !saved.isEmpty {
-                    Menu("מחיקת סגנון") {
-                        ForEach(saved, id: \.self) { style in
-                            Button(style.title, role: .destructive) { keep(saved.filter { $0 != style }) }
-                        }
+                    Button("כל הסגנונות השמורים…") {
+                        objects.asksOfText = true
+                        sortingStyles = true
                     }
+                    .accessibilityIdentifier("text.styles.all")
                 }
             }
         } label: {
@@ -227,6 +229,30 @@ struct TextBar: View {
             Fonts.used(family)
             objects.write { $0.setFont(family) }
         }
+    }
+
+    /// The saved styles by themselves: a tap wears one, a swipe deletes it.
+    private var styleList: some View {
+        NavigationStack {
+            List(saved, id: \.self) { style in
+                Button(style.title) {
+                    objects.write { $0.wear(style) }
+                    sortingStyles = false
+                }
+                .foregroundStyle(Color.primary)
+                .swipeActions {
+                    Button("מחיקה", role: .destructive) {
+                        keep(saved.filter { $0 != style })
+                        if saved.isEmpty { sortingStyles = false }
+                    }
+                }
+            }
+            .navigationTitle("סגנונות שמורים")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום") { sortingStyles = false } } }
+        }
+        .presentationDetents([.medium])
+        .accessibilityIdentifier("text.styles.list")
     }
 
     private func keep(_ styles: [SavedTextStyle]) {
@@ -332,7 +358,7 @@ struct TextBar: View {
                 chosen("בלי רקע", nil, on: text.ground == nil) { objects.write { $0.change { $0.ground = nil } } }
                 ForEach(TextLook.grounds, id: \.name) { ground in
                     chosen(ground.name, nil, on: text.ground?.colour == ground.parts) {
-                        objects.write { $0.change { $0.ground = TextBody.Ground(colour: ground.parts, pattern: $0.ground?.pattern) } }
+                        objects.write { $0.change { $0.changeGround { $0.colour = ground.parts } } }
                     }
                 }
             }
@@ -349,13 +375,16 @@ struct TextBar: View {
             Section("קווים ברקע") {
                 ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { pattern in
                     chosen(pattern.title, pattern.icon, on: text.ground?.pattern == pattern) {
-                        objects.write { $0.change { body in
-                            let ground = TextBody.Ground(colour: body.ground?.colour, pattern: body.ground?.pattern == pattern ? nil : pattern)
-                            body.ground = ground == TextBody.Ground() ? nil : ground
-                        } }
+                        objects.write { $0.change { $0.changeGround { $0.pattern = $0.pattern == pattern ? nil : pattern } } }
                     }
                 }
             }
+        }
+        if text.flow == nil, text.note == nil, let ground = text.ground {
+            chosen("פינות מעוגלות", "app", on: ground.square != true) {
+                objects.write { $0.change { $0.changeGround { $0.square = $0.square == true ? nil : true } } }
+            }
+            .accessibilityIdentifier("text.corners")
         }
         Toggle(isOn: Binding(get: { TextStyle.pencilTypes }, set: { TextStyle.pencilTypes = $0 })) {
             Label("העט מקליד (רק אנגלית)", systemImage: "applepencil.and.scribble")
