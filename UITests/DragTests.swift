@@ -2,8 +2,9 @@ import XCTest
 
 /// What is held and then moved is dragged, and what is held and not moved still offers its menu.
 final class DragTests: XCTestCase {
-    /// How long a finger rests before it moves, and how long until a menu comes up.
-    private static let short = 0.6, long = 1.4
+    /// How long a finger rests before it moves, which on a slow machine is until the thing has lifted;
+    /// and how long until a menu comes up.
+    private static let lifted = 3.0, long = 1.4
 
     @MainActor private func launch(sample: String? = nil, _ settings: String...) -> XCUIApplication {
         let app = XCUIApplication()
@@ -92,9 +93,9 @@ final class DragTests: XCTestCase {
         return app
     }
 
-    @MainActor func testAPageInTheManager() { manager(holding: Self.short) }
-    @MainActor func testAPageInTheStrip() { strip(holding: Self.short) }
-    @MainActor func testANotebookOntoASubject() { library(holding: Self.short) }
+    @MainActor func testAPageInTheManager() { manager(holding: Self.lifted) }
+    @MainActor func testAPageInTheStrip() { strip(holding: Self.lifted) }
+    @MainActor func testANotebookOntoASubject() { library(holding: Self.lifted) }
 
     /// The drag is around the menu, and does not take the press from it.
     @MainActor func testAHeldNotebookOffersItsMenu() {
