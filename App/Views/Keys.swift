@@ -157,7 +157,8 @@ extension NotebookCanvasView {
             return key
         }
         return [key("מסך קדימה", " "), key("מסך אחורה", " ", .shift),
-                key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command)]
+                key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command),
+                key("מצב לילה", "i", .command)] // while a text is typed it is that text's own key, for slanted letters
     }()
 
     @objc func pageKey(_ key: UIKeyCommand) {
@@ -165,6 +166,7 @@ extension NotebookCanvasView {
         case " ": screen(key.modifierFlags.contains(.shift) ? -1 : 1)
         case UIKeyCommand.inputUpArrow: move(by: -Size.head)
         case UIKeyCommand.inputDownArrow: move(by: Size.head)
+        case "i": onNight?()
         default: zoom(up: true)
         }
     }

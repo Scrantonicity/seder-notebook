@@ -32,6 +32,7 @@ struct SederNotebookApp: App {
             LibraryView(start: start.wrappedValue)
                 .modifier(RecordingArrival(desk: sound))
                 .modifier(KeepsCopy(desk: copies))
+                .modifier(WearsLook())
                 .modifier(ClosesLocks(locks: store.locks, desk: sound))
                 .environment(store)
                 .environment(thumbnails)

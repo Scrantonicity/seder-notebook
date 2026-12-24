@@ -18,18 +18,22 @@ struct NotebookCanvas: UIViewRepresentable {
     var focused = false
     /// One page on screen at a time, turned sideways, in the place of one long scroll.
     var onePage = false
+    /// The light pages are shown on dark paper.
+    var night = false
     /// Where the app's bar of tools floats over the canvas, nil when it is not shown; and how
     /// high it is with everything that belongs to it.
     var bar: ToolBarDock?
     var barHeight = ToolBarLayout.height
     /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
     var onFocusTap: () -> Void = {}
+    /// A key asks for night, or for day.
+    var onNight: () -> Void = {}
     /// The pencil asked for the choices of the tool in hand; true when the bar opened them.
     var onPencilOptions: () -> Bool = { false }
     let onCurrentPageChange: (UUID) -> Void
 
     func makeUIView(context: Context) -> NotebookCanvasView {
-        let view = NotebookCanvasView(store: store, notebookID: notebookID, startAt: startAt)
+        let view = NotebookCanvasView(store: store, notebookID: notebookID, startAt: startAt, night: night)
         handle.view = view
         view.handle = handle
         view.tools = tools
@@ -40,6 +44,8 @@ struct NotebookCanvas: UIViewRepresentable {
     func updateUIView(_ view: NotebookCanvasView, context: Context) {
         view.onCurrentPageChange = onCurrentPageChange
         view.onFocusTap = onFocusTap
+        view.onNight = onNight
+        view.night = night
         view.onPencilOptions = onPencilOptions
         view.toolsAway = focused
         view.onePage = onePage
@@ -164,6 +170,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var onCurrentPageChange: ((UUID) -> Void)?
     /// Called when four fingers tap the page.
     var onFocusTap: (() -> Void)?
+    /// Called when a key asks for night, or for day.
+    var onNight: (() -> Void)?
+    /// The light pages are shown on dark paper, from the next `reload()`. Only shown: the store has them as they are.
+    var night: Bool {
+        didSet { things.isNight = night }
+    }
     /// Only the page: the pen tools stay away until this is false again.
     var toolsAway = false {
         didSet { if toolsAway != oldValue { showTools() } }
@@ -301,14 +313,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The ink of pages that another canvas gave the store, and that this one does not show yet.
     private(set) var waiting: [UUID: PKDrawing] = [:]
 
-    init(store: NotebookStore, notebookID: UUID, startAt: UUID? = nil, settings: UserDefaults = .standard) {
+    init(store: NotebookStore, notebookID: UUID, startAt: UUID? = nil, night: Bool = false, settings: UserDefaults = .standard) {
         self.store = store
         self.notebookID = notebookID
         self.settings = settings
+        self.night = night
         things = ElementLayer(store: store, notebookID: notebookID, canvas: canvas, underlay: underlay, settings: settings)
         drawing = PageDrawing(things: things, canvas: canvas, media: store.mediaFolder(notebookID), settings: settings)
         held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         super.init(frame: .zero)
+        things.isNight = night
         held.onMade = { [weak self] in self?.put($1, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
@@ -399,7 +413,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// out again in the new one.
     func reload() {
         let was = live
-        live = store.notebook(notebookID)?.livePages ?? []
+        live = (store.notebook(notebookID)?.livePages ?? []).map { $0.shown(night: night) }
         let pages = held(was)
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {

@@ -173,8 +173,18 @@ nonisolated enum PageImage {
         ctx.fill(rect)
         // PDF space starts at the bottom left. Drawn as a PDF page, so it stays sharp at any zoom
         // and stays vector in an export.
+        ctx.saveGState()
         ctx.concatenate(place)
         slide.draw(with: .cropBox, to: ctx)
+        ctx.restoreGState()
+        if page.night == true {
+            // Light and dark change over, and the slide's ground is the page's own.
+            ctx.setBlendMode(.difference)
+            ctx.fill(rect)
+            ctx.setBlendMode(.lighten)
+            ctx.setFillColor(page.ground.cgColor)
+            ctx.fill(rect)
+        }
         ctx.restoreGState()
     }
 

@@ -8,6 +8,8 @@ struct ViewMenu: View {
     @Environment(NotebookStore.self) private var store
     let notebook: Notebook
     let canvas: CanvasHandle
+    /// Whether the notebook's light pages are shown dark.
+    @Binding var night: Bool
     let onFocus: () -> Void
     @AppStorage(InputSettings.onePage) private var onePage = false
     @AppStorage(InputSettings.statusBar) private var statusBar = true
@@ -26,9 +28,30 @@ struct ViewMenu: View {
                     Button("\(Int(zoom * 100))%") { canvas.view?.zoom(to: zoom) }
                 }
             }
+            Toggle("מצב לילה", systemImage: "moon", isOn: $night)
             Toggle("שעון וסוללה", systemImage: "battery.75percent", isOn: $statusBar)
             Button("רק הדף", systemImage: "arrow.up.left.and.arrow.down.right", action: onFocus)
         }
+    }
+}
+
+/// The app is dark or light as the student chose, whatever the iPad is.
+struct WearsLook: ViewModifier {
+    @AppStorage(AppLook.key) private var look = AppLook.system
+    @AppStorage(AppLook.from) private var from = AppLook.usual.from
+    @AppStorage(AppLook.to) private var to = AppLook.usual.to
+    @State private var minute = AppLook.minute(of: .now)
+
+    func body(content: Content) -> some View {
+        content
+            .preferredColorScheme(look.isDark(at: minute, from: from, to: to).map { $0 ? .dark : .light })
+            // Only a choice of hours needs the time.
+            .task(id: look) {
+                while look == .hours, !Task.isCancelled {
+                    minute = AppLook.minute(of: .now)
+                    try? await Task.sleep(for: .seconds(20))
+                }
+            }
     }
 }
 

@@ -25,6 +25,8 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     /// How this notebook shows its pages: one at a time, or as one scroll. Absent: as the
     /// settings say for every notebook.
     var onePage: Bool?
+    /// Whether its light pages are shown dark. Nil for a notebook that does as the settings say.
+    var night: Bool?
 
     nonisolated var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// How many pages the student is told of. The empty one that waits at the end is not one yet.
@@ -428,7 +430,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject, onePage: original.onePage)
+                              subject: original.subject, onePage: original.onePage, night: original.night)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
@@ -799,6 +801,12 @@ final class NotebookStore {
     func setOnePage(_ on: Bool, in id: UUID) {
         guard notebook(id)?.onePage != on else { return }
         mutate(id, touch: false) { $0.onePage = on }
+    }
+
+    /// Its light pages shown dark, or not; nil to do as the settings say. Its paper does not change.
+    func setNight(_ on: Bool?, in id: UUID) {
+        guard notebook(id)?.night != on else { return }
+        mutate(id, touch: false) { $0.night = on }
     }
 
     // MARK: Clear, turn, copy and paste

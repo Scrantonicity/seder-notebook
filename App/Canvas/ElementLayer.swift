@@ -98,6 +98,16 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var isLent = false { didSet { gate() } }
     /// The hand is the tool: a touch scrolls, and chooses nothing.
     var isHand = false { didSet { if isHand, !oldValue { letGo() } } }
+    /// The light pages are shown on dark paper (`Page.shown`): what is in hand is let go, and the
+    /// strips are drawn again.
+    var isNight = false {
+        didSet {
+            guard isNight != oldValue else { return }
+            letGo()
+            tapes.show([])
+            tapesSeen = []
+        }
+    }
     /// Whether the tool in hand takes this touch and draws with it itself (`PageDrawing`).
     var toolTakes: (UITouch) -> Bool = { _ in false }
     /// The student asked to change the look of the chosen figure.
@@ -228,7 +238,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return gone.isEmpty ? elements(on: page) : elements(on: page).filter { !gone.contains($0.id) }
     }
 
-    func page(_ id: UUID) -> Page? { store.notebook(notebookID)?.pages.first { $0.id == id } }
+    /// As it is on the screen, which at night is not as it is in the store.
+    func page(_ id: UUID) -> Page? { store.notebook(notebookID)?.pages.first { $0.id == id }?.shown(night: isNight) }
 
     func size(of page: UUID) -> CGSize { layout.frame(of: page)?.size ?? .zero }
 

@@ -44,6 +44,10 @@ struct NotebookView: View {
     /// One page at a time, for a notebook with no choice of its own.
     @AppStorage(InputSettings.onePage) private var onePage = false
 
+    /// Light pages are shown dark while the app is dark, for a notebook with no choice of its own.
+    @AppStorage(InputSettings.pageNight) private var pageNight = false
+    @Environment(\.colorScheme) private var look
+
     /// How wide this notebook is on the screen: the whole window, or its side of it.
     @State private var width: CGFloat = 0
 
@@ -93,7 +97,8 @@ struct NotebookView: View {
                     let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page,
-                                       focused: focused || trayAway, onePage: notebook.onePage ?? onePage, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
+                                       focused: focused || trayAway, onePage: notebook.onePage ?? onePage, night: isNight(notebook), bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
+                                       onNight: { setNight(!isNight(notebook), notebook) },
                                        onPencilOptions: {
                                            // In focus there is no bar to open them from.
                                            guard barShown else { return false }
@@ -331,7 +336,7 @@ struct NotebookView: View {
                 let key = Words.bookmark(on: page.isBookmarked)
                 Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
             }
-            ViewMenu(notebook: notebook, canvas: canvas) { focused = true }
+            ViewMenu(notebook: notebook, canvas: canvas, night: Binding(get: { isNight(notebook) }, set: { setNight($0, notebook) })) { focused = true }
             Button("היסטוריה", systemImage: "clock.arrow.circlepath") {
                 canvas.view?.flush() // the version of now is read from disk
                 historyOpen = true
@@ -407,6 +412,14 @@ struct NotebookView: View {
         .padding(Space.s6)
         .accessibilityLabel("להחזיר את הכלים")
         .accessibilityIdentifier("notebook.focusChip")
+    }
+
+    private func isNight(_ notebook: Notebook) -> Bool { notebook.night ?? followedNight }
+    private var followedNight: Bool { pageNight && look == .dark }
+
+    /// The notebook keeps a choice of its own only while it differs from what the settings give it.
+    private func setNight(_ on: Bool, _ notebook: Notebook) {
+        store.setNight(on == followedNight ? nil : on, in: notebook.id)
     }
 
     private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil, style: PageStyle? = nil) {
