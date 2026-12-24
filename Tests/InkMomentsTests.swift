@@ -15,7 +15,7 @@ struct InkMomentsTests {
     /// Two A4 pages; the second starts at 1110.
     let pages: [UUID]
     let began = Date.now.addingTimeInterval(-3600)
-    let (sound, recording) = (UUID(), UUID())
+    let sound = UUID(), recording = UUID()
     let ear = FakeMicrophone()
 
     init() {

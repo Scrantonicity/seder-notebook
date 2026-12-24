@@ -6,7 +6,7 @@ import Testing
 struct RecordingBookTests {
     typealias Book = RecordingBook
     let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
-    let (a, b) = (UUID(), UUID())
+    let a = UUID(), b = UUID()
 
     /// One recording that stopped for a call: 100 seconds, 50 seconds of nothing, 60 seconds more.
     var paused: Book {
