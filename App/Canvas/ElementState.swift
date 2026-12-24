@@ -8,7 +8,7 @@ enum PageMode { case ink, text, objects }
 
 /// Everything that can be put on a page.
 enum Insertion: Hashable {
-    case text, note(TextBody.Note), photos, camera, file, paste
+    case text, note(TextBody.Note, TextBody.Ground.Pattern? = nil), photos, camera, file, paste
     case table(rows: Int, columns: Int, header: Bool)
     case code
     /// In the text being typed, and else in one of its own.
@@ -117,7 +117,7 @@ final class PageObjects {
     func insert(_ what: Insertion) {
         switch what {
         case .text: layer?.askForText()
-        case .note(let colour): layer?.addNote(colour)
+        case .note(let colour, let pattern): layer?.addNote(colour, pattern)
         case .paste: layer?.paste()
         case .photos: ask(.photos)
         case .camera: ask(.camera)

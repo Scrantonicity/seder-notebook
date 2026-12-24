@@ -389,9 +389,12 @@ nonisolated extension UIColor {
         }
         return switch note {
         case .yellow: colour(0xFBF2CB, 0x47412A)
+        case .orange: colour(0xFCE6D2, 0x4D3A29)
         case .green: colour(0xE1F0DD, 0x2F4031)
         case .blue: colour(0xDFEBF7, 0x2C3B4B)
         case .pink: colour(0xF9E4E6, 0x4A343A)
+        case .purple: colour(0xECE4F7, 0x3E354E)
+        case .turquoise: colour(0xD9F0EE, 0x27423F)
         }
     }
 

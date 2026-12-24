@@ -309,14 +309,22 @@ struct TextBar: View {
                         }
                     }
                 }
-                Section("קווים ברקע") {
-                    ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { pattern in
-                        chosen(pattern.title, pattern.icon, on: text.ground?.pattern == pattern) {
-                            objects.write { $0.change { body in
-                                let ground = TextBody.Ground(colour: body.ground?.colour, pattern: body.ground?.pattern == pattern ? nil : pattern)
-                                body.ground = ground == TextBody.Ground() ? nil : ground
-                            } }
+            } else {
+                Section("צבע הפתק") {
+                    ForEach(TextBody.Note.allCases, id: \.self) { note in
+                        Toggle(isOn: Binding(get: { text.note == note }, set: { _ in objects.write { $0.change { $0.note = note } } })) {
+                            Label { Text(note.title) } icon: { Image(uiImage: note.patch) }
                         }
+                    }
+                }
+            }
+            Section("קווים ברקע") {
+                ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { pattern in
+                    chosen(pattern.title, pattern.icon, on: text.ground?.pattern == pattern) {
+                        objects.write { $0.change { body in
+                            let ground = TextBody.Ground(colour: body.ground?.colour, pattern: body.ground?.pattern == pattern ? nil : pattern)
+                            body.ground = ground == TextBody.Ground() ? nil : ground
+                        } }
                     }
                 }
             }
@@ -461,7 +469,7 @@ private extension SavedTextStyle {
     }
 }
 
-private extension TextBody.Ground.Pattern {
+extension TextBody.Ground.Pattern {
     var title: String {
         switch self {
         case .lines: "שורות"

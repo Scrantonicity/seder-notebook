@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 /// The key that puts something on the page.
 struct InsertKey: View {
     let objects: PageObjects
+    /// What the last note had on it, and the next one starts with.
+    @AppStorage("note.pattern") private var pattern = ""
 
     var body: some View {
         Menu {
@@ -12,9 +14,13 @@ struct InsertKey: View {
                 Button("טקסט", systemImage: "textformat") { objects.insert(.text) }
                 Menu("פתק", systemImage: "note") {
                     ForEach(TextBody.Note.allCases, id: \.self) { note in
-                        Button { objects.insert(.note(note)) } label: {
+                        Button { objects.insert(.note(note, TextBody.Ground.Pattern(rawValue: pattern))) } label: {
                             Label { Text(note.title) } icon: { Image(uiImage: note.patch) }
                         }
+                    }
+                    Picker("על הפתק", selection: $pattern) {
+                        Text("חלק").tag("")
+                        ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) }
                     }
                 }
             }
@@ -58,11 +64,14 @@ extension TextBody.Note {
         case .green: "ירוק"
         case .blue: "כחול"
         case .pink: "ורוד"
+        case .orange: "כתום"
+        case .purple: "סגול"
+        case .turquoise: "טורקיז"
         }
     }
 
     /// A patch of the note's colour, for a row of a menu: there only a picture keeps its colour.
-    fileprivate var patch: UIImage {
+    var patch: UIImage {
         let side = CGRect(x: 0, y: 0, width: Size.swatch, height: Size.swatch)
         return UIGraphicsImageRenderer(bounds: side).image { _ in
             let shape = UIBezierPath(roundedRect: side.insetBy(dx: Size.hair, dy: Size.hair), cornerRadius: Radius.small)

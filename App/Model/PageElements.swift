@@ -202,7 +202,19 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Where the lines lie in their box.
     enum Alignment: String, Codable, CaseIterable, Sendable { case right, middle, left }
     /// The ground of a sticky note.
-    enum Note: String, Codable, CaseIterable, Sendable { case yellow, green, blue, pink }
+    enum Note: String, Codable, CaseIterable, Sendable {
+        case yellow, orange, pink, purple, blue, turquoise, green
+
+        /// Its nearest among the first four, for a build that knows no other and would not open the page.
+        var plain: Note {
+            switch self {
+            case .yellow, .orange: .yellow
+            case .pink, .purple: .pink
+            case .blue, .turquoise: .blue
+            case .green: .green
+            }
+        }
+    }
     /// Some of the letters: from which, and how many, in UTF-16.
     struct Span: Codable, Hashable, Sendable { var start: Int, length: Int }
 
@@ -242,7 +254,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Between the box's edge and the letters.
     var padding: CGFloat { note == nil && ground == nil ? 0 : Self.notePadding }
 
-    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, looks, lines, font, ground, block, formulas }
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, tone, looks, lines, font, ground, block, formulas }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -254,6 +266,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         bold = try values.decodeIfPresent([Span].self, forKey: .bold) ?? []
         underlined = try values.decodeIfPresent([Span].self, forKey: .underlined) ?? []
         note = try values.decodeIfPresent(Note.self, forKey: .note)
+        if note != nil, let tone = try? values.decodeIfPresent(Note.self, forKey: .tone) { note = tone }
         // How a text looks is never worth the text: a look that cannot be read is left out.
         looks = (try? values.decodeIfPresent([Run].self, forKey: .looks)) ?? []
         lines = (try? values.decodeIfPresent([Int: Line].self, forKey: .lines)) ?? [:]
@@ -275,7 +288,8 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         try values.encodeIfPresent(alignment, forKey: .alignment)
         if !letters.bold.isEmpty { try values.encode(letters.bold, forKey: .bold) }
         if !letters.underlined.isEmpty { try values.encode(letters.underlined, forKey: .underlined) }
-        try values.encodeIfPresent(note, forKey: .note)
+        try values.encodeIfPresent(note?.plain, forKey: .note)
+        if note != note?.plain { try values.encodeIfPresent(note, forKey: .tone) }
         if !letters.looks.isEmpty { try values.encode(letters.looks, forKey: .looks) }
         let lines = lines.filter { $0.value != Line() }
         if !lines.isEmpty { try values.encode(lines, forKey: .lines) }

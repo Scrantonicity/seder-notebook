@@ -90,6 +90,7 @@ nonisolated enum PageImage {
                 let ground = UIBezierPath(roundedRect: frame, cornerRadius: Thing.noteCorner)
                 UIColor.note(note, dark: paper.isDark).setFill()
                 ground.fill()
+                TextBody.Ground(pattern: text.ground?.pattern).draw(in: frame, dark: paper.isDark, on: ctx)
                 UIColor.noteEdge(dark: paper.isDark).setStroke()
                 ground.stroke()
             } else {

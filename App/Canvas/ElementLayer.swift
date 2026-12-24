@@ -501,13 +501,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     /// A note where the student looks, ready to be typed in; the pencil writes on it as well.
-    func addNote(_ colour: TextBody.Note) {
+    func addNote(_ colour: TextBody.Note, _ pattern: TextBody.Ground.Pattern? = nil) {
         guard let spot = landing() else { return }
         letGo()
         let side = min(TextBody.noteSide, size(of: spot.page).width)
         let centre = free(spot.at, among: elements(on: spot.page))
         let frame = ElementGeometry.onPage(CGRect(x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side), page: size(of: spot.page))
-        put([PageElement(frame: frame, kind: .text(TextBody(string: "", size: TextStyle(settings).size, note: colour)))], on: spot.page)
+        var text = TextBody(string: "", size: TextStyle(settings).size, note: colour)
+        if let pattern { text.ground = TextBody.Ground(pattern: pattern) }
+        put([PageElement(frame: frame, kind: .text(text))], on: spot.page)
         type()
     }
 
