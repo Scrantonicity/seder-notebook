@@ -222,6 +222,7 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
     func offer(at place: CGPoint) {
         guard let spot = things.spot(here(place)) else { return }
         feeler.made(at: place)
+        if restOpensWindow, tools?.tool.inkType != nil { return onWindow(spot) }
         pastesAt = spot
         pasting.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: place))
     }

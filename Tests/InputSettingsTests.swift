@@ -26,6 +26,8 @@ struct InputSettingsTests {
         #expect(!InputSettings.isOn(InputSettings.onePage, in: defaults))
         #expect(!InputSettings.isOn(InputSettings.stayAwake, in: defaults))
         #expect(InputSettings.isOn(InputSettings.pinchZoom, in: defaults))
+        // One tap takes back, and a finger that rests opens the menu.
+        #expect(!InputSettings.isOn(InputSettings.tapsTwice, in: defaults) && !InputSettings.isOn(InputSettings.restOpensWindow, in: defaults))
         #expect(InputSettings.isOn(InputSettings.fourFingerFocus, in: defaults))
         #expect(InputSettings.isOn(InputSettings.turnAnimation, in: defaults))
         #expect(InputSettings.isOn(InputSettings.statusBar, in: defaults))

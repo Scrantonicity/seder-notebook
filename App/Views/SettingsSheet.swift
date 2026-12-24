@@ -18,6 +18,8 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.pinchZoom) private var pinchZoom = true
     @AppStorage(InputSettings.twoFingerUndo) private var twoFingerUndo = true
     @AppStorage(InputSettings.threeFingerRedo) private var threeFingerRedo = true
+    @AppStorage(InputSettings.tapsTwice) private var tapsTwice = false
+    @AppStorage(InputSettings.restOpensWindow) private var restOpensWindow = false
     @AppStorage(InputSettings.fourFingerFocus) private var fourFingerFocus = true
     @AppStorage(InputSettings.onePage) private var onePage = false
     @AppStorage(InputSettings.turnAnimation) private var turnAnimation = true
@@ -212,6 +214,10 @@ struct SettingsSheet: View {
                 ? "הקשה מבטלת את הקו האחרון." : "ביטול רק בכפתור.")
             toggle($threeFingerRedo, "threeFingerRedo", "arrow.uturn.right", "הקשה בשלוש אצבעות: חזרה", threeFingerRedo
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
+            toggle($tapsTwice, "tapsTwice", "hand.tap", "ביטול וחזרה בהקשה כפולה", tapsTwice
+                ? "צריך להקיש פעמיים, כך שהקשה בטעות לא מבטלת." : "הקשה אחת מספיקה.")
+            toggle($restOpensWindow, "restOpensWindow", "rectangle.bottomhalf.inset.filled", "אצבע שנחה על הדף: חלון כתיבה", restOpensWindow
+                ? "החלון נפתח במקום שבו האצבע נחה." : "אצבע שנחה פותחת תפריט, ובו גם חלון הכתיבה.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
             toggle($focusHelp, "focusHelp", "questionmark", "עזרה כשרואים רק את הדף", focusHelp

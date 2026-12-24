@@ -468,6 +468,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             tap.numberOfTouchesRequired = fingers
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             canvas.addGestureRecognizer(tap)
+            if fingers < 4 { stepTaps.append(tap) }
         }
         zoomPill.font = .app(.label, .medium)
         zoomPill.textColor = .text
@@ -871,6 +872,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if handle.canRedo != redo { handle.canRedo = redo }
     }
 
+    /// The taps of fingers that take back and put back.
+    private var stepTaps: [UITapGestureRecognizer] = []
+
     /// A UI test has no pencil: there a finger always writes.
     private func applyInputSettings() {
         let fingerDraws = Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws, in: settings)
@@ -878,6 +882,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         applyHand()
         turning.set(on: onePage, fingerDraws: fingerDraws && !things.isHand)
         applyPinch()
+        for tap in stepTaps { tap.numberOfTapsRequired = InputSettings.isOn(InputSettings.tapsTwice, in: settings) ? 2 : 1 }
+        lasso.restOpensWindow = InputSettings.isOn(InputSettings.restOpensWindow, in: settings)
         handle?.writing.toolChanged()
     }
 

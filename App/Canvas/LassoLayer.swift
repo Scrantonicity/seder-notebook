@@ -76,6 +76,8 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     var wordsWent: (CGPoint?) -> Void = { _ in }
     /// Asked for the writing window, at the place the finger rests on.
     var onWindow: (ElementLayer.Spot) -> Void = { _ in }
+    /// It is asked for by the finger that rests, with no menu first.
+    var restOpensWindow = false
 
     static let grips: [ElementGeometry.Grip] = ElementGeometry.corners + ElementGeometry.sides + [.turn]
     /// A loop that rests this long before it lifts becomes a box.
