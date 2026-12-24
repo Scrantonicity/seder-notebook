@@ -274,5 +274,93 @@ struct StrokeSwapTests {
         #expect(canvas.zoomScale == 2)
         #expect(canvas.finishLastStroke(style: ToolStyle(), rested: 1, hold: 0.6, pages: pages, undoManager: manager))
     }
+
+    /// Closes the undo step that is open, as the end of a turn of the run loop does.
+    private func closeStep() {
+        while manager.groupingLevel > 0 { manager.endUndoGrouping() }
+    }
+
+    /// The undo manager is the window's, and it outlives the canvas: another notebook opens in
+    /// the same window. A step of a canvas that is gone does nothing, and holds nothing of it.
+    @Test func aStepOutlivesItsCanvasAndThenDoesNothing() throws {
+        weak var gone: PKCanvasView?
+        autoreleasepool {
+            let canvas = PKCanvasView(frame: CGRect(x: 0, y: 0, width: 768, height: 1000))
+            gone = canvas
+            canvas.drawing = PKDrawing(strokes: [drawn])
+            #expect(canvas.swapStroke(at: 0, for: earlier, undoManager: manager))
+            closeStep()
+            #expect(canvas.drawing.strokes.count == 2 && manager.canUndo)
+        }
+        #expect(gone == nil)
+        manager.undo()
+        closeStep()
+        #expect(!manager.canRedo)
+    }
+
+    /// A page of writing with a steadied pen is hundreds of steps, in a notebook of thousands
+    /// of strokes. A step holds the strokes it exchanges and not the notebook.
+    @Test func aStepHoldsTheStrokesItExchangesAndNotTheDrawing() throws {
+        canvas.drawing = PKDrawing(strokes: (0..<3000).map { i in
+            Hand.stroke(Hand.path([CGPoint(x: 60 + i % 50 * 12, y: 40 + i / 50 * 16), CGPoint(x: 70 + i % 50 * 12, y: 48 + i / 50 * 16)]))
+        })
+        let clean = try #require(StrokeProcessor.snapped(drawn, zoom: 1, pages: pages))
+        let (before, steps) = (Memory.used, 60)
+        for _ in 0..<steps {
+            autoreleasepool {
+                pencilDraws(drawn)
+                closeStep()
+                #expect(canvas.swapStroke(at: canvas.drawing.strokes.count - 1, for: [clean], joined: true, undoManager: manager))
+                closeStep()
+            }
+        }
+        let held = Double(Memory.used - before) / Double(steps) / 1024
+        #expect(canvas.drawing.strokes.count == 3000 + steps)
+        #expect(held < 200, "a step holds \(held) KB") // two whole drawings of this size are 2,000
+    }
+
+    /// A step that finds the page other than it left it (a stroke that came with no step of
+    /// its own) exchanges its own strokes and leaves the others where they are.
+    @Test func undoAndRedoOfAStepNeverTakeAnotherStrokeAway() async throws {
+        var style = ToolStyle()
+        style.line = .dotted
+        pencilDraws(drawn)
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: nil, pages: pages, undoManager: manager))
+        try await turn()
+        try await turn()
+        let hand = Hand.stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 500), CGPoint(x: 340, y: 522)]), by: 2), width: 4)
+        let other = PKStroke(ink: hand.ink, path: PKStrokePath(controlPoints: hand.path.map { $0 }, creationDate: Date(timeIntervalSinceReferenceDate: 5000)))
+        canvas.drawing.strokes.append(other) // no step of its own
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: nil, pages: pages, undoManager: manager))
+        try await turn()
+        let all = canvas.drawing.strokes
+        while manager.canUndo {
+            manager.undo()
+            try await turn()
+        }
+        #expect(holds(earlier + [other])) // the first is undone, the second is as the hand drew it
+        while manager.canRedo {
+            manager.redo()
+            try await turn()
+        }
+        #expect(holds(all))
+    }
+
+    /// The pencil is down again: nothing is put under the stroke it writes.
+    @Test func nothingIsSwappedWhileThePencilWrites() throws {
+        let clean = try #require(StrokeProcessor.snapped(drawn, zoom: 1, pages: pages))
+        canvas.drawing.strokes.append(drawn)
+        #expect(!canvas.swapStroke(at: 2, for: [clean], undoManager: manager) { true })
+        #expect(holds(earlier + [drawn]) && !manager.canUndo)
+    }
+}
+
+/// What the test process holds in memory.
+enum Memory {
+    static var used: Int {
+        var statistics = malloc_statistics_t()
+        malloc_zone_statistics(nil, &statistics)
+        return statistics.size_in_use
+    }
 }
 #endif
