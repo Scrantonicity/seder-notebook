@@ -1644,7 +1644,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard Scribble.isOne(way, zoom: zoom) else { return false }
         let width = Space.s4 / zoom, box = last.renderBounds.insetBy(dx: -width, dy: -width)
         let under = strokes.indices.dropLast().filter { InkPick.near(strokes[$0], box) && strokes[$0].renderBounds.intersects(box) && Scribble.covered(by: way, width: width, places: InkPick.places(of: strokes[$0])) }
-        let gone = InkErase.lines(of: under, in: strokes), figures = things.under(way, width: width)
+        let gone = InkErase.lines(of: under, in: strokes) { ledger.layout.page(of: $0) }, figures = things.under(way, width: width)
         guard !gone.isEmpty || !figures.isEmpty else { return false }
         let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: Array(strokes.dropLast()))
         return canvas.swapStroke(at: strokes.count - 1, for: [], joined: true, undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }) { [weak self] in

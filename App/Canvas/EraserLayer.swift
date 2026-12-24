@@ -140,7 +140,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
             pass.near = strokes.indices.filter { InkPick.near(strokes[$0], part) && (!only || strokes[$0].ink.inkType == .marker) }
         }
         let near = pass.near.filter { strokes[$0].renderBounds.intersects(box) }
-        pass.pieces = InkErase.pass(gone, over: strokes, at: near, whole: style.eraser == .whole).pieces
+        pass.pieces = InkErase.pass(gone, over: strokes, at: near, whole: style.eraser == .whole) { things.layout.page(of: $0) }.pieces
         let touched = Set(pass.pieces.keys)
         if touched != pass.touched {
             pass.touched = touched
@@ -215,7 +215,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
         let more = things.leaving(part ? things.rubbed(along: gone, width: width) : [:])
         let strokes = was.strokes, box = swath.boundingBoxOfPath
         let near = strokes.indices.filter { InkPick.near(strokes[$0], box) && strokes[$0].renderBounds.intersects(box) }
-        let (pieces, own) = InkErase.pass(swath, over: strokes, at: near, whole: !part)
+        let (pieces, own) = InkErase.pass(swath, over: strokes, at: near, whole: !part) { things.layout.page(of: $0) }
         // Its own work is right, or there was no ink: only the things on the page are left to do.
         guard own || held || (more != nil && !pieces.isEmpty) else { return more?() ?? () }
         settle(InkChange.recut(pieces, of: strokes), of: was, strokes, until: ContinuousClock.now + Self.tells, unless: busy, and: more)

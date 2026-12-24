@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import PencilKit
 
 /// Where each live page sits in the one canvas that holds the whole notebook: pages stacked
 /// top to bottom with a gap between them, in logical points (768 across, before zoom).
@@ -69,6 +70,9 @@ nonisolated struct NotebookLayout: Equatable {
         guard y.isFinite else { return slots.first?.id }
         return slots.min { distance(from: y, to: $0.frame) < distance(from: y, to: $1.frame) }?.id
     }
+
+    /// The page a stroke lies on.
+    func page(of stroke: PKStroke) -> UUID? { nearestPage(to: stroke.renderBounds.midY) }
 
     /// The page the student is on: the one holding the centre of `visible` (the part of the
     /// notebook on screen, in logical points), else the nearest. With the top of the notebook
