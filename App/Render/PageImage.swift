@@ -31,7 +31,8 @@ nonisolated enum PageImage {
             let part = min(1, max(size.width / has.width, size.height / has.height) * pictures)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            format.opaque = image.cgImage.map { [.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false
+            format.opaque = image.cgImage?.isOpaque ?? false
+            guard format.opaque || part < 1 else { return image } // nothing to take off it
             let small = CGSize(width: max(1, (has.width * part).rounded()), height: max(1, (has.height * part).rounded()))
             let drawn = UIGraphicsImageRenderer(size: small, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: small)) }
             guard format.opaque, let data = drawn.jpegData(compressionQuality: quality), let provider = CGDataProvider(data: data as CFData),
