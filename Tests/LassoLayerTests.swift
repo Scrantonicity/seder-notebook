@@ -388,7 +388,9 @@ struct LassoLayerTests {
         // Over nothing it is ink like any other.
         let other = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x + 300, y: $0.y + 80) }, at: 6000)
         canvas.change(InkChange(put: [(2, other)]), undoManager: manager)
-        #expect(!view.scribble(out: try #require(canvas.drawing.strokes.last)) && saved().count == 3)
+        let last = try #require(canvas.drawing.strokes.last)
+        #expect(!view.scribble(out: last))
+        #expect(saved().count == 3)
     }
 
     // MARK: The highlighter along words
