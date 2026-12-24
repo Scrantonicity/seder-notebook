@@ -565,6 +565,11 @@ struct NotebookView: View {
         case .library: dismiss()
         case .switcher: place.onList()
         case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
+        case .insertText, .insertPicture, .insertFormula, .insertGraph:
+            guard notebook.readOnly != true else { return }
+            focused = false
+            canvas.objects.answer(key)
+        case .largerLetters, .smallerLetters: canvas.objects.answer(key)
         case .newNotebook: newNotebook()
         case .choosePage, .newWindow: break // the library's, and the menu's own
         }
