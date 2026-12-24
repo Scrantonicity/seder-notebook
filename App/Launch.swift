@@ -57,7 +57,8 @@ enum Launch {
     /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
     /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
-    /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable.
+    /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
+    /// "copying" the library while a copy is made.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;

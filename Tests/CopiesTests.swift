@@ -164,4 +164,13 @@ struct CopiesTests {
         await next.run()
         #expect(next.place == place.lastPathComponent && next.failure != nil && next.last == desk.last)
     }
+
+    @Test func theCircleOfACopyFillsOnceAlsoWithPDFs() {
+        typealias Progress = CopyDesk.Progress
+        #expect([0, 1, 2].map { Progress(done: $0, of: 2).share } == [0, 0.5, 1])
+        let copies = [0, 1, 2].map { Progress(done: $0, of: 2, hasPDF: true).share }
+        let pages = [0, 1].map { Progress(done: $0, of: 2, making: true, hasPDF: true).share }
+        #expect(copies + pages == [0, 0.25, 0.5, 0.5, 0.75])
+        #expect(Progress(done: 0, of: 0).share == 0)
+    }
 }

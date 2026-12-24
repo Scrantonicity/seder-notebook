@@ -62,16 +62,25 @@ struct PlayerBar: View {
         // Back is on the left and on is on the right, as time is on the line beside them.
         HStack(spacing: 0) {
             BarKey("10 שניות אחורה", "gobackward.10") { Task { await player.skip(-Player.jump) } }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .shift])
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .shift], localization: .withoutMirroring)
                 .accessibilityIdentifier("player.back")
             BarKey(player.isPlaying ? "השהיה" : "ניגון", player.isPlaying ? "pause.fill" : "play.fill") { player.toggle() }
                 .keyboardShortcut(.space, modifiers: [])
                 .accessibilityIdentifier("player.toggle")
             BarKey("10 שניות קדימה", "goforward.10") { Task { await player.skip(Player.jump) } }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .shift], localization: .withoutMirroring)
                 .accessibilityIdentifier("player.on")
         }
         .environment(\.layoutDirection, .leftToRight)
+        // The same two with ⌃ in place of ⌘. An arrow is a direction in time, so none is mirrored in Hebrew.
+        .background {
+            Group {
+                Button("") { Task { await player.skip(-Player.jump) } }.keyboardShortcut(.leftArrow, modifiers: [.control, .shift], localization: .withoutMirroring)
+                Button("") { Task { await player.skip(Player.jump) } }.keyboardShortcut(.rightArrow, modifiers: [.control, .shift], localization: .withoutMirroring)
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
     }
 
     private var choices: some View {

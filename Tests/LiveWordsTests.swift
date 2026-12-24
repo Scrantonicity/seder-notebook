@@ -46,6 +46,21 @@ struct LiveWordsTests {
         return made
     }
 
+    @Test func theMicrophoneKeyHoldsWhatPlaysBeforeItRecords() async {
+        let desk = newDesk(), made = recording()
+        desk.shelf.change(notebook) { $0.recordings = [made] }
+        await desk.play(made.id, in: notebook)
+        #expect(desk.isHeard(in: notebook))
+        #expect(!desk.isHeard(in: UUID()))
+        await desk.tapMicrophone(in: notebook)
+        #expect(!desk.player.isPlaying)
+        #expect(!desk.recorder.isOn)
+        #expect(desk.player.recording == made.id)
+        await desk.tapMicrophone(in: notebook)
+        #expect(desk.recorder.isOn)
+        desk.recorder.stop()
+    }
+
     @Test func theWordsStandOnTheScreenAsTheyAreSaidAndArePutRight() {
         let live = newDesk().live
         look(live, at: 0)

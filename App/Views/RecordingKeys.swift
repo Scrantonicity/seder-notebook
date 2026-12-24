@@ -13,8 +13,8 @@ func spokenTime(_ seconds: Double) -> String {
         .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(Locale(identifier: "he")))
 }
 
-/// In the box of tools: a tap starts a recording, and another ends it. Held, it offers the
-/// microphones and what was recorded before.
+/// In the box of tools: a tap starts a recording, and another ends it. While a recording of the
+/// notebook plays, it is the pause key. Held, it offers the microphones and what was recorded before.
 struct RecordKey: View {
     let desk: SoundDesk
     let notebookID: UUID
@@ -23,7 +23,7 @@ struct RecordKey: View {
     let list: () -> Void
 
     var body: some View {
-        let recorder = desk.recorder
+        let recorder = desk.recorder, isHeard = desk.isHeard(in: notebookID)
         Menu {
             let microphones = recorder.microphone.choices()
             if recorder.isOn, let other = recorder.notebook, other != notebookID, let name = desk.shelf.store.notebook(other)?.title {
@@ -41,6 +41,9 @@ struct RecordKey: View {
             Button("כל ההקלטות", systemImage: "list.bullet", action: list)
         } label: {
             GlyphView(glyph: .mic, on: recorder.isOn)
+                .opacity(isHeard ? 0 : 1)
+                .overlay { Image(systemName: "pause.fill").font(.iconBar).foregroundStyle(Color.iconOn).opacity(isHeard ? 1 : 0) }
+                .animation(Motion.quick, value: isHeard)
                 // While it runs the key says so, wherever the eye is.
                 .overlay(alignment: .topTrailing) {
                     if recorder.isOn { Circle().fill(Color.danger).frame(width: Size.dot, height: Size.dot).transition(.scale.combined(with: .opacity)) }
@@ -48,11 +51,11 @@ struct RecordKey: View {
                 .animation(Motion.open, value: recorder.isOn)
                 .modifier(BarPlace(upright: upright))
         } primaryAction: {
-            Task { await desk.record(in: notebookID) }
+            Task { await desk.tapMicrophone(in: notebookID) }
         }
         .menuStyle(.button)
         .buttonStyle(PressStyle(isKey: true))
-        .accessibilityLabel(recorder.state == .idle ? "הקלטה" : recorder.state == .running ? "עצירת ההקלטה" : "להמשיך את ההקלטה")
+        .accessibilityLabel(isHeard ? "השהיית ההשמעה" : recorder.state == .idle ? "הקלטה" : recorder.state == .running ? "עצירת ההקלטה" : "להמשיך את ההקלטה")
         .accessibilityValue(recorder.state == .running ? spokenTime(Double(recorder.clock)) : "")
         .accessibilityIdentifier("notebook.record")
     }

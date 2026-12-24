@@ -296,7 +296,17 @@ final class CopyDesk {
     }
 
     /// `making`: the copies are done, and their PDFs are being made.
-    struct Progress: Equatable { var done: Int, of: Int, making = false }
+    struct Progress: Equatable {
+        var done: Int, of: Int, making = false
+        /// PDFs are made after the copies.
+        var hasPDF = false
+
+        /// From 0 to 1, and never back: the copies are the first half when PDFs come after them.
+        var share: Double {
+            let part = Double(done) / Double(max(of, 1))
+            return hasPDF ? (making ? 0.5 : 0) + part / 2 : part
+        }
+    }
 
     /// Makes the PDF of a notebook, a file that may be thrown away after. Nil when a page of it did
     /// not read: a PDF without that page's ink does not take the place of an older one.
@@ -344,10 +354,10 @@ final class CopyDesk {
 
     private func copy(_ notebooks: [Notebook], to target: URL, after: (Notebook) -> Void = { _ in }) async throws {
         store.retryFailedSaves()
-        progress = Progress(done: 0, of: notebooks.count)
+        let pdf = takesPDF ? makePDF : nil
+        progress = Progress(done: 0, of: notebooks.count, hasPDF: pdf != nil)
         defer { progress = nil }
         withoutPDF = []
-        let pdf = takesPDF ? makePDF : nil
         for (i, notebook) in notebooks.enumerated() {
             try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
             if pdf == nil { after(notebook) }
@@ -356,7 +366,7 @@ final class CopyDesk {
         // What brings a notebook back is all there before the first PDF is made.
         guard let pdf else { return }
         for (i, notebook) in notebooks.enumerated() {
-            progress = Progress(done: i, of: notebooks.count, making: true)
+            progress = Progress(done: i, of: notebooks.count, making: true, hasPDF: true)
             if !notebook.livePages.isEmpty, try await copier.wantsPDF(notebook, in: target) {
                 if let made = try await pdf(notebook) {
                     defer { try? FileManager.default.removeItem(at: made) }

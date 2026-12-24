@@ -239,3 +239,33 @@ extension Words {
         "\(dayHead(date)), \(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute()))"
     }
 }
+
+/// In the library while a copy is made: a circle that fills. A view of its own, so that only it is
+/// drawn again with each notebook that was copied.
+struct CopyRing: View {
+    let desk: CopyDesk
+
+    private var progress: CopyDesk.Progress? { Launch.sample == "copying" ? CopyDesk.Progress(done: 5, of: 8) : desk.progress }
+
+    var body: some View {
+        ZStack {
+            if let share = progress?.share {
+                ZStack {
+                    Circle().stroke(Color.outline, lineWidth: Size.ring)
+                    Circle().trim(from: 0, to: max(0.05, share))
+                        .stroke(Color.accent, style: StrokeStyle(lineWidth: Size.ring, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: Size.glyph, height: Size.glyph)
+                .frame(width: Size.control, height: Size.control)
+                .animation(Motion.calm, value: share)
+                .accessibilityElement()
+                .accessibilityLabel("המחברות מגובות עכשיו")
+                .accessibilityValue(share.formatted(.percent.precision(.fractionLength(0))))
+                .accessibilityIdentifier("library.copying")
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.calm, value: progress == nil)
+    }
+}

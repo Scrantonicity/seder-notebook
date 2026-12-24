@@ -40,7 +40,16 @@ final class SoundDesk {
 
     /// Something is recorded or played in the notebook: what is put on its pages now has a moment.
     private func hears(in notebook: UUID) -> Bool {
-        (recorder.state == .running && recorder.notebook == notebook) || (player.isPlaying && player.notebook == notebook)
+        (recorder.state == .running && recorder.notebook == notebook) || isHeard(in: notebook)
+    }
+
+    /// A recording of the notebook plays now.
+    func isHeard(in notebook: UUID) -> Bool { player.isPlaying && player.notebook == notebook }
+
+    /// The microphone's key. While a recording plays in the notebook it is a pause key, and once it
+    /// is held the key records again.
+    func tapMicrophone(in notebook: UUID) async {
+        if isHeard(in: notebook) { player.pause() } else { await record(in: notebook) }
     }
 
     static func ofDevice(store: NotebookStore) -> SoundDesk {

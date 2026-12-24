@@ -235,3 +235,4 @@ shoot 201-find-kinds 9 find-kinds
 shoot 202-find-heard 10 find-heard
 shoot 203-lesson-new 7 lesson-new
 shoot 204-lessons-link 8 lessons-link
+shoot 205-copying 6 copying

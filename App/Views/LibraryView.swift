@@ -278,7 +278,7 @@ struct LibraryView: View {
             guard let lecture = Launch.seedSample(store) else { return }
             try? store.locks.remove() // what the picture of the lock left
             switch screen {
-            case "library", "board-library": break
+            case "library", "board-library", "copying": break
             case "list": _ = Launch.seedSubjects(store)
             case "many": Launch.seedMany(store)
             case "subjects":
@@ -752,6 +752,7 @@ struct LibraryView: View {
                 .buttonStyle(KeyStyle(filled: true))
                 .accessibilityIdentifier("library.done")
         } else {
+            if let copies { CopyRing(desk: copies) }
             more(shown)
             // A tap makes a notebook and opens it. The choices are under a long press.
             // An empty library has the same key in its middle, and only there.
