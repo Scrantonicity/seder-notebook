@@ -16,10 +16,22 @@ extension Library {
     }
 
     /// The colour a new subject is given, so that two subjects are told apart at a glance: the
-    /// first of the palette that no subject has, and by turn once all are taken.
+    /// first of the six that no subject has, and by turn once all are taken.
     nonisolated static func nextColour(after subjects: [Subject]) -> String {
-        let taken = Set(subjects.compactMap(\.colour))
-        return Subject.palette.first { !taken.contains($0) } ?? Subject.palette[subjects.count % Subject.palette.count]
+        let taken = Set(subjects.compactMap { SubjectColour(stored: $0.colour) })
+        let all = SubjectColour.allCases
+        return (all.first { !taken.contains($0) } ?? all[subjects.count % all.count]).stored
+    }
+
+    /// The settings key the notebook opened last is kept under, by its id.
+    nonisolated static let lastKey = "library.last"
+
+    /// The notebook the library offers to go on with: the one opened last while it is still
+    /// here, else the one changed last. Nil when there are not two to choose between.
+    static func last(_ notebooks: [Notebook], opened: UUID?) -> Notebook? {
+        let live = notebooks.filter { $0.deletedAt == nil }
+        guard live.count > 1 else { return nil }
+        return live.first { $0.id == opened } ?? live.max { $0.modified < $1.modified }
     }
 
     /// What a long press on a notebook offers.
@@ -103,18 +115,11 @@ extension Words {
         return "אין כאן מחברות"
     }
 
-    /// A colour of `Subject.palette`, by its name there, as it is said.
-    nonisolated static func colour(_ name: String) -> String {
-        switch name {
-        case "red": "אדום"
-        case "orange": "כתום"
-        case "yellow": "צהוב"
-        case "green": "ירוק"
-        case "teal": "טורקיז"
-        case "blue": "כחול"
-        case "purple": "סגול"
-        case "pink": "ורוד"
-        default: "ללא צבע"
-        }
+    /// Where a notebook was left: "עמוד 3 מתוך 12 · לפני שעה". A notebook of one page, or one
+    /// whose page is not known, says its age and length.
+    static func leftAt(_ notebook: Notebook, now: Date) -> String {
+        let pages = notebook.livePages
+        guard pages.count > 1, let at = pages.firstIndex(where: { $0.id == notebook.lastPage }) else { return card(notebook, now: now) }
+        return "\(pageCount(at + 1, of: pages.count)) · \(age(of: notebook.modified, now: now))"
     }
 }

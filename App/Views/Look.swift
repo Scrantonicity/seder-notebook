@@ -35,7 +35,7 @@ struct KeyStyle: ButtonStyle {
     }
 }
 
-/// A word that is a key: no box, the accent colour, 44 points to tap.
+/// A word that is a key: no box, dark and a little heavier than the words around it, 44 points to tap.
 struct LinkLook: ViewModifier {
     func body(content: Content) -> some View {
         content

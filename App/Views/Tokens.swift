@@ -34,6 +34,13 @@ enum Radius {
 
 /// The sizes controls share.
 enum Size {
+    /// A line that offers one notebook to go on with, at its widest, and the page drawn in it.
+    static let lastNotebook: CGFloat = 480
+    static let facePicture = CGSize(width: 44, height: 56)
+    /// A sentence that explains a screen, at its widest.
+    static let sentence: CGFloat = 560
+    /// A door of the empty library: narrowest, widest, and least high.
+    static let door = (least: CGFloat(320), most: CGFloat(380), high: CGFloat(184))
     /// The least a control is high or wide to tap.
     static let control: CGFloat = 44
     /// A field to type in, and a key in a bar of actions.
@@ -117,9 +124,13 @@ extension Color {
         self.init(.sRGB, red: part(0), green: part(1), blue: part(2), opacity: part(3))
     }
 
-    /// A word that is a key.
-    static let link = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })
+    /// A word that is a key: as dark as the filled key's ground, and white where the screen is dark.
+    /// Weight and place say that it can be tapped; colour is kept for subjects and for ink.
+    static let link = keyFill
+    /// Over what is behind a bar or a card that was opened over it.
+    static let scrim = Color.black.opacity(0.25)
+    /// The band a slide has at its head, in the small drawing that offers to bring slides in.
+    static let slideHead = Color(red: 0.06, green: 0.23, blue: 0.36)
 }
 
 extension UIColor {
@@ -132,22 +143,23 @@ extension UIColor {
     static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
     static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.1) }
 
-    /// The eight colours a subject can have, a little muted so that a dot of one sits quietly
-    /// beside a name on a light screen and on a dark one. A subject with no colour, or with one
-    /// this build does not know, has a neutral dot.
-    static func subject(_ name: String?) -> UIColor {
-        func colour(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> UIColor { UIColor(red: red, green: green, blue: blue, alpha: 1) }
-        switch name {
-        case "red": return colour(0.784, 0.278, 0.235)
-        case "orange": return colour(0.851, 0.510, 0.169)
-        case "yellow": return colour(0.824, 0.667, 0.157)
-        case "green": return colour(0.306, 0.604, 0.357)
-        case "teal": return colour(0.184, 0.612, 0.584)
-        case "blue": return colour(0.231, 0.435, 0.831)
-        case "purple": return colour(0.478, 0.333, 0.780)
-        case "pink": return colour(0.780, 0.353, 0.557)
-        default: return UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
+    /// The hues of the six colours of a subject, a little muted so that a dot of one sits
+    /// quietly beside a name on a light screen and on a dark one.
+    static func hue(_ colour: SubjectColour) -> UIColor {
+        switch colour {
+        case .red: UIColor(red: 0.784, green: 0.278, blue: 0.235, alpha: 1)
+        case .orange: UIColor(red: 0.851, green: 0.510, blue: 0.169, alpha: 1)
+        case .yellow: UIColor(red: 0.824, green: 0.667, blue: 0.157, alpha: 1)
+        case .green: UIColor(red: 0.306, green: 0.604, blue: 0.357, alpha: 1)
+        case .blue: UIColor(red: 0.231, green: 0.435, blue: 0.831, alpha: 1)
+        case .purple: UIColor(red: 0.478, green: 0.333, blue: 0.780, alpha: 1)
         }
+    }
+
+    /// The colour of a subject by its stored name. A subject with no colour, or with one this
+    /// build does not know, has a neutral dot.
+    static func subject(_ name: String?) -> UIColor {
+        SubjectColour(stored: name).map(hue) ?? UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
     }
 }
 

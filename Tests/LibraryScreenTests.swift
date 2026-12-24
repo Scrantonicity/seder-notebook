@@ -49,10 +49,12 @@ struct LibraryScreenTests {
         #expect(Library.nextColour(after: [subject("א", "red"), subject("ב", "orange")]) == "yellow")
         // A colour that was let go is taken again; a subject with none takes none of them.
         #expect(Library.nextColour(after: [subject("א", "orange"), subject("ב"), subject("ג", "mauve")]) == "red")
-        // All eight are taken: by turn.
-        let eight = Subject.palette.map { subject($0, $0) }
-        #expect(Library.nextColour(after: eight) == "red")
-        #expect(Library.nextColour(after: eight + [subject("תשיעי", "red")]) == "orange")
+        // A colour an older build gave counts as the one it is drawn in now.
+        #expect(Library.nextColour(after: [subject("א", "pink")]) == "orange")
+        // All six are taken: by turn.
+        let six = SubjectColour.allCases.map { subject($0.title, $0.stored) }
+        #expect(Library.nextColour(after: six) == "red")
+        #expect(Library.nextColour(after: six + [subject("שביעי", "red")]) == "orange")
     }
 
     @Test func notebooksCanBeMovedToAnySubjectOrToNone() {
@@ -127,8 +129,44 @@ struct LibraryScreenTests {
         #expect(Library.Sort(rawValue: "name") == .name && Library.Sort(rawValue: "recent") == .recent)
     }
 
-    @Test func everyColourOfThePaletteHasAName() {
-        #expect(Subject.palette.map(Words.colour) == ["אדום", "כתום", "צהוב", "ירוק", "טורקיז", "כחול", "סגול", "ורוד"])
-        #expect(Words.colour("mauve") == "ללא צבע")
+    /// Six colours by number. What is on disk is a name every build can read, and the two
+    /// colours no longer offered are drawn as the nearest of the six.
+    @Test func aSubjectHasOneOfSixColours() {
+        #expect(SubjectColour.allCases.map(\.rawValue) == [1, 2, 3, 4, 5, 6])
+        #expect(SubjectColour.allCases.allSatisfy { Subject.palette.contains($0.stored) && SubjectColour(stored: $0.stored) == $0 })
+        #expect(Subject.palette.allSatisfy { SubjectColour(stored: $0) != nil })
+        #expect(SubjectColour(stored: "teal") == .green && SubjectColour(stored: "pink") == .red)
+        #expect(SubjectColour(stored: "mauve") == nil && SubjectColour(stored: nil) == nil)
+        #expect(SubjectColour.allCases.map(\.title) == ["אדום", "כתום", "צהוב", "ירוק", "כחול", "סגול"])
+    }
+
+    /// The first look at the library says where the student stopped.
+    @Test func theLastNotebookIsTheOneOpenedLastWhileItIsHere() {
+        var (a, b, gone) = (notebook("הסתברות"), notebook("חדו״א"), notebook("ישן", trashed: true))
+        (a.modified, b.modified, gone.modified) = (start + 10, start + 20, start + 30)
+        #expect(Library.last([a, b, gone], opened: a.id)?.id == a.id)
+        // Never opened here, or in the trash by now: the one changed last.
+        #expect(Library.last([a, b, gone], opened: nil)?.id == b.id)
+        #expect(Library.last([a, b, gone], opened: gone.id)?.id == b.id)
+        // One notebook needs no line that points to it.
+        #expect(Library.last([a, gone], opened: a.id) == nil)
+        #expect(Library.last([], opened: nil) == nil)
+    }
+
+    @Test func theLastNotebookSaysWhichPageItWasLeftOn() {
+        var one = notebook("הסתברות")
+        one.pages = (0..<3).map { _ in Page(id: UUID(), paper: .lined, paperColor: .white) }
+        one.modified = start
+        let now = start + 3600
+        #expect(Words.leftAt(one, now: now) == "לפני שעה · 3 עמודים")
+        one.lastPage = one.pages[1].id
+        #expect(Words.leftAt(one, now: now) == "עמוד 2 מתוך 3 · לפני שעה")
+        // The page it was left on is in the trash.
+        one.pages[1].deletedAt = start
+        #expect(Words.leftAt(one, now: now) == "לפני שעה · 2 עמודים")
+        // "Page 1 of 1" says nothing.
+        one.pages = [one.pages[0]]
+        one.lastPage = one.pages[0].id
+        #expect(Words.leftAt(one, now: now) == "לפני שעה · עמוד אחד")
     }
 }
