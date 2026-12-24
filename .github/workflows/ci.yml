@@ -30,8 +30,7 @@ jobs:
       - name: Generate the Xcode project
         run: |
           xcodebuild -version
-          brew install xcodegen
-          xcodegen generate
+          ci/xcodegen.sh
 
       - name: Pick an iPad simulator
         id: sim
@@ -39,19 +38,31 @@ jobs:
 
       - name: Test
         run: |
+          set -o pipefail
           xcodebuild test \
             -project SederNotebook.xcodeproj -scheme SederNotebook \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build -resultBundlePath tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
-            -quiet
+            -quiet 2>&1 | tee test.log
 
       # The log above names the tests that failed and not what they found.
       - name: Say why a test failed
         if: ${{ failure() }}
         run: |
-          xcrun xcresulttool get test-results summary --path tests.xcresult |
-            jq -r '.testFailures[]? | "\(.testName): \(.failureText)\n"'
+          {
+            grep -E 'error:|Failing tests:|^[[:space:]]+[A-Za-z]+Tests\.' test.log | sort -u || true
+            xcrun xcresulttool get test-results summary --path tests.xcresult |
+              jq -r '.testFailures[]? | "\(.testName): \(.failureText)\n"' || true
+          } | tee failures.txt
+
+      # There to read at once, while the pictures are still being taken.
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: failures
+          path: failures.txt
+          if-no-files-found: ignore
 
       # Also when a test failed: the pictures show what was built, and a failure is easier to read beside them.
       - name: Screenshot the app
