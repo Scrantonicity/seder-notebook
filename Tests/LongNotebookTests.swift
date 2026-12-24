@@ -23,7 +23,10 @@ struct LongNotebookTests {
     }
 
     private static func fullPage(_ count: Int) -> PKDrawing {
-        PKDrawing(strokes: (0..<count).map { testInk(at: CGPoint(x: 60 + CGFloat($0 % 10) * 40, y: 60 + CGFloat($0 / 10) * 28), to: CGPoint(x: 80 + CGFloat($0 % 10) * 40, y: 66 + CGFloat($0 / 10) * 28)).strokes[0] })
+        PKDrawing(strokes: (0..<count).map { (i: Int) -> PKStroke in
+            let from = CGPoint(x: CGFloat(60 + i % 10 * 40), y: CGFloat(60 + i / 10 * 28))
+            return testInk(at: from, to: CGPoint(x: from.x + 20, y: from.y + 6)).strokes[0]
+        })
     }
 
     private var pages: [Page] { store.notebook(notebook)?.livePages ?? [] }
