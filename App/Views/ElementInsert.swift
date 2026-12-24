@@ -44,6 +44,9 @@ struct InsertKey: View {
                 Button("תמונה מקובץ", systemImage: "folder") { objects.insert(.file) }
                 Button("קישור לאתר או לסרטון…", systemImage: "link") { objects.show(.link(LinkAsk())) }
                 Button("מדבקות", systemImage: "face.smiling") { objects.openStickers() }
+                if PictureMaker.isAvailable {
+                    Button("ציור לפי תיאור…", systemImage: "paintbrush.pointed") { objects.show(.draw) }
+                }
                 Button("הדבקה", systemImage: "doc.on.clipboard") { objects.insert(.paste) }
             }
             Section {

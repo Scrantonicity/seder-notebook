@@ -21,10 +21,15 @@ struct MediaSheets: ViewModifier {
                 case .link(let ask): LinkSheet(ask: ask) { await objects.layer?.add($0, leadingTo: $1, title: $2, for: ask) }
                 case .sticker(let draft):
                     if let layer = objects.layer { StickerMaker(draft: draft, shelf: layer.store.stickers) { layer.keep($0) } }
-                case .replace, .scan: EmptyView()
+                case .replace, .scan, .draw: EmptyView()
                 }
             }
             .modifier(PageScan(canvas: canvas))
+            .modifier(PictureMaker(isPresented: showing(.draw)) { url in
+                // The file is the system's, and is gone soon after.
+                let read = Result { try Data(contentsOf: url) }
+                objects.layer?.bring([{ try read.get() }])
+            })
             .overlay {
                 if let url = objects.watching { WatchPanel(url: url) { objects.watching = nil } }
             }
@@ -54,7 +59,7 @@ struct MediaSheets: ViewModifier {
 
 private extension MediaSheet {
     /// The others are screens of the system.
-    var isSheet: Bool { self != .replace && self != .scan }
+    var isSheet: Bool { self != .replace && self != .scan && self != .draw }
 }
 
 /// How a picture looks: its words, its corners, the line on its edge and its colours. The file

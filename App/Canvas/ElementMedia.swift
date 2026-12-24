@@ -10,6 +10,8 @@ enum MediaSheet: Hashable, Identifiable {
     case order(PictureTray)
     /// A paper before the camera.
     case scan
+    /// A picture made from what the student says is in it.
+    case draw
     /// A site or a video, by its address.
     case link(LinkAsk)
     /// A picture on its way to be a sticker.

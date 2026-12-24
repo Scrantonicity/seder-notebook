@@ -27,6 +27,10 @@ targets:
       # The privacy manifest ships in the app bundle, whatever the generator makes of its file type.
       - path: App/PrivacyInfo.xcprivacy
         buildPhase: resources
+    dependencies:
+      # From iPadOS 18.1: an iPad with an earlier one opens the app without it.
+      - sdk: ImagePlayground.framework
+        weak: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook
