@@ -6,8 +6,8 @@ extension Library {
     /// The shelf to show when `shelf` was the one chosen: itself while the side bar still lists
     /// it, else everything. A subject can be deleted while it is on screen, and the line for
     /// notebooks under none goes when the last of them is given a subject.
-    static func standing(_ shelf: Shelf, notebooks: [Notebook], subjects: [Subject]) -> Shelf {
-        sidebar(notebooks, subjects: subjects).contains { $0.shelf == shelf } ? shelf : .all
+    static func standing(_ shelf: Shelf, notebooks: [Notebook], subjects: [Subject], opened: [UUID] = []) -> Shelf {
+        (sidebar(notebooks, subjects: subjects) + quickRows(notebooks, opened: opened)).contains { $0.shelf == shelf } ? shelf : .all
     }
 
     /// The subject a notebook made while `shelf` is on screen is put under. Nil: under none.
@@ -69,7 +69,7 @@ extension Library {
 
     /// What a long press on a notebook offers.
     nonisolated enum CardAction: Hashable, Sendable {
-        case rename, duplicate, pin, unpin, move, export, lock, unlock, trash
+        case rename, duplicate, pin, unpin, move, export, lock, unlock, details, trash
 
         var title: String {
             switch self {
@@ -81,6 +81,7 @@ extension Library {
             case .export: "ייצוא"
             case .lock: "נעילה"
             case .unlock: "הסרת הנעילה"
+            case .details: "פרטים"
             case .trash: "העברה לסל"
             }
         }
@@ -96,6 +97,7 @@ extension Library {
             case .export: "square.and.arrow.up"
             case .lock: "lock"
             case .unlock: "lock.open"
+            case .details: "info.circle"
             case .trash: "trash"
             }
         }
@@ -104,7 +106,7 @@ extension Library {
     /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
     /// `locked`: it has a lock of its own.
     static func cardMenu(for notebook: Notebook, locked: Bool = false) -> [CardAction] {
-        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .export, locked ? .unlock : .lock, .trash]
+        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .export, locked ? .unlock : .lock, .details, .trash]
     }
 
     /// What the pin does to several notebooks at once: lets go only when all of them are pinned.

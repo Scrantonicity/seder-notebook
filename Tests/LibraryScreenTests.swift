@@ -137,8 +137,8 @@ struct LibraryScreenTests {
 
     @Test func aLongPressOnANotebookOffersWhatFitsItsState() {
         typealias Action = Library.CardAction
-        #expect(Library.cardMenu(for: notebook("הסתברות")) == [.rename, .duplicate, .pin, .move, .export, .lock, .trash])
-        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: true)) == [.rename, .duplicate, .unpin, .move, .export, .lock, .trash])
+        #expect(Library.cardMenu(for: notebook("הסתברות")) == [.rename, .duplicate, .pin, .move, .export, .lock, .details, .trash])
+        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: true)) == [.rename, .duplicate, .unpin, .move, .export, .lock, .details, .trash])
         // A notebook that was pinned once and let go is offered the pin again.
         #expect(Library.cardMenu(for: notebook("הסתברות", pinned: false)).contains(.pin))
         #expect([Action.rename, .duplicate, .pin, .unpin, .move, .export, .trash].map(\.title)

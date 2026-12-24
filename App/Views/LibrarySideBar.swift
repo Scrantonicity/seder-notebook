@@ -5,6 +5,8 @@ import SwiftUI
 struct LibrarySideBar: View {
     @Environment(NotebookStore.self) private var store
     let rows: [Library.Row]
+    /// Between everything and the subjects: opened last, pinned.
+    let quick: [Library.Row]
     let shelf: Library.Shelf
     let inTrash: Bool
     @Binding var naming: SubjectNaming
@@ -31,6 +33,7 @@ struct LibrarySideBar: View {
             // A list, so that the subjects scroll when they are many, and are put in order by dragging.
             List {
                 ForEach(rows.filter { $0.shelf == .all }) { shelfRow($0, .icon("square.grid.2x2")) }
+                ForEach(quick) { shelfRow($0, .icon($0.shelf == .pinned ? "pin" : "clock")) }
                 ForEach(tree) { branch in
                     if let row = rows.first(where: { $0.shelf == .subject(branch.id) }) {
                         HStack(spacing: 0) {
@@ -106,6 +109,13 @@ struct LibrarySideBar: View {
     /// Notebooks let go on a subject go under it, and on the last line under none.
     private func shelfRow(_ row: Library.Row, _ mark: SideMark) -> some View {
         let on = !inTrash && shelf == row.shelf
+        let (takes, name): (Bool, String) = switch row.shelf {
+        case .all: (false, "sideBar.all")
+        case .opened: (false, "sideBar.opened")
+        case .pinned: (false, "sideBar.pinned")
+        case .noSubject: (true, "sideBar.noSubject")
+        case .subject: (true, "sideBar.subject")
+        }
         return Button {
             show(row.shelf)
         } label: {
@@ -113,7 +123,7 @@ struct LibrarySideBar: View {
                 .background(target == row.shelf ? Color.landing : .clear, in: RoundedRectangle(cornerRadius: Radius.key))
         }
         .buttonStyle(PressStyle())
-        .onDrop(of: row.shelf == .all ? [] : [NotebookDrag.type],
+        .onDrop(of: takes ? [NotebookDrag.type] : [],
                 isTargeted: Binding(get: { target == row.shelf }, set: { target = $0 ? row.shelf : target == row.shelf ? nil : target })) { providers in
             NotebookDrag.take(providers) { ids in
                 acts.unlocked(ids, []) { store.setSubject(Library.landing(on: row.shelf), notebooks: ids) }
@@ -122,7 +132,7 @@ struct LibrarySideBar: View {
         .modifier(SideBarRow())
         .accessibilityLabel(row.label)
         .accessibilityAddTraits(on ? .isSelected : [])
-        .accessibilityIdentifier(row.shelf == .all ? "sideBar.all" : row.shelf == .noSubject ? "sideBar.noSubject" : "sideBar.subject")
+        .accessibilityIdentifier(name)
     }
 
     /// `count` nil: no number. `quiet`: a row that offers to add, not a place to go.

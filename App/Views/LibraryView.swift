@@ -28,6 +28,10 @@ struct LibraryView: View {
     @AppStorage(Library.layoutKey) private var layout = Library.Layout.grid
     /// The notebook opened last, by its id.
     @AppStorage(Library.lastKey) private var lastOpened = ""
+    /// Those opened last, by their ids (`Library.opening`).
+    @AppStorage(Library.openedKey) private var openedLast = ""
+    /// The notebook whose details are on screen.
+    @State private var detailed: Notebook?
     @State private var renaming = Renaming()
     @State private var naming = SubjectNaming()
     @State private var creating = false
@@ -57,11 +61,13 @@ struct LibraryView: View {
 
     /// The shelf on screen: the chosen one while the side bar still lists it, else everything.
     private var shelf: Library.Shelf {
-        Library.standing(chosenShelf, notebooks: store.notebooks, subjects: store.subjects)
+        Library.standing(chosenShelf, notebooks: store.notebooks, subjects: store.subjects, opened: opened)
     }
 
+    private var opened: [UUID] { Library.notebooks(inDrag: openedLast) }
+
     private var notebooks: [Notebook] {
-        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort)
+        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort, opened: opened)
     }
 
     /// The notebooks as the search sees them.
@@ -133,6 +139,13 @@ struct LibraryView: View {
                 }
                 .presented(with: store, thumbnails)
             }
+            .sheet(item: $detailed) { notebook in
+                NotebookDetails(notebookID: notebook.id) { detailed = nil } export: {
+                    detailed = nil
+                    export = ExportRequest(notebooks: [notebook.id])
+                }
+                .presented(with: store, thumbnails)
+            }
             .modifier(RenameAlert(renaming: $renaming))
             .modifier(AsksToUnlock(asked: $asking))
             .sheet(item: $locking) { lock in
@@ -170,7 +183,12 @@ struct LibraryView: View {
         // The card is for the library: opening any notebook is an answer to it.
         .onChange(of: path) {
             welcome = nil
-            if let open = path.first { lastOpened = open.uuidString } else { Task { await copies?.run() } }
+            if let open = path.first {
+                lastOpened = open.uuidString
+                openedLast = Library.dragText(Library.opening(open, after: opened))
+            } else {
+                Task { await copies?.run() }
+            }
         }
         .task {
             if Launch.isOrdinary { welcome = SampleNotebook.firstLaunch(store) }
@@ -228,7 +246,7 @@ struct LibraryView: View {
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
         !path.isEmpty || creating || settingsOpen || storageOpen || pickingFile || scanning || naming.open
-            || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil
+            || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil || detailed != nil
     }
 
     // MARK: Locks
@@ -261,7 +279,8 @@ struct LibraryView: View {
     // MARK: The side bar
 
     private var sideBar: some View {
-        LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), shelf: shelf, inTrash: inTrash, naming: $naming, acts: subjectActs,
+        LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), quick: Library.quickRows(store.notebooks, opened: opened),
+                       shelf: shelf, inTrash: inTrash, naming: $naming, acts: subjectActs,
                        show: { open($0) }, showTrash: { show(trash: true) }) {
             settingsOpen = true
             sideBarOpen = false
@@ -539,7 +558,8 @@ struct LibraryView: View {
     private var title: String {
         if inTrash { return "סל מחזור" }
         if let chosen { return Words.chosenNotebooks(chosen.count) }
-        return Library.sidebar(store.notebooks, subjects: store.subjects).first { $0.shelf == shelf }?.title ?? Library.everything
+        let rows = Library.sidebar(store.notebooks, subjects: store.subjects) + Library.quickRows(store.notebooks, opened: opened)
+        return rows.first { $0.shelf == shelf }?.title ?? Library.everything
     }
 
     @ViewBuilder private func keys(_ shown: [Notebook], width: CGFloat) -> some View {
@@ -714,6 +734,7 @@ struct LibraryView: View {
         case .export: unlocked([notebook.id]) { export = ExportRequest(notebooks: [notebook.id]) }
         case .lock: lock(.notebook(notebook.id))
         case .unlock: unlocked([notebook.id]) { removeLock(notebook.id) }
+        case .details: unlocked([notebook.id]) { detailed = notebook }
         case .move, .trash: break // a menu and a key of their own
         }
     }
