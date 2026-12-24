@@ -786,7 +786,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         ruler.onClose = { [weak self] in self?.handle?.rulerOn = false }
         ruler.moreChoices = { [weak self] in
             [UIAction(title: MeasureWords.title, image: UIImage(systemName: "ruler.fill")) { [weak self] _ in
-                guard let self, let tools else { return }
+                guard let self, let tools = self.tools else { return }
                 handle?.measures.begin(with: tools)
             }]
         }
@@ -795,6 +795,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             self?.wordMarks.stopWatching()
             self?.filling?.cancel()
         }
+        held.settled = { [weak self] in self?.ruler.settled($0) ?? $0 }
         ruler.onMade = { [weak self] in self?.mark($0) }
         ruler.pen = { [weak self] in
             guard let tools = self?.tools else { return nil }
@@ -802,7 +803,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             return ToolState.canvasTool(kind, tools.style(of: kind)) as? PKInkingTool
         }
         ruler.onStamp = { [weak self] stroke in
-            guard let self, let tools else { return }
+            guard let self, let tools = self.tools else { return }
             let kind = [tools.tool, tools.before, .ballPen].first { $0.inkType != nil } ?? .ballPen
             let count = canvas.drawing.strokes.count, new = StrokeProcessor.dashed(stroke, line: tools.style(of: kind).line) ?? [stroke]
             canvas.change(InkChange(out: [], put: new.enumerated().map { (count + $0, $1) }), undoManager: history(canvas))

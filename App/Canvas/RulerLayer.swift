@@ -295,6 +295,13 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
         onMade(HeldFigure.stroke(along, tool: tool).map { [$0] } ?? [])
     }
 
+    /// A line the pencil held (`HeldFigure`) is put on the edge when it was drawn along the ruler.
+    func settled(_ shape: RecognizedShape) -> RecognizedShape {
+        guard case .line(let a, let b) = shape, let ruler, let tool = canvas.tool as? PKInkingTool,
+              let edge = ruler.takes(a, b, near: RulerLook.far / canvas.zoomScale, width: tool.width) else { return shape }
+        return .line(edge.0, edge.1)
+    }
+
     // MARK: Its menu, and without a hand on the glass
 
     private func turn(by degrees: CGFloat) {

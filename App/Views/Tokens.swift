@@ -486,6 +486,8 @@ nonisolated enum RulerLook {
     /// went along it: out of it by no more than `slant` of the way.
     static let near: CGFloat = 32
     static let settles: CGFloat = 6
+    /// From how near a line that was held goes to its edge.
+    static let far: CGFloat = 120
     static let slant: CGFloat = 0.6
 }
 
