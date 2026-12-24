@@ -44,6 +44,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build -resultBundlePath tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
+            -IDEBuildingContinueBuildingAfterErrors=YES OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' \
             -quiet 2>&1 | tee test.log
 
       # The log above names the tests that failed and not what they found.
