@@ -79,7 +79,7 @@ struct SplitNotebooks: View {
                                  place: NotebookPlace(side: side.id, page: side.page, isActive: isActive,
                                                       onList: { listed = true }) { open.turned(to: $0, in: side.id) },
                                  onFocus: { if $0 { bare.insert(side.id) } else { bare.remove(side.id) } },
-                                 newNotebook: newNotebook) { open.open($0) }
+                                 newNotebook: newNotebook) { open.open($0, at: $1) }
                 }
                 .frame(width: arrangement == .row ? long : nil, height: arrangement == .column ? long : nil)
                 .background(TouchWatch(isOn: open.isSplit && shown && !isActive) { open.activate(side.id) })

@@ -307,9 +307,10 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
 
     /// Takes what a loop on a page goes around.
     func take(_ way: [CGPoint], on page: UUID) {
+        let lines = things.loosen(way, on: page).map { Set([$0]) } ?? []
         let strokes = canvas.drawing.strokes, elements = things.elements(on: page), origin = origin(of: page)
         let ink = InkPick.touched(by: way.map { CGPoint(x: $0.x + origin.x, y: $0.y + origin.y) }, in: strokes) { lies($0, on: page) }
-        let all = PageGroup.whole(ink: ink, things: Set(PageSelection.things(in: way, of: elements).map(\.id)), among: strokes, on: elements)
+        let all = PageGroup.whole(ink: ink, things: lines.union(PageSelection.things(in: way, of: elements).map(\.id)), among: strokes, on: elements)
         choose(ink: all.ink, things: all.things, on: page)
     }
 
@@ -343,9 +344,10 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         loop = nil
         showLoop()
         putBack()
-        guard selection != nil else { return }
+        guard let selection else { return }
+        things.tighten(selection.things)
         preparing?.cancel()
-        (selection, moments, ready) = (nil, [], nil)
+        (self.selection, moments, ready) = (nil, [], nil)
         menu.shown = .keys
         bar?.removeFromSuperview()
         bar = nil

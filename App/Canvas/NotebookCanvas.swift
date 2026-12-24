@@ -404,6 +404,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
+        things.addPage = { [weak self] in self?.addPage() }
+        things.scroll = { [weak self] in self?.move(by: $0) }
+        things.turnTo = { [weak self] page in
+            guard let self, onePage else { return }
+            show(page)
+        }
         underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
@@ -586,6 +592,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             store.addWaitingPage(to: notebookID)
             reload()
         }
+    }
+
+    /// Typed text reached the end of the last page: the empty page that would follow it as the
+    /// student scrolls is there at once.
+    private func addPage() {
+        store.addWaitingPage(to: notebookID)
+        reload()
     }
 
     private func reportStrokes() {
@@ -1078,6 +1091,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func close() {
         closed = true
         leave()
+        ReadingAloud.stop() // nothing is left on the screen to stop it with
         Showing.shared.closed(self)
         Self.open.remove(self)
         // Beside another view of the same notebook its empty pages stay: that one shows them.

@@ -227,6 +227,45 @@ struct ElementLayerTests {
         #expect(objects.text?.string == "1. Variance b\n2. שונות")
     }
 
+    /// A box whose ground is seen is as wide as its letters, at every one of them.
+    @Test func aBoxWithAGroundGrowsWithItsLetters() throws {
+        objects.insert(.text)
+        tap(500, 300)
+        try type("אב")
+        objects.write { $0.change { $0.changeGround { $0.colour = [1, 1, 0, 1] } } }
+        let short = try #require(objects.chosen?.frame)
+        #expect(short.width < 100)
+        try type(" ועוד שלוש")
+        let long = try #require(objects.chosen?.frame)
+        #expect(long.width > short.width + 40 && abs(long.maxX - short.maxX) < 0.01 && long.height == short.height)
+        things.letGo()
+        #expect(onPage().first?.frame == long)
+        // Opened again it goes on so, and its lines go on below at the page's end.
+        tap(long.midX, long.midY)
+        tap(long.midX, long.midY)
+        typing?.selectedRange = NSRange(location: 12, length: 0)
+        try type(String(repeating: " מילים", count: 40))
+        let full = try #require(objects.chosen?.frame)
+        #expect(full.height > long.height && full.minX > 0 && full.minX < 60)
+        // Without the ground the letters stay where they are.
+        objects.write { $0.change { $0.ground = nil } }
+        #expect(abs((objects.chosen?.frame.maxX ?? 0) - (full.maxX - TextBody.notePadding)) < 0.01)
+    }
+
+    @Test func aBoxTheStudentMadeWideOrNarrowKeepsItsWidth() throws {
+        for (width, string) in [(CGFloat(300), "אב"), (120, "ממוצע, חציון ושכיח הם מדדי מרכז")] {
+            var text = TextBody(string: string)
+            text.ground = TextBody.Ground(colour: [1, 1, 0, 1])
+            lay(PageElement(frame: CGRect(x: 200, y: 100, width: width, height: 200), kind: .text(text)))
+            tap(210, 110)
+            tap(210, 110)
+            try type("ג")
+            #expect(objects.chosen?.frame.width == width)
+            things.letGo()
+            #expect(onPage().first?.frame.width == width && strings().first?.utf16.count == string.utf16.count + 1)
+        }
+    }
+
     @Test func theLastLookOfATextIsTheNextOnes() throws {
         objects.insert(.text)
         tap(500, 300)
@@ -404,7 +443,7 @@ struct ElementLayerTests {
         #expect(onPage() == [element] && objects.doing == .nothing && things.shown(on: page) == [element])
 
         // What was typed stays when the pencil comes down in the middle of it.
-        objects.mode = .text
+        objects.insert(.text)
         tap(500, 600)
         try type("רגע")
         write()

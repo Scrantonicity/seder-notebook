@@ -185,16 +185,34 @@ nonisolated struct TableBody: Codable, Hashable, Sendable {
         columns.remove(at: column)
     }
 
-    mutating func moveRow(_ row: Int, by step: Int) {
-        guard rows.indices.contains(row + step) else { return }
-        cells.swapAt(row, row + step)
-        rows.swapAt(row, row + step)
+    /// To the place of another row, which with those between them goes one place on.
+    mutating func moveRow(_ row: Int, to place: Int) {
+        guard rows.indices.contains(row), rows.indices.contains(place) else { return }
+        cells.insert(cells.remove(at: row), at: place)
+        rows.insert(rows.remove(at: row), at: place)
     }
 
-    mutating func moveColumn(_ column: Int, by step: Int) {
-        guard columns.indices.contains(column + step) else { return }
-        for row in cells.indices { cells[row].swapAt(column, column + step) }
-        columns.swapAt(column, column + step)
+    mutating func moveColumn(_ column: Int, to place: Int) {
+        guard columns.indices.contains(column), columns.indices.contains(place) else { return }
+        for row in cells.indices { cells[row].insert(cells[row].remove(at: column), at: place) }
+        columns.insert(columns.remove(at: column), at: place)
+    }
+
+    /// Where each cell is after `change`. One that is not in the table any more has no place.
+    func places(after change: (inout TableBody) -> Void) -> [Place: Place] {
+        var marked = self
+        for row in cells.indices {
+            for column in cells[row].indices { marked.cells[row][column] = TextBody(string: "\(row) \(column)") }
+        }
+        change(&marked)
+        var places: [Place: Place] = [:]
+        for row in marked.cells.indices {
+            for column in marked.cells[row].indices {
+                let was = marked.cells[row][column].string.split(separator: " ").compactMap { Int($0) }
+                if was.count == 2 { places[Place(row: was[0], column: was[1])] = Place(row: row, column: column) }
+            }
+        }
+        return places
     }
 
     func coloured(_ colour: [CGFloat]) -> TableBody {
@@ -243,11 +261,11 @@ nonisolated extension TableBody {
             if table.columns.count > columns.count { place.column += 1 }
         case .rowUp, .rowDown:
             let by = action == .rowUp ? -1 : 1
-            table.moveRow(place.row, by: by)
+            table.moveRow(place.row, to: place.row + by)
             if rows.indices.contains(place.row + by) { place.row += by }
         case .columnBack, .columnOn:
             let by = action == .columnBack ? -1 : 1
-            table.moveColumn(place.column, by: by)
+            table.moveColumn(place.column, to: place.column + by)
             if columns.indices.contains(place.column + by) { place.column += by }
         case .deleteRow:
             table.removeRow(place.row)

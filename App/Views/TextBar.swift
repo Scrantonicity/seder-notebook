@@ -8,23 +8,29 @@ struct TextBar: View {
     static let height: CGFloat = Size.toolStrip
     static let margin: CGFloat = Space.s2
 
+    @Environment(NotebookStore.self) private var store: NotebookStore?
+    @Environment(Thumbnails.self) private var thumbnails: Thumbnails?
     let objects: PageObjects
     /// The colours in the place of the keys, until one is chosen.
     @State var choosingColour = false
     @State private var saved = SavedTextStyle.all(.standard)
     @State private var pickingFont = false
+    @State private var sortingStyles = false
     @State private var linking = false
+    @State private var linkingInside = false
     @State private var link = ""
 
     var body: some View {
         if let text = objects.text {
             ViewThatFits(in: .horizontal) {
                 keys(text)
-                ScrollView(.horizontal) { keys(text) }.scrollIndicators(.hidden)
+                keys(text, short: true)
+                ScrollView(.horizontal) { keys(text, short: true) }.scrollIndicators(.hidden)
             }
             .frame(height: Self.height)
             .modifier(FloatingSurface())
             .padding(Self.margin)
+            .sheet(isPresented: $sortingStyles, onDismiss: goOn) { styleList }
             .sheet(isPresented: $pickingFont, onDismiss: goOn) {
                 FontPicker { family in
                     Fonts.used(family)
@@ -32,11 +38,21 @@ struct TextBar: View {
                 }
                 .ignoresSafeArea()
             }
+            .sheet(isPresented: $linkingInside, onDismiss: goOn) {
+                if let store, let thumbnails {
+                    NotebookLinkSheet { place, name in
+                        if let place { objects.write { $0.link(to: place.address, named: name) } }
+                        linkingInside = false
+                    }
+                    .presented(with: store, thumbnails)
+                }
+            }
             .alert("לאן הקישור מוביל?", isPresented: $linking) {
                 TextField("כתובת של אתר", text: $link).keyboardType(.URL).textInputAutocapitalization(.never)
                 Button("שמירה") {
                     let address = Self.address(link)
-                    objects.write { $0.dress { $0.link = address } }
+                    // With no letters chosen the address itself is what is read, as it was typed.
+                    if let address { objects.write { $0.link(to: address, named: link.trimmingCharacters(in: .whitespacesAndNewlines)) } }
                     goOn()
                 }
                 Button("ביטול", role: .cancel) { goOn() }
@@ -57,16 +73,18 @@ struct TextBar: View {
         return written.contains(":") ? written : "https://" + written
     }
 
-    private func keys(_ text: TextBody) -> some View {
+    /// `short`: where the bar has less room, as over an iPad held upright, what is used least is in
+    /// one menu, and the keys stay.
+    func keys(_ text: TextBody, short: Bool = false) -> some View {
         HStack(spacing: 0) {
-            if choosingColour { colours(text) } else { looks(text) }
+            if choosingColour { colours(text) } else { looks(text, short) }
         }
         .padding(.horizontal, Space.s1)
     }
 
     private var caret: PageObjects.Caret { objects.caret }
 
-    @ViewBuilder private func looks(_ text: TextBody) -> some View {
+    @ViewBuilder private func looks(_ text: TextBody, _ short: Bool) -> some View {
         if let cell = objects.cell, let table = objects.table { self.table(table, cell.place) }
         if let code = text.code { language(code) } else { styles(text) }
         BarKey("להקטין את הטקסט", "minus") { resize(-1) }
@@ -90,7 +108,11 @@ struct TextBar: View {
             .disabled(TextBody.size(caret.size, 1) == nil)
             .accessibilityIdentifier("text.larger")
         if text.code == nil { ofLetters(text) }
-        box(text)
+        if text.code == nil, !short {
+            letters
+            lines(text)
+        }
+        if text.code == nil, short { more(text) } else { box(text) }
         Button("סיום") { objects.perform(.done) }
             .font(.app(.label, .medium))
             .foregroundStyle(Color.text)
@@ -110,9 +132,18 @@ struct TextBar: View {
         BarKey("הדגשה", "bold", on: caret.bold) { objects.write { $0.toggleBold() } }
         BarKey("נטוי", "italic", on: caret.look.italic) { objects.write { $0.toggle(\.italic) } }
         BarKey("קו תחתון", "underline", on: caret.underlined) { objects.write { $0.toggleUnderline() } }
-        letters
-        lines(text)
-        lists
+        BarKey("תבליטים", "list.bullet", on: caret.list == .bullets) { objects.write { $0.makeList(.bullets) } }
+            .accessibilityIdentifier("text.bullets")
+        BarKey("מספור", "list.number", on: caret.list == .numbers) { objects.write { $0.makeList(.numbers) } }
+            .accessibilityIdentifier("text.numbers")
+        BarKey("תיבות סימון", "checklist", on: caret.list == .checks) { objects.write { $0.makeList(.checks) } }
+            .accessibilityIdentifier("text.checks")
+        BarKey("להזיז את השורה פנימה", "increase.indent") { objects.write { $0.indent(by: 1) } }
+            .disabled(caret.line.indent == TextBody.Line.deepest)
+            .accessibilityIdentifier("text.indent")
+        BarKey("להזיז את השורה החוצה", "decrease.indent") { objects.write { $0.indent(by: -1) } }
+            .disabled(caret.line.indent == 0)
+            .accessibilityIdentifier("text.outdent")
     }
 
     // MARK: The menus
@@ -169,7 +200,7 @@ struct TextBar: View {
                 }
             }
 
-            if objects.cell == nil {
+            if objects.cell == nil, text.flow == nil {
                 Button("להפוך לבלוק של קוד", icon: "chevron.left.forwardslash.chevron.right") { objects.write { $0.setCode(.last) } }
             }
             Menu("גופן: \(font.map { $0.isEmpty ? Fonts.system : $0 } ?? Fonts.system)") {
@@ -192,11 +223,11 @@ struct TextBar: View {
                     Button("לשמור את הסגנון הזה", icon: "plus") { objects.write { keep(saved + [$0.worn]) } }
                 }
                 if !saved.isEmpty {
-                    Menu("מחיקת סגנון") {
-                        ForEach(saved, id: \.self) { style in
-                            Button(style.title, role: .destructive) { keep(saved.filter { $0 != style }) }
-                        }
+                    Button("כל הסגנונות השמורים…") {
+                        objects.asksOfText = true
+                        sortingStyles = true
                     }
+                    .accessibilityIdentifier("text.styles.all")
                 }
             }
         } label: {
@@ -213,6 +244,30 @@ struct TextBar: View {
         }
     }
 
+    /// The saved styles by themselves: a tap wears one, a swipe deletes it.
+    private var styleList: some View {
+        NavigationStack {
+            List(saved, id: \.self) { style in
+                Button(style.title) {
+                    objects.write { $0.wear(style) }
+                    sortingStyles = false
+                }
+                .foregroundStyle(Color.primary)
+                .swipeActions {
+                    Button("מחיקה", role: .destructive) {
+                        keep(saved.filter { $0 != style })
+                        if saved.isEmpty { sortingStyles = false }
+                    }
+                }
+            }
+            .navigationTitle("סגנונות שמורים")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום") { sortingStyles = false } } }
+        }
+        .presentationDetents([.medium])
+        .accessibilityIdentifier("text.styles.list")
+    }
+
     private func keep(_ styles: [SavedTextStyle]) {
         saved = Array(styles.prefix(SavedTextStyle.most))
         SavedTextStyle.keep(saved, .standard)
@@ -220,123 +275,143 @@ struct TextBar: View {
 
     /// What else letters can have.
     private var letters: some View {
-        let look = caret.look
-        return Menu {
-            chosen("קו חוצה", "strikethrough", on: look.struck) { objects.write { $0.toggle(\.struck) } }
-            chosen("כתב עילי", "textformat.superscript", on: look.script == .above) { objects.write { $0.toggle(.above) } }
-            chosen("כתב תחתי", "textformat.subscript", on: look.script == .below) { objects.write { $0.toggle(.below) } }
-            chosen("קוד בתוך השורה", "chevron.left.forwardslash.chevron.right", on: look.code) { objects.write { $0.toggle(\.code) } }
-            Menu("צבע מאחורי האותיות", icon: "highlighter") {
-                chosen("בלי צבע", nil, on: look.behind == nil) { objects.write { $0.dress { $0.behind = nil } } }
-                ForEach(TextLook.behinds, id: \.name) { colour in
-                    chosen(colour.name, nil, on: look.behind == colour.parts) { objects.write { $0.dress { $0.behind = colour.parts } } }
-                }
-            }
-            Button("נוסחה…", icon: "function") { objects.write { objects.ask(.formula($0.chosenLatex)) } }
-                .accessibilityIdentifier("text.formula")
-            if look.link == nil {
-                Button("קישור…", icon: "link") {
-                    link = ""
-                    objects.asksOfText = true
-                    linking = true
-                }
-            } else {
-                Button("להסיר את הקישור", icon: "link") { objects.write { $0.dress { $0.link = nil } } }
-            }
-        } label: {
-            Image(icon: "strikethrough")
-                .modifier(BarKeyLook(on: look.struck || look.script != nil || look.code || look.behind != nil || look.link != nil))
-        }
+        Menu { letterRows } label: { Image(icon: "strikethrough").modifier(BarKeyLook(on: hasLooks)) }
         .accessibilityLabel("עוד על האותיות")
         .accessibilityIdentifier("text.letters")
     }
 
-    /// Where the lines lie, the side they start at, how far in and how far apart.
-    private func lines(_ text: TextBody) -> some View {
-        let right = caret.line.rightToLeft ?? text.rightToLeft
-        let alignment = caret.line.alignment ?? (caret.line.rightToLeft == nil ? text.alignment : nil) ?? (right ? .right : .left)
-        return Menu {
-            Section("יישור") {
-                ForEach(TextBody.Alignment.inOrder, id: \.self) { side in
-                    chosen(side.title, side.icon, on: alignment == side) { objects.write { $0.setAlignment(side) } }
-                }
-            }
-            Section("כיוון הכתיבה") {
-                chosen("מימין לשמאל", "arrow.left", on: right) { objects.write { $0.setSide(rightToLeft: true) } }
-                chosen("משמאל לימין", "arrow.right", on: !right) { objects.write { $0.setSide(rightToLeft: false) } }
-            }
-            Section("הזחה") {
-                Button("פנימה", icon: "increase.indent") { objects.write { $0.indent(by: 1) } }
-                    .disabled(caret.line.indent == TextBody.Line.deepest)
-                Button("החוצה", icon: "decrease.indent") { objects.write { $0.indent(by: -1) } }
-                    .disabled(caret.line.indent == 0)
-            }
-            Section("רווח בין שורות") {
-                ForEach(TextBody.Line.spacings, id: \.self) { spacing in
-                    chosen(Double(spacing).formatted(.number.precision(.fractionLength(1))), nil, on: (caret.line.spacing ?? 1) == spacing) {
-                        objects.write { $0.dressLines { $0.spacing = spacing == 1 ? nil : spacing } }
-                    }
-                }
-            }
-        } label: {
-            Image(icon: alignment.icon).modifier(BarKeyLook())
-        }
-        .accessibilityLabel("יישור, כיוון, הזחה ורווח")
-        .accessibilityIdentifier("text.lines")
+    private var hasLooks: Bool {
+        let look = caret.look
+        return look.struck || look.script != nil || look.code || look.behind != nil || look.link != nil
     }
 
-    private var lists: some View {
-        Menu {
-            chosen("תבליטים", "list.bullet", on: caret.list == .bullets) { objects.write { $0.makeList(.bullets) } }
-            chosen("מספור", "list.number", on: caret.list == .numbers) { objects.write { $0.makeList(.numbers) } }
-            chosen("תיבות סימון", "checklist", on: caret.list == .checks) { objects.write { $0.makeList(.checks) } }
-        } label: {
-            Image(icon: "list.bullet").modifier(BarKeyLook(on: caret.list != nil))
+    @ViewBuilder private var letterRows: some View {
+        let look = caret.look
+        chosen("קו חוצה", "strikethrough", on: look.struck) { objects.write { $0.toggle(\.struck) } }
+        chosen("כתב עילי", "textformat.superscript", on: look.script == .above) { objects.write { $0.toggle(.above) } }
+        chosen("כתב תחתי", "textformat.subscript", on: look.script == .below) { objects.write { $0.toggle(.below) } }
+        chosen("קוד בתוך השורה", "chevron.left.forwardslash.chevron.right", on: look.code) { objects.write { $0.toggle(\.code) } }
+        Menu("צבע מאחורי האותיות", icon: "highlighter") {
+            chosen("בלי צבע", nil, on: look.behind == nil) { objects.write { $0.dress { $0.behind = nil } } }
+            ForEach(TextLook.behinds, id: \.name) { colour in
+                chosen(colour.name, nil, on: look.behind == colour.parts) { objects.write { $0.dress { $0.behind = colour.parts } } }
+            }
         }
-        .accessibilityLabel("רשימה")
-        .accessibilityIdentifier("text.lists")
+        Button("נוסחה…", icon: "function") { objects.write { objects.ask(.formula($0.chosenLatex)) } }
+            .accessibilityIdentifier("text.formula")
+        if look.link == nil {
+            Button("קישור לאתר…", icon: "link") {
+                link = ""
+                objects.asksOfText = true
+                linking = true
+            }
+            Button("קישור למחברת או לעמוד…", icon: "book.closed") {
+                objects.asksOfText = true
+                linkingInside = true
+            }
+            .accessibilityIdentifier("text.link.inside")
+        } else {
+            Button("להסיר את הקישור", icon: "link") { objects.write { $0.dress { $0.link = nil } } }
+        }
+    }
+
+    private func sides(_ text: TextBody) -> (right: Bool, alignment: TextBody.Alignment) {
+        let right = caret.line.rightToLeft ?? text.rightToLeft
+        return (right, caret.line.alignment ?? (caret.line.rightToLeft == nil ? text.alignment : nil) ?? (right ? .right : .left))
+    }
+
+    /// Where the lines lie, the side they start at and how far apart they are.
+    private func lines(_ text: TextBody) -> some View {
+        Menu { lineRows(text) } label: { Image(icon: sides(text).alignment.icon).modifier(BarKeyLook()) }
+            .accessibilityLabel("יישור, כיוון ורווח")
+            .accessibilityIdentifier("text.lines")
+    }
+
+    @ViewBuilder private func lineRows(_ text: TextBody) -> some View {
+        let (right, alignment) = sides(text)
+        Section("יישור") {
+            ForEach(TextBody.Alignment.inOrder, id: \.self) { side in
+                chosen(side.title, side.icon, on: alignment == side) { objects.write { $0.setAlignment(side) } }
+            }
+        }
+        Section("כיוון הכתיבה") {
+            chosen("מימין לשמאל", "arrow.left", on: right) { objects.write { $0.setSide(rightToLeft: true) } }
+            chosen("משמאל לימין", "arrow.right", on: !right) { objects.write { $0.setSide(rightToLeft: false) } }
+        }
+        Section("רווח בין שורות") {
+            ForEach(TextBody.Line.spacings, id: \.self) { spacing in
+                chosen(Double(spacing).formatted(.number.precision(.fractionLength(1))), nil, on: (caret.line.spacing ?? 1) == spacing) {
+                    objects.write { $0.dressLines { $0.spacing = spacing == 1 ? nil : spacing } }
+                }
+            }
+        }
     }
 
     /// What the text lies on, how many words it has, and whether the pencil types in it.
     private func box(_ text: TextBody) -> some View {
+        Menu { boxRows(text) } label: { Image(icon: "square.dashed").modifier(BarKeyLook(on: text.ground != nil)) }
+            .accessibilityLabel("התיבה: רקע, מספר מילים וכתיבה בעט")
+            .accessibilityIdentifier("text.box")
+    }
+
+    /// The menus that have no room of their own, in one.
+    private func more(_ text: TextBody) -> some View {
         Menu {
-            if text.note == nil {
-                Section("רקע לתיבה") {
-                    chosen("בלי רקע", nil, on: text.ground == nil) { objects.write { $0.change { $0.ground = nil } } }
-                    ForEach(TextLook.grounds, id: \.name) { ground in
-                        chosen(ground.name, nil, on: text.ground?.colour == ground.parts) {
-                            objects.write { $0.change { $0.ground = TextBody.Ground(colour: ground.parts, pattern: $0.ground?.pattern) } }
-                        }
-                    }
-                }
-            } else {
-                Section("צבע הפתק") {
-                    ForEach(TextBody.Note.allCases, id: \.self) { note in
-                        Toggle(isOn: Binding(get: { text.note == note }, set: { _ in objects.write { $0.change { $0.note = note } } })) {
-                            Label { Text(note.title) } icon: { Image(uiImage: note.patch) }
-                        }
+            Menu("האותיות", icon: "strikethrough") { letterRows }
+            Menu("השורות", icon: sides(text).alignment.icon) { lineRows(text) }
+            boxRows(text)
+        } label: {
+            Image(icon: "ellipsis").modifier(BarKeyLook(on: hasLooks || text.ground != nil))
+        }
+        .accessibilityLabel("עוד: האותיות, השורות והרקע")
+        .accessibilityIdentifier("text.more")
+    }
+
+    @ViewBuilder private func boxRows(_ text: TextBody) -> some View {
+        // The text of the page itself lies on the paper.
+        if text.flow != nil {
+            EmptyView()
+        } else if text.note == nil {
+            Section("רקע לתיבה") {
+                chosen("בלי רקע", nil, on: text.ground == nil) { objects.write { $0.change { $0.ground = nil } } }
+                ForEach(TextLook.grounds, id: \.name) { ground in
+                    chosen(ground.name, nil, on: text.ground?.colour == ground.parts) {
+                        objects.write { $0.change { $0.changeGround { $0.colour = ground.parts } } }
                     }
                 }
             }
+        } else {
+            Section("צבע הפתק") {
+                ForEach(TextBody.Note.allCases, id: \.self) { note in
+                    Toggle(isOn: Binding(get: { text.note == note }, set: { _ in objects.write { $0.change { $0.note = note } } })) {
+                        Label { Text(note.title) } icon: { Image(uiImage: note.patch) }
+                    }
+                }
+            }
+        }
+        if text.flow == nil {
             Section("קווים ברקע") {
                 ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { pattern in
                     chosen(pattern.title, pattern.icon, on: text.ground?.pattern == pattern) {
-                        objects.write { $0.change { body in
-                            let ground = TextBody.Ground(colour: body.ground?.colour, pattern: body.ground?.pattern == pattern ? nil : pattern)
-                            body.ground = ground == TextBody.Ground() ? nil : ground
-                        } }
+                        objects.write { $0.change { $0.changeGround { $0.pattern = $0.pattern == pattern ? nil : pattern } } }
                     }
                 }
             }
-            Toggle(isOn: Binding(get: { TextStyle.pencilTypes }, set: { TextStyle.pencilTypes = $0 })) {
-                Label("העט מקליד (רק אנגלית)", icon: "applepencil.and.scribble")
-            }
-            Text(Words.words(text.words))
-        } label: {
-            Image(icon: "square.dashed").modifier(BarKeyLook(on: text.ground != nil))
         }
-        .accessibilityLabel("התיבה: רקע, מספר מילים ועט שמקליד")
-        .accessibilityIdentifier("text.box")
+        if text.flow == nil, text.note == nil, let ground = text.ground {
+            chosen("פינות מעוגלות", "app", on: ground.square != true) {
+                objects.write { $0.change { $0.changeGround { $0.square = $0.square == true ? nil : true } } }
+            }
+            .accessibilityIdentifier("text.corners")
+        }
+        Section("כתיבה בעט") {
+            Toggle(isOn: Binding(get: { TextStyle.pencilTypes }, set: { TextStyle.pencilTypes = $0 })) {
+                Label("כתב יד הופך לטקסט", icon: "applepencil.and.scribble")
+            }
+            .accessibilityIdentifier("text.pencil")
+            Text("ה-iPad לא קורא כתב יד בעברית.")
+        }
+        Text(Words.words(text.words))
     }
 
     /// A row of a menu that has a tick while it holds.

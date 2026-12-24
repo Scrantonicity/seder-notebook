@@ -69,6 +69,8 @@ final class LiftedElement: UIView {
 /// every zoom. Its middle is the point the element turns around.
 final class ElementFrame: UIView {
     private let shade = CAShapeLayer(), line = CAShapeLayer(), handles = CAShapeLayer()
+    /// The row or the column of a table that is dragged, and the line where it lands.
+    private let carried = CALayer(), landing = CALayer()
 
     init() {
         super.init(frame: .zero)
@@ -78,12 +80,27 @@ final class ElementFrame: UIView {
             part.lineWidth = Thing.line
             layer.addSublayer(part)
         }
+        for part in [carried, landing] {
+            part.isHidden = true
+            layer.addSublayer(part)
+        }
         shade.fillColor = UIColor(white: 0, alpha: Thing.cropShade).cgColor
         shade.fillRule = .evenOdd
         shade.lineWidth = 0
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
+
+    func carry(_ box: CGRect?, landing line: CGRect?, dark: Bool) {
+        guard box != nil || !carried.isHidden else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let ink = UIColor.objectLine(dark: dark)
+        (carried.isHidden, landing.isHidden) = (box == nil, line == nil)
+        (carried.frame, landing.frame) = (box ?? .zero, line ?? .zero)
+        (carried.backgroundColor, landing.backgroundColor) = (ink.withAlphaComponent(0.12).cgColor, ink.cgColor)
+    }
 
     /// The dashes go around what the lasso chose, for as long as it is chosen.
     func march(_ on: Bool) {

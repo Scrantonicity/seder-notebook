@@ -41,6 +41,22 @@ struct TextLooksTests {
         #expect(back.runs[0].look.bold && back.runs[0].look.size == 48 && back.runs[1].look.script == .below)
     }
 
+    /// A box of an earlier build has round corners, and one with sharp corners keeps its colour there.
+    @Test func theCornersOfABoxAreRoundUntilTheyAreMadeSharp() throws {
+        var body = try read(#"{"string":"א","size":22,"colour":[0,0,0,1],"rightToLeft":true,"ground":{"colour":[1,1,0,1]}}"#)
+        #expect(body.ground?.square == nil)
+        body.changeGround { $0.square = true }
+        body.changeGround { $0.pattern = .lines }
+        #expect(try read(file(body)).ground == TextBody.Ground(colour: [1, 1, 0, 1], pattern: .lines, square: true))
+        struct Earlier: Decodable {
+            struct Ground: Decodable { var colour: [CGFloat]?, pattern: String? }
+            var ground: Ground
+        }
+        #expect(try JSONDecoder().decode(Earlier.self, from: Data(file(body).utf8)).ground.colour == [1, 1, 0, 1])
+        body.changeGround { ($0.colour, $0.pattern) = (nil, nil) }
+        #expect(body.ground == nil) // corners alone are nothing to see
+    }
+
     /// A look this build cannot read costs the look and never the text.
     @Test func aLookOfALaterBuildDoesNotLoseTheText() throws {
         let body = try read(#"{"string":"א","size":22,"colour":[0,0,0,1],"rightToLeft":true,"looks":"?","lines":{"0":{"style":"poster","indent":1}},"ground":7}"#)

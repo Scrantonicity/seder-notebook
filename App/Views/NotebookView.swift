@@ -10,7 +10,7 @@ struct NotebookView: View {
     /// Told when only the page is left, and when the bars come back.
     private let onFocus: (Bool) -> Void
     private let newNotebook: () -> Void
-    private let openNotebook: (UUID) -> Void
+    private let openNotebook: (UUID, UUID?) -> Void
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
@@ -58,9 +58,10 @@ struct NotebookView: View {
     @State private var find: FindSession
 
     /// `finding`: the words of the search in the library the notebook was opened from.
-    /// `newNotebook`: makes a notebook and opens it instead of this one. `openNotebook`: opens one there is.
+    /// `newNotebook`: makes a notebook and opens it instead of this one. `openNotebook`: opens one
+    /// there is, at one of its pages or where it was left.
     init(notebookID: UUID, finding: String = "", place: NotebookPlace = NotebookPlace(), onFocus: @escaping (Bool) -> Void = { _ in },
-         newNotebook: @escaping () -> Void = {}, openNotebook: @escaping (UUID) -> Void = { _ in }) {
+         newNotebook: @escaping () -> Void = {}, openNotebook: @escaping (UUID, UUID?) -> Void = { _, _ in }) {
         (self.notebookID, self.newNotebook, self.openNotebook) = (notebookID, newNotebook, openNotebook)
         (self.place, self.onFocus) = (place, onFocus)
         _currentPage = State(initialValue: place.page)
@@ -103,7 +104,7 @@ struct NotebookView: View {
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half"].contains(Launch.sample) ? 590 : .infinity)
             // What shows between two pages, and past the last.
             .background(Color.desk.ignoresSafeArea())
             .overlay {
@@ -202,7 +203,7 @@ struct NotebookView: View {
                 if open { paperBefore = notebook.pages } else { store.offerPaperBack(to: paperBefore, in: notebook.id) }
             }
             .fullScreenCover(isPresented: $historyOpen, onDismiss: { canvas.view?.showTools() }) {
-                HistoryScreen(notebookID: notebook.id, open: openNotebook).presented(with: store, thumbnails)
+                HistoryScreen(notebookID: notebook.id) { openNotebook($0, nil) }.presented(with: store, thumbnails)
             }
             .modifier(KeepsHistory(notebookID: notebook.id) { canvas.view?.flush() })
             .modifier(Prints(notebookID: notebook.id, asked: $printing) { canvas.view?.showTools() })
@@ -215,6 +216,15 @@ struct NotebookView: View {
     }
 
     private func tell(_ tip: Tip) { if let words = tip.first() { passing = words } }
+
+    /// Goes where letters on the page lead: to a page here, with a way back, or to another notebook.
+    private func follow(_ link: NotebookLink) {
+        if let trouble = link.trouble(among: store.liveNotebooks) { return canvas.objects.trouble = trouble }
+        guard link.notebook == notebookID else { return openNotebook(link.notebook, link.page) }
+        guard let page = link.page ?? store.notebook(notebookID)?.livePages.first?.id else { return }
+        jump.jump(from: currentPage, to: page)
+        canvas.view?.scroll(to: page, animated: true)
+    }
 
     // MARK: The page and what floats over it
 
@@ -247,6 +257,8 @@ struct NotebookView: View {
                 place.onPage($0)
             }
             .id(notebook.id)
+            .onAppear { canvas.objects.goTo = { follow($0) } }
+            .onDisappear { canvas.objects.goTo = { _ in } } // it holds this screen
             .ignoresSafeArea()
             // Beside a box that stands upright at a side.
             .padding(toolsShown ? dock.beside : EdgeInsets())
@@ -678,6 +690,8 @@ struct NotebookView: View {
             if screen == "words-hand" { canvas.objects.ask(.handwriting) }
         case _ where screen.hasPrefix("media"):
             if let view = canvas.view, let page = pages.first?.id { Launch.showMedia(screen, view, canvas.objects, on: page) }
+        case _ where screen.hasPrefix("typed"):
+            if let view = canvas.view, let page = pages.first?.id { await Launch.showTyping(screen, view, canvas.objects, tools, on: page) }
         case _ where screen.hasPrefix("ruler-"):
             Launch.showRuler(screen, on: pages.first?.id, canvas, tools, open: $open)
             if screen == "ruler-order" { settingsOpen = true }

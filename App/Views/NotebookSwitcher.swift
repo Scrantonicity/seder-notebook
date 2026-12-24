@@ -15,9 +15,10 @@ struct NotebookSwitcher: View {
     @Environment(\.supportsMultipleWindows) private var supportsWindows
     @Environment(\.openWindow) private var openWindow
 
+    private var notebooks: [Notebook] { Self.ordered(store.liveNotebooks, openedLast) }
+
     /// Those opened last, and after them the others as the library has them.
-    private var notebooks: [Notebook] {
-        let live = store.liveNotebooks
+    static func ordered(_ live: [Notebook], _ openedLast: String) -> [Notebook] {
         let recent = Library.notebooks(inDrag: openedLast).compactMap { id in live.first { $0.id == id } }
         let known = Set(recent.map(\.id))
         return recent + live.filter { !known.contains($0.id) }.sorted { $0.modified > $1.modified }

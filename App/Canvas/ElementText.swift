@@ -1,5 +1,3 @@
-import AVFoundation
-import NaturalLanguage
 import SwiftUI
 import UIKit
 
@@ -23,14 +21,21 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     var onChange: () -> Void = {}
     /// In a cell of a table: goes to the next one, or (-1) to the one before.
     var leave: ((Int) -> Void)?
+    /// At the start of a page's own text the key that deletes goes back to the page before; false where there is none.
+    var stepBack: () -> Bool = { false }
+    /// An arrow up from the first line (-1), or down from the last one (1).
+    var overEdge: (Int) -> Void = { _ in }
     /// Asks for a formula to be written again: this is what was typed for it.
     var onFormula: (String) -> Void = { _ in }
+    /// Goes where the letters at the caret lead.
+    var onLink: (URL) -> Void = { _ in }
     /// The formula that is asked about, until the screen that asks is closed.
     private var asked: Int?
 
     init(_ body: TextBody, width: CGFloat, dark: Bool) {
         (self.body, self.dark) = (body, dark)
-        sideFollows = body.code == nil && TextBody.startsRightToLeft(body.string) == nil
+        // On the page each line has the side of its own first letter, and an empty one that of the page.
+        sideFollows = body.code == nil && body.flow == nil && TextBody.startsRightToLeft(body.string) == nil
         lineCount = TextList.lines(of: body.string).count
         // The older of the two ways a text view lays its text out: it is the one that draws it.
         let storage = NSTextStorage(), manager = TextGroundManager()
@@ -63,7 +68,12 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { TextStyle.pencilTypes }
+    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool {
+        let letters = textStorage.string as NSString
+        let at = closestPosition(to: location).map { offset(from: beginningOfDocument, to: $0) } ?? selectedRange.location
+        let line = letters.substring(with: letters.lineRange(for: NSRange(location: min(at, letters.length), length: 0)))
+        return TextStyle.pencilTypes && TextStyle.readsPencil(in: line, keyboard: textInputMode?.primaryLanguage)
+    }
 
     /// The height of the lines, and of one line while there is none.
     var linesHeight: CGFloat {
@@ -326,7 +336,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
             return false
         case " " where range.length == 0:
             let before = (line.text as NSString).substring(to: range.location - line.start)
-            if before == body.string, before.hasPrefix("```"), leave == nil,
+            if before == body.string, before.hasPrefix("```"), leave == nil, body.flow == nil,
                let language = before == "```" ? .last : CodeLanguage(written: String(before.dropFirst(3))) {
                 make([TextList.Edit(range: NSRange(location: 0, length: before.utf16.count), text: "")])
                 setCode(language)
@@ -362,12 +372,51 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         }
     }
 
-    /// At the start of a line that stands in, or is of a kind, the key takes that off first.
+    /// At the start of a line that stands in, or is of a kind, the key takes that off first; at the
+    /// start of a page's text it goes back to the page before.
     override func deleteBackward() {
         let at = selectedRange
-        guard at.length == 0, markedTextRange == nil, line.indent > 0 || line.style != nil,
+        guard at.length == 0, markedTextRange == nil,
               TextList.lines(of: body.string)[place].start == at.location else { return super.deleteBackward() }
-        stepOut()
+        if line.indent > 0 || line.style != nil { return stepOut() }
+        if at.location > 0 || !stepBack() { super.deleteBackward() }
+    }
+
+    /// What stays on the page of a text that went over its end, or came back to it: letters that
+    /// nobody typed here, so the caret stays where it is and the keyboard is told.
+    func pour(_ new: TextBody) {
+        let (old, string, at) = (textStorage.string as NSString, new.string as NSString, selectedRange)
+        var same = zip(new.string.utf16, textStorage.string.utf16).prefix { $0 == $1 }.count
+        if same < string.length { same = string.rangeOfComposedCharacterSequence(at: same).location }
+        if same < old.length { same = min(same, old.rangeOfComposedCharacterSequence(at: same).location) }
+        isEditing = true
+        inputDelegate?.textWillChange(self)
+        let styled = TextLayout.styled(new, dark: dark)
+        textStorage.replaceCharacters(in: NSRange(location: same, length: old.length - same),
+                                      with: styled.attributedSubstring(from: NSRange(location: same, length: styled.length - same)))
+        body = new
+        lineCount = TextList.lines(of: new.string).count
+        restyle()
+        selectedRange = NSRange(location: min(at.location, styled.length), length: 0)
+        inputDelegate?.textDidChange(self)
+        isEditing = false
+        setTyping(lookByCaret)
+    }
+
+    /// On the page a line in another language turns by itself, as in a document. One that was turned
+    /// by hand stays as it is until it starts otherwise.
+    private func turnLines(from old: String) {
+        guard body.flow != nil else { return }
+        let (was, now) = (old.components(separatedBy: "\n"), body.string.components(separatedBy: "\n"))
+        let same = zip(was, now).prefix { $0 == $1 }.count
+        let after = zip(was.dropFirst(same).reversed(), now.dropFirst(same).reversed()).prefix { $0 == $1 }.count
+        for place in same..<now.count - after {
+            guard let right = TextBody.startsRightToLeft(now[place]),
+                  place >= was.count - after || right != TextBody.startsRightToLeft(was[place]) else { continue }
+            var line = body.lines[place] ?? TextBody.Line()
+            line.rightToLeft = right == body.rightToLeft ? nil : right
+            body.lines[place] = line == TextBody.Line() ? nil : line
+        }
     }
 
     /// The letters changed. While a letter is still being composed nothing is touched.
@@ -375,6 +424,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     func typed(after: TextBody.Line? = nil) {
         guard !isEditing, markedTextRange == nil else { return }
         asked = nil
+        let old = body.string
         body.string = textStorage.string
         // The letter just typed has its look, and the end of a line has what its line had.
         let look = lookByCaret, end = textStorage.length - 1
@@ -382,6 +432,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         let count = TextList.lines(of: body.string).count
         body.lines = TextLayout.lines(of: textStorage, last: after ?? (count > lineCount ? line : body.lines[count - 1]) ?? TextBody.Line())
         lineCount = count
+        turnLines(from: old)
         renumber()
         if sideFollows, body.code == nil, let right = TextBody.startsRightToLeft(body.string) { body.rightToLeft = right }
         readBack()
@@ -480,8 +531,25 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         out.wantsPriorityOverSystemBehavior = true
         let soft = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(newRow))
         soft.wantsPriorityOverSystemBehavior = true
-        return [out, soft] + (super.keyCommands ?? [])
+        return [out, soft] + edges.map { step in
+            let over = UIKeyCommand(input: step < 0 ? UIKeyCommand.inputUpArrow : UIKeyCommand.inputDownArrow, modifierFlags: [], action: step < 0 ? #selector(goUp) : #selector(goDown))
+            over.wantsPriorityOverSystemBehavior = true
+            return over
+        } + (super.keyCommands ?? [])
     }
+
+    /// Where the caret has no line more to go to: over it (-1), under it (1).
+    var edges: [Int] {
+        guard leave == nil, markedTextRange == nil, let at = selectedTextRange, at.isEmpty else { return [] }
+        let caret = caretRect(for: at.start)
+        var edges: [Int] = []
+        if caret.midY <= caretRect(for: beginningOfDocument).maxY { edges.append(-1) }
+        if caret.midY >= caretRect(for: endOfDocument).minY { edges.append(1) }
+        return edges
+    }
+
+    @objc private func goUp() { overEdge(-1) }
+    @objc private func goDown() { overEdge(1) }
 
     @objc private func outdent() { if let leave { leave(-1) } else if body.code != nil { shift(-1) } else { indent(by: -1) } }
 
@@ -494,6 +562,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action {
         case #selector(toggleBoldface), #selector(toggleItalics), #selector(toggleUnderline(_:)): true
+        case #selector(pasteAndMatchStyle(_:)): board.hasStrings
         default: super.canPerformAction(action, withSender: sender)
         }
     }
@@ -521,6 +590,19 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     override func paste(_ sender: Any?) {
         guard let text = TextBody(from: board) else { return super.paste(sender) }
+        put(text)
+    }
+
+    /// Only the letters, as the ones they come among look. A formula stays one.
+    override func pasteAndMatchStyle(_ sender: Any?) {
+        guard var text = TextBody(from: board) ?? board.string.map({ TextBody(string: $0) }) else { return }
+        let place = selectedRange.length > 0 ? own(selectedRange.location) : nextLook
+        text.take(text.dressed(NSRange(location: 0, length: text.string.utf16.count)) { look in
+            let formula = look.formula
+            look = place
+            look.formula = formula
+        })
+        setTyping(place)
         put(text)
     }
 
@@ -592,26 +674,74 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { gesture.name == Self.formulaTap }
 
-    // MARK: The menu over chosen letters
+    // MARK: Links
 
-    private static let voice = AVSpeechSynthesizer()
-
-    func menu(over range: NSRange, _ suggested: [UIMenuElement]) -> UIMenu? {
-        guard range.length > 0 else { return nil }
-        let words = (body.string as NSString).substring(with: range)
-        let marked = body.look(in: range).behind != nil
-        let mark = UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage.icon("highlighter")) { [weak self] _ in
-            self?.dress { $0.behind = marked ? nil : TextLook.marker }
-        }
-        let speak = UIAction(title: "הקראה", image: UIImage.icon("speaker.wave.2")) { _ in Self.speak(words) }
-        return UIMenu(children: suggested + [mark, speak])
+    /// The chosen letters lead to `address`; with none chosen its name is put, and what is typed
+    /// after it leads nowhere.
+    func link(to address: String, named name: String) {
+        guard selectedRange.length == 0 else { return dress { $0.link = address } }
+        var (text, look) = (TextBody(string: name), nextLook)
+        look.link = address
+        text.take([TextBody.Run(start: 0, length: name.utf16.count, look: look)])
+        put(text)
+        look.link = nil
+        setTyping(look)
+        onChange()
     }
 
-    /// Reads `words` aloud in the language they are in; asked again, it stops.
-    static func speak(_ words: String) {
-        if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }
-        let said = AVSpeechUtterance(string: words)
-        said.voice = NLLanguageRecognizer.dominantLanguage(for: words).flatMap { AVSpeechSynthesisVoice(language: $0.rawValue) }
-        voice.speak(said)
+    // MARK: The menu over the letters
+
+    func menu(over range: NSRange, _ suggested: [UIMenuElement]) -> UIMenu? {
+        var suggested = suggested
+        if board.hasStrings, !Self.has(#selector(pasteAndMatchStyle(_:)), in: suggested) {
+            suggested.append(UIAction(title: "הדבקה בעיצוב של הטקסט כאן", image: UIImage.icon("doc.on.clipboard")) { [weak self] _ in self?.pasteAndMatchStyle(nil) })
+        }
+        if let link = body.link(at: range.location) {
+            suggested.append(UIAction(title: "לפתוח את הקישור", image: UIImage.icon("link")) { [weak self] _ in self?.onLink(link) })
+        }
+        if range.length > 0 {
+            let marked = body.look(in: range).behind != nil
+            suggested.append(UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage.icon("highlighter")) { [weak self] _ in
+                self?.dress { $0.behind = marked ? nil : TextLook.marker }
+            })
+        }
+        if body.code == nil {
+            // Of the letters that were chosen, which it takes the place of, or a new one at the caret.
+            suggested.append(UIAction(title: "נוסחה…", image: UIImage.icon("function")) { [weak self] _ in
+                guard let self else { return }
+                onFormula(chosenLatex)
+            })
+        }
+        return UIMenu(children: suggested + readings(range))
+    }
+
+    /// Reading aloud: the chosen letters, or from the caret on; and while it reads, the way to stop.
+    private func readings(_ range: NSRange) -> [UIMenuElement] {
+        if ReadingAloud.isReading {
+            return [UIAction(title: "לעצור את ההקראה", image: UIImage.icon("stop.fill")) { _ in ReadingAloud.stop() }]
+        }
+        let letters = body.string as NSString, chosen = range.length > 0
+        let words = chosen ? letters.substring(with: range) : letters.substring(from: min(range.location, letters.length))
+        guard words.contains(where: { $0.isLetter || $0.isNumber }) else { return [] }
+        let paces = ReadingAloud.Pace.allCases.map { pace in
+            UIAction(title: pace.title, state: pace == ReadingAloud.pace() ? .on : .off) { _ in ReadingAloud.keep(pace) }
+        }
+        let ends = ([nil] + ReadingAloud.times.map(Optional.some)).map { (minutes: Int?) in
+            UIAction(title: minutes.map { "אחרי \($0) דקות" } ?? "בסוף הטקסט", state: minutes == ReadingAloud.minutes() ? .on : .off) { _ in
+                ReadingAloud.keep(minutes: minutes)
+            }
+        }
+        return [
+            UIAction(title: chosen ? "הקראה" : "הקראה מכאן", image: UIImage.icon("speaker.wave.2")) { _ in ReadingAloud.read(words) },
+            UIMenu(title: "מהירות ההקראה ועצירה", image: UIImage.icon("timer"), children: [
+                UIMenu(title: "מהירות", options: .displayInline, children: paces),
+                UIMenu(title: "ההקראה נעצרת", options: .displayInline, children: ends),
+            ]),
+        ]
+    }
+
+    /// Whether the system's own menu already has a row that does `action`.
+    private static func has(_ action: Selector, in menus: [UIMenuElement]) -> Bool {
+        menus.contains { ($0 as? UICommand)?.action == action || ($0 as? UIMenu).map { has(action, in: $0.children) } == true }
     }
 }

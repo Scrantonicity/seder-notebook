@@ -28,8 +28,8 @@ struct TableTests {
         table.addColumn(at: 2)
         #expect(letters(table) == [["א", "ב", ""], ["", "", ""], ["ג", "ד", ""]])
         #expect(table.columns.count == 3 && table.rows.count == 3)
-        table.moveRow(2, by: -1)
-        table.moveColumn(0, by: 1)
+        table.moveRow(2, to: 1)
+        table.moveColumn(0, to: 1)
         #expect(letters(table) == [["ב", "א", ""], ["ד", "ג", ""], ["", "", ""]])
         table.removeRow(0)
         table.removeColumn(1)
@@ -37,6 +37,30 @@ struct TableTests {
         table.removeRow(0)
         table.removeRow(0)
         #expect(table.rows.count == 1, "the last row stays")
+    }
+
+    @Test func aRowAndAColumnGoOverMoreThanOnePlace() {
+        var table = table([["א", "ב", "ג"], ["ד", "ה", "ו"], ["ז", "ח", "ט"]])
+        table.setWidth(150, of: 0)
+        table.moveRow(0, to: 2)
+        #expect(letters(table) == [["ד", "ה", "ו"], ["ז", "ח", "ט"], ["א", "ב", "ג"]])
+        table.moveColumn(0, to: 2)
+        #expect(letters(table) == [["ה", "ו", "ד"], ["ח", "ט", "ז"], ["ב", "ג", "א"]])
+        #expect(table.columns[2] == 150, "its width goes with it")
+        let same = table
+        table.moveRow(1, to: 3)
+        table.moveColumn(3, to: 0)
+        #expect(table == same)
+    }
+
+    @Test func theTableSaysWhereEachCellWent() {
+        let table = table([["א", "ב"], ["א", "ב"]])
+        let places = table.places { $0.addRow(at: 1) }
+        #expect(places[.init(row: 0, column: 1)] == .init(row: 0, column: 1))
+        #expect(places[.init(row: 1, column: 0)] == .init(row: 2, column: 0))
+        let left = table.places { $0.removeColumn(0) }
+        #expect(left[.init(row: 1, column: 0)] == nil)
+        #expect(left[.init(row: 1, column: 1)] == .init(row: 1, column: 0))
     }
 
     @Test func aTableHasNoMoreThanItsMost() {

@@ -72,6 +72,18 @@ nonisolated extension TextBody {
         /// Nil: the page shows through.
         var colour: [CGFloat]?
         var pattern: Pattern?
+        /// Whether its corners are sharp. Nil: round.
+        var square: Bool?
+
+        /// With neither a colour nor lines there is no ground, whatever its corners are.
+        var isBlank: Bool { colour == nil && pattern == nil }
+    }
+
+    /// Changes what lies under the text; a ground with nothing to see is none.
+    mutating func changeGround(_ edit: (inout Ground) -> Void) {
+        var new = ground ?? Ground()
+        edit(&new)
+        ground = new.isBlank ? nil : new
     }
 
     static let presetSizes: [CGFloat] = [4, 8, 10, 12, 14, 18, 24, 36, 48, 64, 72, 96, 144]

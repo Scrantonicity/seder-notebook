@@ -250,8 +250,12 @@ nonisolated struct TextLayout {
 
     /// The width its widest line takes, for a box that ends where its text does; nil when a
     /// line goes on in the next one, so that the box's width is part of how the text looks.
-    var widthOnOneLineEach: CGFloat? {
-        guard isEven, container.exclusionPaths.isEmpty else { return nil }
+    var widthOnOneLineEach: CGFloat? { isEven ? widestLine : nil }
+
+    /// The same where some lines lie at another side than the rest, for a box whose ground is seen:
+    /// it closes in on them, and they come nearer to each other.
+    var widestLine: CGFloat? {
+        guard container.exclusionPaths.isEmpty else { return nil }
         manager.ensureLayout(for: container)
         var lines = 0, width: CGFloat = 0
         manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [storage, manager] _, used, _, glyphs, _ in
@@ -288,6 +292,31 @@ nonisolated struct TextLayout {
         return manager.usedRect(for: container).height.rounded(.up)
     }
 
+    /// The letter that starts the first line which ends below `height`; the text's length when that
+    /// is the empty line after its last end. Nil: all of it ends above. One line always stays.
+    func cut(at height: CGFloat) -> Int? {
+        manager.ensureLayout(for: container)
+        var cut: Int?, lines = 0
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [manager] _, used, _, glyphs, stop in
+            lines += 1
+            guard lines > 1, used.maxY > height + 0.5 else { return }
+            cut = manager.characterIndexForGlyph(at: glyphs.location)
+            stop.pointee = true
+        }
+        guard cut == nil, lines > 0, manager.extraLineFragmentRect.height > 0, manager.extraLineFragmentRect.maxY > height + 0.5 else { return cut }
+        return storage.length
+    }
+
+    /// The lines as they lie, each with its letters. The empty one after the last end has none.
+    var rows: [(box: CGRect, letters: NSRange)] {
+        manager.ensureLayout(for: container)
+        var rows: [(box: CGRect, letters: NSRange)] = []
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [manager] _, used, _, glyphs, _ in
+            rows.append((used, manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)))
+        }
+        return rows
+    }
+
     /// Where the characters in `range` (of the text as UTF-16) lie, in the box's own space.
     /// As a selection of them would be marked; over several lines, the rectangle around all of it.
     func rect(of range: NSRange) -> CGRect {
@@ -312,7 +341,8 @@ nonisolated extension TextBody.Ground {
     func draw(in box: CGRect, dark: Bool, on context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
-        context.addPath(UIBezierPath(roundedRect: box, cornerRadius: Thing.noteCorner).cgPath)
+        let corner = square == true ? 0 : Thing.noteCorner
+        context.addPath(UIBezierPath(roundedRect: box, cornerRadius: corner).cgPath)
         context.clip()
         if let colour {
             context.setFillColor(PageImage.ground(colour, dark: dark).cgColor)
@@ -333,7 +363,7 @@ nonisolated extension TextBody.Ground {
                 for x in stride(from: box.minX + step, to: box.maxX, by: step) { context.fillEllipse(in: CGRect(x: x - 1, y: y - 1, width: 2, height: 2)) }
             }
         }
-        context.addPath(UIBezierPath(roundedRect: box.insetBy(dx: 0.25, dy: 0.25), cornerRadius: Thing.noteCorner).cgPath)
+        context.addPath(UIBezierPath(roundedRect: box.insetBy(dx: 0.25, dy: 0.25), cornerRadius: corner).cgPath)
         context.setStrokeColor(UIColor.noteEdge(dark: dark).cgColor)
         context.strokePath()
     }

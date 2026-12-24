@@ -149,7 +149,8 @@ nonisolated enum PageImage {
         guard dark else { return colour }
         var (hue, much, light, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 1)
         colour.getHue(&hue, saturation: &much, brightness: &light, alpha: &alpha)
-        return UIColor(hue: hue, saturation: min(1, much * 1.6), brightness: light * 0.38, alpha: alpha)
+        // What is seen through is dim already.
+        return UIColor(hue: hue, saturation: min(1, much * 1.6), brightness: alpha < 1 ? light : light * 0.38, alpha: alpha)
     }
 
     /// A picture from the notebook's media. A file is named by the hash of its bytes, so it

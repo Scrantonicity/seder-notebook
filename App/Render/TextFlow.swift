@@ -41,8 +41,8 @@ nonisolated extension PageElement {
         guard taken.maxX > 0, taken.minX < room.width, taken.maxY > 0 else { return nil }
         let left = max(0, taken.minX), right = max(0, room.width - taken.maxX)
         if max(left, right) < Self.least {
-            // Words that start on the picture are its label, and stay on it.
-            return taken.minY <= 0 ? nil : TextBody.Gap(x: 0, y: taken.minY, width: room.width, height: taken.height)
+            // Words that start on the picture are its label, and stay on it; the page's own go on under it.
+            return taken.minY <= 0 && text?.flow == nil ? nil : TextBody.Gap(x: 0, y: taken.minY, width: room.width, height: taken.height)
         }
         return right >= left ? TextBody.Gap(x: 0, y: taken.minY, width: room.width - right, height: taken.height)
             : TextBody.Gap(x: left, y: taken.minY, width: room.width - left, height: taken.height)

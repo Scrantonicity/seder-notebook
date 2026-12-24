@@ -26,10 +26,11 @@ nonisolated struct PageSelection {
     }
 
     /// The things of a page a loop takes: those whose outline comes into it. One that lies around
-    /// the whole loop, as a picture under writing does, stays where it is.
+    /// the whole loop, as a picture under writing does, stays where it is, and so does the text
+    /// that is typed straight on the page: it is as large as the page.
     static func things(in loop: [CGPoint], of elements: [PageElement]) -> [PageElement] {
         elements.filter { element in
-            guard element.isKnown, !element.locked, !element.isHidden else { return false }
+            guard element.isKnown, !element.locked, !element.isHidden, element.text?.flow == nil else { return false }
             return outline(of: element).contains { Track.contains($0, in: loop) }
         }
     }
