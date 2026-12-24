@@ -303,6 +303,24 @@ struct BlocksOnThePageTests {
         #expect(onPage().isEmpty)
     }
 
+    @Test func thePencilDrawsABoxForANewText() async throws {
+        objects.mode = .text
+        let from = things.onScreen(CGPoint(x: 200, y: 300), of: page), to = things.onScreen(CGPoint(x: 420, y: 380), of: page)
+        #expect(!things.take(at: from), "a finger scrolls")
+        #expect(things.take(at: from, draws: true))
+        things.drag(to: to)
+        things.drop()
+        try type("Demand")
+        things.letGo()
+        try await turn()
+        let frame = try #require(onPage().first).frame
+        #expect(abs(frame.minX - 200) < 1 && abs(frame.width - 220) < 1 && abs(frame.minY - 300) < 1)
+        #expect(things.take(at: from, draws: true))
+        things.drag(to: CGPoint(x: from.x + 60, y: from.y + 40))
+        things.drop(keeps: false) // something took the touch
+        #expect(typing == nil && onPage().count == 1)
+    }
+
     @Test func aFormulaIsPutOnThePageAndIntoTheTextThatIsTyped() async throws {
         objects.insert(.formula("\\frac{1}{2}"))
         things.letGo()

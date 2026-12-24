@@ -46,6 +46,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         var written: [PageElement]
         /// The cell, in a table.
         var cell: TableBody.Place?
+        /// The student drew the box, so it stays as wide as it was drawn.
+        var drawn = false
     }
 
     private struct Crop {
@@ -113,6 +115,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var held: (grip: ElementGeometry.Grip, at: CGPoint)?
     /// The line of the chosen table it holds, and not the table.
     private var rule: TableBody.Rule?
+    /// The box the pencil draws for a new text: where it came down, and the box so far.
+    private var boxing: (from: Spot, box: CGRect)?
     private var penDown = false
     private var penLiftedAt: TimeInterval = -.infinity
     private var coverAfterPen: CGFloat?
@@ -392,7 +396,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     // MARK: A new text, a note, pictures
 
     /// A text at `spot`: empty and waiting for the first letter, or one that was copied.
-    func addText(at spot: Spot, _ string: String = "", dressed: TextBody? = nil) {
+    /// `box`: the place that was drawn for it.
+    func addText(at spot: Spot, _ string: String = "", dressed: TextBody? = nil, in box: CGRect? = nil) {
         let style = TextStyle(settings)
         var body = TextBody(string: string, size: style.size, colour: style.colour)
         body.font = style.font
@@ -405,8 +410,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         var element = PageElement(frame: ElementGeometry.textBox(from: spot.at, rightToLeft: body.rightToLeft, lineHeight: line, page: page), kind: .text(body))
         guard !string.isEmpty else {
             letGo()
+            if let box { element.frame = CGRect(x: box.minX, y: box.minY, width: box.width, height: line) }
             chosen = Chosen(page: spot.page, element: element)
-            return type(from: spot.at)
+            return type(from: spot.at, drawn: box != nil)
         }
         element.frame.size.height = TextLayout(body, width: element.frame.width).height
         element = trimmed(element)
@@ -527,9 +533,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                                     among: grips, reach: Thing.handleReach / 2 / zoom, stem: Thing.turnStem / zoom)
     }
 
-    /// A finger came down at `point`: whether it holds the chosen element.
-    func take(at point: CGPoint) -> Bool {
+    /// A finger came down at `point`: whether it holds the chosen element. The pencil also
+    /// `draws` a box for a new text, with the text in hand; a finger there scrolls the page.
+    func take(at point: CGPoint, draws: Bool = false) -> Bool {
         held = grip(at: point).map { ($0, point) }
+        boxing = nil
+        if held == nil, draws, mode == .text, typing == nil, let spot = spot(point) {
+            boxing = (spot, .zero)
+            return true
+        }
         rule = held?.grip == .body ? chosen?.element.text?.table.flatMap { table in
             TableLayout(table).rule(at: inBox(point), reach: Space.s3 / zoom)
         } : nil
@@ -539,6 +551,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The finger that holds the element is at `point`. The element is under it at every moment:
     /// where it is, and not on its way there.
     func drag(to point: CGPoint) {
+        if let from = boxing?.from {
+            let at = self.point(point, on: from.page), page = CGRect(origin: .zero, size: size(of: from.page))
+            let box = CGRect(x: min(from.at.x, at.x), y: min(from.at.y, at.y), width: abs(at.x - from.at.x), height: abs(at.y - from.at.y)).intersection(page)
+            boxing?.box = box.isNull ? .zero : box
+            return showGuides(.init(), on: from.page, box: box)
+        }
         guard var chosen, let held else { return }
         if drag == nil {
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
@@ -584,6 +602,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The finger lifted, or (`keeps` false) something took the touch from it.
     func drop(keeps: Bool = true) {
         (held, rule) = (nil, nil)
+        if let boxing {
+            self.boxing = nil
+            showGuides(.init(), on: nil)
+            // Less than a letter and its margins across was a tap that slid.
+            if keeps { boxing.box.width < ElementGeometry.least ? tap(at: onScreen(boxing.from.at, of: boxing.from.page)) : addText(at: boxing.from, in: boxing.box) }
+            return
+        }
         guard let drag else { return }
         self.drag = nil
         showGuides(ElementGeometry.Guides(), on: nil)
@@ -626,7 +651,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             stopPan() // a second finger: these two scroll and zoom the page
             return false
         }
-        return take(at: point)
+        return take(at: point, draws: touch.type == .pencil)
     }
 
     /// Takes the touch from the finger.
@@ -675,7 +700,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     // MARK: Typing
 
-    func type(at point: CGPoint? = nil, from: CGPoint? = nil) {
+    func type(at point: CGPoint? = nil, from: CGPoint? = nil, drawn: Bool = false) {
         guard let chosen, typing == nil, chosen.element.text != nil, !chosen.element.locked else { return }
         if let graph = chosen.element.text?.graph {
             objects?.sheet = .graph(graph) // it is changed on a screen of its own
@@ -690,7 +715,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         view.board = pasteboard
         view.onChange = { [weak self] in self?.textChanged() }
         self.chosen?.element = element
-        typing = Typing(view: view, before: before, from: from, least: text.note == nil ? 0 : element.frame.height, written: before)
+        typing = Typing(view: view, before: before, from: from, least: text.note == nil ? 0 : element.frame.height, written: before, drawn: drawn)
         addSubview(view)
         fitText()
         if text.padding > 0 { lift() } else { hide() }
@@ -742,7 +767,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             element.kind = .text(new)
             chosen?.element = element
             if new.padding > 0 { lift() } else { hide() }
-        } else if new.padding == 0, ElementGeometry.anchor(of: new) != ElementGeometry.anchor(of: old) {
+        } else if new.padding == 0, !typing.drawn, ElementGeometry.anchor(of: new) != ElementGeometry.anchor(of: old) {
             if let from = typing.from, new.alignment == nil, old.alignment == nil {
                 // The first letter says which side: the text goes on from the tap to the other one.
                 element.frame = ElementGeometry.textBox(from: from, rightToLeft: new.rightToLeft, lineHeight: element.frame.height, page: size(of: page))
@@ -905,7 +930,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let typing, var chosen else { return }
         saving?.cancel()
         saving = nil
-        chosen.element = trimmed(linked(chosen.element, typing))
+        chosen.element = linked(chosen.element, typing)
+        if !typing.drawn { chosen.element = trimmed(chosen.element) }
         let new = typed(typing, chosen.element)
         close(typing)
         self.typing = nil
@@ -1117,7 +1143,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         placeBar(around: shown, on: page)
     }
 
-    private func showGuides(_ lines: ElementGeometry.Guides, on page: UUID?) {
+    private func showGuides(_ lines: ElementGeometry.Guides, on page: UUID?, box drawn: CGRect? = nil) {
         let path = UIBezierPath()
         if let page, let frame = layout.frame(of: page) {
             let box = onScreen(CGRect(origin: .zero, size: frame.size), of: page)
@@ -1129,6 +1155,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 path.move(to: CGPoint(x: box.minX, y: box.minY + y * zoom))
                 path.addLine(to: CGPoint(x: box.maxX, y: box.minY + y * zoom))
             }
+            if let drawn, !drawn.isNull { path.append(UIBezierPath(rect: onScreen(drawn, of: page))) }
             guides.strokeColor = UIColor(Color.link).cgColor
         }
         CATransaction.begin()
