@@ -70,6 +70,8 @@ enum Size {
     static let inkLine = CGSize(width: 16, height: 3)
     /// The short line a bar that can be dragged is held by.
     static let grip = CGSize(width: 28, height: 3)
+    /// The writing window's strip, until the student pulls it to another height.
+    static let window: CGFloat = 220
     /// A line between two things.
     static let hair: CGFloat = 1
     /// The frame around what is chosen.

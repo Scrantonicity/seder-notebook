@@ -100,7 +100,7 @@ extension PKCanvasView {
     /// Strokes that are not where the step left them are not touched, and nothing is
     /// registered; strokes that only have to be put in always are, at the end if their place
     /// is past it.
-    private func exchange(_ old: [PKStroke], for new: [PKStroke], at index: Int, manager: UndoManager) {
+    func exchange(_ old: [PKStroke], for new: [PKStroke], at index: Int, manager: UndoManager) {
         var strokes = drawing.strokes
         let start = old.isEmpty ? min(index, strokes.count) : index
         let end = start + old.count

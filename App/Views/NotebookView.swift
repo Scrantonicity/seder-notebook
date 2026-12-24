@@ -104,7 +104,14 @@ struct NotebookView: View {
                                     .onChange(of: layout.height(strip: tools.tool.hasStrip), initial: true) { _, height in barHeight = height }
                             }
                             .coordinateSpace(.named(ToolBar.area))
+                            // A bar at the bottom stands on the writing window.
+                            .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                             .transition(.opacity)
+                        }
+                        if canvas.writing.isOpen {
+                            WritingWindowView(writing: canvas.writing, rulerOn: canvas.rulerOn)
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                                .transition(.move(edge: .bottom))
                         }
                     }
                 }
@@ -119,7 +126,7 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: Launch.sample == "tools-half" || Launch.sample == "tools-more" ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "window-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -307,6 +314,11 @@ struct NotebookView: View {
         case "paper": paperOpen = true
         case "focus": focused = true
         case "tools-more": open.more = true
+        case "window", "window-half", "window-right", "window-on":
+            guard let view = canvas.view else { return }
+            canvas.writing.open(on: view)
+            if screen == "window-right" { canvas.writing.turn() }
+            if screen == "window-on" { canvas.writing.newLine(); canvas.writing.advance() }
         // As after a squeeze of the pencil over the page.
         case "tools-palette": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
         default:

@@ -1,0 +1,350 @@
+#if canImport(UIKit)
+import PencilKit
+import UIKit
+
+/// The canvas of the strip. It keeps no steps of its own: PencilKit would register each stroke
+/// with the window's undo manager, and the stroke would be there twice, once for the strip and
+/// once for the page. The page's canvas registers the one step (`WritingWindowStrip.put`).
+final class WritingWindowCanvas: PKCanvasView {
+    override var undoManager: UndoManager? { nil }
+    /// The page's canvas stays the first responder: undo and Apple's tools reach the page through it.
+    override var canBecomeFirstResponder: Bool { false }
+}
+
+/// The enlarged part of the page that the student writes on.
+///
+/// It is a second canvas with the whole drawing of the notebook in the notebook's own space, at
+/// a larger zoom. So a stroke has the page's size and width from the moment it is drawn, and
+/// nothing is scaled. The page's drawing is the only one that is saved and that undo knows; the
+/// strip is a copy to write on:
+///
+/// - A stroke that lands here is put at the end of the page's drawing at once, as one step.
+///   Nothing is set in the strip for that, so the next stroke can already be under way.
+/// - What an eraser did is put in the page's drawing when it lifts, as one step.
+/// - Anything else that changes the page's drawing (undo, redo, pages moved) is copied here,
+///   and waits while the pencil is down or a stroke has lifted and not landed yet. So the
+///   strip's drawing is never set under a stroke.
+///
+/// ponytail: both canvases hold every stroke of the notebook, and each stroke written here sets
+/// the page's drawing once. If a long notebook is slow to write in here, give the strip only
+/// the strokes of its own page.
+final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
+    /// From the pencil's lift to moving on: long enough to go on with a letter or to dot it.
+    static let pause: Duration = .milliseconds(450)
+
+    let canvas = WritingWindowCanvas()
+    private let underlay = PageUnderlay()
+    private let zone = UIView()
+    /// The paper and the ink, which move together.
+    private let content = UIView()
+    private let rest = RestWatcher(target: nil, action: nil)
+    /// The canvas of the page, which owns the ink.
+    weak var page: NotebookCanvasView?
+    /// The strip has another size.
+    var onSize: ((CGSize) -> Void)?
+    /// The student wrote in the zone, lifted the pencil and paused.
+    var onZone: (() -> Void)?
+    /// How long the pencil rested before it lifted. Tests answer for it.
+    lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
+    /// The pause after a lift. Tests end it themselves.
+    var wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+
+    /// The strokes of the strip that the page has, from the first. Those after it are new.
+    private var count = 0
+    /// The canvas told that a tool is on it.
+    private var down = false
+    /// The pencil lifted, and the ink of that stroke is not in the drawing yet.
+    private var due = false
+    /// The page's drawing changed otherwise than by what was written here.
+    private var stale = false
+    /// The page's drawing is being changed by what was written here.
+    private var putting = false
+    private var erasing = false
+    private var erased = false
+    /// Ink reached the zone, and the window did not move since.
+    private var reached = false
+    /// What is to happen once the stroke under way is in the drawing.
+    private var after: [() -> Void] = []
+    /// The choices of the pen when its last stroke began, and how long it rested at its end.
+    private var style: ToolStyle?
+    private var rested: TimeInterval = 0
+    private(set) var pausing: Task<Void, Never>?
+    private var shown: WritingWindowFrame?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .desk
+        clipsToBounds = true
+        canvas.backgroundColor = .clear
+        canvas.isOpaque = false
+        canvas.delegate = self
+        canvas.isScrollEnabled = false // it moves by its keys and by the frame on the page, never by a hand
+        canvas.contentInsetAdjustmentBehavior = .never
+        canvas.showsVerticalScrollIndicator = false
+        canvas.showsHorizontalScrollIndicator = false
+        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .version3 }
+        canvas.addGestureRecognizer(rest)
+        for (fingers, action) in [(2, #selector(twoFingerTap)), (3, #selector(threeFingerTap))] {
+            let tap = UITapGestureRecognizer(target: self, action: action)
+            tap.numberOfTouchesRequired = fingers
+            tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            canvas.addGestureRecognizer(tap)
+        }
+        zone.backgroundColor = UIColor(Color.link).withAlphaComponent(0.1)
+        zone.isUserInteractionEnabled = false
+        content.addSubview(underlay)
+        content.addSubview(canvas)
+        addSubview(content)
+        addSubview(zone)
+        isAccessibilityElement = false
+        canvas.isAccessibilityElement = true
+        canvas.accessibilityLabel = WindowWords.strip
+        canvas.accessibilityIdentifier = "window.strip"
+        canvas.accessibilityTraits.insert(.allowsDirectInteraction)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used from storyboards") }
+
+    @objc private func twoFingerTap() { page?.tapped(fingers: 2) }
+    @objc private func threeFingerTap() { page?.tapped(fingers: 3) }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        for view in [content, underlay, canvas] { view.frame = bounds }
+        if let shown { show(shown) }
+        onSize?(bounds.size)
+    }
+
+    // MARK: What it shows
+
+    /// The pencil is on the strip: the canvas told so, or its touch was seen, which is a moment
+    /// earlier. The strip does not move and its drawing is not set.
+    var writing: Bool { down || rest.pencilDown }
+
+    /// Opens on `page`, with its drawing, its pages and its tool.
+    func begin(on page: NotebookCanvasView) {
+        self.page = page
+        (stale, reached, due, erasing, erased) = (true, false, false, false, false)
+        let behind = page.behind
+        (underlay.source, underlay.sourceURL, underlay.elements, underlay.media) = (behind.source, behind.sourceURL, behind.elements, behind.media)
+        takeTool()
+        showPages()
+        sync()
+    }
+
+    /// The window closed: the paper's pictures go, and the ink is the page's.
+    func end() {
+        pausing?.cancel()
+        page = nil
+        shown = nil
+        count = 0
+        canvas.drawing = PKDrawing()
+        underlay.show([], layout: NotebookLayout(pages: []))
+    }
+
+    func takeTool() {
+        guard let page else { return }
+        canvas.tool = page.paper.tool
+        canvas.drawingPolicy = page.paper.drawingPolicy
+        canvas.isRulerActive = page.paper.isRulerActive
+    }
+
+    func showPages() {
+        guard let page else { return }
+        underlay.show(page.livePages, layout: page.layout)
+        canvas.overrideUserInterfaceStyle = page.paper.overrideUserInterfaceStyle // black ink reads white on dark paper
+    }
+
+    /// Shows the part of the page that `frame` is. The place is set at once, so that the pencil
+    /// writes where it touches also when it comes down right after a move.
+    func show(_ frame: WritingWindowFrame) {
+        shown = frame
+        guard let page, bounds.width > 0 else { return }
+        if canvas.zoomScale != frame.zoom {
+            canvas.minimumZoomScale = min(canvas.minimumZoomScale, frame.zoom)
+            canvas.maximumZoomScale = max(canvas.maximumZoomScale, frame.zoom)
+            canvas.zoomScale = frame.zoom
+            canvas.minimumZoomScale = frame.zoom
+            canvas.maximumZoomScale = frame.zoom
+        }
+        let size = page.layout.contentSize
+        let content = CGSize(width: size.width * frame.zoom, height: size.height * frame.zoom)
+        if canvas.contentSize != content { canvas.contentSize = content }
+        canvas.contentOffset = CGPoint(x: frame.origin.x * frame.zoom, y: frame.origin.y * frame.zoom)
+        underlay.sync(contentOffset: canvas.contentOffset, zoomScale: frame.zoom, fit: page.fit)
+        let width = bounds.width * frame.zone
+        zone.frame = CGRect(x: frame.leftward ? 0 : bounds.width - width, y: 0, width: width, height: bounds.height)
+    }
+
+    /// The window moved: along a line, what it showed goes out and what it shows now comes in
+    /// from the side the line goes to; to another line, the one takes the other's place. Only a
+    /// picture of the move, gone the moment the pencil comes down.
+    func slide(from old: CGPoint, to new: CGPoint) {
+        guard old != new, window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        let move = CATransition()
+        move.type = old.y == new.y ? .push : .fade
+        move.subtype = new.x < old.x ? .fromLeft : .fromRight
+        move.duration = 0.2
+        move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        content.layer.add(move, forKey: Self.slideKey)
+    }
+
+    private static let slideKey = "slide"
+
+    // MARK: The ink
+
+    /// Runs `step` when no stroke can be hurt by it: now, or once the stroke under way has
+    /// lifted and is in the drawing.
+    func whenClear(_ step: @escaping () -> Void) {
+        guard writing || due else { return step() }
+        after.append(step)
+        if !down { settle() }
+    }
+
+    /// The page's drawing changed. When it was not by a stroke from here, the strip takes it.
+    func inkChanged() {
+        guard let page, !putting else { return }
+        stale = true
+        if let manager = page.history(page.paper), manager.isUndoing { reached = false } // what was undone moves nothing
+        sync()
+    }
+
+    /// The strip takes the page's drawing, when no stroke is under way or about to land.
+    private func sync() {
+        guard stale, let page else { return }
+        guard !writing, !due else {
+            if !down { settle() } // no lift will be told of: look again after the pause
+            return
+        }
+        (stale, erasing, erased) = (false, false, false)
+        let drawing = page.paper.drawing
+        count = drawing.strokes.count // before the drawing is set: the canvas tells of it at once
+        canvas.drawing = drawing
+    }
+
+    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        pausing?.cancel()
+        content.layer.removeAnimation(forKey: Self.slideKey)
+        down = true
+        (erasing, erased) = (canvas.tool is PKEraserTool, false)
+        guard !erasing, let page else { return }
+        rest.strokeBegan()
+        // The stroke before this one, when it is still to land, was drawn with the same pen.
+        style = page.tools?.style
+    }
+
+    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        if erasing {
+            erased = true
+            if !down { takeErased() }
+        } else if !down || due {
+            take()
+            clear()
+        }
+        // Else it is the stroke under way, told of before its end is: `canvasViewDidEndUsingTool` takes it.
+    }
+
+    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        down = false
+        rested = restedAtLift()
+        if erasing {
+            takeErased()
+            page?.liftedAfterErasing()
+        } else if !take() {
+            due = true
+        }
+        clear()
+        settle()
+    }
+
+    /// Puts what was written since the last time in the page's drawing. False when there was
+    /// nothing new.
+    @discardableResult
+    private func take() -> Bool {
+        guard let page else { return false }
+        let strokes = canvas.drawing.strokes
+        guard strokes.count > count else {
+            if strokes.count < count { stale = true } // strokes went, and no eraser took them
+            return false
+        }
+        let new = strokes[count...]
+        count = strokes.count
+        due = false
+        for stroke in new { put(stroke, on: page) }
+        if page.paper.drawing.strokes.count != count { stale = true }
+        return true
+    }
+
+    /// One stroke, as its pen's choices make it: steadied, dashed, or a line or a figure when
+    /// the pencil was held still at its end. That last is a second step, as on the page, so
+    /// that one undo brings back the stroke as drawn.
+    private func put(_ stroke: PKStroke, on page: NotebookCanvasView) {
+        let clean = style.flatMap {
+            StrokeProcessor.finish(stroke, style: $0, rested: rested, hold: page.tools?.hold, zoom: canvas.zoomScale, pages: page.layout.slots.map(\.frame))
+        }
+        let strokes = clean.flatMap { $0.held ? nil : $0.strokes } ?? [stroke]
+        let at = page.paper.drawing.strokes.count
+        change([], for: strokes, at: at, on: page)
+        if let clean {
+            stale = true // the page's stroke is not the one drawn here
+            if clean.held { page.paper.swapStroke(at: at, for: clean.strokes, undoManager: page.history(page.paper)) }
+        }
+        if let zone = shown?.zoneRect, stroke.renderBounds.intersects(zone) { reached = true }
+    }
+
+    /// What the eraser left is the page's drawing, as one step. If the page's drawing changed
+    /// meanwhile (a tap with two fingers took back a stroke), that stands and the erasing goes.
+    private func takeErased() {
+        guard erased, !stale, let page else { return }
+        erased = false
+        let strokes = canvas.drawing.strokes
+        count = strokes.count
+        change(page.paper.drawing.strokes, for: strokes, at: 0, on: page)
+    }
+
+    /// Changes the page's drawing, with the step that takes it back. With no undo manager the
+    /// ink is put there all the same.
+    private func change(_ old: [PKStroke], for new: [PKStroke], at index: Int, on page: NotebookCanvasView) {
+        putting = true
+        defer { putting = false }
+        if let manager = page.history(page.paper) {
+            page.paper.exchange(old, for: new, at: index, manager: manager)
+        } else {
+            page.paper.drawing = PKDrawing(strokes: page.paper.drawing.strokes.prefix(index) + new)
+        }
+    }
+
+    /// Nothing is under way: the strip takes what the page has, and what waited happens.
+    private func clear() {
+        guard !writing, !due else { return }
+        sync()
+        let steps = after
+        after = []
+        for step in steps { step() }
+    }
+
+    /// After the pause: a stroke that lifted and never landed was cancelled, and is no longer
+    /// waited for; and when the zone was written in, the window moves on. The pencil coming
+    /// down again cancels it, and its lift starts it anew.
+    private func settle() {
+        pausing?.cancel()
+        pausing = Task { [weak self, wait] in
+            guard (try? await wait(Self.pause)) != nil, !Task.isCancelled else { return }
+            self?.settled()
+        }
+    }
+
+    private func settled() {
+        guard !down else { return }
+        guard !rest.pencilDown else { return settle() }
+        due = false
+        clear()
+        guard reached else { return }
+        reached = false
+        onZone?()
+    }
+
+    /// The window was moved by hand: what is in the zone moves nothing any more.
+    func moved() { reached = false }
+}
+#endif
