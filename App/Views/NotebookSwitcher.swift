@@ -173,7 +173,7 @@ struct NotebookTabs: View {
             .buttonStyle(PressStyle())
             .accessibilityLabel("סגירת \(notebook.title)")
         }
-        .background { if isShown { RoundedRectangle(cornerRadius: Radius.key).fill(isHere ? Color(.systemBackground) : Color.field) } }
+        .background { if isShown { RoundedRectangle(cornerRadius: Radius.key).fill(isHere ? Color.box : Color.field) } }
         .overlay { if isHere { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) } }
         .id(notebook.id)
     }

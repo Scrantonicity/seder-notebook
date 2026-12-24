@@ -332,7 +332,7 @@ struct Choice<Value: Hashable>: View {
                             .frame(maxWidth: .infinity, minHeight: Size.control)
                             .background {
                                 if chosen {
-                                    RoundedRectangle(cornerRadius: Radius.small).fill(Color(.systemBackground))
+                                    RoundedRectangle(cornerRadius: Radius.small).fill(Color.box)
                                         .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.edge) }
                                         .padding(Space.s1)
                                 }
@@ -343,7 +343,7 @@ struct Choice<Value: Hashable>: View {
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
-            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.surface))
+            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
         }
     }
 }

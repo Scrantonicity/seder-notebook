@@ -387,8 +387,7 @@ struct ToolStrip: View {
             .foregroundStyle(chosen ? Color.iconOn : Color.icon)
             .padding(.horizontal, upright ? 0 : Space.s3)
             .frame(minWidth: Size.pill, minHeight: Size.pill)
-            .background(Color.field, in: Capsule())
-            .overlay { Capsule().strokeBorder(Color.accent, lineWidth: Size.thinRing).opacity(chosen ? 1 : 0) }
+            .background(Color.field.opacity(chosen ? 1 : 0), in: RoundedRectangle(cornerRadius: Radius.key))
             .animation(Motion.quick, value: chosen)
             .padding(.horizontal, upright ? 0 : Space.s1)
             .frame(minWidth: Size.control, minHeight: Size.control)

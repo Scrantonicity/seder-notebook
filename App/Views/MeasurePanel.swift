@@ -77,7 +77,7 @@ struct MeasurePanel: View {
                     .onSubmit(go)
                     .padding(.horizontal, Space.s3)
                     .frame(height: Size.control)
-                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.surface))
+                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
                     .accessibilityIdentifier("measure.length")
                 units($unit)
             }

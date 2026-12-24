@@ -118,8 +118,6 @@ private struct ChipLook: ViewModifier {
             .foregroundStyle(Color.text)
             .padding(.horizontal, Space.s4)
             .frame(minHeight: Size.control)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
     }
 }

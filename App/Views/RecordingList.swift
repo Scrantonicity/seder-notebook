@@ -44,13 +44,13 @@ struct RecordingList: View {
                 keys(book)
             }
         }
-        .background(Color(.systemBackground))
+        .background(Color.box)
         .overlay {
             if let busy {
                 ProgressView(busy)
                     .font(.app(.label))
                     .padding(Space.s6)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
+                    .modifier(FloatBox())
             }
         }
         .disabled(busy != nil)
@@ -148,7 +148,7 @@ struct RecordingList: View {
             .accessibilityAddTraits(chosen?.contains(recording.id) == true ? .isSelected : [])
             if chosen == nil, !running { more(recording) }
         }
-        .listRowBackground(Color(.systemBackground))
+        .listRowBackground(Color.box)
         .listRowSeparatorTint(Color.hair)
         .swipeActions {
             if chosen == nil, !running {
@@ -191,7 +191,7 @@ struct RecordingList: View {
             }
         }
         .frame(minHeight: Size.field)
-        .listRowBackground(Color(.systemBackground))
+        .listRowBackground(Color.box)
         .listRowSeparatorTint(Color.hair)
     }
 

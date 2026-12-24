@@ -124,7 +124,7 @@ struct PageStrip: View {
             .font(.iconSmall)
             .foregroundStyle(Color.text3)
             .frame(width: Space.s6, height: Space.s6)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.outline) }
             .frame(maxWidth: .infinity, minHeight: Size.control)
             .contentShape(Rectangle())
@@ -172,9 +172,9 @@ struct PageStrip: View {
                 .font(.iconRow)
                 .foregroundStyle(shows != .all ? Color.text : Color.text2)
                 .frame(width: Size.control, height: Size.control)
-                // On: a step of the surface behind the picture, as a key of the bar that is on.
+                // On: ink on a soft patch, as everything here that is chosen.
                 .background {
-                    if shows != .all { RoundedRectangle(cornerRadius: Radius.small).fill(Color(.systemBackground)).padding(Space.s1) }
+                    if shows != .all { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(Space.nudge) }
                 }
                 .contentShape(Rectangle())
         }
@@ -282,7 +282,7 @@ struct Ribbon: View {
     var body: some View {
         Tail()
             .fill(Color.keyFill)
-            .background { Tail().stroke(Color(.systemBackground), style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
+            .background { Tail().stroke(Color.box, style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
             .frame(width: Space.s3, height: Space.s5)
             .accessibilityHidden(true)
     }

@@ -76,8 +76,8 @@ struct PageManager: View {
                         .font(.iconBar)
                         .foregroundStyle(Color.text2)
                         .frame(width: Size.field, height: Size.control)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+                        .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
+                        .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
                         .opacity(undo.isEmpty ? 0.4 : 1)
                 }
                 .buttonStyle(PressStyle())
