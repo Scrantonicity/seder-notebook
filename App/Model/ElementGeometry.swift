@@ -78,6 +78,61 @@ nonisolated enum ElementGeometry {
                width: frame.width, height: frame.height)
     }
 
+    /// The side of a text's box that stays when the box follows the text: `x` as in `place`.
+    static func anchor(of text: TextBody) -> CGFloat {
+        switch text.alignment ?? (text.rightToLeft ? .right : .left) {
+        case .right: 1
+        case .middle: 0
+        case .left: -1
+        }
+    }
+
+    /// A text's box as wide as the page lets it be from the side its lines hold to: how it is
+    /// typed in, so that a short line does not break at the end of the word it had.
+    static func roomy(_ element: PageElement, page: CGSize) -> PageElement {
+        guard let text = element.text, text.note == nil, element.angle == 0 else { return element }
+        let (frame, x) = (element.frame, anchor(of: text))
+        let width = switch x {
+        case 1: frame.maxX - margin
+        case -1: page.width - margin - frame.minX
+        default: 2 * min(frame.midX - margin, page.width - margin - frame.midX)
+        }
+        return resized(element, to: CGSize(width: max(frame.width, width), height: frame.height), holding: x, -1)
+    }
+
+    // MARK: What a finger holds it by
+
+    static let sides: [Grip] = [.edge(x: -1, y: 0), .edge(x: 1, y: 0), .edge(x: 0, y: -1), .edge(x: 0, y: 1)]
+    static let corners: [Grip] = [.edge(x: -1, y: -1), .edge(x: 1, y: -1), .edge(x: 1, y: 1), .edge(x: -1, y: 1)]
+
+    /// The handles of a chosen element. A text's height is that of its lines, so it is only
+    /// made wider or narrower.
+    static func grips(of element: PageElement) -> [Grip] {
+        (element.text != nil && !element.isNote ? [.edge(x: -1, y: 0), .edge(x: 1, y: 0)] : corners) + [.turn]
+    }
+
+    /// Where a handle of `box` stands before the box is turned; the one that turns it, `stem` under it.
+    static func point(of grip: Grip, on box: CGRect, stem: CGFloat) -> CGPoint {
+        switch grip {
+        case .body: centre(of: box)
+        case .turn: CGPoint(x: box.midX, y: box.maxY + stem)
+        case .edge(let x, let y): CGPoint(x: box.midX + x * box.width / 2, y: box.midY + y * box.height / 2)
+        }
+    }
+
+    /// What a finger at `point` holds of `box`, before the box is turned: the nearest handle
+    /// within `reach`, else the box itself. Inside a small box a handle reaches a third of it
+    /// at most, so that there is always a middle to move it by.
+    static func grip(at point: CGPoint, of box: CGRect, among grips: [Grip], reach: CGFloat, stem: CGFloat) -> Grip? {
+        let inside = box.contains(point)
+        let reach = inside ? min(reach, min(box.width, box.height) / 3) : reach
+        let near = grips.map { grip -> (grip: Grip, away: CGFloat) in
+            let at = Self.point(of: grip, on: box, stem: stem)
+            return (grip, hypot(at.x - point.x, at.y - point.y))
+        }.filter { $0.away <= reach }.min { $0.away < $1.away }
+        return near?.grip ?? (inside ? .body : nil)
+    }
+
     // MARK: Moved, sized, turned
 
     /// The element moved by `by`. Within `reach` of the page's middle or its edges it goes the

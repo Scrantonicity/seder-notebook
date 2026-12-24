@@ -238,4 +238,31 @@ nonisolated struct ElementGeometryTests {
         #expect(PageElements.adding([away, low], to: [high]).map(\.z) == [2, 3, 4])
         #expect(PageElements.adding([high], to: []).map(\.z) == [0])
     }
+
+    @Test func aFingerFindsTheNearestHandleAndTheBodyOfASmallOne() {
+        let box = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let grip = { ElementGeometry.grip(at: $0, of: box, among: ElementGeometry.corners + [.turn], reach: 22, stem: 32) }
+        #expect(grip(CGPoint(x: 110, y: 108)) == .edge(x: -1, y: -1))
+        #expect(grip(CGPoint(x: 412, y: 306)) == .edge(x: 1, y: 1))
+        #expect(grip(CGPoint(x: 250, y: 330)) == .turn)
+        #expect(grip(CGPoint(x: 250, y: 200)) == .body)
+        #expect(grip(CGPoint(x: 440, y: 200)) == nil)
+        let small = CGRect(x: 0, y: 0, width: 36, height: 36)
+        #expect(ElementGeometry.grip(at: CGPoint(x: 18, y: 18), of: small, among: ElementGeometry.corners, reach: 22, stem: 32) == .body)
+        #expect(ElementGeometry.grip(at: CGPoint(x: 48, y: 44), of: small, among: ElementGeometry.corners, reach: 22, stem: 32) == .edge(x: 1, y: 1))
+    }
+
+    @Test func aTextIsTypedInABoxWithRoomFromTheSideItHoldsTo() {
+        let page = PageGeometry.size
+        let frame = CGRect(x: 500, y: 40, width: 100, height: 27)
+        var text = TextBody(string: "שלום")
+        let roomy = { (text: TextBody) in ElementGeometry.roomy(PageElement(frame: frame, kind: .text(text)), page: page).frame }
+        #expect(roomy(text) == CGRect(x: 24, y: 40, width: 576, height: 27)) // its right side stays
+        text.alignment = .left
+        #expect(roomy(text) == CGRect(x: 500, y: 40, width: 244, height: 27))
+        text.alignment = .middle
+        #expect(roomy(text) == CGRect(x: 356, y: 40, width: 388, height: 27))
+        text.note = .yellow
+        #expect(roomy(text) == frame) // a note is as wide as it was made
+    }
 }
