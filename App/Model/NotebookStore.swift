@@ -26,7 +26,7 @@ struct Notebook: Codable, Identifiable, Hashable {
     /// settings say for every notebook.
     var onePage: Bool?
 
-    var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
+    nonisolated var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// How many pages the student is told of. The empty one that waits at the end is not one yet.
     var pageCount: Int {
         let live = livePages
