@@ -166,7 +166,7 @@ struct NotebookLine: View {
             if columns {
                 subjectName.frame(width: Size.columns.subject * scale, alignment: .leading)
                 details(Words.age(of: notebook.modified, now: .now)).frame(width: Size.columns.age * scale, alignment: .leading)
-                details(Words.pages(notebook.pageCount)).frame(width: Size.columns.pages * scale, alignment: .leading)
+                details(Words.length(of: notebook)).frame(width: Size.columns.pages * scale, alignment: .leading)
             }
         }
         .padding(.vertical, Space.s2)

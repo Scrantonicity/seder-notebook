@@ -158,7 +158,8 @@ nonisolated struct WritingWindowFrame: Equatable, Sendable {
 
     /// The window never shows more than one page's width or height.
     private func fitted(zoom: CGFloat) -> CGFloat {
-        let smallest = max(strip.width / sheet.frame.width, strip.height / sheet.frame.height)
+        let widest = sheet.frame.width == Board.side ? Board.size.width : sheet.frame.width // a board has no width
+        let smallest = max(strip.width / widest, strip.height / sheet.frame.height)
         return max(min(zoom, Self.largestZoom), smallest)
     }
 

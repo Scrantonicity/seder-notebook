@@ -41,12 +41,12 @@ final class FindMarks {
     func lay(out layout: NotebookLayout) {
         let path = CGMutablePath()
         for (page, rects) in marks.pages {
-            guard let origin = layout.frame(of: page)?.origin else { continue }
+            guard let origin = layout.origin(of: page) else { continue }
             for rect in rects { Self.add(rect, at: origin, to: path) }
         }
         all.path = path
         let mark = CGMutablePath()
-        if let current = marks.current, let origin = layout.frame(of: current.page)?.origin {
+        if let current = marks.current, let origin = layout.origin(of: current.page) {
             for rect in current.rects { Self.add(rect, at: origin, to: mark) }
         }
         one.path = mark

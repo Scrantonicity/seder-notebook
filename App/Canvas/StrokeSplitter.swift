@@ -10,7 +10,7 @@ enum StrokeSplitter {
     /// Drawings of pages that are not in the layout are left out.
     static func merge(_ drawings: [UUID: PKDrawing], layout: NotebookLayout) -> PKDrawing {
         PKDrawing(strokes: layout.slots.flatMap { slot in
-            moved(drawings[slot.id]?.strokes ?? [], by: slot.frame.origin)
+            moved(drawings[slot.id]?.strokes ?? [], by: slot.origin)
         })
     }
 
@@ -149,7 +149,7 @@ struct InkLedger {
     /// last save stays so. A stroke changed in both places is there twice: never lost.
     /// Nil when this canvas does not hold the page. Call `took` once the canvas has the drawing.
     func join(_ theirs: PKDrawing, on page: UUID, into drawing: PKDrawing) -> Joined? {
-        guard let origin = layout.frame(of: page)?.origin else { return nil }
+        guard let origin = layout.origin(of: page) else { return nil }
         let new = StrokeSplitter.moved(theirs.strokes, by: origin), prints = new.map(Self.fingerprint)
         let sorted = sort(drawing), mine = sorted.pages[page] ?? ([], [])
         let base = Set(saved[page] ?? []), here = Set(mine.prints), there = Set(prints)
@@ -190,7 +190,7 @@ struct InkLedger {
     /// What to write for `change` while ink another canvas gave the store for its page (`theirs`)
     /// is not on this canvas yet: both. Ask before `didSave`.
     func whole(_ change: Change, with theirs: PKDrawing) -> PKDrawing {
-        let origin = layout.frame(of: change.page)?.origin ?? .zero
+        let origin = layout.origin(of: change.page) ?? .zero
         let prints = StrokeSplitter.moved(theirs.strokes, by: origin).map(Self.fingerprint)
         let base = Set(saved[change.page] ?? []), here = Set(change.prints), there = Set(prints)
         return PKDrawing(strokes: zip(theirs.strokes, prints).filter { !base.contains($0.1) || here.contains($0.1) }.map(\.0)
@@ -223,7 +223,7 @@ struct InkLedger {
     }
 
     private func pageDrawing(_ strokes: [PKStroke], of page: UUID) -> PKDrawing {
-        let origin = layout.frame(of: page)?.origin ?? .zero
+        let origin = layout.origin(of: page) ?? .zero
         return PKDrawing(strokes: StrokeSplitter.moved(strokes, by: CGPoint(x: -origin.x, y: -origin.y)))
     }
 

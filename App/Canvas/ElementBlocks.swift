@@ -20,7 +20,7 @@ extension ElementLayer {
     /// `text` in a box three quarters as wide as the page, clear of what lies there.
     func addBlock(_ text: TextBody, shape: CGFloat = 0) {
         guard let spot = landing() else { return }
-        let page = size(of: spot.page), width = (page.width * 0.75).rounded()
+        let page = size(of: spot.page), width = (page.sheet.width * 0.75).rounded()
         let size = CGSize(width: width, height: text.height(in: width, now: (width * shape).rounded())), centre = free(spot.at, among: elements(on: spot.page))
         let frame = CGRect(x: centre.x - size.width / 2, y: centre.y - size.height / 2, width: size.width, height: size.height)
         put([PageElement(frame: ElementGeometry.onPage(frame, page: page), kind: .text(text))], on: spot.page)

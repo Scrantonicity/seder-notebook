@@ -38,6 +38,9 @@
 # filled; and the ring of the eraser.
 # Pictures 170 to 178 are of how notebooks are shown: two beside each other, one notebook on two of
 # its pages, one above the other, the tabs, and the list of notebooks over the page.
+# Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
+# back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
+# spread too far for a screen; an empty one; and the library with the boards in it.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -218,3 +221,12 @@ xcrun simctl ui "$UDID" content_size large
 xcrun simctl uninstall "$UDID" "$BUNDLE"
 xcrun simctl install "$UDID" "$APP"
 shoot 187-library-empty 6 none
+shoot 160-board 9 board
+shoot 161-board-away 9 board-away
+shoot 162-board-lines 9 board-lines
+shoot 163-board-plain 9 board-plain
+shoot 164-board-half-width 9 board-half
+shoot 165-board-box-joined 9 board-joined
+shoot 166-board-spread 10 board-spread
+shoot 167-board-new 8 board-new
+shoot 169-board-in-library 8 board-library

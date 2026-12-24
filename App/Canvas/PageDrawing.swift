@@ -161,6 +161,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         if things.toggleTape(at: spot) { return }
         guard kind == .shapes, let style else { return }
         if style.figure == .connector, addCopy(at: spot, style) { return }
+        if things.addJoined(at: spot) { return }
         // A tap on a figure takes it; on the bare page it puts one there.
         if things.doing == .chosen { return things.letGo() }
         if let there = things.element(at: spot) { return things.choose(there, on: spot.page) }
@@ -197,7 +198,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         if kind == .tape {
             let straight = style.alwaysStraight
             var track = straight ? [first, ElementGeometry.straightened(from: first, to: last)] : stroke.places
-            track = track.map { CGPoint(x: min(max($0.x, 0), size.width), y: min(max($0.y, 0), size.height)) }
+            if !size.isEndless { track = track.map { CGPoint(x: min(max($0.x, 0), size.width), y: min(max($0.y, 0), size.height)) } }
             draft = TapeBody.laid(along: track, width: style.width(of: .tape), colour: style.ink(of: .tape), pattern: style.pattern)
         } else {
             let around = things.elements(on: stroke.page)
@@ -263,7 +264,8 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     /// The figure a tap puts around a place, wholly on the page.
     static func figure(at centre: CGPoint, style: ToolStyle, on page: CGSize) -> PageElement {
         let half = ownSize / 2, line = style.figure.isLine
-        let x = min(max(centre.x, half + 8), page.width - half - 8), y = min(max(centre.y, half + 8), page.height - half - 8)
+        let kept = ElementGeometry.onPage(CGRect(x: centre.x - half - 8, y: centre.y - half - 8, width: ownSize + 16, height: ownSize + 16), page: page)
+        let x = kept.midX, y = kept.midY
         return figure(from: CGPoint(x: x - half, y: line ? y : y - half), to: CGPoint(x: x + half, y: line ? y : y + half), style: style).element
     }
 

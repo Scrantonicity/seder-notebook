@@ -188,11 +188,13 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     /// cut).
     static func landing(pictureOf size: CGSize, centre: CGPoint, page: CGSize) -> CGRect {
         guard size.width > 0, size.height > 0 else { return .zero }
+        let endless = page.isEndless, page = page.sheet
         var width = page.width * 0.6
         var height = width * size.height / size.width
         if height > page.height {
             (width, height) = (page.height * size.width / size.height, page.height)
         }
+        if endless { return CGRect(x: centre.x - width / 2, y: centre.y - height / 2, width: width, height: height) }
         let x = min(max(0, centre.x - width / 2), page.width - width)
         let y = min(max(0, centre.y - height / 2), page.height - height)
         return CGRect(x: x, y: y, width: width, height: height)

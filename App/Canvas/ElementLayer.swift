@@ -264,7 +264,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// As it is on the screen, which at night is not as it is in the store.
     func page(_ id: UUID) -> Page? { store.notebook(notebookID)?.pages.first { $0.id == id }?.shown(night: isNight) }
 
-    func size(of page: UUID) -> CGSize { layout.frame(of: page)?.size ?? .zero }
+    /// The room its things have: on a board there is no end to it.
+    func size(of page: UUID) -> CGSize { layout.isBoard ? .endless : layout.frame(of: page)?.size ?? .zero }
 
     func isDark(_ page: UUID) -> Bool { self.page(page)?.paperColor.isDark ?? false }
 
@@ -323,12 +324,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     // MARK: From the screen to the page and back
 
     func point(_ point: CGPoint, on page: UUID) -> CGPoint {
-        let origin = layout.frame(of: page)?.origin ?? .zero
+        let origin = layout.origin(of: page) ?? .zero
         return CGPoint(x: (point.x + offset.x) / zoom - origin.x, y: (point.y + offset.y) / zoom - origin.y)
     }
 
     func onScreen(_ point: CGPoint, of page: UUID) -> CGPoint {
-        let origin = layout.frame(of: page)?.origin ?? .zero
+        let origin = layout.origin(of: page) ?? .zero
         return CGPoint(x: (point.x + origin.x) * zoom - offset.x, y: (point.y + origin.y) * zoom - offset.y)
     }
 
@@ -340,7 +341,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func spot(_ point: CGPoint) -> Spot? {
         let at = CGPoint(x: (point.x + offset.x) / zoom, y: (point.y + offset.y) / zoom)
         guard let slot = layout.slots.first(where: { $0.frame.contains(at) }) else { return nil }
-        return Spot(page: slot.id, at: CGPoint(x: at.x - slot.frame.minX, y: at.y - slot.frame.minY))
+        return Spot(page: slot.id, at: CGPoint(x: at.x - slot.origin.x, y: at.y - slot.origin.y))
     }
 
     /// Where a thing lands that was not put by hand: the middle of what the student sees.
@@ -350,6 +351,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let seen = CGPoint(x: bounds.midX, y: (inset.top + bounds.height - inset.bottom) / 2)
         guard zoom > 0, let page = layout.nearestPage(to: (seen.y + offset.y) / zoom), let frame = layout.frame(of: page) else { return nil }
         let at = point(seen, on: page)
+        if layout.isBoard { return Spot(page: page, at: at) }
         return Spot(page: page, at: CGPoint(x: min(max(0, at.x), frame.width), y: min(max(0, at.y), frame.height)))
     }
 
@@ -605,7 +607,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         if crop != nil { return finish() }
         guard let spot = spot(point) else { return letGo() }
-        if toggleTape(at: spot) || isHand { return }
+        if toggleTape(at: spot) || isHand || addJoined(at: spot) { return }
         let hit = element(at: spot)
         if let hit, tick(hit, at: spot) || follow(hit, at: spot) { return }
         if mode == .text {
@@ -619,6 +621,26 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         } else {
             choose(hit, on: spot.page)
         }
+    }
+
+    /// On a board, a tap on the handle at a chosen thing's side puts one like it beside it, and a
+    /// line that joins the two. The new one is then the chosen one, and the next tap goes on from it.
+    func addJoined(at spot: Spot) -> Bool {
+        guard size(of: spot.page).isEndless, typing == nil, crop == nil, let chosen, chosen.page == spot.page,
+              !chosen.element.locked, chosen.element.canBeHeld else { return false }
+        let centre = ElementGeometry.centre(of: chosen.element.frame)
+        let reach = Thing.handleReach / 2 / zoom
+        guard let held = PageElements.hold(at: spot.at, in: [chosen.element], reach: reach) else { return false }
+        let far = hypot(held.at.x - spot.at.x, held.at.y - spot.at.y)
+        // In the middle of a small thing its letters are meant, and no handle.
+        guard far <= reach, far < hypot(centre.x - spot.at.x, centre.y - spot.at.y) else { return false }
+        var style = ToolStyle()
+        style.figure = .connector
+        var line = PageDrawing.body(style)
+        if let shape = chosen.element.shape { (line.colour, line.width) = (shape.colour, shape.width) }
+        let new = PageElements.joined(chosen.element, by: held.hold, line: line, page: size(of: spot.page))
+        put(new, on: spot.page)
+        return !new.isEmpty
     }
 
     func element(at spot: Spot) -> PageElement? {
@@ -689,7 +711,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// `pair`: where both fingers are, while two hold it.
     func drag(to point: CGPoint, pair: (CGPoint, CGPoint)? = nil) {
         if let from = boxing?.from {
-            let at = self.point(point, on: from.page), page = CGRect(origin: .zero, size: size(of: from.page))
+            let at = self.point(point, on: from.page), page = layout.isBoard ? .infinite : CGRect(origin: .zero, size: size(of: from.page))
             let box = CGRect(x: min(from.at.x, at.x), y: min(from.at.y, at.y), width: abs(at.x - from.at.x), height: abs(at.y - from.at.y)).intersection(page)
             boxing?.box = box.isNull ? .zero : box
             return showGuides(.init(), on: from.page, box: box)
@@ -1330,15 +1352,18 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         arrangeTapes()
         showInk()
         if let lifted, let liftedPage, let frame = layout.frame(of: liftedPage) {
-            stage.frame = onScreen(CGRect(origin: .zero, size: frame.size), of: liftedPage)
-            if chosen?.element.id == lifted.element.id, let element = chosen?.element { lifted.show(crop?.whole ?? ground(element)) }
-            let middle = ElementGeometry.centre(of: lifted.element.frame)
-            lifted.place(at: CGPoint(x: middle.x * zoom, y: middle.y * zoom), zoom: zoom, scale: max(1, traitCollection.displayScale))
-            if drag != nil, !followers.isEmpty { for (view, now) in zip(followers, following()) { view.show(now) } }
-            for view in followers {
+            // Cut at the page's edge. A board has none, so there it is the screen.
+            stage.frame = layout.isBoard ? bounds : onScreen(CGRect(origin: .zero, size: frame.size), of: liftedPage)
+            let zero = onScreen(CGPoint.zero, of: liftedPage)
+            func place(_ view: LiftedElement) {
                 let middle = ElementGeometry.centre(of: view.element.frame)
-                view.place(at: CGPoint(x: middle.x * zoom, y: middle.y * zoom), zoom: zoom, scale: max(1, traitCollection.displayScale))
+                view.place(at: CGPoint(x: zero.x - stage.frame.minX + middle.x * zoom, y: zero.y - stage.frame.minY + middle.y * zoom),
+                           zoom: zoom, scale: max(1, traitCollection.displayScale))
             }
+            if chosen?.element.id == lifted.element.id, let element = chosen?.element { lifted.show(crop?.whole ?? ground(element)) }
+            place(lifted)
+            if drag != nil, !followers.isEmpty { for (view, now) in zip(followers, following()) { view.show(now) } }
+            followers.forEach(place)
         }
         guard let chosen else {
             around.isHidden = true
@@ -1375,14 +1400,16 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func showGuides(_ lines: ElementGeometry.Guides, on page: UUID?, box drawn: CGRect? = nil) {
         let path = UIBezierPath()
         if let page, let frame = layout.frame(of: page) {
-            let box = onScreen(CGRect(origin: .zero, size: frame.size), of: page)
+            let zero = onScreen(CGPoint.zero, of: page)
+            // Across the page; on a board, across the screen.
+            let box = layout.isBoard ? bounds : onScreen(CGRect(origin: .zero, size: frame.size), of: page)
             if let x = lines.x {
-                path.move(to: CGPoint(x: box.minX + x * zoom, y: box.minY))
-                path.addLine(to: CGPoint(x: box.minX + x * zoom, y: box.maxY))
+                path.move(to: CGPoint(x: zero.x + x * zoom, y: box.minY))
+                path.addLine(to: CGPoint(x: zero.x + x * zoom, y: box.maxY))
             }
             if let y = lines.y {
-                path.move(to: CGPoint(x: box.minX, y: box.minY + y * zoom))
-                path.addLine(to: CGPoint(x: box.maxX, y: box.minY + y * zoom))
+                path.move(to: CGPoint(x: box.minX, y: zero.y + y * zoom))
+                path.addLine(to: CGPoint(x: box.maxX, y: zero.y + y * zoom))
             }
             if let drawn, !drawn.isNull { path.append(UIBezierPath(rect: onScreen(drawn, of: page))) }
             guides.strokeColor = UIColor(Color.link).cgColor

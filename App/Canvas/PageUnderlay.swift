@@ -63,6 +63,8 @@ final class PageUnderlay: UIView {
     private var drewPages = false
     private var reach = BackgroundCache.reach
     private let renderer = BackgroundRenderer()
+    /// Of a board, which is not one picture but many.
+    private lazy var ground = BoardGround(host: self, renderer: renderer)
 
     /// The pictures held and those being made, for the tests.
     var held: [Key] { Array(pictures.keys) }
@@ -90,6 +92,9 @@ final class PageUnderlay: UIView {
         self.layout = layout
         // A page that is gone, or whose paper or slide changed, has no use for its picture.
         pictures = pictures.filter { self.pages[$0.key.page]?.look == $0.value.look }
+        let board = layout.isBoard ? pages.first { $0.id == layout.ids[0] } : nil
+        ground.show(board)
+        backgroundColor = board?.ground ?? .desk
         failed.removeAll()
         plannedFor = nil
         place()
@@ -100,12 +105,14 @@ final class PageUnderlay: UIView {
     /// the one there is stays until then.
     func refresh() {
         plannedFor = nil
+        ground.changed()
         place()
         setNeedsDisplay()
     }
 
     /// Whether the page is on screen as it is now, with everything that lies on it.
     func isCurrent(_ page: UUID) -> Bool {
+        if layout.isBoard { return ground.isCurrent }
         guard let picture = picture(of: page) else { return true } // drawn as it is
         return picture.elements == still(page)
     }
@@ -139,6 +146,7 @@ final class PageUnderlay: UIView {
     /// get one.
     @objc private func memoryIsShort() {
         pictures.removeAll()
+        ground.clear()
         reach = 0
         plannedFor = nil
         place()
@@ -149,16 +157,27 @@ final class PageUnderlay: UIView {
         place() // another size shows other pages
     }
 
+    /// The part of the canvas on screen.
+    private var visible: CGRect {
+        guard zoomScale > 0 else { return .null }
+        return CGRect(x: contentOffset.x / zoomScale, y: contentOffset.y / zoomScale,
+                      width: bounds.width / zoomScale, height: bounds.height / zoomScale)
+    }
+
     private var visibleSlots: [NotebookLayout.Slot] {
-        guard zoomScale > 0 else { return [] }
-        let visible = CGRect(x: contentOffset.x / zoomScale, y: contentOffset.y / zoomScale,
-                             width: bounds.width / zoomScale, height: bounds.height / zoomScale)
-        return layout.slots.filter { $0.frame.intersects(visible) }
+        layout.slots.filter { $0.frame.intersects(visible) }
+    }
+
+    /// A square of the board was made.
+    func groundChanged() {
+        place()
+        if let board = layout.ids.first, layout.isBoard { onPicture?(board) }
     }
 
     /// Puts the picture of each page on screen where the page is. This is all that a scroll
     /// step costs once the pictures are made.
     private func place() {
+        guard !layout.isBoard else { return ground.place(over: visible, offset: contentOffset, zoom: zoomScale) }
         let slots = visibleSlots
         let visible = Set(slots.map(\.id))
         let step = BackgroundCache.bucket(zoom: zoomScale, fit: fit)
@@ -172,7 +191,7 @@ final class PageUnderlay: UIView {
         }
         films.frame = bounds
         films.place(zoom: zoomScale) { at, page in
-            layout.frame(of: page).map { CGPoint(x: ($0.minX + at.x) * zoomScale - contentOffset.x, y: ($0.minY + at.y) * zoomScale - contentOffset.y) }
+            layout.origin(of: page).map { CGPoint(x: ($0.x + at.x) * zoomScale - contentOffset.x, y: ($0.y + at.y) * zoomScale - contentOffset.y) }
         }
 
         var drawsPages = false
@@ -265,8 +284,9 @@ final class PageUnderlay: UIView {
     /// Draws the ground, and the pages that have no picture, as they are.
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext(), zoomScale > 0 else { return }
-        ctx.setFillColor(UIColor.desk.cgColor)
+        ctx.setFillColor((backgroundColor ?? .desk).cgColor)
         ctx.fill(bounds)
+        guard !layout.isBoard else { return }
         ctx.translateBy(x: -contentOffset.x, y: -contentOffset.y)
         ctx.scaleBy(x: zoomScale, y: zoomScale)
         drewPages = false
@@ -299,8 +319,9 @@ extension Page {
     }
 }
 
-/// Makes one picture at a time, off the main actor, from the page and its PDF alone.
-private actor BackgroundRenderer {
+/// Makes one picture at a time, off the main actor, from the page and its PDF alone, of the
+/// whole page or of a `part` of a board.
+actor BackgroundRenderer {
     enum Outcome: Sendable {
         case made(CGImage), notWanted, failed
     }
@@ -309,7 +330,7 @@ private actor BackgroundRenderer {
     private var documents: [URL: PDFDocument] = [:]
 
     /// Nothing in here waits, so one picture is made from start to end before the next.
-    func picture(_ page: Page, source: URL?, elements: [PageElement], media: URL?, width: Int, height: Int) -> Outcome {
+    func picture(_ page: Page, source: URL?, elements: [PageElement], media: URL?, width: Int, height: Int, part: CGRect? = nil) -> Outcome {
         guard !Task.isCancelled else { return .notWanted }
         guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -325,8 +346,10 @@ private actor BackgroundRenderer {
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         // Page space: the origin at the top left, one unit a point of the page.
         ctx.translateBy(x: 0, y: CGFloat(height))
-        ctx.scaleBy(x: CGFloat(width) / page.size.width, y: -CGFloat(height) / page.size.height)
-        PageImage.drawBackground(page, source: document, elements: elements, media: media, in: ctx)
+        let shown = part ?? CGRect(origin: .zero, size: page.size)
+        ctx.scaleBy(x: CGFloat(width) / shown.width, y: -CGFloat(height) / shown.height)
+        ctx.translateBy(x: -shown.minX, y: -shown.minY)
+        PageImage.drawBackground(page, source: document, elements: elements, media: media, in: ctx, part: part)
         return ctx.makeImage().map(Outcome.made) ?? .failed
     }
 }

@@ -319,6 +319,7 @@ final class ToolState {
     static let ownColoursKey = "tools.recentColours"
     static let holdKey = "tools.hold"
     static let barKey = "tools.bar"
+    static let boardBarKey = "tools.boardBar"
     static let arcKey = "tools.arc"
     /// The version written with every value. A build that changes a value's shape raises it
     /// and reads the lower ones.
@@ -345,6 +346,8 @@ final class ToolState {
     private(set) var bar: [ToolSlot]
     /// The tool last taken from behind the last key: it stands in the bar beside that key.
     private(set) var guest: ToolSlot?
+    /// The tools are over a board, whose bar the student arranges by itself.
+    private(set) var onBoard = false
     /// The arc around the pencil's tip.
     var arc: PencilArc { didSet { if arc != oldValue { Self.write(arc.kept, Self.arcKey, to: defaults) } } }
     /// Whether resting the pencil at the end of a stroke straightens it or makes it a figure.
@@ -424,9 +427,18 @@ final class ToolState {
 
     static let ownBar = [ToolKind.ballPen, .pencil, .highlighter, .eraser, .lasso, .shapes].map { ToolSlot($0) }
 
+    /// The tools stand over a board, or over a notebook again: each has its bar, and what is
+    /// arranged in one is not in the other.
+    func stand(onBoard: Bool) {
+        guard onBoard != self.onBoard else { return }
+        self.onBoard = onBoard
+        bar = Self.keptBar(in: defaults, onBoard: onBoard).filter { styles[$0] != nil }
+        guest = bar.contains(hand) ? nil : hand
+    }
+
     /// The bar as it was left.
-    static func keptBar(in defaults: UserDefaults = .standard) -> [ToolSlot] {
-        let kept = (read(barKey, from: defaults) as? [String])?.compactMap(ToolSlot.init(rawValue:)) ?? []
+    static func keptBar(in defaults: UserDefaults = .standard, onBoard: Bool = false) -> [ToolSlot] {
+        let kept = (read(onBoard ? boardBarKey : barKey, from: defaults) as? [String])?.compactMap(ToolSlot.init(rawValue:)) ?? []
         return kept.isEmpty ? ownBar : kept.enumerated().filter { kept.firstIndex(of: $1) == $0 }.map(\.element)
     }
 
@@ -468,7 +480,7 @@ final class ToolState {
         guard !new.isEmpty, Set(new).count == new.count, new.allSatisfy({ styles[$0] != nil }) else { return }
         bar = new
         guest = guest.flatMap { new.contains($0) ? nil : $0 } ?? (new.contains(hand) ? nil : hand)
-        Self.write(new.map(\.rawValue), Self.barKey, to: defaults)
+        Self.write(new.map(\.rawValue), onBoard ? Self.boardBarKey : Self.barKey, to: defaults)
     }
 
     /// One more tool like this can be added.
@@ -509,6 +521,7 @@ final class ToolState {
     /// The tools as on a new iPad, once what was kept of them was cleared (`StartOver`).
     func startOver() {
         let new = ToolState(defaults: defaults, notebook: notebook)
+        new.stand(onBoard: onBoard)
         (hand, last, styles, recent) = (new.hand, new.last, new.styles, [:])
         (ownColours, savedPens, dwell) = (new.ownColours, new.savedPens, new.dwell)
         (bar, guest) = (new.bar, new.guest)

@@ -293,10 +293,10 @@ extension ElementLayer {
         var new: [UUID: [PageElement]] = [:]
         for slot in layout.slots where slot.frame.intersects(box) {
             let old = elements(on: slot.id)
-            let here = box.offsetBy(dx: -slot.frame.minX, dy: -slot.frame.minY)
+            let here = box.offsetBy(dx: -slot.origin.x, dy: -slot.origin.y)
             let left = old.compactMap { element -> PageElement? in
                 guard !element.locked, let shape = element.shape, ElementGeometry.bounds(of: element).insetBy(dx: -width, dy: -width).intersects(here) else { return element }
-                let own = way.map { ElementGeometry.local(CGPoint(x: $0.x - slot.frame.minX, y: $0.y - slot.frame.minY), in: element) }
+                let own = way.map { ElementGeometry.local(CGPoint(x: $0.x - slot.origin.x, y: $0.y - slot.origin.y), in: element) }
                 guard let rest = shape.erased(along: own, width: width, in: element.frame) else { return nil }
                 var element = element
                 element.kind = .shape(rest)
@@ -313,7 +313,7 @@ extension ElementLayer {
             let old = elements(on: slot.id)
             let left = old.filter { element in
                 guard !element.locked, let shape = element.shape else { return true }
-                let own = way.map { ElementGeometry.local(CGPoint(x: $0.x - slot.frame.minX, y: $0.y - slot.frame.minY), in: element) }
+                let own = way.map { ElementGeometry.local(CGPoint(x: $0.x - slot.origin.x, y: $0.y - slot.origin.y), in: element) }
                 return !Scribble.covered(by: own, width: width, places: Track.dense(shape.traced(in: element.frame), spacing: InkPick.spacing))
             }
             if left != old { new[slot.id] = left }

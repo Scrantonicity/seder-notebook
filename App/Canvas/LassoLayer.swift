@@ -299,7 +299,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
 
     // MARK: Choosing
 
-    func origin(of page: UUID) -> CGPoint { things.layout.frame(of: page)?.origin ?? .zero }
+    func origin(of page: UUID) -> CGPoint { things.layout.origin(of: page) ?? .zero }
 
     private func lies(_ stroke: PKStroke, on page: UUID) -> Bool { things.layout.nearestPage(to: stroke.renderBounds.midY) == page }
 

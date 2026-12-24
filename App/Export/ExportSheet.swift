@@ -19,7 +19,7 @@ struct ExportSheet: View {
     let request: ExportRequest
 
     // How is kept for the next time. Which pages is not: it would be the wrong ones.
-    @AppStorage("export.kind") private var kind = ExportOptions.Kind.pdf
+    @AppStorage("export.kind") private var keptKind = ExportOptions.Kind.pdf
     @AppStorage("export.weight") private var weight = ExportOptions.Weight.full
     @AppStorage("export.lines") private var lines = true
     @AppStorage("export.tapes") private var tapes = ExportOptions.Tapes.asIs
@@ -54,6 +54,9 @@ struct ExportSheet: View {
     private var notebooks: [Notebook] { request.notebooks.compactMap { store.notebook($0) } }
     /// The one notebook, when only one goes out: then its pages can be chosen.
     private var single: Notebook? { notebooks.count == 1 ? notebooks[0] : nil }
+    /// A board goes out as one page the size of what is on it: a PDF, not a picture.
+    private var hasBoard: Bool { notebooks.contains(where: \.isBoard) }
+    private var kind: ExportOptions.Kind { hasBoard ? .pdf : keptKind }
     private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, tapes: tapes, password: locks && kind == .pdf ? password : "") }
 
     var body: some View {
@@ -122,7 +125,7 @@ struct ExportSheet: View {
         let count = pages?.count ?? notebooks.reduce(0) { $0 + $1.pageCount }
         return HStack(spacing: Space.s4) {
             VStack(alignment: .leading, spacing: Space.nudge) {
-                Text(notebooks.count > 1 ? Words.pages(count) : [single?.title, Words.pages(count)].compactMap(\.self).joined(separator: " · "))
+                Text(notebooks.count > 1 ? Words.pages(count) : [single?.title, single?.isBoard == true ? Words.board : Words.pages(count)].compactMap(\.self).joined(separator: " · "))
                     .font(.app(.body, .medium))
                     .foregroundStyle(Color.text)
                     .lineLimit(2)
@@ -166,7 +169,7 @@ struct ExportSheet: View {
 
     var form: some View {
         VStack(alignment: .leading, spacing: Space.s7) {
-            if let single {
+            if let single, !single.isBoard {
                 VStack(alignment: .leading, spacing: Space.s1) {
                     FormLabel("מה מייצאים")
                     let live = single.ownPages
@@ -181,8 +184,8 @@ struct ExportSheet: View {
             }
             VStack(alignment: .leading, spacing: Space.s2) {
                 FormLabel("סוג הקובץ")
-                ChoiceRow(options: ExportOptions.Kind.allCases.map { ($0, $0.title) }, choice: $kind)
-                Text(kind == .pdf ? "קובץ אחד עם כל העמודים. טקסט מוקלד נשאר טקסט." : "תמונה לכל עמוד.")
+                if !hasBoard { ChoiceRow(options: ExportOptions.Kind.allCases.map { ($0, $0.title) }, choice: $keptKind) }
+                Text(kindHint)
                     .font(.app(.note)).foregroundStyle(Color.text2)
             }
             if kind == .pdf {
@@ -236,6 +239,11 @@ struct ExportSheet: View {
         .padding(.horizontal, Space.s7)
         .padding(.vertical, Space.s6)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var kindHint: String {
+        if single?.isBoard == true { return "PDF של עמוד אחד, בגודל של מה שעל הלוח. טקסט מוקלד נשאר טקסט." }
+        return kind == .pdf ? "קובץ אחד עם כל העמודים. טקסט מוקלד נשאר טקסט." : "תמונה לכל עמוד."
     }
 
     private func line(_ value: Scope, _ title: String, _ detail: String?) -> some View {

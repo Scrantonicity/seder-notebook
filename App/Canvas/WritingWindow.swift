@@ -52,7 +52,8 @@ final class WritingWindow {
 
     // MARK: Opening and closing
 
-    /// Opens on the page the student is on: where it was, when that is on this page, or else at
+    /// Opens on the page the student is on: where it was, when that is on this page (on a board,
+    /// when that is in view), or else at
     /// the start of the first line in view. With a tool in hand that does not write, the last
     /// pen comes to hand.
     func open(on page: NotebookCanvasView) {
@@ -62,7 +63,7 @@ final class WritingWindow {
         let size = CGSize(width: page.bounds.width, height: height)
         let sheets = page.sheets
         var kept: WritingWindowFrame?
-        if var last, last.page == id, last.follow(sheets) {
+        if var last, last.page == id, !page.layout.isBoard || last.rect.intersects(page.visible), last.follow(sheets) {
             last.fit(strip: size)
             kept = last
         }

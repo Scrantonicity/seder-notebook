@@ -259,7 +259,7 @@ struct LibraryView: View {
             guard let lecture = Launch.seedSample(store) else { return }
             try? store.locks.remove() // what the picture of the lock left
             switch screen {
-            case "library": break
+            case "library", "board-library": break
             case "list": _ = Launch.seedSubjects(store)
             case "many": Launch.seedMany(store)
             case "subjects":
@@ -773,6 +773,7 @@ struct LibraryView: View {
         Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
         Button("מחברת מתבנית", systemImage: "square.grid.2x2") { fromTemplate = true }
         Button("יומן חדש", systemImage: "calendar") { newDiary = true }
+        Button(Words.newBoard, systemImage: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) }
     }
 
     private static let choosingPaper = "מחברת עם בחירת נייר"

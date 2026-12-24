@@ -10,6 +10,12 @@ struct NotebookLayout: Equatable {
     struct Slot: Equatable {
         let id: UUID
         let frame: CGRect
+        /// Where the page's own space begins: its top left corner, and on a board the middle.
+        let origin: CGPoint
+
+        nonisolated init(id: UUID, frame: CGRect, origin: CGPoint? = nil) {
+            (self.id, self.frame, self.origin) = (id, frame, origin ?? frame.origin)
+        }
     }
 
     let gap: CGFloat
@@ -19,9 +25,14 @@ struct NotebookLayout: Equatable {
     /// `pages` in notebook order; pages in the trash take no room.
     init(pages: [Page], gap: CGFloat = 24) {
         self.gap = gap
+        let live = pages.filter { $0.deletedAt == nil }
+        if live.count == 1, live[0].isBoard {
+            slots = [Slot(id: live[0].id, frame: CGRect(x: 0, y: 0, width: Board.side, height: Board.side), origin: Board.middle)]
+            return
+        }
         var y: CGFloat = 0
         var slots: [Slot] = []
-        for page in pages where page.deletedAt == nil {
+        for page in live {
             slots.append(Slot(id: page.id, frame: CGRect(origin: CGPoint(x: 0, y: y), size: page.size)))
             y += page.size.height + gap
         }
@@ -30,13 +41,21 @@ struct NotebookLayout: Equatable {
 
     var ids: [UUID] { slots.map(\.id) }
 
+    /// The one page has no edge.
+    var isBoard: Bool { slots.count == 1 && slots[0].frame.width == Board.side }
+
     /// No gap under the last page. A notebook with no live pages has no height.
     var contentSize: CGSize {
-        CGSize(width: PageGeometry.size.width, height: slots.last?.frame.maxY ?? 0)
+        CGSize(width: isBoard ? Board.side : PageGeometry.size.width, height: slots.last?.frame.maxY ?? 0)
     }
 
     func frame(of page: UUID) -> CGRect? {
         slots.first { $0.id == page }?.frame
+    }
+
+    /// Where the page's own space begins on the canvas.
+    func origin(of page: UUID) -> CGPoint? {
+        slots.first { $0.id == page }?.origin
     }
 
     /// The page at height `y`; nil in a gap and outside the notebook.
