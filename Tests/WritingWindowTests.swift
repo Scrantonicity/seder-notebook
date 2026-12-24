@@ -333,7 +333,14 @@ struct WritingWindowTests {
         tools.tap(.lasso)
         try await turn()
         #expect(!desk.window.isOpen && desk.window.frame == nil)
-        #expect(desk.view.paper.drawingGestureRecognizer.isEnabled && desk.window.covered(safeBottom: 20) == 0)
+        #expect(!desk.view.paper.drawingGestureRecognizer.isEnabled) // the lasso's touch is the app's own
+        #expect(!desk.view.things.isLent && desk.window.covered(safeBottom: 20) == 0)
+        // With a pen the page is written on again.
+        tools.tap(.highlighter)
+        try await turn()
+        #expect(!desk.window.isOpen && desk.view.paper.drawingGestureRecognizer.isEnabled)
+        tools.tap(.lasso)
+        try await turn()
         // Opened again with the lasso in hand, the last pen comes to hand.
         desk.window.open(on: desk.view)
         #expect(desk.window.isOpen && tools.tool == .highlighter && desk.strip.canvas.tool is PKInkingTool)
