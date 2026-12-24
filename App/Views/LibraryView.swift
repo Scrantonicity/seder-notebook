@@ -163,9 +163,13 @@ struct LibraryView: View {
                 SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)) { show(trash: true) }.presented(with: store, thumbnails)
             }
             .sheet(isPresented: $storageOpen) {
-                NavigationStack {
-                    StorageScreen().toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום") { storageOpen = false } } }
+                VStack(spacing: 0) {
+                    SheetBar(title: "מקום באייפד") {
+                        RoundKey("סגירה", "xmark", raised: true) { storageOpen = false }
+                    } trailing: { EmptyView() }
+                    StorageScreen()
                 }
+                .background(Color.ground)
                 .presented(with: store, thumbnails)
             }
             .sheet(item: $detailed) { notebook in
@@ -285,7 +289,7 @@ struct LibraryView: View {
                 _ = Launch.seedSubjects(store)
                 try? await Task.sleep(for: .seconds(1))
                 detailed = store.notebook(lecture)
-            case "settings", "order", "copies", "lessons-settings":
+            case "settings", "order", "copies", "lessons-settings", "settings-writing":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into":
@@ -504,7 +508,7 @@ struct LibraryView: View {
                 TrashView()
             } else if store.liveNotebooks.isEmpty {
                 lessonsRow
-                EmptyLibrary(create: createAtOnce) { pickingFile = true }
+                EmptyLibrary(create: createAtOnce)
             } else if shown.isEmpty {
                 innerSubjects
                 VStack(alignment: .leading, spacing: Space.s2) {
@@ -684,26 +688,29 @@ struct LibraryView: View {
         } else {
             more(shown)
             // A tap makes a notebook and opens it. The choices are under a long press.
-            Menu { otherKinds } label: {
-                HStack(spacing: Space.s1) {
-                    Image(systemName: "plus").font(.iconSmall.weight(.semibold))
-                    Text("חדשה").font(.app(.label, .medium)).lineLimit(1)
+            // An empty library has the same key in its middle, and only there.
+            if !store.liveNotebooks.isEmpty {
+                Menu { otherKinds } label: {
+                    HStack(spacing: Space.s1) {
+                        Image(systemName: "plus").font(.iconSmall.weight(.semibold))
+                        Text("חדשה").font(.app(.label, .medium)).lineLimit(1)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, Space.s4)
+                    .frame(minHeight: Size.capsule)
+                    .background(Color.accent, in: Capsule())
+                    .frame(minHeight: Size.control)
+                    .contentShape(Rectangle())
+                } primaryAction: {
+                    createAtOnce()
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, Space.s4)
-                .frame(minHeight: Size.capsule)
-                .background(Color.accent, in: Capsule())
-                .frame(minHeight: Size.control)
-                .contentShape(Rectangle())
-            } primaryAction: {
-                createAtOnce()
+                .menuStyle(.button)
+                .buttonStyle(PressStyle(isKey: true))
+                .accessibilityLabel("מחברת חדשה")
+                .accessibilityHint("נפתחת מיד. לחיצה ארוכה מציעה גם בחירת נייר")
+                .accessibilityAction(named: Text(Self.choosingPaper)) { creating = true }
+                .accessibilityIdentifier("library.new")
             }
-            .menuStyle(.button)
-            .buttonStyle(PressStyle(isKey: true))
-            .accessibilityLabel("מחברת חדשה")
-            .accessibilityHint("נפתחת מיד. לחיצה ארוכה מציעה גם בחירת נייר")
-            .accessibilityAction(named: Text(Self.choosingPaper)) { creating = true }
-            .accessibilityIdentifier("library.new")
         }
     }
 
