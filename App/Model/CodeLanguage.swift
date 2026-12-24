@@ -246,7 +246,7 @@ nonisolated enum CodeLanguage: String, CaseIterable, Sendable {
 nonisolated extension CodeLanguage {
     /// The one chosen last, which the next block starts in.
     static var last: CodeLanguage {
-        get { UserDefaults.standard.string(forKey: "text.code").flatMap(CodeLanguage.init) ?? .plain }
+        get { UserDefaults.standard.string(forKey: "text.code").flatMap { CodeLanguage(rawValue: $0) } ?? .plain }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "text.code") }
     }
 }
