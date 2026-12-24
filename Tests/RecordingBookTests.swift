@@ -43,8 +43,8 @@ struct RecordingBookTests {
 
     @Test func aSplitGivesEachPartItsInk() throws {
         var book = paused
-        let split = book.split(book.recordings[0].id, at: 70)
-        let rest = try #require(split)
+        let part = book.split(book.recordings[0].id, at: 70) // a check cannot hold a call that changes the book
+        let rest = try #require(part)
         #expect(book.recordings.map(\.seconds) == [70, 90])
         #expect(book.recordings[1].id == rest)
         #expect(second(book, after: 40, in: 0) == 40)
@@ -54,8 +54,8 @@ struct RecordingBookTests {
         let moment = try #require(book.map.moment(at: start.addingTimeInterval(80)))
         #expect(book.place(of: moment, first: book.recordings[0].id)?.recording == rest)
         // At its very ends there is nothing to cut.
-        #expect(book.split(rest, at: 0) == nil)
-        #expect(book.split(rest, at: 90) == nil)
+        let ends = [book.split(rest, at: 0), book.split(rest, at: 90)]
+        #expect(ends == [nil, nil])
     }
 
     @Test func aMergeIsTheSplitTakenBack() {
@@ -99,8 +99,10 @@ struct RecordingBookTests {
         book.split(first, at: 100)
         book.trash([first], at: start)
         #expect(book.live.count == 1)
-        #expect(book.purge(before: start).isEmpty) // not old enough
-        #expect(book.purge(before: start.addingTimeInterval(1)) == ["a.aac"])
+        let early = book.purge(before: start) // not old enough
+        #expect(early.isEmpty)
+        let gone = book.purge(before: start.addingTimeInterval(1))
+        #expect(gone == ["a.aac"])
         #expect(book.sounds.map(\.id) == [b])
         #expect(book.spans.map(\.sound) == [b])
     }
