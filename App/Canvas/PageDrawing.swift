@@ -8,7 +8,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     private let things: ElementLayer
     private let canvas: PKCanvasView
     private let media: URL?
-    private let feeler: Feeler
+    let feeler: Feeler
     weak var tools: ToolState?
     let touch = PageTouch()
     /// Opens the panel of the tool in hand.

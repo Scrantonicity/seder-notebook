@@ -336,7 +336,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// With the objects in hand the pencil chooses and moves them, and nothing writes; nor does
     /// it with a tool that leaves no ink.
-    private func gate() {
+    func gate() {
         canvas.drawingGestureRecognizer.isEnabled = !isLent && mode != .objects && toolWrites
     }
 

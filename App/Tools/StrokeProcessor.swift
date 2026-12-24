@@ -239,7 +239,7 @@ nonisolated enum StrokeProcessor {
     }
 
     /// Whether one of the pages holds all of the points.
-    private static func onOnePage(_ points: [CGPoint], _ pages: [CGRect]) -> Bool {
+    static func onOnePage(_ points: [CGPoint], _ pages: [CGRect]) -> Bool {
         pages.contains { page in points.allSatisfy { page.contains($0) } }
     }
 }

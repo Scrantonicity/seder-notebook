@@ -86,6 +86,10 @@ final class RestWatcher: UIGestureRecognizer {
     private var watch = RestWatch<ObjectIdentifier>()
     /// Told of each step of a touch. It is the canvas' touch: nothing here takes it.
     var onMove: (UITouch, UIEvent) -> Void = { _, _ in }
+    /// Told when the touch that wrote is gone, however it went.
+    var onLift: () -> Void = {}
+    /// Where the touch that writes has been since it came down.
+    private(set) var steps: [HeldFigure.Step] = []
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -101,21 +105,42 @@ final class RestWatcher: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         // In the screen's points: the window's.
-        for touch in touches { watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp) }
+        for touch in touches {
+            watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp)
+            if watch.isWriting(ObjectIdentifier(touch)) { steps = [step(touch)] }
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         for touch in touches {
             watch.moved(ObjectIdentifier(touch), to: touch.location(in: nil), time: touch.timestamp)
+            if watch.isWriting(ObjectIdentifier(touch)) { steps += (event.coalescedTouches(for: touch) ?? [touch]).map(step) }
             onMove(touch, event)
         }
+    }
+
+    /// Where a touch is on the page, whatever the page is shown at.
+    private func step(_ touch: UITouch) -> HeldFigure.Step {
+        let (at, zoom) = (touch.preciseLocation(in: view), (view as? UIScrollView)?.zoomScale ?? 1)
+        return HeldFigure.Step(place: CGPoint(x: at.x / zoom, y: at.y / zoom), time: touch.timestamp, force: touch.type == .pencil ? touch.force : 1,
+                               azimuth: touch.azimuthAngle(in: view), altitude: touch.type == .pencil ? touch.altitudeAngle : .pi / 2)
+    }
+
+    // Also when it was switched off under a touch.
+    override func reset() {
+        super.reset()
+        onLift()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
 
     private func lift(_ touches: Set<UITouch>, _ event: UIEvent) {
-        for touch in touches { watch.lifted(ObjectIdentifier(touch), time: touch.timestamp) }
+        for touch in touches {
+            let wrote = watch.isWriting(ObjectIdentifier(touch))
+            watch.lifted(ObjectIdentifier(touch), time: touch.timestamp)
+            if wrote { onLift() }
+        }
         // Done only when no touch is left: a hand may rest on the screen through many strokes,
         // and each of them is to be watched.
         let left = event.allTouches?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
@@ -206,6 +231,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// What a search found, marked over the paper and under the ink.
     private lazy var marks = FindMarks(in: underlay)
     private let rest = RestWatcher(target: nil, action: nil)
+    /// The figure the stroke in hand became, while the pencil is still down.
+    let held: HeldFigure
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -266,7 +293,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         self.settings = settings
         things = ElementLayer(store: store, notebookID: notebookID, canvas: canvas, underlay: underlay, settings: settings)
         drawing = PageDrawing(things: things, canvas: canvas, media: store.mediaFolder(notebookID), settings: settings)
+        held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         super.init(frame: .zero)
+        held.onMade = { [weak self] in self?.put($1, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
@@ -305,7 +334,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addInteraction(pencil)
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
         canvas.addGestureRecognizer(rest)
-        rest.onMove = { [weak self] in self?.erase(with: $0, $1) }
+        rest.onMove = { [weak self] in
+            guard let self else { return }
+            erase(with: $0, $1)
+            if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
+        }
+        rest.onLift = { [weak self] in self?.held.finish() }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)
         }
@@ -807,6 +841,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
+        held.show()
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
         handle?.writing.follow()
@@ -1083,10 +1118,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         strokeSince = Date().addingTimeInterval(-Self.early)
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
+        if let hold = tools.hold {
+            held.watch(hold: hold, rested: { [weak self] in self?.restedAtLift() ?? 0 }, steps: { [weak self] in self?.rest.steps ?? [] },
+                       pages: ledger.layout.slots.map(\.frame))
+        }
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         penDown = false
+        held.stopWatching()
         things.penLifted()
         erasing = false
         things.eraserLifted()
@@ -1117,9 +1157,27 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                                 undoManager: history(canvas)) { [weak self] in self?.writing ?? true }
     }
 
+    /// The pencil lifted from a figure it had made by resting (`HeldFigure`).
+    private func put(_ figure: PKStroke, for drawn: PKStroke) {
+        penStroke = false
+        if penDown {
+            penDown = false
+            things.penLifted()
+        }
+        things.gate()
+        let new = StrokeProcessor.dashed(figure, line: strokeStyle.line) ?? [figure]
+        let strokes = canvas.drawing.strokes
+        // PencilKit was told to let go of the stroke. When it kept it all the same, that is the one.
+        if let last = strokes.last, last.path.creationDate > strokeSince {
+            canvas.swapStroke(at: strokes.count - 1, for: new, undoManager: history(canvas))
+        } else {
+            canvas.add(drawn, as: new, undoManager: history(canvas))
+        }
+    }
+
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
-    private var writing: Bool { penDown || rest.pencilDown }
+    private var writing: Bool { penDown || rest.pencilDown || held.isOn }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()
