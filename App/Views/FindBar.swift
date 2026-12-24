@@ -194,6 +194,10 @@ struct Finding: ViewModifier {
                 guard let place else { return }
                 canvas.view?.flush()
                 await find.search(in: place, from: page, order: notebook.livePages.map(\.id))
+                // A picture or a scanned page that nobody read yet: what is in it joins what was found.
+                if await Finder.shared.look(through: place) {
+                    await find.search(in: place, from: page, order: notebook.livePages.map(\.id))
+                }
             }
             .task(id: Marking(hits: find.hits.count, words: find.searched, current: find.current, page: page,
                               revision: notebook.pages.first { $0.id == find.current?.page }?.revision ?? 0)) {

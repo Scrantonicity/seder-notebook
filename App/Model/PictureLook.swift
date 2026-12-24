@@ -90,8 +90,8 @@ nonisolated extension PictureBody {
         set { crop = newValue.map(turnedOver) }
     }
 
-    /// There and back are the same.
-    private func turnedOver(_ part: CGRect) -> CGRect {
+    /// A part of the file as it is seen, and back: both ways are the same.
+    func turnedOver(_ part: CGRect) -> CGRect {
         CGRect(x: look?.mirrored == true ? 1 - part.maxX : part.minX, y: look?.flipped == true ? 1 - part.maxY : part.minY,
                width: part.width, height: part.height)
     }
