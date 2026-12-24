@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 @testable import SederNotebook
@@ -53,7 +54,7 @@ struct PageStyleTests {
     }
 
     @Test func aPageSavedBeforeThereWasSpacingIsRegular() throws {
-        let page = Page(id: UUID(), paper: .lined)
+        let page = Page(id: UUID(), paper: .lined, paperColor: .white)
         let old = try JSONEncoder().encode(page)
         #expect(!String(decoding: old, as: UTF8.self).contains("spacing"))
         #expect(try JSONDecoder().decode(Page.self, from: old).lineSpacing == .regular)
