@@ -296,3 +296,52 @@ struct PressStyle: ButtonStyle {
             .animation(Motion.quick, value: configuration.isPressed)
     }
 }
+
+// MARK: - What stands on a page: typed text, pictures and sticky notes
+
+/// The sizes of the things on a page and of what is shown around the one that is chosen.
+nonisolated enum Thing {
+    /// The corner of a sticky note, in the page's points.
+    static let noteCorner: CGFloat = 6
+    /// A handle as it is drawn, and as a finger finds it.
+    static let handle: CGFloat = 14
+    static let handleReach: CGFloat = 44
+    /// The line around the chosen one, and a line it lies on while it moves.
+    static let line: CGFloat = 1.5
+    /// How far over the chosen one the handle that turns it stands, and its bar.
+    static let turnStem: CGFloat = 32
+    static let barGap: CGFloat = 16
+    /// A key of its bar: a picture over a word, or the picture alone.
+    static let barKey = CGSize(width: 58, height: 52)
+    /// One of two words.
+    static let barKeyWide: CGFloat = 96
+    /// The line around a locked one.
+    static let dash: [NSNumber] = [4, 4]
+    /// How dark the rest of a picture is while it is cropped.
+    static let cropShade: CGFloat = 0.45
+}
+
+nonisolated extension UIColor {
+    /// The ground of a sticky note: a quiet colour that ink is read on, and on dark paper its
+    /// dark sister, since the ink is light there.
+    static func note(_ note: TextBody.Note, dark: Bool) -> UIColor {
+        func colour(_ light: Int, _ night: Int) -> UIColor {
+            let hex = dark ? night : light
+            return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+        return switch note {
+        case .yellow: colour(0xFBF2CB, 0x47412A)
+        case .green: colour(0xE1F0DD, 0x2F4031)
+        case .blue: colour(0xDFEBF7, 0x2C3B4B)
+        case .pink: colour(0xF9E4E6, 0x4A343A)
+        }
+    }
+
+    /// The line around a note, so it stands out from a page of nearly its colour.
+    static func noteEdge(dark: Bool) -> UIColor { UIColor(white: dark ? 1 : 0, alpha: 0.1) }
+
+    /// The line around the chosen element and its handles: the ink of the keys, by the page's
+    /// paper and not by the screen's look, since that is what they lie on.
+    static func objectLine(dark: Bool) -> UIColor { dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) }
+    static func objectHandle(dark: Bool) -> UIColor { dark ? UIColor(white: 0.2, alpha: 1) : .white }
+}

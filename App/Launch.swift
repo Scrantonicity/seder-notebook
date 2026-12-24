@@ -28,6 +28,10 @@ enum Launch {
     /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
     /// "tools-palette" the small palette a squeeze of the pencil asks for;
     /// "tray" shows the page with Apple's tray asked for in the settings.
+    /// "things" opens a page with typed text, a picture and a note among the writing;
+    /// "things-picture", "things-note" and "things-half" (half an iPad wide) show one of them
+    /// chosen, "things-crop" the picture while it is cropped, "things-text" the list while it is
+    /// typed, "things-mode" the page while it is arranged, and "things-strip" the page strip.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -110,6 +114,11 @@ enum Launch {
     /// Made once, in a library that holds nothing but the notebook the first launch made;
     /// returns the lecture, which opens on its second page.
     static func seedSample(_ store: NotebookStore) -> UUID? {
+        let lecture = seedLecture(store)
+        return sample?.hasPrefix("things") == true ? seedThings(store) : lecture
+    }
+
+    private static func seedLecture(_ store: NotebookStore) -> UUID? {
         if let made = store.liveNotebooks.first(where: { $0.title == sampleTitle }) { return made.id }
         guard store.notebooks.allSatisfy(\.isSample) else { return nil }
 
@@ -181,6 +190,64 @@ enum Launch {
             PDFDocument(url: deck)?.write(to: locked, withOptions: [.userPasswordOption: "1234", .ownerPasswordOption: "1234"])
             return [locked]
         default: return [deck]
+        }
+    }
+
+    /// A page with typed text, a picture and a note among the writing, and a blank one after it. Made once.
+    static func seedThings(_ store: NotebookStore) -> UUID? {
+        let title = "ביולוגיה · התא"
+        if let made = store.liveNotebooks.first(where: { $0.title == title }) { return made.id }
+        let notebook = store.create(title: title)
+        let page = notebook.pages[0].id
+        store.addPage(to: notebook.id)
+        var heading = TextBody(string: "מבנה התא (The Cell)", size: 32)
+        heading.bold = [TextBody.Span(start: 0, length: 8)]
+        let list = TextBody(string: "☑ לקרוא פרק 3\n☐ לפתור תרגילים 1 עד 12, ולבדוק מול הפתרונות\n☐ לשאול על Golgi", size: 18)
+        let note = TextBody(string: "למבחן: תפקיד כל אברון, ודוגמה", note: .yellow)
+        var things = [
+            PageElement(frame: CGRect(x: 340, y: 66, width: 376, height: 44), kind: .text(heading)),
+            PageElement(frame: CGRect(x: 416, y: 520, width: 300, height: 130), kind: .text(list), z: 1),
+            PageElement(frame: CGRect(x: 70, y: 520, width: 200, height: 200), kind: .text(note), z: 2, angle: -4),
+        ]
+        if let picture = cell().pngData(), let file = try? store.addPicture(picture, notebook: notebook.id) {
+            things.append(PageElement(frame: CGRect(x: 60, y: 180, width: 400, height: 280), kind: .picture(PictureBody(file: file)), z: 3))
+        }
+        store.save(things, notebook: notebook.id, page: page)
+        let arrow = [CGPoint(x: 520, y: 330), CGPoint(x: 440, y: 322), CGPoint(x: 340, y: 316)]
+        store.save(PKDrawing(strokes: (0..<5).flatMap { scribble(from: CGPoint(x: 700, y: 218 + CGFloat($0) * 32), length: 150) }
+                             + [stroke(arrow, PKInk(.pen, color: red), width: 2.6)] + lines(from: 794, count: 4)),
+                   notebook: notebook.id, page: page)
+        return notebook.id
+    }
+
+    /// The element of that page a picture of the screen is about.
+    static func thing(_ screen: String, among elements: [PageElement]) -> PageElement? {
+        switch screen {
+        case "things-note": elements.first { $0.text?.note != nil }
+        case "things-text": elements.first { $0.text?.string.hasPrefix("☑") == true }
+        default: elements.first { $0.text == nil }
+        }
+    }
+
+    /// A drawing of a cell, as a picture taken from a book.
+    private static func cell() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 700)).image { context in
+            UIColor(red: 0.93, green: 0.95, blue: 0.96, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 1000, height: 700))
+            func oval(_ box: CGRect, _ fill: UIColor) {
+                let path = UIBezierPath(ovalIn: box)
+                path.lineWidth = 8
+                fill.setFill()
+                path.fill()
+                UIColor(red: 0.24, green: 0.36, blue: 0.4, alpha: 1).setStroke()
+                path.stroke()
+            }
+            oval(CGRect(x: 110, y: 70, width: 780, height: 560), UIColor(red: 0.84, green: 0.91, blue: 0.86, alpha: 1))
+            oval(CGRect(x: 400, y: 220, width: 270, height: 240), UIColor(red: 0.72, green: 0.78, blue: 0.86, alpha: 1))
+            oval(CGRect(x: 490, y: 300, width: 90, height: 80), UIColor(red: 0.45, green: 0.52, blue: 0.68, alpha: 1))
+            for at in [CGPoint(x: 220, y: 240), CGPoint(x: 260, y: 440), CGPoint(x: 700, y: 170), CGPoint(x: 710, y: 440)] {
+                oval(CGRect(origin: at, size: CGSize(width: 120, height: 62)), UIColor(red: 0.91, green: 0.77, blue: 0.66, alpha: 1))
+            }
         }
     }
 

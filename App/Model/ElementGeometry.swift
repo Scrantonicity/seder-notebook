@@ -1,0 +1,271 @@
+import CoreGraphics
+import Foundation
+
+/// How the things on a page are placed, moved, sized, turned and piled: arithmetic alone, in the
+/// page's own points.
+nonisolated enum ElementGeometry {
+    /// What a finger holds a chosen element by. A corner and a side are named by where they are
+    /// before the element is turned: `x` and `y` are -1, 0 or 1 from its middle.
+    enum Grip: Hashable, Sendable {
+        case body, turn
+        case edge(x: CGFloat, y: CGFloat)
+    }
+
+    /// The lines an element lies on while it is moved: shown until the finger lifts.
+    struct Guides: Equatable, Sendable {
+        var x: CGFloat?
+        var y: CGFloat?
+    }
+
+    /// An element is never smaller than this in either direction, so it can be held.
+    static let least: CGFloat = 32
+    /// Between the page's edge and a text that was put near it.
+    static let margin: CGFloat = 24
+
+    // MARK: Where it is
+
+    static func centre(of frame: CGRect) -> CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
+
+    static func turned(_ vector: CGPoint, by degrees: CGFloat) -> CGPoint {
+        let (sin, cos) = (sin(degrees * .pi / 180), cos(degrees * .pi / 180))
+        return CGPoint(x: vector.x * cos - vector.y * sin, y: vector.x * sin + vector.y * cos)
+    }
+
+    /// A place inside the element, as parts of half its size from its middle, on the page.
+    static func place(x: CGFloat, y: CGFloat, of element: PageElement) -> CGPoint {
+        let (frame, at) = (element.frame, turned(CGPoint(x: x * element.frame.width / 2, y: y * element.frame.height / 2), by: element.angle))
+        return CGPoint(x: frame.midX + at.x, y: frame.midY + at.y)
+    }
+
+    /// `point` of the page as the element's own space has it: the box as if it were not turned.
+    static func local(_ point: CGPoint, in element: PageElement) -> CGPoint {
+        let centre = centre(of: element.frame)
+        let back = turned(CGPoint(x: point.x - centre.x, y: point.y - centre.y), by: -element.angle)
+        return CGPoint(x: centre.x + back.x, y: centre.y + back.y)
+    }
+
+    /// The upright box around the element as it is turned.
+    static func bounds(of element: PageElement) -> CGRect {
+        let corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)].map { place(x: $0.0, y: $0.1, of: element) }
+        let (xs, ys) = (corners.map(\.x), corners.map(\.y))
+        return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+
+    /// The highest element under `point`. `slack` reaches a little past a small one's edge.
+    static func element(at point: CGPoint, in elements: [PageElement], slack: CGFloat = 0) -> PageElement? {
+        PageElements.pile(elements).last { $0.frame.insetBy(dx: -slack, dy: -slack).contains(local(point, in: $0)) }
+    }
+
+    // MARK: A new one
+
+    /// Where a text starts that is typed from `point`: its first letter stands there, its lines
+    /// run on to the page's margin, and it is on the page whole.
+    static func textBox(from point: CGPoint, rightToLeft: Bool, lineHeight: CGFloat, page: CGSize) -> CGRect {
+        let least: CGFloat = 120
+        let y = min(max(0, point.y - lineHeight / 2), max(0, page.height - lineHeight))
+        let start = min(max(margin, point.x), page.width - margin)
+        if rightToLeft {
+            let right = max(start, margin + least)
+            return CGRect(x: margin, y: y, width: right - margin, height: lineHeight)
+        }
+        let left = min(start, page.width - margin - least)
+        return CGRect(x: left, y: y, width: page.width - margin - left, height: lineHeight)
+    }
+
+    /// `frame` moved by the least that puts it on the page; one larger than the page is at its start.
+    static func onPage(_ frame: CGRect, page: CGSize) -> CGRect {
+        CGRect(x: max(0, min(frame.minX, page.width - frame.width)), y: max(0, min(frame.minY, page.height - frame.height)),
+               width: frame.width, height: frame.height)
+    }
+
+    /// The side of a text's box that stays when the box follows the text: `x` as in `place`.
+    static func anchor(of text: TextBody) -> CGFloat {
+        switch text.alignment ?? (text.rightToLeft ? .right : .left) {
+        case .right: 1
+        case .middle: 0
+        case .left: -1
+        }
+    }
+
+    /// A text's box as wide as the page lets it be from the side its lines hold to: how it is
+    /// typed in, so that a short line does not break at the end of the word it had.
+    static func roomy(_ element: PageElement, page: CGSize) -> PageElement {
+        guard let text = element.text, text.note == nil, element.angle == 0 else { return element }
+        let (frame, x) = (element.frame, anchor(of: text))
+        let width = switch x {
+        case 1: frame.maxX - margin
+        case -1: page.width - margin - frame.minX
+        default: 2 * min(frame.midX - margin, page.width - margin - frame.midX)
+        }
+        return resized(element, to: CGSize(width: max(frame.width, width), height: frame.height), holding: x, -1)
+    }
+
+    // MARK: What a finger holds it by
+
+    static let sides: [Grip] = [.edge(x: -1, y: 0), .edge(x: 1, y: 0), .edge(x: 0, y: -1), .edge(x: 0, y: 1)]
+    static let corners: [Grip] = [.edge(x: -1, y: -1), .edge(x: 1, y: -1), .edge(x: 1, y: 1), .edge(x: -1, y: 1)]
+
+    /// The handles of a chosen element. A text's height is that of its lines, so it is only
+    /// made wider or narrower.
+    static func grips(of element: PageElement) -> [Grip] {
+        (element.text != nil && !element.isNote ? [.edge(x: -1, y: 0), .edge(x: 1, y: 0)] : corners) + [.turn]
+    }
+
+    /// Where a handle of `box` stands before the box is turned; the one that turns it, `stem` under it.
+    static func point(of grip: Grip, on box: CGRect, stem: CGFloat) -> CGPoint {
+        switch grip {
+        case .body: centre(of: box)
+        case .turn: CGPoint(x: box.midX, y: box.maxY + stem)
+        case .edge(let x, let y): CGPoint(x: box.midX + x * box.width / 2, y: box.midY + y * box.height / 2)
+        }
+    }
+
+    /// What a finger at `point` holds of `box`, before the box is turned: the nearest handle
+    /// within `reach`, else the box itself. Inside a small box a handle reaches a third of it
+    /// at most, so that there is always a middle to move it by.
+    static func grip(at point: CGPoint, of box: CGRect, among grips: [Grip], reach: CGFloat, stem: CGFloat) -> Grip? {
+        let inside = box.contains(point)
+        let reach = inside ? min(reach, min(box.width, box.height) / 3) : reach
+        let near = grips.map { grip -> (grip: Grip, away: CGFloat) in
+            let at = Self.point(of: grip, on: box, stem: stem)
+            return (grip, hypot(at.x - point.x, at.y - point.y))
+        }.filter { $0.away <= reach }.min { $0.away < $1.away }
+        return near?.grip ?? (inside ? .body : nil)
+    }
+
+    // MARK: Moved, sized, turned
+
+    /// The element moved by `by`. Within `reach` of the page's middle or its edges it goes the
+    /// rest of the way, and says on which line it lies. Its middle never leaves the page.
+    static func moved(_ element: PageElement, by: CGPoint, page: CGSize, reach: CGFloat) -> (element: PageElement, guides: Guides) {
+        var element = element, guides = Guides()
+        element.frame.origin.x += by.x
+        element.frame.origin.y += by.y
+        let box = bounds(of: element)
+        /// The nearest line of the page, and how far it is.
+        func snap(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat) -> (line: CGFloat, by: CGFloat)? {
+            [(length / 2, length / 2 - (low + high) / 2), (0, -low), (length, length - high)]
+                .filter { abs($0.1) <= reach }.min { abs($0.1) < abs($1.1) }.map { ($0.0, $0.1) }
+        }
+        if let x = snap(box.minX, box.maxX, page.width) {
+            element.frame.origin.x += x.by
+            guides.x = x.line
+        }
+        if let y = snap(box.minY, box.maxY, page.height) {
+            element.frame.origin.y += y.by
+            guides.y = y.line
+        }
+        element.frame.origin.x = min(max(element.frame.midX, 0), page.width) - element.frame.width / 2
+        element.frame.origin.y = min(max(element.frame.midY, 0), page.height) - element.frame.height / 2
+        return (element, guides)
+    }
+
+    /// The element sized by one of its corners or sides, dragged by `by` on the page; what is
+    /// across from it stays where it was. `proportional`: the box keeps its shape (a picture).
+    static func sized(_ element: PageElement, edge x: CGFloat, _ y: CGFloat, by: CGPoint, proportional: Bool) -> PageElement {
+        let (old, pull) = (element.frame.size, turned(by, by: -element.angle))
+        var size = CGSize(width: old.width + pull.x * x, height: old.height + pull.y * y)
+        if proportional {
+            // As far as the finger went along the corner's own diagonal.
+            let along = (size.width * old.width + size.height * old.height) / (old.width * old.width + old.height * old.height)
+            let scale = max(along, least / min(old.width, old.height), 0)
+            size = CGSize(width: old.width * scale, height: old.height * scale)
+        } else {
+            size = CGSize(width: max(least, size.width), height: max(least, size.height))
+        }
+        return resized(element, to: size, holding: -x, -y)
+    }
+
+    /// The element at another size, with one place of it (`holding`, as in `place`) kept where it is.
+    static func resized(_ element: PageElement, to size: CGSize, holding x: CGFloat, _ y: CGFloat) -> PageElement {
+        let held = place(x: x, y: y, of: element)
+        let away = turned(CGPoint(x: x * size.width / 2, y: y * size.height / 2), by: element.angle)
+        var element = element
+        element.frame = CGRect(x: held.x - away.x - size.width / 2, y: held.y - away.y - size.height / 2, width: size.width, height: size.height)
+        return element
+    }
+
+    /// The element turned so that what a finger took hold of at `start` lies towards `point`.
+    /// Near a straight or a half-straight angle it takes that one.
+    static func turned(_ element: PageElement, from start: CGPoint, to point: CGPoint) -> PageElement {
+        let centre = centre(of: element.frame)
+        func angle(_ point: CGPoint) -> CGFloat { atan2(point.y - centre.y, point.x - centre.x) * 180 / .pi }
+        var element = element
+        var degrees = element.angle + angle(point) - angle(start)
+        let straight = (degrees / 45).rounded() * 45
+        if abs(degrees - straight) < 4 { degrees = straight }
+        element.angle = degrees - (degrees / 360).rounded(.down) * 360
+        if element.angle >= 360 { element.angle = 0 }
+        return element
+    }
+
+    // MARK: Cropped
+
+    /// The whole picture as it would lie on the page, before it is turned, when `element` shows
+    /// `crop` of it.
+    static func whole(_ frame: CGRect, crop: CGRect?) -> CGRect {
+        guard let crop, crop.width > 0, crop.height > 0 else { return frame }
+        let size = CGSize(width: frame.width / crop.width, height: frame.height / crop.height)
+        return CGRect(x: frame.minX - crop.minX * size.width, y: frame.minY - crop.minY * size.height, width: size.width, height: size.height)
+    }
+
+    /// A picture that shows only `part`, a box in the element's own space inside `whole`. What
+    /// stays is where it was on the page. All of it: no crop.
+    static func cropped(_ element: PageElement, to part: CGRect, of whole: CGRect) -> PageElement {
+        guard case .picture(var picture) = element.kind, whole.width > 0, whole.height > 0 else { return element }
+        let part = part.intersection(whole)
+        guard !part.isNull, part.width > 0, part.height > 0 else { return element }
+        let crop = CGRect(x: (part.minX - whole.minX) / whole.width, y: (part.minY - whole.minY) / whole.height,
+                          width: part.width / whole.width, height: part.height / whole.height)
+        picture.crop = crop.width > 0.999 && crop.height > 0.999 ? nil : crop
+        var element = element
+        element.kind = .picture(picture)
+        // Its middle turns around the middle it had.
+        let old = centre(of: element.frame)
+        let to = turned(CGPoint(x: part.midX - old.x, y: part.midY - old.y), by: element.angle)
+        element.frame = CGRect(x: old.x + to.x - part.width / 2, y: old.y + to.y - part.height / 2, width: part.width, height: part.height)
+        return element
+    }
+
+    /// The part of a picture to keep, after one of its corners or sides was dragged by `by` (in
+    /// the element's own space).
+    static func part(_ part: CGRect, edge x: CGFloat, _ y: CGFloat, by: CGPoint, in whole: CGRect) -> CGRect {
+        var (left, right, top, bottom) = (part.minX, part.maxX, part.minY, part.maxY)
+        let least = min(least, whole.width, whole.height)
+        if x < 0 { left = min(max(whole.minX, left + by.x), right - least) }
+        if x > 0 { right = max(min(whole.maxX, right + by.x), left + least) }
+        if y < 0 { top = min(max(whole.minY, top + by.y), bottom - least) }
+        if y > 0 { bottom = max(min(whole.maxY, bottom + by.y), top + least) }
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+}
+
+nonisolated extension PageElements {
+    /// The lowest first; two at one height in the order they were put on the page.
+    static func pile(_ elements: [PageElement]) -> [PageElement] {
+        elements.enumerated().sorted { ($0.element.z, $0.offset) < ($1.element.z, $1.offset) }.map(\.element)
+    }
+
+    /// The elements with `id` one step higher in the pile, or lower: past the next one it
+    /// touches, since past one that lies elsewhere nothing would be seen. Nil when there is none.
+    static func moved(_ id: UUID, up: Bool, in elements: [PageElement]) -> [PageElement]? {
+        var pile = pile(elements)
+        guard let from = pile.firstIndex(where: { $0.id == id }) else { return nil }
+        let box = ElementGeometry.bounds(of: pile[from])
+        let touches = { (i: Int) in ElementGeometry.bounds(of: pile[i]).intersects(box) }
+        guard let to = up ? pile.indices.first(where: { $0 > from && touches($0) }) : pile.indices.last(where: { $0 < from && touches($0) }) else { return nil }
+        pile.insert(pile.remove(at: from), at: to)
+        for i in pile.indices { pile[i].z = i }
+        return pile
+    }
+
+    /// The elements with new ones over all of them.
+    static func adding(_ new: [PageElement], to elements: [PageElement]) -> [PageElement] {
+        let top = (elements.map(\.z).max() ?? -1) + 1
+        return elements + new.enumerated().map { i, element in
+            var element = element
+            element.z = top + i
+            return element
+        }
+    }
+}
