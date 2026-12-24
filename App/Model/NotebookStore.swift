@@ -628,7 +628,7 @@ final class NotebookStore {
     /// A diary has all the pages it needs, and pages on their way in come first.
     func addWaitingPage(to id: UUID) {
         guard let i = notebooks.firstIndex(where: { $0.id == id }), let last = notebooks[i].livePages.last,
-              !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return }
+              !notebooks[i].isBoard, !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return }
         if case .running = imports[id]?.state { return }
         var page = page(of: PageStyle(of: last), in: id)
         page.waiting = true

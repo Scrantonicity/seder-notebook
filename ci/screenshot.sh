@@ -40,8 +40,7 @@
 # its pages, one above the other, the tabs, and the list of notebooks over the page.
 # Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
 # back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
-# spread too far for a screen; an empty one; the row of a new notebook, which offers a board; and the
-# library with the boards in it.
+# spread too far for a screen; an empty one; and the library with the boards in it.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -212,5 +211,4 @@ shoot 164-board-half-width 9 board-half
 shoot 165-board-box-joined 9 board-joined
 shoot 166-board-spread 10 board-spread
 shoot 167-board-new 8 board-new
-shoot 168-board-from-new-notebook 8 board-row
 shoot 169-board-in-library 8 board-library

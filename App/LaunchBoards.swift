@@ -7,14 +7,13 @@ extension Launch {
     /// "board" is all of it on the screen, "board-half" the same in a window half an iPad wide;
     /// "board-away" a part with nothing on it, "board-lines" and "board-plain" the other grounds,
     /// "board-joined" a box that a tap at the side of another put there. "board-spread" is the wide
-    /// one, "board-new" the empty one, and "board-row" a new notebook, whose row offers a board.
+    /// one, and "board-new" the empty one.
     static func seedBoard(_ store: NotebookStore, for screen: String) -> UUID? {
         func made(_ title: String, _ make: () -> Notebook) -> Notebook {
             store.liveNotebooks.first { $0.title == title } ?? make()
         }
         switch screen {
         case "board-new": return made("לוח ריק") { store.createBoard(title: "לוח ריק") }.id
-        case "board-row": return made("מחברת חדשה") { store.create(title: "מחברת חדשה") }.id
         case "board-spread":
             return made("כל הסמסטר") {
                 let board = store.createBoard(title: "כל הסמסטר")
