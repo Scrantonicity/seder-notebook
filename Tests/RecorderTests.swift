@@ -182,6 +182,56 @@ struct RecorderTests {
         #expect(abs(try #require(shelf.book(notebook).live.first).seconds - 2) < 0.05)
     }
 
+    /// The student names and deletes one recording while another runs, and takes that back after it ended.
+    @Test func aStepBackLeavesARecordingThatEndedSinceAsItIs() async throws {
+        await recorder.start(in: notebook)
+        ear.hear(seconds: 2)
+        recorder.stop()
+        let first = try #require(shelf.book(notebook).live.first)
+        await recorder.start(in: notebook)
+        ear.hear(seconds: 3)
+        shelf.arrange(notebook) { $0.rename(first.id, to: "שיעור") }
+        shelf.trash([first.id], in: notebook)
+        recorder.stop()
+        let ended = try #require(shelf.book(notebook).live.last)
+        #expect(ended.running == nil && abs(ended.seconds - 3) < 0.05)
+        shelf.undo(notebook)
+        #expect(shelf.book(notebook).live.map(\.title) == ["שיעור", ended.title])
+        shelf.undo(notebook)
+        #expect(shelf.book(notebook).live == [first, ended])
+        // One in which nothing was heard is gone when it ends, and does not come back with the step.
+        await recorder.start(in: notebook)
+        shelf.trash([first.id], in: notebook)
+        recorder.stop()
+        shelf.undo(notebook)
+        #expect(shelf.book(notebook).recordings == [first, ended])
+    }
+
+    /// Headphones are pulled out between a step and its taking back: what runs is in two files by then.
+    @Test func aStepBackWhileItRecordsKeepsBothOfItsFiles() async throws {
+        await recorder.start(in: notebook)
+        ear.hear(seconds: 2)
+        recorder.stop()
+        let first = try #require(shelf.book(notebook).live.first)
+        await recorder.start(in: notebook)
+        ear.hear(seconds: 3)
+        shelf.trash([first.id], in: notebook)
+        ear.deaf = true
+        recorder.look()
+        shelf.undo(notebook)
+        ear.hear(seconds: 1)
+        recorder.stop()
+        // The next launch clears away sound that no recording needs.
+        let next = RecordingShelf(store: NotebookStore(directory: store.directory))
+        next.open(notebook)
+        let kept = next.book(notebook).live
+        #expect(kept.count == 2 && kept.first == first)
+        let ended = try #require(kept.last)
+        #expect(ended.clips.count == 2 && abs(ended.seconds - 4) < 0.1)
+        let files = try ended.clips.map { try #require(next.url(of: $0.sound, in: notebook)) }
+        #expect(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) })
+    }
+
     @Test func aNotebookInTheTrashIsNoLongerRecorded() async {
         await recorder.start(in: notebook)
         ear.hear(seconds: 1)
