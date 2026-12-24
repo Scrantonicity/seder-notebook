@@ -225,15 +225,18 @@ shoot 196-copies-kept 8 copies -copy.place Notes
 unset SIMCTL_CHILD_SEDER_FILES
 shoot 179-new-subject 8 new-subject
 shoot 180-settings-writing 7 settings-writing
-# The library with sixty notebooks and the longest names: as it is, in the dark, and with very large
+# The library and its first screen with sixty notebooks and the longest names: as it is, in the dark, and with very large
 # words, and then the settings and the new subject with such words.
 shoot 181-library-full 9 many
+shoot 188-home-full 7 home
 xcrun simctl ui "$UDID" appearance dark
 shoot 182-library-full-dark 7 many
+shoot 189-home-full-dark 7 home
 shoot 183-new-subject-dark 8 new-subject
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-large
 shoot 184-library-large-words 7 many
+shoot 190-home-large-words 7 home
 shoot 185-settings-large-words 7 settings
 shoot 186-new-subject-large-words 8 new-subject
 xcrun simctl ui "$UDID" content_size large
@@ -241,6 +244,7 @@ xcrun simctl ui "$UDID" content_size large
 xcrun simctl uninstall "$UDID" "$BUNDLE"
 xcrun simctl install "$UDID" "$APP"
 shoot 187-library-empty 6 none
+shoot 206-home-half-width 7 home-half
 shoot 160-board 9 board
 shoot 161-board-away 9 board-away
 shoot 162-board-lines 9 board-lines

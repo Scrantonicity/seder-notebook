@@ -134,6 +134,7 @@ struct LibraryView: View {
                     if !wide { rail(isFlat: true) }
                 }
             }
+            .frame(maxWidth: Launch.sample == "home-half" ? 410 : nil)
             // The frame wears the dark of the course that is entered.
             .background {
                 (subject.map { Color($0.tones.ink) } ?? Color.frame)
@@ -304,7 +305,7 @@ struct LibraryView: View {
             case "many":
                 Launch.seedMany(store)
                 atHome = false
-            case "home": Launch.seedMany(store)
+            case "home", "home-half": Launch.seedMany(store)
             case "subjects":
                 // One subject chosen: its notebooks, and the rail with every subject.
                 if let subject = Launch.seedSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }

@@ -75,9 +75,10 @@ final class DragTests: XCTestCase {
         squaredPageIsFirst(in: app)
     }
 
-    @MainActor private func library(holding: Double) {
-        let app = launch(sample: "subjects")
-        let subject = app.buttons.matching(NSPredicate(format: "identifier == 'sideBar.subject' AND label BEGINSWITH 'שיטות מחקר'")).firstMatch
+    /// Onto the sign of a subject on the rail, or onto its folder on the first screen.
+    @MainActor private func library(holding: Double, sample: String = "subjects", onto place: String = "sideBar.subject") {
+        let app = launch(sample: sample)
+        let subject = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH 'שיטות מחקר'", place)).firstMatch
         XCTAssertTrue(subject.waitForExistence(timeout: 10))
         let before = subject.label
         drag(element("library.notebook", in: app), to: subject, holding: holding)
@@ -96,6 +97,7 @@ final class DragTests: XCTestCase {
     @MainActor func testAPageInTheManager() { manager(holding: Self.lifted) }
     @MainActor func testAPageInTheStrip() { strip(holding: Self.lifted) }
     @MainActor func testANotebookOntoASubject() { library(holding: Self.lifted) }
+    @MainActor func testANotebookIntoAFolder() { library(holding: Self.lifted, sample: "library", onto: "library.subject") }
 
     /// The drag is around the menu, and does not take the press from it.
     @MainActor func testAHeldNotebookOffersItsMenu() {
