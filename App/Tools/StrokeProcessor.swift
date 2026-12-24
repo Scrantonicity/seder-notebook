@@ -160,7 +160,7 @@ nonisolated enum StrokeProcessor {
     /// closer than two dots, as most letters are: it would no longer be what was written.
     static func onDots(_ stroke: PKStroke, from origin: CGPoint) -> PKStroke? {
         guard stroke.mask == nil, stroke.path.count > 1 else { return nil }
-        let points = Array(stroke.path), places = points.map { $0.location.applying(stroke.transform) }, every = PaperRenderer.gridSpacing
+        let points = Array(stroke.path), places = points.map { $0.location.applying(stroke.transform) }, every = Paper.gridSpacing
         let (a, b) = (places[0], places[places.count - 1]), whole = length(places)
         guard whole > 0, hypot(b.x - a.x, b.y - a.y) >= 2 * every else { return nil }
         func way(_ place: CGPoint) -> CGPoint {

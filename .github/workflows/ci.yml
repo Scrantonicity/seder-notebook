@@ -38,6 +38,11 @@ jobs:
           xcodebuild -version
           ci/xcodegen.sh
 
+      # The files that need no iPad, in minutes: what breaks in them is said before a simulator is up.
+      - name: The quick tests
+        if: ${{ !inputs.pictures && !inputs.only }}
+        run: swift test
+
       - name: Pick an iPad simulator
         id: sim
         run: echo "udid=$(ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"

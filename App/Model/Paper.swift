@@ -190,12 +190,17 @@ nonisolated extension PageStyle {
     }
 }
 
+nonisolated extension Paper {
+    /// Between two dots, or two lines of squares.
+    static let gridSpacing: CGFloat = 24
+}
+
 #if canImport(UIKit)
 /// Draws a page's paper in page coordinates. Used on screen, in thumbnails and in PDF export
 /// (through `PageImage`), so they always match.
 nonisolated enum PaperRenderer {
     static let lineSpacing: CGFloat = 32
-    static let gridSpacing: CGFloat = 24
+    static let gridSpacing = Paper.gridSpacing
     static let topMargin: CGFloat = 96
 
     /// Cornell paper: a column for cues at the side where a right-to-left page starts, and a
