@@ -56,6 +56,10 @@ jobs:
           run build-for-testing -quiet
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
           test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
+          # What the app is doing, twice a minute: a test that finds it stuck comes with where it was.
+          mkdir -p stacks
+          (while sleep 30; do sample SederNotebook 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1; done) &
+          trap "kill $!" EXIT
           # Once more only where no test began: the machine was not ready. A test that failed is not run again.
           test || { grep -q 'failed to initialize for UI testing' test.log && test; }
 
@@ -75,4 +79,11 @@ jobs:
         with:
           name: ui-pictures
           path: ui-pictures
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stacks
+          path: stacks
           if-no-files-found: ignore

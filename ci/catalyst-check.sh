@@ -40,6 +40,8 @@ import Testing
 
 @main struct Runner {
     static func main() async {
+        // A window needs the Mac's app to be there, whichever test asks for one first.
+        _ = (NSClassFromString("NSApplication") as? NSObject.Type)?.perform(NSSelectorFromString("sharedApplication"))
         let code: CInt = await Testing.__swiftPMEntryPoint()
         exit(code)
     }

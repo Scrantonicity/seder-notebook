@@ -19,7 +19,8 @@ final class TextMarks {
     private let feeler: Feeler
     private let preview = CAShapeLayer()
     private var watching: Task<Void, Never>?
-    private var from: (place: CGPoint, page: PDFPage, way: CGAffineTransform)?
+    /// Where it began, and with what: the marker may be out of the hand before the pencil lifts.
+    private var from: (place: CGPoint, page: PDFPage, way: CGAffineTransform, tool: PKInkingTool)?
     private(set) var lines: [CGRect] = []
     /// Marks go along the words from the pencil's coming down.
     private(set) var goesOn = false
@@ -63,8 +64,8 @@ final class TextMarks {
     /// Begins on the word at `place`. False when there is none.
     @discardableResult
     func begin(at place: CGPoint) -> Bool {
-        guard from == nil, canvas.tool is PKInkingTool, let (page, way) = slide(place), Self.word(at: place, on: page, way) != nil else { return false }
-        (from, goesOn) = ((place, page, way), true)
+        guard from == nil, let tool = canvas.tool as? PKInkingTool, let (page, way) = slide(place), Self.word(at: place, on: page, way) != nil else { return false }
+        (from, goesOn) = ((place, page, way, tool), true)
         // PencilKit lets go of the stroke, and takes no other until the pencil has lifted.
         canvas.drawingGestureRecognizer.isEnabled = false
         onBegan()
@@ -83,14 +84,14 @@ final class TextMarks {
         stopWatching()
         guard let from else { return }
         let upright = abs(from.way.a) >= abs(from.way.b)
-        let marks = (canvas.tool as? PKInkingTool).map { tool in lines.compactMap { Self.mark($0, tool: tool, upright: upright) } } ?? []
+        let marks = lines.compactMap { Self.mark($0, tool: from.tool, upright: upright) }
         (self.from, lines, preview.isHidden) = (nil, [], true)
         onMade(marks)
     }
 
     /// Shows the marks where they are now.
     func show() {
-        guard isOn, let tool = canvas.tool as? PKInkingTool else { return }
+        guard let tool = from?.tool else { return }
         let zoom = canvas.zoomScale, offset = canvas.contentOffset
         let path = CGMutablePath()
         path.addRects(lines, transform: CGAffineTransform(a: zoom, b: 0, c: 0, d: zoom, tx: -offset.x, ty: -offset.y))

@@ -269,6 +269,47 @@ struct PageDrawingTests {
         #expect(Set(onPage().map(\.id)) == [box.id, locked.id, strip.id, text.id] && !manager.canUndo)
     }
 
+    // MARK: What the hand does in the middle
+
+    /// The laser is taken while a figure is drawn: what was seen of the figure goes.
+    @Test func aFigureLeftForTheLaserLeavesNothing() async throws {
+        try await take(.shapes)
+        drag(CGPoint(x: 100, y: 200), CGPoint(x: 340, y: 320), lifts: false)
+        #expect(drawing.subviews.count == 1)
+        try await take(.laser)
+        #expect(drawing.subviews.isEmpty)
+        drawing.go(on: [content(CGPoint(x: 360, y: 340))])
+        drawing.end(at: [content(CGPoint(x: 360, y: 340))])
+        #expect(drawing.subviews.isEmpty && onPage().isEmpty)
+    }
+
+    /// The page goes from under the hand, thrown out from the strip or in another window. What was
+    /// drawn stays with it, and is not seen over the page that came in its place.
+    @Test(arguments: [ToolKind.shapes, .tape]) func whatIsDrawnGoesWithItsPage(_ tool: ToolKind) async throws {
+        try await take(tool)
+        drag(CGPoint(x: 100, y: 200), CGPoint(x: 340, y: 320), lifts: false)
+        #expect(drawing.subviews.count == 1)
+        store.trashPages([page], in: notebook)
+        view.reload()
+        #expect(drawing.subviews.isEmpty)
+        drawing.go(on: [content(CGPoint(x: 360, y: 340))])
+        #expect(drawing.subviews.isEmpty)
+        drawing.end(at: [content(CGPoint(x: 360, y: 340))])
+        #expect(drawing.subviews.isEmpty && onPage().count == 1)
+        #expect(store.notebook(notebook)?.livePages.allSatisfy { onPage($0.id).isEmpty } == true)
+    }
+
+    /// So does the line along a known length, and with it the question of how long it is.
+    @Test func theKnownLengthGoesWithItsPage() async throws {
+        tools.measure(.scale)
+        try await turn()
+        drag(CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200))
+        #expect(handle.measures.known != nil && drawing.subviews.count == 1)
+        store.trashPages([page], in: notebook)
+        view.reload()
+        #expect(handle.measures.known == nil && drawing.subviews.isEmpty)
+    }
+
     // MARK: The laser and the hand
 
     @Test func theLaserLeavesNothing() async throws {

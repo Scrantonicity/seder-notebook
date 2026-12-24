@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
@@ -99,14 +100,16 @@ extension ElementLayer: UIDropInteractionDelegate {
         let spot = spot ?? landing()
         objects?.arriving += sources.count
         Task {
-            var pictures: [PictureFile] = []
+            var pictures: [PictureFile] = [], absent = 0
             for read in sources {
-                if let picture = try? await Self.picture(read()) { pictures.append(picture) }
+                do { try await pictures.append(Self.picture(read())) } catch PictureError.absent { absent += 1 } catch {}
                 objects?.arriving -= 1
             }
             if !pictures.isEmpty { add(pictures, at: spot) }
             let missing = sources.count - pictures.count
-            if missing > 0 {
+            if missing > 0, absent == missing {
+                objects?.trouble = missing == 1 ? "התמונה לא הגיעה ולא נוספה. אפשר להעתיק אותה שוב ולנסות." : "\(missing) תמונות לא הגיעו ולא נוספו. אפשר לנסות שוב."
+            } else if missing > 0 {
                 objects?.trouble = missing == 1 ? "תמונה אחת לא נפתחה ולא נוספה" : "\(missing) תמונות לא נפתחו ולא נוספו"
             }
         }
@@ -117,14 +120,34 @@ extension ElementLayer: UIDropInteractionDelegate {
 
     private static func isPicture(_ provider: NSItemProvider) -> Bool { provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
 
-    private static func reading(_ provider: NSItemProvider) -> () async throws -> Data {
+    /// A picture may be there in several forms, and not each of them can be opened, or comes at all.
+    static func reading(_ provider: NSItemProvider) -> () async throws -> Data {
         {
-            try await withCheckedThrowingContinuation { done in
-                _ = provider.loadDataRepresentation(for: .image) { data, error in
-                    done.resume(with: data.map(Result.success) ?? .failure(error ?? CocoaError(.fileReadUnknown)))
+            let from = ContinuousClock.now
+            for type in forms(provider.registeredTypeIdentifiers) {
+                if let data = await data(type, of: provider), opens(data) { return data }
+                // It is not coming (a clipboard of another device): the others would be waited for as long.
+                if ContinuousClock.now - from > .seconds(15) { throw PictureError.absent }
+            }
+            guard provider.canLoadObject(ofClass: UIImage.self) else { throw PictureError.absent }
+            return try await withCheckedThrowingContinuation { done in
+                _ = provider.loadObject(ofClass: UIImage.self) { image, _ in
+                    done.resume(with: (image as? UIImage)?.pngData().map(Result.success) ?? .failure(PictureError.absent))
                 }
             }
         }
+    }
+
+    /// The forms of a picture among `types`, in the order to ask for them. Those that are as large as
+    /// all its pixels are last: a Mac's clipboard has one first, and it takes long to come from there.
+    nonisolated static func forms(_ types: [String]) -> [String] {
+        let pictures = types.filter { UTType($0)?.conforms(to: .image) == true }
+        let large = [UTType.tiff, .bmp].map(\.identifier)
+        return pictures.filter { !large.contains($0) } + pictures.filter(large.contains)
+    }
+
+    nonisolated private static func opens(_ data: Data) -> Bool {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }?[kCGImagePropertyPixelWidth] != nil
     }
 
     // MARK: Dragged from another app, or from the notebook beside this one

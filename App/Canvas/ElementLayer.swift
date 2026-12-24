@@ -474,6 +474,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func forget() {
         let page = outOfPage?.page
         if let typing { close(typing) }
+        if drag != nil {
+            showGuides(ElementGeometry.Guides(), on: nil)
+            showHolds(nil)
+            onSnap(nil, .zero)
+        }
         (chosen, drag, typing, crop, outOfPage, hiddenIDs, held) = (nil, nil, nil, nil, nil, [], nil)
         putDown()
         putInkBack()

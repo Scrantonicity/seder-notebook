@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import ImageIO
 import PencilKit
 import Testing
 import UIKit
@@ -608,6 +609,51 @@ struct ElementLayerTests {
         #expect(onPage().isEmpty && !manager.canUndo)
     }
 
+    /// A picture copied in another app, in each form that one may leave it in.
+    @Test(arguments: ["image", "png", "jpeg", "heic", "tiff"]) func aPictureFromAnotherAppIsPasted(_ form: String) async throws {
+        let png = try testPicture(400, 200), image = try #require(UIImage(data: png))
+        switch form {
+        case "image": things.pasteboard.image = image
+        case "png": things.pasteboard.setData(png, forPasteboardType: UTType.png.identifier)
+        case "jpeg": things.pasteboard.setData(try #require(image.jpegData(compressionQuality: 0.8)), forPasteboardType: UTType.jpeg.identifier)
+        default:
+            let type = form == "heic" ? UTType.heic : .tiff, written = NSMutableData()
+            let file = try #require(CGImageDestinationCreateWithData(written, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(file, try #require(image.cgImage), nil)
+            try #require(CGImageDestinationFinalize(file))
+            things.pasteboard.setData(written as Data, forPasteboardType: type.identifier)
+        }
+        objects.insert(.paste)
+        for _ in 0..<500 where onPage().isEmpty && objects.trouble == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(onPage().count == 1 && objects.trouble == nil)
+    }
+
+    /// The first form of it does not come, or cannot be opened, and another can.
+    @Test(arguments: [nil, Data("no picture".utf8)]) func anotherFormOfAPictureIsTaken(_ first: Data?) async throws {
+        let provider = NSItemProvider(), png = try testPicture(400, 200)
+        for (type, data) in [(UTType.heic, first), (.png, png)] {
+            provider.registerDataRepresentation(for: type, visibility: .all) { done in
+                done(data, data == nil ? CocoaError(.fileReadUnknown) : nil)
+                return nil
+            }
+        }
+        #expect(try await ElementLayer.reading(provider)() == png)
+        // As a Mac leaves it: the form with every pixel is asked for last.
+        #expect(ElementLayer.forms(["public.tiff", "public.utf8-plain-text", "public.png"]) == ["public.png", "public.tiff"])
+    }
+
+    /// What does not come is told in other words than what is no picture.
+    @Test func aPictureThatDoesNotComeIsTold() async throws {
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(for: .png, visibility: .all) { done in
+            done(nil, CocoaError(.fileReadUnknown))
+            return nil
+        }
+        things.bring([ElementLayer.reading(provider)])
+        for _ in 0..<500 where objects.trouble == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(objects.trouble?.contains("לא הגיעה") == true && onPage().isEmpty && objects.arriving == 0)
+    }
+
     /// With no room for its file a picture is not shown as if it were there.
     @Test func aPictureThatCannotBeWrittenIsNotAdded() throws {
         try FileManager.default.createDirectory(at: store.mediaFolder(notebook).deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -634,6 +680,22 @@ struct ElementLayerTests {
         view.reload()
         #expect(objects.doing == .nothing && objects.chosen == nil)
         #expect(onPage().count == 1) // it is in the trash with the page
+    }
+
+    /// Its page goes while a finger moves it: the line it was held at goes too.
+    @Test func whatHeldAMovedThingGoesWithItsPage() async throws {
+        lay(try picture(CGRect(x: 100, y: 100, width: 200, height: 100)))
+        let lines = { (things.layer.sublayers ?? []).compactMap { $0 as? CAShapeLayer }.filter { !$0.isHidden && $0.path?.isEmpty == false }.count }
+        let before = lines()
+        tap(200, 150)
+        let middle = things.size(of: page).width / 2
+        drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: middle, y: 400), lifts: false)
+        #expect(things.chosen?.element.frame.midX == middle && lines() > before)
+        store.trashPages([page], in: notebook)
+        view.reload()
+        #expect(lines() == before)
+        things.drop()
+        #expect(lines() == before && onPage().count == 1)
     }
 
     /// A page the pencil writes on costs what it did, whatever lies on it: its things are in one picture.
