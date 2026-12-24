@@ -279,7 +279,7 @@ struct NotebookView: View {
                     }, onTemplate: { style in
                         paperOpen = false
                         addPage(to: notebook, after: pages[index].id, style: style)
-                    })
+                    }, before: { canvas.view?.flush() })
                         .presented(with: store, thumbnails)
                 }
             }

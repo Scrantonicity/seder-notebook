@@ -82,6 +82,17 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
 
     var isNote: Bool { text?.note != nil }
 
+    /// The element as it is on a page whose things were all made smaller, letters too.
+    func smaller(by part: CGFloat, _ transform: CGAffineTransform) -> PageElement {
+        var element = self
+        element.frame = frame.applying(transform)
+        if case .text(var text) = kind {
+            text.size *= part
+            element.kind = .text(text)
+        }
+        return element
+    }
+
     /// Where a picture of `size` lands on a page: 0.6 of the page's width, at its own
     /// proportions, around `centre`, and wholly on the page (a tall picture is made lower, not
     /// cut).

@@ -261,6 +261,18 @@ nonisolated extension Page {
         (paper, form) = (style.paper, style.form)
     }
 
+    /// Whether the page can be given another sheet: a page of a file has the file's size, and a
+    /// diary's page the places of its days.
+    var takesSheet: Bool { !isDiary && (background == nil || isOwn) }
+
+    /// This page on another sheet, with what lies behind it as large as fits there.
+    func on(_ size: PaperSize, sideways: Bool) -> Page {
+        var page = self
+        (page.size, page.sheet) = (size.points(sideways: sideways), size.isNamed ? size.rawValue : nil)
+        if page.size != self.size { page.background = background?.fitting(page.size) }
+        return page
+    }
+
     /// Looks again as `other`, which is this page as it was.
     mutating func putBack(_ other: Page) {
         (paper, paperColor, form, tint) = (other.paper, other.paperColor, other.form, other.tint)

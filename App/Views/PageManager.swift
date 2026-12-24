@@ -218,7 +218,7 @@ struct PageManager: View {
             Group {
                 action("נייר", "doc.text", wordless, id: "paper") { paperOpen = true }
                     .popover(isPresented: $paperOpen) {
-                        PaperPopover(notebookID: notebookID, pages: chosenInOrder)
+                        PaperPopover(notebookID: notebookID, pages: chosenInOrder, before: { canvas.view?.flush() })
                             .presented(with: store, thumbnails)
                     }
                 action("ייצוא", "square.and.arrow.up", wordless, id: "export") { exportChosen() }

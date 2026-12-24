@@ -10,8 +10,12 @@ struct PaperPopover: View {
     var onNewPage: ((PaperSize, Bool) -> Void)?
     /// A new page from a template, in the same place.
     var onTemplate: ((PageStyle) -> Void)?
+    /// Writes what the canvas holds, before the page's size changes under it.
+    var before: () -> Void = {}
     @Environment(Thumbnails.self) private var thumbnails
     @State private var choosing = false
+    /// A size that was chosen for a page that is written on, until the student says yes.
+    @State private var asked: (size: PaperSize, sideways: Bool)?
 
     var body: some View {
         let live = store.notebook(notebookID)?.livePages ?? []
@@ -40,8 +44,12 @@ struct PaperPopover: View {
                 Button("החל על כל הדפים") { set(page.style, of: nil, on: nil) }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("paper.allPages")
-                // A page that is there keeps its size: what is written on it would not fit another.
-                if let onNewPage {
+                if page.takesSheet {
+                    let style = page.style
+                    SheetPicker(size: Binding(get: { style.size }, set: { ask($0, style.sideways) }),
+                                sideways: Binding(get: { style.sideways }, set: { ask(style.size, $0) }))
+                } else if let onNewPage {
+                    // The size of a file's page is the file's.
                     Menu {
                         ForEach(PaperSize.allCases) { size in
                             Button("\(size.title) לאורך", systemImage: "rectangle.portrait") { onNewPage(size, false) }
@@ -64,6 +72,22 @@ struct PaperPopover: View {
             .padding(.top, Space.s4)
             .padding(.bottom, Space.s6)
             .frame(width: 470)
+            .alert("לשנות את גודל הדף?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), presenting: asked) { asked in
+                Button("שינוי") { store.resizePages(pages, to: asked.size, sideways: asked.sideways, in: notebookID) }
+                Button("ביטול", role: .cancel) {}
+            } message: { _ in
+                Text("אם הכתב לא נכנס בדף החדש, הוא יוקטן כדי להיכנס")
+            }
+        }
+    }
+
+    /// The new size, at once on an empty page, and after a word on one that is written on.
+    private func ask(_ size: PaperSize, _ sideways: Bool) {
+        before()
+        if store.resizeMoves(pages, to: size, sideways: sideways, in: notebookID) {
+            asked = (size, sideways)
+        } else {
+            store.resizePages(pages, to: size, sideways: sideways, in: notebookID)
         }
     }
 

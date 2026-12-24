@@ -799,42 +799,106 @@ final class NotebookStore {
         retryFailedSaves()
         var turned: [(old: Page, new: Page)] = []
         for page in notebook(id)?.livePages ?? [] where ids.contains(page.id) && page.background != nil {
-            let (new, transform) = page.turned()
-            let inkFile = pageURL(notebook: id, page: page.id), made = files(notebook: id, page: new.id)
-            let hasInk = FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false))
-            let ink: (drawing: PKDrawing, whole: Bool)? = hasInk ? Self.ink(at: inkFile) : (PKDrawing(), true)
-            guard !unsaved.contains(where: { $0.page == page.id }), let ink, ink.whole,
-                  let elements = storedElements(notebook: id, page: page.id) else {
-                lastError = "הדף לא סובב: יש בו תוכן שלא נקרא או שעדיין לא נשמר."
-                continue
-            }
-            do {
-                if !ink.drawing.strokes.isEmpty {
-                    try Unsaved(notebook: id, page: new.id, content: .ink(ink.drawing.transformed(using: transform))).data()
-                        .write(to: made.url(.ink), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            let new = remade(page, in: id, orSay: "הדף לא סובב") { ink, elements in
+                let (new, transform) = page.turned()
+                let moved = elements.map { element in
+                    var element = element
+                    let centre = CGPoint(x: element.frame.midX, y: element.frame.midY).applying(transform)
+                    element.frame.origin = CGPoint(x: centre.x - element.frame.width / 2, y: centre.y - element.frame.height / 2)
+                    return element
                 }
-                if !elements.isEmpty {
-                    let moved = elements.map { element in
-                        var element = element
-                        let centre = CGPoint(x: element.frame.midX, y: element.frame.midY).applying(transform)
-                        element.frame.origin = CGPoint(x: centre.x - element.frame.width / 2, y: centre.y - element.frame.height / 2)
-                        return element
-                    }
-                    try PageElements.encode(moved).write(to: made.url(.elements), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                }
-            } catch {
-                try? made.remove()
-                lastError = "הדף לא סובב: \(error.localizedDescription)"
-                continue
+                return (new, ink.transformed(using: transform), moved)
             }
-            turned.append((old: page, new: new))
+            if let new { turned.append((old: page, new: new)) }
         }
         replace(turned, in: id, saying: turned.count == 1 ? "הדף סובב" : "\(turned.count) דפים סובבו")
     }
 
-    /// Puts each new page in the place of the old one, which goes to the trash.
-    private func replace(_ pages: [(old: Page, new: Page)], in id: UUID, saying message: String) {
-        guard !pages.isEmpty else { return }
+    /// Another page to stand in the place of `page`, with what `change` makes of its ink and the
+    /// things on it already in its files. Nil, and the reason in `lastError`, for a page with
+    /// something that cannot be read, or that still waits to be written.
+    private func remade(_ page: Page, in id: UUID, orSay trouble: String,
+                        _ change: (PKDrawing, [PageElement]) -> (page: Page, ink: PKDrawing, elements: [PageElement])) -> Page? {
+        let inkFile = pageURL(notebook: id, page: page.id)
+        let hasInk = FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false))
+        let ink: (drawing: PKDrawing, whole: Bool)? = hasInk ? Self.ink(at: inkFile) : (PKDrawing(), true)
+        guard !unsaved.contains(where: { $0.page == page.id }), let ink, ink.whole,
+              let elements = storedElements(notebook: id, page: page.id) else {
+            lastError = "\(trouble): יש בו תוכן שלא נקרא או שעדיין לא נשמר."
+            return nil
+        }
+        let new = change(ink.drawing, elements), made = files(notebook: id, page: new.page.id)
+        do {
+            if !new.ink.strokes.isEmpty {
+                try Unsaved(notebook: id, page: new.page.id, content: .ink(new.ink)).data()
+                    .write(to: made.url(.ink), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+            if !new.elements.isEmpty {
+                try PageElements.encode(new.elements).write(to: made.url(.elements), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+        } catch {
+            try? made.remove()
+            lastError = "\(trouble): \(error.localizedDescription)"
+            return nil
+        }
+        return new.page
+    }
+
+    /// Whether another size may move what is on one of these pages: something is written on it,
+    /// and the sheet is not of the same proportions.
+    func resizeMoves(_ ids: [UUID], to size: PaperSize, sideways: Bool, in id: UUID) -> Bool {
+        notebook(id)?.livePages.contains {
+            ids.contains($0.id) && $0.takesSheet && $0.size != size.points(sideways: sideways) && isWritten($0.id, in: id)
+        } ?? false
+    }
+
+    /// Gives pages of paper another sheet; a page of a file and a page of a diary keep theirs.
+    /// What is written stays where it is. When it reaches below the new sheet all of it is made
+    /// smaller until it fits, so nothing is cut: then the page as it was goes to the trash, and
+    /// the new one stands in its place. One step to take back.
+    func resizePages(_ ids: [UUID], to size: PaperSize, sideways: Bool, in id: UUID) {
+        retryFailedSaves()
+        let before = notebook(id)?.livePages.filter { ids.contains($0.id) && $0.takesSheet } ?? []
+        func onSheet(_ page: Page) -> Page {
+            var page = page.on(size, sideways: sideways)
+            if page.isOwn, let template = keepTemplate(page.form, in: id) { page.background = template.on(page.size) }
+            return page
+        }
+        var remade: [(old: Page, new: Page)] = [], light: [UUID: Page] = [:]
+        for page in before {
+            let sized = onSheet(page)
+            guard sized.size != page.size, isWritten(page.id, in: id) else {
+                if sized != page { light[page.id] = sized }
+                continue
+            }
+            let new = self.remade(page, in: id, orSay: "גודל הדף לא השתנה") { ink, elements in
+                var new = sized.copy()
+                (new.bookmarked, new.bookmarkName) = (page.bookmarked, page.bookmarkName)
+                let bottom = max(ink.strokes.isEmpty ? 0 : ink.bounds.maxY, elements.map { ElementGeometry.bounds(of: $0).maxY }.max() ?? 0)
+                let part = min(1, sized.size.height / max(1, bottom))
+                guard part < 1 else { return (new, ink, elements) }
+                // Smaller towards the side the lines begin at.
+                let transform = CGAffineTransform(a: part, b: 0, c: 0, d: part, tx: page.size.width * (1 - part), ty: 0)
+                return (new, ink.transformed(using: transform), elements.map { $0.smaller(by: part, transform) })
+            }
+            if let new { remade.append((old: page, new: new)) }
+        }
+        if !light.isEmpty {
+            mutate(id) { notebook in
+                for i in notebook.pages.indices {
+                    guard let page = light[notebook.pages[i].id] else { continue }
+                    notebook.pages[i] = page
+                    notebook.pages[i].revision += 1
+                }
+            }
+        }
+        replace(remade, looks: before.filter { light[$0.id] != nil }, in: id, saying: "גודל הדף השתנה")
+    }
+
+    /// Puts each new page in the place of the old one, which goes to the trash. `looks`: pages
+    /// that were changed in their place in the same step, as they were.
+    private func replace(_ pages: [(old: Page, new: Page)], looks: [Page] = [], in id: UUID, saying message: String) {
+        guard !pages.isEmpty || !looks.isEmpty else { return }
         let date = now()
         mutate(id) { notebook in
             for (old, new) in pages {
@@ -845,7 +909,8 @@ final class NotebookStore {
             }
         }
         lastTrashed = .changed(PageChange(notebook: id, message: message, gone: pages.map(\.old.id),
-                                          made: Dictionary(uniqueKeysWithValues: pages.map { ($0.new.id, $0.new.revision) })))
+                                          made: Dictionary(uniqueKeysWithValues: pages.map { ($0.new.id, $0.new.revision) }),
+                                          looks: Dictionary(uniqueKeysWithValues: looks.map { ($0.id, $0) })))
     }
 
     /// Remembers the pages for a paste, in the order they have in the notebook.
@@ -1052,12 +1117,16 @@ final class NotebookStore {
             settled && change.made[page.id] == page.revision && !unsaved.contains { $0.page == page.id }
         }.map(\.id)
         let date = now()
+        // A page that was written on in its new size keeps it: the old one may be too short.
+        let sized = Set(pages.filter { page in
+            change.looks[page.id].map { $0.size != page.size } ?? false && isWritten(page.id, in: change.notebook)
+        }.map(\.id))
         mutate(change.notebook) { notebook in
             for i in notebook.pages.indices {
                 let page = notebook.pages[i]
                 if change.gone.contains(page.id) { notebook.pages[i].deletedAt = nil }
                 if change.made[page.id] != nil, page.deletedAt == nil { notebook.pages[i].deletedAt = date }
-                if let look = change.looks[page.id] {
+                if let look = change.looks[page.id], !sized.contains(page.id) {
                     notebook.pages[i].putBack(look)
                     notebook.pages[i].revision += 1
                 }
