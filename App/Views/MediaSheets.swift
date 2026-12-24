@@ -3,8 +3,9 @@ import SwiftUI
 
 /// The screens about pictures and what is like them, over the page.
 struct MediaSheets: ViewModifier {
-    @Bindable var objects: PageObjects
+    let canvas: CanvasHandle
     @State private var other: PhotosPickerItem?
+    private var objects: PageObjects { canvas.objects }
 
     func body(content: Content) -> some View {
         content
@@ -16,8 +17,13 @@ struct MediaSheets: ViewModifier {
                             layer.change($0, on: chosen.page)
                         }
                     }
-                case .replace: EmptyView()
+                case .order(let tray): TraySheet(tray: tray) { objects.layer?.bring($0) }
+                case .replace, .scan: EmptyView()
                 }
+            }
+            .modifier(PageScan(canvas: canvas))
+            .onChange(of: objects.media) { _, now in
+                if now == nil { canvas.view?.showTools() }
             }
             .photosPicker(isPresented: showing(.replace), selection: $other, matching: .images)
             .onChange(of: other) { _, chosen in
@@ -37,7 +43,7 @@ struct MediaSheets: ViewModifier {
 
 private extension MediaSheet {
     /// The others are screens of the system.
-    var isSheet: Bool { self != .replace }
+    var isSheet: Bool { self != .replace && self != .scan }
 }
 
 /// How a picture looks: its words, its corners, the line on its edge and its colours. The file

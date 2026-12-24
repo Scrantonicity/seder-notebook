@@ -193,7 +193,7 @@ struct NotebookView: View {
             .modifier(RenameAlert(renaming: $renaming))
             .modifier(PictureSources(objects: canvas.objects))
             .modifier(BlockSheets(objects: canvas.objects))
-            .modifier(MediaSheets(objects: canvas.objects))
+            .modifier(MediaSheets(canvas: canvas))
             // A hand on a text or a picture needs the page, which the writing window has.
             .onChange(of: canvas.objects.doing != .nothing || canvas.objects.mode != .ink) { _, busy in
                 if busy { canvas.writing.close() }

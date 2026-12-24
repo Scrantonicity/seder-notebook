@@ -85,5 +85,53 @@ struct MediaLayerTests {
         try await until { objects.trouble != nil }
         #expect(onPage().count == 1 && canvas.drawing.strokes.isEmpty)
     }
+
+    // MARK: On their way
+
+    private func photo(_ width: CGFloat, _ height: CGFloat, _ draw: (CGContext) -> Void = { _ in }) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image {
+            UIColor.white.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            draw($0.cgContext)
+        }
+    }
+
+    /// Ten photos at the most, in the order the student set, and one that cannot be read is told.
+    @Test func aTrayKeepsTheirOrder() async throws {
+        let shots = PictureTray(shoots: true)
+        for _ in 0..<12 { shots.add(photo(40, 20)) }
+        #expect(shots.items.count == PictureTray.most && !shots.hasRoom)
+
+        let data = [photo(300, 100), photo(100, 300)].compactMap { $0.pngData() }
+        let tray = PictureTray([{ data[0] }, { Data("no".utf8) }, { data[1] }])
+        await tray.look()
+        #expect(tray.items.map(\.isBroken) == [false, true, false])
+        tray.items.remove(at: 1)
+        tray.items.move(fromOffsets: [1], toOffset: 0)
+        things.bring(tray.items.map(\.read))
+        try await until { onPage().count == 2 }
+        let shapes = onPage().sorted { $0.z < $1.z }.map { $0.frame.width > $0.frame.height }
+        #expect(shapes == [false, true])
+    }
+
+    /// The first scanned page is ink on the page that is open, the next one on a page after it.
+    @Test func aScanBecomesInk() async throws {
+        let scans = [0, 1].map { i in
+            photo(600, 800) {
+                $0.setLineWidth(6)
+                $0.move(to: CGPoint(x: 100, y: 200 + 200 * i))
+                $0.addLine(to: CGPoint(x: 500, y: 200 + 200 * i))
+                $0.strokePath()
+            }
+        }
+        let before = store.notebook(notebook)?.livePages.map(\.id) ?? []
+        things.trace(scans) { view.flush() }
+        try await until { objects.arriving == 0 }
+        let pages = store.notebook(notebook)?.livePages.map(\.id) ?? []
+        #expect(pages.count == before.count + 1 && pages.first == page)
+        for id in pages.prefix(2) { #expect(store.drawing(notebook: notebook, page: id).strokes.count == 1) }
+    }
 }
 #endif

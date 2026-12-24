@@ -6,6 +6,10 @@ enum MediaSheet: Hashable, Identifiable {
     case look
     /// Another picture in its place.
     case replace
+    /// Several pictures before they go in, in their order.
+    case order(PictureTray)
+    /// A paper before the camera.
+    case scan
 
     var id: Self { self }
 }
@@ -17,6 +21,16 @@ extension ElementAction {
         case .picture(let picture): [.fit, .mirror, .flip, .front, .back, .replace] + (picture.isMoving ? [] : [.toInk])
         case .text, .shape: [.front, .back]
         case .tape, .unknown: []
+        }
+    }
+}
+
+extension PageObjects {
+    /// Shown once the screen that is closing has gone: two cannot stand over the page at once.
+    func next(_ sheet: MediaSheet) {
+        Task {
+            for _ in 0..<40 where layer?.window?.rootViewController?.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(50)) }
+            media = sheet
         }
     }
 }

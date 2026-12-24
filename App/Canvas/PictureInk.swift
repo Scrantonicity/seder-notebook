@@ -97,6 +97,33 @@ extension ElementLayer {
         }
     }
 
+    /// Scanned pages as ink: the first on the page the student looks at, as a step to take back,
+    /// and each of the others on a new page after it. `flush` gives the store what is written, as
+    /// it has to have it before a page is added.
+    func trace(_ scans: [UIImage], flush: @escaping () -> Void) {
+        guard let first = landing()?.page else { return }
+        objects?.arriving += scans.count
+        Task {
+            var last = first, missing = 0
+            for (i, scan) in scans.enumerated() {
+                let lines = await PictureInk.lines(of: scan, on: size(of: last))
+                objects?.arriving -= 1
+                if lines.isEmpty {
+                    missing += 1
+                } else if i == 0, let origin = layout.frame(of: first)?.origin {
+                    letGo()
+                    putInk(PictureInk.strokes(lines, from: origin))
+                } else {
+                    flush()
+                    guard let new = store.addPage(to: notebookID, after: last) else { continue }
+                    store.save(PKDrawing(strokes: PictureInk.strokes(lines, from: .zero)), notebook: notebookID, page: new)
+                    last = new
+                }
+            }
+            if missing > 0 { objects?.trouble = missing == 1 ? "בדף סרוק אחד לא נמצאו קווים, ולכן הוא לא נוסף." : "ב־\(missing) דפים סרוקים לא נמצאו קווים, ולכן הם לא נוספו." }
+        }
+    }
+
     /// Ink added to what is written, and whatever else belongs to the same step.
     func putInk(_ strokes: [PKStroke], with change: () -> Void = {}) {
         let steps = history(), written = canvas.drawing.strokes.count

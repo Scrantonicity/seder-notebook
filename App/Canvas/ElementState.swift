@@ -134,6 +134,11 @@ final class PageObjects {
         self.sheet = sheet
     }
 
+    func show(_ screen: MediaSheet) {
+        layer?.letGo()
+        media = screen
+    }
+
     func perform(_ action: ElementAction) { layer?.perform(action) }
 
     func perform(_ action: TableAction) { layer?.perform(action) }

@@ -32,6 +32,9 @@ struct InsertKey: View {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button("צילום", systemImage: "camera") { objects.insert(.camera) }
                 }
+                if DocumentScanner.isSupported {
+                    Button("סריקת מסמך…", systemImage: "doc.viewfinder") { objects.show(.scan) }
+                }
                 Button("תמונה מקובץ", systemImage: "folder") { objects.insert(.file) }
                 Button("הדבקה", systemImage: "doc.on.clipboard") { objects.insert(.paste) }
             }
@@ -76,11 +79,11 @@ struct PictureSources: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .photosPicker(isPresented: asking(.photos), selection: $photos, matching: .images)
+            .photosPicker(isPresented: asking(.photos), selection: $photos, selectionBehavior: .ordered, matching: .images)
             .onChange(of: photos) { _, chosen in
                 guard !chosen.isEmpty else { return }
                 photos = []
-                objects.layer?.bring(chosen.map { photo in
+                bring(chosen.map { photo in
                     {
                         guard let data = try await photo.loadTransferable(type: Data.self) else { throw PictureError.unreadable }
                         return data
@@ -89,23 +92,26 @@ struct PictureSources: ViewModifier {
             }
             .fileImporter(isPresented: asking(.file), allowedContentTypes: [.image], allowsMultipleSelection: true) { chosen in
                 guard let files = try? chosen.get() else { return }
-                objects.layer?.bring(files.map { file in { try Self.read(file) } })
+                bring(files.map { file in { try Self.read(file) } })
             }
             .fullScreenCover(isPresented: asking(.camera)) {
-                Camera { image in
+                Camera { photo in
                     objects.asking = nil
-                    if let image {
-                        objects.layer?.bring([{
-                            guard let data = image.jpegData(compressionQuality: 0.9) else { throw PictureError.unreadable }
-                            return data
-                        }])
-                    }
+                    guard let photo else { return }
+                    let tray = PictureTray(shoots: true)
+                    tray.add(photo)
+                    objects.next(.order(tray))
                 }
                 .ignoresSafeArea()
             }
             .alert(objects.trouble ?? "", isPresented: Binding(get: { objects.trouble != nil }, set: { if !$0 { objects.trouble = nil } })) {
                 Button("סגירה") {}
             }
+    }
+
+    /// One goes straight to the page; of several, the student first sets the order.
+    private func bring(_ sources: [() async throws -> Data]) {
+        if sources.count > 1 { objects.next(.order(PictureTray(sources))) } else { objects.layer?.bring(sources) }
     }
 
     private func asking(_ source: PageObjects.Source) -> Binding<Bool> {
@@ -121,7 +127,7 @@ struct PictureSources: ViewModifier {
 }
 
 /// The system's camera, for one photo.
-private struct Camera: UIViewControllerRepresentable {
+struct Camera: UIViewControllerRepresentable {
     let onDone: (UIImage?) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {

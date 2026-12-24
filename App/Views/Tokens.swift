@@ -106,6 +106,8 @@ enum Size {
     static let graphPreview: CGFloat = 280
     /// A picture over the choices of how it looks.
     static let pictureLook: CGFloat = 200
+    /// A picture on its way to the page, in the list that sets their order.
+    static let trayPicture: CGFloat = 56
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
 }
