@@ -13,14 +13,20 @@ enum Insertion: Hashable {
 
 /// What can be done with the chosen element.
 enum ElementAction: CaseIterable {
-    case edit, crop, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
+    case edit, crop, style, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
 
     /// The keys over an element, in their order. A locked one is only unlocked: so nothing is
     /// moved or deleted by mistake.
     static func keys(for element: PageElement, cropping: Bool = false) -> [ElementAction] {
         if cropping { return [.whole, .done] }
         if element.locked { return [.unlock] }
-        return [element.text == nil ? .crop : .edit, .copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]
+        let first: [ElementAction] = switch element.kind {
+        case .text: [.edit]
+        case .picture: [.crop]
+        case .shape: [.style]
+        case .tape, .unknown: []
+        }
+        return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]
     }
 }
 

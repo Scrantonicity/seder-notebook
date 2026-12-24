@@ -26,7 +26,7 @@ final class LiftedElement: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    private var bleed: CGFloat { element.text == nil ? 0 : Self.bleed }
+    private var bleed: CGFloat { element.pictureFile == nil ? Self.bleed : 0 }
 
     private func size() {
         bounds.size = CGSize(width: element.frame.width + 2 * bleed, height: element.frame.height + 2 * bleed)
@@ -38,7 +38,8 @@ final class LiftedElement: UIView {
         element = new
         guard new.frame.size != old.frame.size || new.kind != old.kind else { return }
         size()
-        if new.kind != old.kind || new.text != nil { setNeedsDisplay() }
+        // A figure's line stays as thick as it is while its box grows.
+        if new.kind != old.kind || new.pictureFile == nil { setNeedsDisplay() }
     }
 
     /// Puts it with its middle at `centre`, `zoom` times its size on the page, sharp on a screen of `scale`.
@@ -89,7 +90,9 @@ final class ElementFrame: UIView {
         defer { CATransaction.commit() }
         (line.strokeColor, handles.strokeColor, handles.fillColor) = (ink, ink, UIColor.objectHandle(dark: dark).cgColor)
         line.lineDashPattern = locked ? Thing.dash : nil
-        let around = UIBezierPath(rect: box), dots = UIBezierPath()
+        // A line has its two ends and no box around it.
+        let isLine = if case .end = grips.first { true } else { false }
+        let around = isLine ? UIBezierPath() : UIBezierPath(rect: box), dots = UIBezierPath()
         for grip in grips {
             let at = ElementGeometry.point(of: grip, on: box, stem: Thing.turnStem)
             if grip == .turn {

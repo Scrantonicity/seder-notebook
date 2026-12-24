@@ -122,7 +122,7 @@ struct NotebookView: View {
                             .transition(.opacity)
                         } else if barShown {
                             GeometryReader { area in
-                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count)
+                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count, tools: tools.shown().count)
                                 ToolBar(tools: tools, canvas: canvas, layout: layout,
                                         dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)

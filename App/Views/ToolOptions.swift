@@ -8,13 +8,29 @@ struct ToolOptions: View {
     static let width = 9 * Size.control + 2 * Space.s4
 
     @Bindable var tools: ToolState
+    /// The pages, for what is done to all the tape on them.
+    var canvas: CanvasHandle?
     @Environment(\.colorScheme) private var colorScheme
     @State private var picking = false
 
     var body: some View {
         let kind = tools.tool
+        ViewThatFits(in: .vertical) {
+            choices(kind)
+            ScrollView { choices(kind) }
+        }
+        .frame(minWidth: 6 * Size.control + 2 * Space.s4, idealWidth: Self.width, maxWidth: Self.width)
+        .tint(switchTint)
+        .sheet(isPresented: $picking) {
+            ColourPicker(colour: tools.shown(tools.style.ink(of: kind))) { tools.setColour(tools.kept($0)) }
+                .presentationDetents([.medium, .large])
+        }
+        .accessibilityIdentifier("tools.options")
+    }
+
+    private func choices(_ kind: ToolKind) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(kind.options, id: \.self) { option in
+            ForEach(kind.options.filter(tools.style.shows), id: \.self) { option in
                 switch option {
                 case .width: widths(kind)
                 case .colour: colours(kind)
@@ -31,16 +47,31 @@ struct ToolOptions: View {
                 case .alwaysStraight: toggle(ToolWords.alwaysStraight, $tools.style.alwaysStraight)
                 case .backToPen: toggle(ToolWords.backToPen, $tools.style.backToPen)
                 case .save: save
+                case .figure: section(ToolWords.figure) { grid { FigureKeys(tools: tools) } }
+                case .sides: Choice(title: ToolWords.sides, values: Array(ShapeBody.polygonSides), name: { "\($0)" }, selection: $tools.style.sides)
+                case .route: Choice(title: ToolWords.route, values: ShapeBody.Route.allCases, name: \.name, selection: $tools.style.route)
+                case .heads: HeadChoices(tools: tools)
+                case .fill: section(ToolWords.fill) { FillChoices(tools: tools) }
+                case .pattern:
+                    section(ToolWords.pattern) {
+                        grid {
+                            ForEach(TapeBody.Pattern.allCases, id: \.self) { pattern in
+                                MarkKey(name: pattern.name, chosen: tools.style.pattern == pattern) { tools.style.pattern = pattern } mark: {
+                                    TapeMark(pattern: pattern, colour: tools.style.ink(of: kind))
+                                }
+                            }
+                        }
+                    }
+                case .trail: Choice(values: [false, true], name: { $0 ? ToolWords.dot : ToolWords.trail }, selection: $tools.style.dot)
+                case .cover: CoverKey(canvas: canvas)
                 }
             }
         }
         .padding(Space.s4)
-        .frame(minWidth: 6 * Size.control + 2 * Space.s4, idealWidth: Self.width, maxWidth: Self.width)
-        .sheet(isPresented: $picking) {
-            ColourPicker(colour: tools.shown(tools.style.ink(of: kind))) { tools.setColour(tools.kept($0)) }
-                .presentationDetents([.medium, .large])
-        }
-        .accessibilityIdentifier("tools.options")
+    }
+
+    private func grid(@ViewBuilder _ keys: () -> some View) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0, content: keys)
     }
 
     /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
@@ -57,9 +88,20 @@ struct ToolOptions: View {
     /// thickest. For the eraser these are its sizes.
     private func widths(_ kind: ToolKind) -> some View {
         let counts = WidthDots.count(for: tools)
+        let own = kind.allWidths
         return section(kind == .eraser ? ToolWords.size : ToolWords.width) {
             HStack(spacing: Space.s2) {
-                WidthDots(tools: tools)
+                // The widths of the tool one by one; the slider goes between them.
+                Stepper {
+                    WidthLine(width: tools.style.width(of: kind), colour: Color(ink: tools.shown(kind.colours.isEmpty ? [0, 0, 0, 1] : tools.style.ink(of: kind))))
+                } onIncrement: {
+                    if let next = own.first(where: { $0 > tools.style.width(of: kind) + 0.01 }) { tools.setWidth(next) }
+                } onDecrement: {
+                    if let next = own.last(where: { $0 < tools.style.width(of: kind) - 0.01 }) { tools.setWidth(next) }
+                }
+                .disabled(!counts)
+                .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
+                .accessibilityValue(tools.style.width(of: kind).formatted(.number.precision(.fractionLength(0...1))))
                 Slider(value: Binding(get: { tools.style.width(of: kind) }, set: { tools.setWidth($0) }), in: kind.widthRange)
                     .tint(switchTint)
                     .disabled(!counts)
@@ -85,7 +127,21 @@ struct ToolOptions: View {
                         .buttonStyle(PressStyle())
                         .accessibilityLabel(ToolWords.otherColour)
                         .accessibilityAddTraits(chosen ? .isSelected : [])
+                        .contextMenu {
+                            Button(ToolWords.addColour, systemImage: "plus") { tools.addColour(colour) }
+                                .disabled(style.colours(of: kind).count >= ToolKind.mostColours)
+                        }
                 }
+            }
+            if let picked = style.customColour, style.colours(of: kind).count < ToolKind.mostColours {
+                Button(ToolWords.addColour) { tools.addColour(picked) }
+                    .buttonStyle(KeyStyle(wide: true))
+                    .accessibilityIdentifier("tools.colour.add")
+            }
+            if style.row != nil {
+                Button(ToolWords.ownColours) { tools.resetColours() }
+                    .buttonStyle(KeyStyle(wide: true))
+                    .accessibilityIdentifier("tools.colour.reset")
             }
         }
     }
@@ -154,13 +210,24 @@ struct ColourKeys: View {
     let tools: ToolState
     /// Only the first so many of the row; nil for all of it.
     var first: Int?
+    /// The colour of the row that is being changed for another.
+    @State private var changing: Int?
 
     var body: some View {
-        let (kind, style) = (tools.tool, tools.style)
-        ForEach(kind.colours.indices.prefix(first ?? kind.colours.count), id: \.self) { index in
+        let style = tools.style, colours = style.colours(of: tools.tool)
+        ForEach(colours.indices.prefix(first ?? colours.count), id: \.self) { index in
             let chosen = style.customColour == nil && style.colour == index
-            Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: tools.shown(kind.colours[index])), chosen: chosen) }
+            Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen) }
                 .buttonStyle(PressStyle())
+                .contextMenu {
+                    Button(ToolWords.editColour, systemImage: "paintpalette") { changing = index }
+                    Button(ToolWords.remove, systemImage: "trash", role: .destructive) { tools.removeColour(index) }
+                        .disabled(colours.count < 2)
+                }
+                .sheet(isPresented: Binding(get: { changing == index }, set: { if !$0 { changing = nil } })) {
+                    ColourPicker(colour: tools.shown(colours[index])) { tools.changeColour(index, to: tools.kept($0)) }
+                        .presentationDetents([.medium, .large])
+                }
                 .accessibilityLabel("\(ToolWords.colour) \(index + 1)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("tools.colour.\(index)")
@@ -168,7 +235,20 @@ struct ColourKeys: View {
     }
 }
 
-/// The small palette the pencil asks for at its tip: the six tools, and the three widths and
+/// A line as wide as the tool draws, within the room of a key.
+private struct WidthLine: View {
+    let width: CGFloat
+    let colour: Color
+
+    var body: some View {
+        Capsule().fill(colour)
+            .overlay { Capsule().strokeBorder(Color.edge) }
+            .frame(width: Size.control, height: min(max(width, 1), Size.swatch))
+            .frame(width: Size.control, height: Size.control)
+    }
+}
+
+/// The small palette the pencil asks for at its tip: the tools of the bar, and the three widths and
 /// the colours of the one in hand.
 struct PencilPalette: View {
     let tools: ToolState
@@ -177,13 +257,14 @@ struct PencilPalette: View {
         let kind = tools.tool
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ForEach(ToolKind.allCases, id: \.self) { kind in
+                ForEach(tools.shown(most: 9), id: \.self) { kind in
                     ToolKey(kind: kind, inHand: tools.tool == kind,
-                            colour: kind.inkType == nil ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) { tools.tap(kind) }
+                            colour: kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) { tools.tap(kind) }
                 }
             }
             if !kind.widths.isEmpty { WidthDots(tools: tools) }
             if !kind.colours.isEmpty { HStack(spacing: 0) { ColourKeys(tools: tools) } }
+            if kind == .shapes { HStack(spacing: 0) { FigureKeys(tools: tools) } }
         }
         .padding(Space.s2)
         .environment(\.layoutDirection, .rightToLeft)
@@ -242,7 +323,7 @@ struct Choice<Value: Hashable>: View {
 
 /// The system's colour picker, with its eyedropper. A colour is handed on once it is chosen,
 /// not at every step of a drag across the colours.
-private struct ColourPicker: UIViewControllerRepresentable {
+struct ColourPicker: UIViewControllerRepresentable {
     let colour: [CGFloat]
     let picked: ([CGFloat]) -> Void
 

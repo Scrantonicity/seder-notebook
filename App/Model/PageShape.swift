@@ -1,0 +1,413 @@
+import CoreGraphics
+import Foundation
+
+/// A drawn figure on a page: an outline, a line or an arrow, or a line that holds on to two
+/// other things. Kept as what it is and not as ink, so it can be sized, turned and recoloured
+/// for ever and a line can follow what it holds.
+nonisolated struct ShapeBody: Codable, Hashable, Sendable {
+    enum Form: String, Codable, CaseIterable, Sendable { case line, rectangle, ellipse, triangle, star, diamond, polygon }
+    /// What a line ends with.
+    enum Head: String, Codable, CaseIterable, Sendable { case none, arrow, triangle, circle, diamond }
+    /// The way a line takes between its ends.
+    enum Route: String, Codable, CaseIterable, Sendable { case straight, elbow, curved }
+    /// A side of a thing, as it lies before it is turned; or a way on the page.
+    enum Side: String, Codable, CaseIterable, Sendable {
+        case top, right, bottom, left
+
+        var way: CGPoint {
+            switch self {
+            case .top: CGPoint(x: 0, y: -1)
+            case .right: CGPoint(x: 1, y: 0)
+            case .bottom: CGPoint(x: 0, y: 1)
+            case .left: CGPoint(x: -1, y: 0)
+            }
+        }
+
+        /// The side a vector points to most.
+        init(towards way: CGPoint) {
+            self = abs(way.x) >= abs(way.y) ? (way.x < 0 ? .left : .right) : (way.y < 0 ? .top : .bottom)
+        }
+    }
+
+    /// What an end of a line holds on to.
+    struct Hold: Codable, Hashable, Sendable {
+        var id: UUID
+        var side: Side
+        /// The way the line leaves it, on the page: the side as the thing is turned.
+        var way: Side
+    }
+
+    struct End: Codable, Hashable, Sendable {
+        /// Its place as parts of the element's frame.
+        var x: CGFloat
+        var y: CGFloat
+        var head = Head.none
+        var hold: Hold?
+    }
+
+    var form: Form
+    /// Of a polygon.
+    var sides = 6
+    var colour: [CGFloat] = TextBody.black
+    var width: CGFloat = 2
+    var line = LineStyle.solid
+    /// Whether its outline is drawn. A line always is.
+    var outlined = true
+    var fill: [CGFloat]?
+    /// Of a line: where it starts and where it ends.
+    var start = End(x: 0, y: 0)
+    var end = End(x: 1, y: 1)
+    var route = Route.straight
+
+    static let polygonSides = 5...8
+
+    init(form: Form, sides: Int = 6, colour: [CGFloat] = TextBody.black, width: CGFloat = 2, line: LineStyle = .solid,
+         outlined: Bool = true, fill: [CGFloat]? = nil) {
+        (self.form, self.sides, self.colour, self.width) = (form, sides, colour, width)
+        (self.line, self.outlined, self.fill) = (line, outlined, fill)
+    }
+
+    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        form = try values.decode(Form.self, forKey: .form)
+        colour = try values.decode([CGFloat].self, forKey: .colour)
+        width = try values.decode(CGFloat.self, forKey: .width)
+        sides = min(max(try values.decodeIfPresent(Int.self, forKey: .sides) ?? sides, Self.polygonSides.lowerBound), Self.polygonSides.upperBound)
+        line = try values.decodeIfPresent(LineStyle.self, forKey: .line) ?? line
+        outlined = try values.decodeIfPresent(Bool.self, forKey: .outlined) ?? outlined
+        fill = try values.decodeIfPresent([CGFloat].self, forKey: .fill)
+        start = try values.decodeIfPresent(End.self, forKey: .start) ?? start
+        end = try values.decodeIfPresent(End.self, forKey: .end) ?? end
+        route = try values.decodeIfPresent(Route.self, forKey: .route) ?? route
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(form, forKey: .form)
+        try values.encode(colour, forKey: .colour)
+        try values.encode(width, forKey: .width)
+        if form == .polygon { try values.encode(sides, forKey: .sides) }
+        if line != .solid { try values.encode(line, forKey: .line) }
+        if !outlined { try values.encode(outlined, forKey: .outlined) }
+        try values.encodeIfPresent(fill, forKey: .fill)
+        guard form == .line else { return }
+        try values.encode(start, forKey: .start)
+        try values.encode(end, forKey: .end)
+        if route != .straight { try values.encode(route, forKey: .route) }
+    }
+
+    var isLine: Bool { form == .line }
+
+    // MARK: The outline
+
+    /// The corners of a figure with straight sides, as parts of its box, all the box filled.
+    private var corners: [CGPoint] {
+        func around(_ count: Int, inner: CGFloat? = nil, from start: CGFloat = -.pi / 2) -> [CGPoint] {
+            let steps = inner == nil ? count : 2 * count
+            let points = (0..<steps).map { i in
+                let (angle, reach) = (start + 2 * .pi * CGFloat(i) / CGFloat(steps), i % 2 == 1 ? inner ?? 1 : 1)
+                return CGPoint(x: cos(angle) * reach, y: sin(angle) * reach)
+            }
+            let (xs, ys) = (points.map(\.x), points.map(\.y))
+            let (left, top) = (xs.min()!, ys.min()!), (wide, high) = (xs.max()! - left, ys.max()! - top)
+            return points.map { CGPoint(x: ($0.x - left) / wide, y: ($0.y - top) / high) }
+        }
+        switch form {
+        case .line, .ellipse: return []
+        case .rectangle: return [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]
+        case .triangle: return [CGPoint(x: 0.5, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]
+        case .diamond: return [CGPoint(x: 0.5, y: 0), CGPoint(x: 1, y: 0.5), CGPoint(x: 0.5, y: 1), CGPoint(x: 0, y: 0.5)]
+        case .star: return around(5, inner: 0.42)
+        // An even one stands on a side, an odd one points up.
+        case .polygon: return around(sides, from: sides.isMultiple(of: 2) ? -.pi / 2 + .pi / CGFloat(sides) : -.pi / 2)
+        }
+    }
+
+    /// The box its outline runs along: half a line's width inside its frame, so all of it lies in the frame.
+    private func box(in frame: CGRect) -> CGRect {
+        guard outlined else { return frame }
+        let inset = min(width / 2, min(frame.width, frame.height) / 2 - 0.5)
+        return inset > 0 ? frame.insetBy(dx: inset, dy: inset) : frame
+    }
+
+    /// What is drawn, in the page's points, before it is turned.
+    func path(in frame: CGRect) -> CGPath {
+        let path = CGMutablePath()
+        if isLine {
+            let way = way(in: frame)
+            path.move(to: way[0])
+            if route == .curved { path.addCurve(to: way[3], control1: way[1], control2: way[2]) } else { path.addLines(between: way) }
+            return path
+        }
+        let box = box(in: frame)
+        if form == .ellipse {
+            path.addEllipse(in: box)
+        } else {
+            path.addLines(between: corners.map { CGPoint(x: box.minX + $0.x * box.width, y: box.minY + $0.y * box.height) })
+            path.closeSubpath()
+        }
+        return path
+    }
+
+    /// Where the middle of a side lies on the outline, as parts of the frame: a line holds there.
+    func point(on side: Side) -> CGPoint {
+        let way = side.way
+        let corners = corners
+        guard !corners.isEmpty else { return CGPoint(x: 0.5 + way.x / 2, y: 0.5 + way.y / 2) }
+        // The furthest place where a ray from the middle leaves the figure.
+        var reach: CGFloat = 0
+        for (a, b) in zip(corners, corners.dropFirst() + corners.prefix(1)) {
+            let (along, from) = (CGPoint(x: b.x - a.x, y: b.y - a.y), CGPoint(x: a.x - 0.5, y: a.y - 0.5))
+            let cross = way.x * along.y - way.y * along.x
+            guard abs(cross) > 1e-9 else { continue }
+            let (t, u) = ((from.x * along.y - from.y * along.x) / cross, (from.x * way.y - from.y * way.x) / cross)
+            if u >= -1e-6, u <= 1 + 1e-6 { reach = max(reach, t) }
+        }
+        return CGPoint(x: 0.5 + way.x * reach, y: 0.5 + way.y * reach)
+    }
+
+    // MARK: A line
+
+    func ends(in frame: CGRect) -> (start: CGPoint, end: CGPoint) {
+        (CGPoint(x: frame.minX + start.x * frame.width, y: frame.minY + start.y * frame.height),
+         CGPoint(x: frame.minX + end.x * frame.width, y: frame.minY + end.y * frame.height))
+    }
+
+    /// The points a line goes through; for a curve, its two ends and the two points that bend it.
+    func way(in frame: CGRect) -> [CGPoint] {
+        let (a, b) = ends(in: frame)
+        return Self.way(from: a, to: b, route: route, leaving: start.hold?.way, reaching: end.hold?.way)
+    }
+
+    /// How far a line goes straight out of what it holds before it turns.
+    static let stub: CGFloat = 24
+
+    static func way(from a: CGPoint, to b: CGPoint, route: Route, leaving: Side?, reaching: Side?) -> [CGPoint] {
+        let across = CGPoint(x: b.x - a.x, y: b.y - a.y)
+        // An end that holds nothing leaves towards the other one.
+        let (out, back) = ((leaving ?? Side(towards: across)).way, (reaching ?? Side(towards: CGPoint(x: -across.x, y: -across.y))).way)
+        switch route {
+        case .straight: return [a, b]
+        case .curved:
+            let pull = max(stub, hypot(across.x, across.y) / 2)
+            return [a, CGPoint(x: a.x + out.x * pull, y: a.y + out.y * pull), CGPoint(x: b.x + back.x * pull, y: b.y + back.y * pull), b]
+        case .elbow: return elbow(a, out, b, back)
+        }
+    }
+
+    /// Level and upright pieces only, leaving each end the way it faces.
+    private static func elbow(_ a: CGPoint, _ out: CGPoint, _ b: CGPoint, _ back: CGPoint) -> [CGPoint] {
+        // Turned on its side when the first piece is upright, so only one of the two cases is written.
+        if out.x == 0 {
+            func turned(_ p: CGPoint) -> CGPoint { CGPoint(x: p.y, y: p.x) }
+            return elbow(turned(a), turned(out), turned(b), turned(back)).map(turned)
+        }
+        let (s, e) = (CGPoint(x: a.x + out.x * stub, y: a.y), CGPoint(x: b.x + back.x * stub, y: b.y + back.y * stub))
+        var points: [CGPoint]
+        if back.x == 0 { // One corner is enough when it lies ahead of both ends.
+            points = (b.x - a.x) * out.x > 0 && (a.y - b.y) * back.y > 0
+                ? [a, CGPoint(x: b.x, y: a.y), b] : [a, s, CGPoint(x: s.x, y: e.y), e, b]
+        } else if out.x == back.x {
+            let x = out.x > 0 ? max(s.x, e.x) : min(s.x, e.x)
+            points = [a, CGPoint(x: x, y: a.y), CGPoint(x: x, y: b.y), b]
+        } else if (b.x - a.x) * out.x > 0 {
+            let x = (a.x + b.x) / 2
+            points = [a, CGPoint(x: x, y: a.y), CGPoint(x: x, y: b.y), b]
+        } else {
+            let y = (a.y + b.y) / 2
+            points = [a, s, CGPoint(x: s.x, y: y), CGPoint(x: e.x, y: y), e, b]
+        }
+        // A piece of no length, or two in one direction, is no corner.
+        points = points.reduce(into: []) { kept, p in if kept.last.map({ hypot($0.x - p.x, $0.y - p.y) > 0.01 }) ?? true { kept.append(p) } }
+        return points.count > 1 ? points : [a, b]
+    }
+
+    /// The size of a line's head, by the line's width.
+    var headSize: CGFloat { max(9, width * 3.5) }
+
+    /// The line laid between two places of the page: the frame that holds all of it, and itself
+    /// with its ends where they are in that frame.
+    func laid(from a: CGPoint, to b: CGPoint) -> (frame: CGRect, body: ShapeBody) {
+        let points = Self.way(from: a, to: b, route: route, leaving: start.hold?.way, reaching: end.hold?.way)
+        let (xs, ys) = (points.map(\.x), points.map(\.y))
+        let pad = max(start.head == .none && end.head == .none ? 0 : headSize, width) / 2 + 1
+        let frame = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!).insetBy(dx: -pad, dy: -pad)
+        var body = self
+        (body.start.x, body.start.y) = ((a.x - frame.minX) / frame.width, (a.y - frame.minY) / frame.height)
+        (body.end.x, body.end.y) = ((b.x - frame.minX) / frame.width, (b.y - frame.minY) / frame.height)
+        return (frame, body)
+    }
+
+    /// The points of the outline, close enough together to measure a distance by.
+    func traced(in frame: CGRect) -> [CGPoint] {
+        if isLine {
+            let way = way(in: frame)
+            guard route == .curved else { return way }
+            return (0...24).map { i in
+                let t = CGFloat(i) / 24, s = 1 - t
+                let (a, b, c, d) = (s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t)
+                return CGPoint(x: a * way[0].x + b * way[1].x + c * way[2].x + d * way[3].x, y: a * way[0].y + b * way[1].y + c * way[2].y + d * way[3].y)
+            }
+        }
+        let box = box(in: frame)
+        let round = form == .ellipse
+            ? (0..<48).map { i in CGPoint(x: 0.5 + cos(CGFloat(i) / 24 * .pi) / 2, y: 0.5 + sin(CGFloat(i) / 24 * .pi) / 2) } : corners
+        let points = round.map { CGPoint(x: box.minX + $0.x * box.width, y: box.minY + $0.y * box.height) }
+        return points + points.prefix(1)
+    }
+
+    /// Whether a place in the frame's own space touches what is drawn: the line within `slack`
+    /// of it, or the colour inside. `inside` takes the empty middle of a closed figure as well.
+    func touches(_ point: CGPoint, in frame: CGRect, slack: CGFloat, inside: Bool = false) -> Bool {
+        if !isLine, inside || fill != nil, path(in: frame).contains(point) { return true }
+        guard outlined || isLine else { return false }
+        return Track.distance(from: point, to: traced(in: frame)) <= width / 2 + slack
+    }
+
+    // MARK: Drawing
+
+    /// Draws it in the page's points. `ink` gives each colour as it is on this paper.
+    func draw(in frame: CGRect, ink: ([CGFloat]) -> CGColor, on ctx: CGContext) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        let path = path(in: frame)
+        if !isLine, let fill {
+            ctx.addPath(path)
+            ctx.setFillColor(ink(fill))
+            ctx.fillPath()
+        }
+        guard outlined || isLine else { return }
+        ctx.setStrokeColor(ink(colour))
+        ctx.setFillColor(ink(colour))
+        // One layer: a colour that is seen through is not darker where the head lies on the line.
+        ctx.beginTransparencyLayer(in: frame.insetBy(dx: -headSize, dy: -headSize), auxiliaryInfo: nil)
+        defer { ctx.endTransparencyLayer() }
+        ctx.setLineWidth(width)
+        ctx.setLineJoin(form == .line ? .round : .miter)
+        ctx.setLineCap(line == .dashed ? .butt : .round)
+        switch line {
+        case .solid: break
+        case .dashed: ctx.setLineDash(phase: 0, lengths: [width * 3, width * 3])
+        case .dotted: ctx.setLineDash(phase: 0, lengths: [0.01, width * 2.5])
+        }
+        ctx.addPath(path)
+        ctx.strokePath()
+        guard isLine else { return }
+        ctx.setLineDash(phase: 0, lengths: [])
+        ctx.setLineCap(.round)
+        let way = way(in: frame)
+        draw(start.head, at: way[0], from: way[1], on: ctx)
+        draw(end.head, at: way[way.count - 1], from: way[way.count - 2], on: ctx)
+    }
+
+    private func draw(_ head: Head, at tip: CGPoint, from before: CGPoint, on ctx: CGContext) {
+        let length = hypot(tip.x - before.x, tip.y - before.y)
+        guard head != .none, length > 0.01 else { return }
+        let size = headSize
+        let (dx, dy) = ((tip.x - before.x) / length, (tip.y - before.y) / length)
+        /// A place `back` from the tip and `aside` from the line.
+        func at(_ back: CGFloat, _ aside: CGFloat) -> CGPoint { CGPoint(x: tip.x - dx * back - dy * aside, y: tip.y - dy * back + dx * aside) }
+        switch head {
+        case .none: break
+        case .arrow:
+            ctx.addLines(between: [at(size, size * 0.6), tip, at(size, -size * 0.6)])
+            ctx.strokePath()
+        case .triangle:
+            ctx.addLines(between: [tip, at(size, size * 0.55), at(size, -size * 0.55)])
+            ctx.closePath()
+            ctx.fillPath()
+        case .circle:
+            ctx.fillEllipse(in: CGRect(x: tip.x - size / 2.6, y: tip.y - size / 2.6, width: size / 1.3, height: size / 1.3))
+        case .diamond:
+            ctx.addLines(between: [at(-size / 2, 0), at(0, size / 2), at(size / 2, 0), at(0, -size / 2)])
+            ctx.closePath()
+            ctx.fillPath()
+        }
+    }
+}
+
+/// Measuring along points joined by straight pieces.
+nonisolated enum Track {
+    static func distance(from p: CGPoint, to a: CGPoint, _ b: CGPoint) -> CGFloat {
+        let (dx, dy) = (b.x - a.x, b.y - a.y), long = dx * dx + dy * dy
+        let t = long == 0 ? 0 : min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / long, 0), 1)
+        return hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+    }
+
+    static func distance(from p: CGPoint, to points: [CGPoint]) -> CGFloat {
+        guard points.count > 1 else { return points.first.map { hypot($0.x - p.x, $0.y - p.y) } ?? .infinity }
+        return zip(points, points.dropFirst()).map { distance(from: p, to: $0, $1) }.min()!
+    }
+
+    /// The same way with fewer points: none left out lies further than `slack` from it.
+    static func simplified(_ points: [CGPoint], slack: CGFloat) -> [CGPoint] {
+        guard points.count > 2 else { return points }
+        var keep = Set([0, points.count - 1]), waiting = [(0, points.count - 1)]
+        while let (from, to) = waiting.popLast() {
+            guard to - from > 1, let far = (from + 1..<to).max(by: { distance(from: points[$0], to: points[from], points[to]) < distance(from: points[$1], to: points[from], points[to]) }),
+                  distance(from: points[far], to: points[from], points[to]) > slack else { continue }
+            keep.insert(far)
+            waiting += [(from, far), (far, to)]
+        }
+        return keep.sorted().map { points[$0] }
+    }
+}
+
+nonisolated extension PageElements {
+    /// How near a dragged end must come to a thing's side to hold it.
+    static let holdReach: CGFloat = 28
+
+    /// Where a line holds a side of an element, on the page.
+    static func holdPoint(_ side: ShapeBody.Side, of element: PageElement) -> CGPoint {
+        let part = element.shape?.point(on: side) ?? CGPoint(x: 0.5 + side.way.x / 2, y: 0.5 + side.way.y / 2)
+        return ElementGeometry.place(x: 2 * part.x - 1, y: 2 * part.y - 1, of: element)
+    }
+
+    static func hold(_ side: ShapeBody.Side, of element: PageElement) -> ShapeBody.Hold {
+        ShapeBody.Hold(id: element.id, side: side, way: .init(towards: ElementGeometry.turned(side.way, by: element.angle)))
+    }
+
+    /// What an end dropped at `point` holds: the nearest side of the thing under it or beside it.
+    static func hold(at point: CGPoint, in elements: [PageElement], but own: UUID? = nil, reach: CGFloat = holdReach) -> (hold: ShapeBody.Hold, at: CGPoint)? {
+        var best: (hold: ShapeBody.Hold, at: CGPoint, far: CGFloat)?
+        for element in pile(elements) where element.id != own && element.canBeHeld {
+            let inside = element.frame.contains(ElementGeometry.local(point, in: element))
+            for side in ShapeBody.Side.allCases {
+                let at = holdPoint(side, of: element)
+                let far = hypot(at.x - point.x, at.y - point.y)
+                // Dropped anywhere on a thing it holds that thing, by the nearest side.
+                if inside || far <= reach, far <= best?.far ?? .infinity { best = (hold(side, of: element), at, far) }
+            }
+        }
+        return best.map { ($0.hold, $0.at) }
+    }
+
+    /// The elements with every line that holds something drawn to where that now is. An end whose
+    /// thing is gone stays where it was and holds nothing.
+    static func followed(_ elements: [PageElement]) -> [PageElement] {
+        guard elements.contains(where: { $0.shape.map { $0.start.hold != nil || $0.end.hold != nil } ?? false }) else { return elements }
+        let known = Dictionary(elements.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return elements.map { element in
+            guard var body = element.shape, body.isLine, body.start.hold != nil || body.end.hold != nil else { return element }
+            var (a, b) = body.ends(in: element.frame)
+            func follow(_ end: inout ShapeBody.End, _ at: inout CGPoint) {
+                guard let held = end.hold else { return }
+                guard let thing = known[held.id], thing.canBeHeld else { return end.hold = nil }
+                (end.hold, at) = (hold(held.side, of: thing), holdPoint(held.side, of: thing))
+            }
+            follow(&body.start, &a)
+            follow(&body.end, &b)
+            let laid = body.laid(from: a, to: b)
+            // Numbers that only round differently are not a change of the page.
+            if let was = element.shape, was.start.hold == body.start.hold, was.end.hold == body.end.hold {
+                let old = was.ends(in: element.frame)
+                if hypot(old.start.x - a.x, old.start.y - a.y) < 0.01, hypot(old.end.x - b.x, old.end.y - b.y) < 0.01 { return element }
+            }
+            var new = element
+            (new.frame, new.kind) = (laid.frame, .shape(laid.body))
+            return new
+        }
+    }
+}

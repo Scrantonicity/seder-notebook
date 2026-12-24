@@ -48,13 +48,13 @@ struct ToolBar: View {
                     .accessibilityIdentifier("tools.redo")
                 divider
             }
-            ForEach(ToolKind.allCases, id: \.self) { kind in
+            ForEach(tools.shown(most: layout.tools), id: \.self) { kind in
                 ToolKey(kind: kind, inHand: tools.tool == kind,
-                        colour: kind.inkType == nil ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) {
+                        colour: kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) {
                     open.tap(kind, in: tools)
                 }
                 .popover(isPresented: Binding(get: { open.options == kind }, set: { if !$0, open.options == kind { open.options = nil } })) {
-                    ToolOptions(tools: tools)
+                    ToolOptions(tools: tools, canvas: canvas)
                         .presentationCompactAdaptation(.popover)
                         .environment(\.layoutDirection, .rightToLeft)
                 }
@@ -212,7 +212,7 @@ struct PlusMark: View {
 struct ToolKey: View {
     let kind: ToolKind
     let inHand: Bool
-    /// Nil for the eraser and the lasso.
+    /// Nil for a tool that has no colour.
     let colour: Color?
     let action: () -> Void
 
@@ -252,7 +252,7 @@ struct ToolStrip: View {
                 Choice(values: EraserMode.allCases, name: \.name, selection: $tools.style.eraser)
                     .frame(width: ToolBarLayout.shortStrip)
             } else {
-                ColourKeys(tools: tools, first: kind.quickColours)
+                ColourKeys(tools: tools, first: tools.style.quickColours(of: kind))
                 Button(action: more) { PlusMark(chosen: tools.style.usesOtherColour(of: kind)) }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel(ToolWords.otherColour)
@@ -326,7 +326,8 @@ struct PenKey: View {
 }
 
 /// What is behind the key for more: the saved pens where the bar has no room for them, undo
-/// and redo in a sliver, the ruler, where the bar is docked, and the pen and finger settings.
+/// and redo in a sliver, the tools that are not in the bar, the ruler, where the bar is docked,
+/// and the pen and finger settings.
 private struct MorePanel: View {
     let tools: ToolState
     let canvas: CanvasHandle
@@ -338,7 +339,16 @@ private struct MorePanel: View {
     @State private var toSettings = false
 
     var body: some View {
+        let folded = tools.away(most: layout.tools)
         VStack(alignment: .leading, spacing: 0) {
+            ForEach(folded, id: \.self) { kind in
+                row(kind.name, kind.icon) {
+                    open.close()
+                    tools.tap(kind)
+                }
+                .accessibilityIdentifier("tools.more.\(kind.rawValue)")
+            }
+            if !folded.isEmpty { line }
             if layout.pensFolded {
                 Text(ToolWords.savedPens)
                     .font(.app(.note, .medium))

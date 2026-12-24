@@ -11,7 +11,10 @@ import UniformTypeIdentifiers
 /// A plain value with no actor of its own, as a page is: pages are also drawn off the main actor.
 nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
-        case text(TextBody), picture(PictureBody)
+        case text(TextBody), picture(PictureBody), shape(ShapeBody), tape(TapeBody)
+        /// A kind this build does not know, as a later one wrote it: never shown, never touched,
+        /// and written back with its page as it was.
+        case unknown([String: JSONValue])
     }
 
     let id: UUID
@@ -30,8 +33,9 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// In the file an element is `{"id", "frame", "z"}` and its body under the name of its
-    /// kind: `"text"` or `"picture"`. What it is not (turned, locked) is not written.
-    private enum CodingKeys: String, CodingKey { case id, frame, z, angle, locked, text, picture }
+    /// kind: `"text"`, `"picture"`, `"shape"` or `"tape"`. What it is not (turned, locked) is
+    /// not written.
+    private enum CodingKeys: String, CodingKey { case id, frame, z, angle, locked, text, picture, shape, tape }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -42,12 +46,23 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         locked = try values.decodeIfPresent(Bool.self, forKey: .locked) ?? false
         if let text = try values.decodeIfPresent(TextBody.self, forKey: .text) {
             kind = .text(text)
-        } else {
+        } else if values.contains(.picture) {
             kind = .picture(try values.decode(PictureBody.self, forKey: .picture))
+        } else if let shape = try? values.decode(ShapeBody.self, forKey: .shape) {
+            kind = .shape(shape)
+        } else if let tape = try? values.decode(TapeBody.self, forKey: .tape) {
+            kind = .tape(tape)
+        } else {
+            // Also a figure of a form this build has not got.
+            kind = .unknown(try [String: JSONValue](from: decoder))
         }
     }
 
     func encode(to encoder: Encoder) throws {
+        if case .unknown(var whole) = kind {
+            whole[CodingKeys.z.rawValue] = .number(Double(z))
+            return try whole.encode(to: encoder)
+        }
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(id, forKey: .id)
         try values.encode(frame, forKey: .frame)
@@ -57,6 +72,9 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         switch kind {
         case .text(let text): try values.encode(text, forKey: .text)
         case .picture(let picture): try values.encode(picture, forKey: .picture)
+        case .shape(let shape): try values.encode(shape, forKey: .shape)
+        case .tape(let tape): try values.encode(tape, forKey: .tape)
+        case .unknown: break
         }
     }
 
@@ -81,6 +99,25 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     }
 
     var isNote: Bool { text?.note != nil }
+
+    /// The figure or the line, when the element is one.
+    var shape: ShapeBody? {
+        if case .shape(let shape) = kind { shape } else { nil }
+    }
+
+    /// The strip that covers part of the page, when the element is one.
+    var tape: TapeBody? {
+        if case .tape(let tape) = kind { tape } else { nil }
+    }
+
+    /// Whether a line can hold on to it.
+    var canBeHeld: Bool {
+        switch kind {
+        case .text, .picture: true
+        case .shape(let shape): !shape.isLine
+        case .tape, .unknown: false
+        }
+    }
 
     /// Where a picture of `size` lands on a page: 0.6 of the page's width, at its own
     /// proportions, around `centre`, and wholly on the page (a tall picture is made lower, not
@@ -310,10 +347,8 @@ nonisolated enum PageElements {
     }
 
     /// The elements in a file's bytes, or nil when this build cannot read them: not this
-    /// file, damaged, or written by a later build in another version.
-    /// ponytail: one element of a kind this build does not know makes the whole file
-    /// unreadable to it (kept, never written over). Read element by element and carry the
-    /// unknown ones through if a later build adds a kind without a new version.
+    /// file, damaged, or written by a later build in another version. An element of a kind this
+    /// build does not know is read as `unknown` and hides nothing else.
     static func decode(_ data: Data) -> [PageElement]? {
         guard let file = try? JSONDecoder().decode(File.self, from: data), file.version == version else { return nil }
         return file.elements
@@ -344,6 +379,35 @@ nonisolated enum PictureError: LocalizedError {
     case unreadable
 
     var errorDescription: String? { "התמונה לא נפתחה" }
+}
+
+/// Any value of a JSON file, for carrying what this build does not read.
+nonisolated enum JSONValue: Codable, Hashable, Sendable {
+    case null, flag(Bool), number(Double), text(String), list([JSONValue]), object([String: JSONValue])
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if value.decodeNil() { self = .null }
+        else if let flag = try? value.decode(Bool.self) { self = .flag(flag) }
+        else if let number = try? value.decode(Double.self) { self = .number(number) }
+        else if let text = try? value.decode(String.self) { self = .text(text) }
+        else if let list = try? value.decode([JSONValue].self) { self = .list(list) }
+        else { self = .object(try value.decode([String: JSONValue].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .null: try value.encodeNil()
+        case .flag(let flag): try value.encode(flag)
+        // A whole number stays one: a later build may read it as such.
+        case .number(let number):
+            if let whole = Int(exactly: number) { try value.encode(whole) } else { try value.encode(number) }
+        case .text(let text): try value.encode(text)
+        case .list(let list): try value.encode(list)
+        case .object(let object): try value.encode(object)
+        }
+    }
 }
 
 /// A picture ready to be kept in a notebook: the bytes to store and the name to store them

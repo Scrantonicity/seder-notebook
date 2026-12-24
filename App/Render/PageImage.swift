@@ -67,7 +67,7 @@ nonisolated enum PageImage {
         guard !elements.isEmpty else { return }
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
-        for element in PageElements.pile(elements) { draw(element, on: page.paperColor, media: media, packing: packing, in: ctx) }
+        for element in PageElements.pile(elements) where element.tape == nil { draw(element, on: page.paperColor, media: media, packing: packing, in: ctx) }
     }
 
     /// One element, turned as it is, in the current context: its place is the page's own.
@@ -102,6 +102,10 @@ nonisolated enum PageImage {
                 paper.rule.setFill()
                 UIRectFill(frame)
             }
+        case .shape(let shape):
+            shape.draw(in: frame, ink: { colour($0, dark: paper.isDark).cgColor }, on: ctx)
+        case .tape(let tape): tape.draw(in: frame, on: ctx)
+        case .unknown: break
         }
     }
 
@@ -146,6 +150,8 @@ nonisolated enum PageImage {
     private static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement], media: URL?,
                              packing: Packing? = nil, in ctx: CGContext, inkScale: CGFloat) {
         drawBackground(page, source: source, elements: elements, media: media, packing: packing, in: ctx)
+        // A strip that covers part of the page covers the writing too.
+        defer { for tape in PageElements.pile(elements) where tape.tape != nil { draw(tape, on: page.paperColor, media: nil, in: ctx) } }
         guard !ink.strokes.isEmpty else { return }
         let rect = CGRect(origin: .zero, size: page.size)
         var picture = UIImage()
