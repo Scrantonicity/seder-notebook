@@ -50,6 +50,8 @@ nonisolated enum CopyError: LocalizedError {
 /// record is written last, so a copy that was cut short is never taken for a whole one.
 /// Earlier versions, small pictures and what is in the trash as a whole notebook are not copied.
 actor Copier {
+    /// The one that writes into the library: two at once would meet in the folder it writes in first.
+    static let shared = Copier()
     private let fm = FileManager.default
     /// The folders beside the pages that hold what the pages show and what was recorded.
     private static let folders = ["media", "sources", "audio"]
@@ -250,9 +252,8 @@ extension NotebookStore {
         let isHere = self.notebook(notebook.id) != nil || FileManager.default.fileExists(atPath: folder(notebook.id).path(percentEncoded: false))
         let ids = Dictionary(notebook.pages.map { ($0.id, isHere ? UUID() : $0.id) }) { first, _ in first }
         if isHere {
-            let last = notebook.lastPage.flatMap { ids[$0] }
-            notebook = Notebook(id: UUID(), title: "\(notebook.title) (מהגיבוי)", created: notebook.created, modified: notebook.modified,
-                                pages: notebook.pages.map { $0.under(ids[$0.id] ?? $0.id) }, lastPage: last, pinned: notebook.pinned, onePage: notebook.onePage, night: notebook.night, scale: notebook.scale)
+            notebook = notebook.under(UUID(), pages: ids)
+            (notebook.title, notebook.readOnly, notebook.textOnly) = ("\(notebook.title) (מהגיבוי)", nil, nil)
         }
         try await copier.bring(item, to: folder(notebook.id), pages: ids)
         notebook.deletedAt = nil
@@ -261,6 +262,28 @@ extension NotebookStore {
         add(notebook)
         return notebook.id
     }
+
+    /// Takes a notebook that came as a file (`NotebookFile`). It is always a new one, also when the
+    /// one it was made from is here: nothing is written over.
+    @discardableResult
+    func take(_ item: CopyFound, with copier: Copier) async throws -> UUID {
+        let ids = Dictionary(uniqueKeysWithValues: item.record.notebook.pages.map { ($0.id, UUID()) })
+        var notebook = item.record.notebook.under(UUID(), pages: ids)
+        (notebook.deletedAt, notebook.isSample, notebook.pinned, notebook.subject, notebook.modified) = (nil, false, nil, nil, .now)
+        (notebook.readOnly, notebook.textOnly) = (nil, nil)
+        try await copier.bring(item, to: folder(notebook.id), pages: ids)
+        add(notebook)
+        return notebook.id
+    }
+}
+
+nonisolated extension Notebook {
+    /// The same record under another id, its pages under those they have in `pages`.
+    func under(_ id: UUID, pages ids: [UUID: UUID]) -> Notebook {
+        Notebook(id: id, title: title, created: created, modified: modified, pages: pages.map { $0.under(ids[$0.id] ?? $0.id) },
+                 deletedAt: deletedAt, isSample: isSample, lastPage: lastPage.flatMap { ids[$0] }, pinned: pinned, subject: subject,
+                 onePage: onePage, night: night, readOnly: readOnly, textOnly: textOnly, scale: scale)
+    }
 }
 
 extension Page {
@@ -268,7 +291,8 @@ extension Page {
     nonisolated func under(_ id: UUID) -> Page {
         guard id != self.id else { return self }
         return Page(id: id, size: size, paper: paper, paperColor: paperColor, background: background, deletedAt: deletedAt, revision: revision,
-                    elementsRevision: elementsRevision, bookmarked: bookmarked, bookmarkName: bookmarkName, spacing: spacing)
+                    elementsRevision: elementsRevision, bookmarked: bookmarked, bookmarkName: bookmarkName, spacing: spacing,
+                    form: form, tint: tint, sheet: sheet, narrow: narrow, night: night, waiting: waiting)
     }
 }
 
@@ -305,7 +329,7 @@ final class CopyDesk {
     private var withoutPDF: [String] = []
 
     @ObservationIgnored let store: NotebookStore
-    @ObservationIgnored let copier = Copier()
+    @ObservationIgnored let copier = Copier.shared
     private let defaults: UserDefaults
     /// Each notebook as it was when its copy was last seen to be whole, in this run of the app.
     @ObservationIgnored private var copied: [UUID: (record: Notebook, sound: Date?)] = [:]

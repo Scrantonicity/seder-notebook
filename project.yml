@@ -70,6 +70,16 @@ targets:
               - org.openxmlformats.spreadsheetml.sheet
               - com.microsoft.excel.xls
               - public.rtf
+          - CFBundleTypeName: מחברת סדר
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [study.seder.notebook.file]
+        # A notebook as one file (App/Import/NotebookFile.swift).
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: study.seder.notebook.file
+            UTTypeDescription: מחברת סדר
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification: { public.filename-extension: [sedernotebook] }
         LSSupportsOpeningDocumentsInPlace: false
         NSCalendarsFullAccessUsageDescription: היומן משמש להצגת השיעורים של היום בספרייה. האפליקציה רק קוראת אותו ולא משנה בו דבר.
         NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר ולצילום תמונות אל המחברת.

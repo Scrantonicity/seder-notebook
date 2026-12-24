@@ -3,12 +3,19 @@ import PencilKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension UTType {
+    /// A notebook as one file (`NotebookFile`), as `Info.plist` tells the system of it.
+    static let notebook = UTType(exportedAs: "study.seder.notebook.file")
+}
+
 /// A file the student brought: a PDF, a picture, or a file of an office suite. Open, checked, and
 /// readable for as long as the sheet is up. A picture becomes a PDF of one page, as large as the
 /// picture, and an office file the pages it prints on.
 struct PickedFile: Identifiable {
     /// What the library takes: from the files, from another app, and dropped on it.
-    static let types: [UTType] = papers + OfficeFile.allCases.flatMap(\.types)
+    static let types: [UTType] = pages + [.notebook]
+    /// What can come into a notebook as pages.
+    static let pages: [UTType] = papers + OfficeFile.allCases.flatMap(\.types)
     /// What can be the paper of a page.
     static let papers: [UTType] = [.pdf, .image]
 
@@ -119,6 +126,11 @@ struct PickedFiles: Identifiable {
     var unread = 0
     /// The notebook that was open when they came, if one was.
     var from: UUID?
+    /// Notebooks that came as files, laid out in folders of ours, and the copies made for the app.
+    private var notebooks: [CopyFound] = []
+    private var copies: [URL] = []
+    /// Why the last file that is a notebook could not be opened.
+    private(set) var refusal: String?
 
     /// Opens the files. One that has nothing to show is counted and left out.
     /// ponytail: pictures are made into pages on the main actor, a moment for each, with a turn
@@ -128,10 +140,37 @@ struct PickedFiles: Identifiable {
         defer { FilesOnTheWay.shared.count -= 1 }
         var picked = PickedFiles(files: [], from: from)
         for url in urls {
-            if let file = try? await PickedFile.open(url, ours: ours) { picked.files.append(file) } else { picked.unread += 1 }
+            if NotebookFile.reads(url) {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    picked.notebooks.append(try await NotebookFile.open(url))
+                    if ours { picked.copies.append(url) }
+                } catch {
+                    if ours, !(error is CancellationError) { try? FileManager.default.removeItem(at: url) }
+                    picked.unread += 1
+                    picked.refusal = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription
+                }
+            } else if let file = try? await PickedFile.open(url, ours: ours) { picked.files.append(file) } else { picked.unread += 1 }
             await Task.yield()
         }
         return picked
+    }
+
+    var hasNotebooks: Bool { !notebooks.isEmpty }
+
+    /// Puts the notebooks that came as files in the library, each as a new one.
+    func bring(into store: NotebookStore) async -> [UUID] {
+        var made: [UUID] = []
+        for notebook in notebooks {
+            do {
+                made.append(try await store.take(notebook, with: .shared))
+            } catch {
+                store.lastError = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : "המחברת לא נוספה: \(error.localizedDescription)"
+            }
+        }
+        for url in notebooks.map(\.folder) + copies { try? FileManager.default.removeItem(at: url) }
+        return made
     }
 
     /// Copies of what was dropped on the app, in the order it lay there. The system takes its own

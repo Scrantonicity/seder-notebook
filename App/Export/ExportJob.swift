@@ -5,8 +5,11 @@ import UIKit
 /// How notebooks go out of the app. Kept from one time to the next; which pages go is not.
 nonisolated struct ExportOptions: Hashable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
-        case pdf, png, jpeg
-        var title: String { rawValue.uppercased() }
+        case pdf, notebook, png, jpeg
+
+        var title: String { self == .notebook ? "מחברת" : rawValue.uppercased() }
+        /// The pages are drawn for it, so how they look can be chosen.
+        var isDrawn: Bool { self != .notebook }
     }
 
     /// How heavy a PDF may be. Words and slides stay sharp in all three: only pictures, and the
@@ -56,6 +59,8 @@ nonisolated struct ExportOptions: Hashable, Sendable {
     var tapes = Tapes.asIs
     /// What opens the PDF. Empty: it opens without one. Never kept for the next time.
     var password = ""
+    /// The recordings go along. Nothing in a notebook that has none.
+    var recordings = false
 
     /// A PDF takes a password of up to 32 letters without accents, digits and signs. One in
     /// Hebrew would make a file that nothing opens.
@@ -65,8 +70,8 @@ nonisolated struct ExportOptions: Hashable, Sendable {
     var summary: String {
         var parts = [kind.title]
         if kind == .pdf { parts.append("גודל \(weight.title)") }
-        if !lines { parts.append("בלי שורות הדף") }
-        if tapes != .asIs { parts.append("סרטי כיסוי \(tapes.title)") }
+        if kind.isDrawn, !lines { parts.append("בלי שורות הדף") }
+        if kind.isDrawn, tapes != .asIs { parts.append("סרטי כיסוי \(tapes.title)") }
         if kind == .pdf, !password.isEmpty { parts.append("עם סיסמה") }
         return parts.joined(separator: " · ")
     }
@@ -86,9 +91,11 @@ nonisolated struct ExportJob: Sendable {
     }
 
     struct Part: Sendable {
-        let title: String
-        let media: URL
+        let notebook: Notebook
+        let folder: URL
         let sheets: [Sheet]
+        var title: String { notebook.title }
+        var media: URL { folder.appending(path: "media", directoryHint: .isDirectory) }
     }
 
     /// What was written, and the pages with ink or text that could not be read: they go out
@@ -113,7 +120,7 @@ nonisolated struct ExportJob: Sendable {
         let unsaved = if case .saved = store.saveState { false } else { true }
         let asked = pages.map(Set.init)
         parts = notebooks.map { notebook in
-            Part(title: notebook.title, media: store.mediaFolder(notebook.id), sheets: notebook.livePages.enumerated().compactMap { place, page in
+            Part(notebook: notebook, folder: store.folder(notebook.id), sheets: notebook.livePages.enumerated().compactMap { place, page in
                 // The empty pages at the end are there to write on, and are no pages of the notebook yet.
                 // One of them asked for alone is what the student wants.
                 let waits = place >= notebook.ownPages.count && !store.isWritten(page.id, in: notebook.id)
@@ -189,6 +196,19 @@ nonisolated struct ExportJob: Sendable {
                     }
                 }
                 try Task.checkCancellation()
+                made.urls.append(url)
+            case .notebook:
+                let url = folder.appending(path: "\(name).\(NotebookFile.ending)")
+                var notebook = part.notebook, waiting: [String: Data] = [:]
+                notebook.pages = part.sheets.map(\.page)
+                for sheet in part.sheets {
+                    guard let new = sheet.waiting else { continue }
+                    waiting[sheet.files.url(.ink).lastPathComponent] = new.ink
+                    waiting[sheet.files.url(.elements).lastPathComponent] = try PageElements.encode(new.elements)
+                }
+                try NotebookFile.write(notebook, from: part.folder, waiting: waiting, recordings: options.recordings, to: url)
+                done += part.sheets.count
+                wrote(done)
                 made.urls.append(url)
             case .png, .jpeg:
                 for sheet in part.sheets {

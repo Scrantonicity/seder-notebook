@@ -416,8 +416,15 @@ struct LibraryView: View {
 
     /// Shows what can be done with the files, or says that none of them can be read.
     private func show(_ files: PickedFiles) {
+        if files.hasNotebooks {
+            left = nil // the notebook that came is the one that opens
+            Task {
+                let made = await files.bring(into: store)
+                if !made.isEmpty { land(made, open: files.files.isEmpty && made.count == 1 ? made[0] : nil) }
+            }
+        }
         if files.files.isEmpty {
-            store.lastError = files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel." : "הקבצים לא נפתחו. אפשר לייבא PDF, תמונות וקובצי Word, PowerPoint ו-Excel."
+            if files.unread > 0 { store.lastError = files.refusal ?? (files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel." : "הקבצים לא נפתחו. אפשר לייבא PDF, תמונות וקובצי Word, PowerPoint ו-Excel.") }
         } else {
             picked = files
         }

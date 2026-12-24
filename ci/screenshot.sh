@@ -53,10 +53,10 @@ xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 || true
 xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
-# shoot <file> <seconds to wait> [screen]
+# shoot <file> <seconds to wait> [screen] [settings as launch arguments...]
 shoot() {
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE"
+  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE" "${@:4}"
   sleep "$2"
   xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
 }
@@ -204,3 +204,4 @@ shoot 158-bar-second-page 8 ruler-bar-page
 shoot 159-two-pens-in-the-order 9 ruler-order
 export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/lecture.docx:$PWD/Tests/Files/slides.pptx:$PWD/Tests/Files/grades.xlsx"
 shoot 179-office-files-in 12 import-files
+shoot 180-notebook-as-a-file 7 export -export.kind notebook

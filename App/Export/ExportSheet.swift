@@ -23,6 +23,9 @@ struct ExportSheet: View {
     @AppStorage("export.weight") private var weight = ExportOptions.Weight.full
     @AppStorage("export.lines") private var lines = true
     @AppStorage("export.tapes") private var tapes = ExportOptions.Tapes.asIs
+    @AppStorage("export.recordings") private var recordings = true
+    /// One of the notebooks has recordings, so whether they go along is asked.
+    @State private var recorded = false
     /// The files made last had strips of tape in them, so what becomes of those is asked.
     @State private var taped = false
     @State private var locks = false
@@ -54,7 +57,8 @@ struct ExportSheet: View {
     private var notebooks: [Notebook] { request.notebooks.compactMap { store.notebook($0) } }
     /// The one notebook, when only one goes out: then its pages can be chosen.
     private var single: Notebook? { notebooks.count == 1 ? notebooks[0] : nil }
-    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, tapes: tapes, password: locks && kind == .pdf ? password : "") }
+    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, tapes: tapes, password: locks && kind == .pdf ? password : "",
+                                                               recordings: kind == .notebook && recordings) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -79,6 +83,7 @@ struct ExportSheet: View {
         }
         .frame(idealWidth: 620)
         .fittedSheet(vertical: false)
+        .task { recorded = notebooks.contains { RecordingBook.sent(from: store.audioFolder($0.id)) != nil } }
         .task(id: changing ? nil : Work(options: options, pages: pages, tries: tries)) { await make() }
     }
 
@@ -127,7 +132,7 @@ struct ExportSheet: View {
                     .font(.app(.body, .medium))
                     .foregroundStyle(Color.text)
                     .lineLimit(2)
-                Text(options.summary).font(.app(.note)).foregroundStyle(Color.text2)
+                Text(recorded && kind == .notebook ? "\(options.summary) · \(recordings ? "עם" : "בלי") ההקלטות" : options.summary).font(.app(.note)).foregroundStyle(Color.text2)
                 if let unread = made?.unread, !unread.isEmpty {
                     Text(Words.unread(unread, ofOne: single != nil)).font(.app(.note)).foregroundStyle(Color.caution)
                 }
@@ -183,8 +188,13 @@ struct ExportSheet: View {
             VStack(alignment: .leading, spacing: Space.s2) {
                 FormLabel("סוג הקובץ")
                 ChoiceRow(options: ExportOptions.Kind.allCases.map { ($0, $0.title) }, choice: $kind)
-                Text(kind == .pdf ? "קובץ אחד עם כל העמודים. טקסט מוקלד נשאר טקסט." : "תמונה לכל עמוד.")
-                    .font(.app(.note)).foregroundStyle(Color.text2)
+                Text(about).font(.app(.note)).foregroundStyle(Color.text2)
+            }
+            if recorded, kind == .notebook {
+                Toggle(isOn: $recordings) { Text("עם ההקלטות").font(.app(.body, .medium)).foregroundStyle(Color.text) }
+                    .tint(Color.keyFill)
+                    .frame(minHeight: Size.control)
+                    .accessibilityIdentifier("export.recordings")
             }
             if kind == .pdf {
                 VStack(alignment: .leading, spacing: Space.s2) {
@@ -220,14 +230,14 @@ struct ExportSheet: View {
                 }
             }
             // Asked only where there is something to leave out.
-            if notebooks.contains(where: { $0.ownPages.contains { $0.paper != .blank } }) {
+            if kind.isDrawn, notebooks.contains(where: { $0.ownPages.contains { $0.paper != .blank } }) {
                 Toggle(isOn: $lines) {
                     Text("עם השורות והמשבצות של הדף").font(.app(.body, .medium)).foregroundStyle(Color.text)
                 }
                 .tint(Color.keyFill)
                 .frame(minHeight: Size.control)
             }
-            if taped {
+            if taped, kind.isDrawn {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     FormLabel("סרטי כיסוי")
                     ChoiceRow(options: ExportOptions.Tapes.allCases.map { ($0, $0.title) }, choice: $tapes)
@@ -237,6 +247,15 @@ struct ExportSheet: View {
         .padding(.horizontal, Space.s7)
         .padding(.vertical, Space.s6)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What the kind of file that is chosen is good for.
+    private var about: String {
+        switch kind {
+        case .pdf: "קובץ אחד עם כל העמודים. טקסט מוקלד נשאר טקסט."
+        case .notebook: "נפתח באפליקציה הזאת כמחברת חדשה, ואפשר להמשיך לכתוב בה."
+        case .png, .jpeg: "תמונה לכל עמוד."
+        }
     }
 
     private func line(_ value: Scope, _ title: String, _ detail: String?) -> some View {
