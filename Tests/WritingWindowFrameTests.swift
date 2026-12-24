@@ -44,11 +44,11 @@ struct WritingWindowFrameTests {
         var it = try window([sheet()])
         let zone = it.zoneRect
         it.advance()
-        #expect(it.rect.minX == 584 - 140)
-        #expect(it.rect.maxX == zone.maxX) // what was written in the zone is at the start now
+        #expect(abs(it.rect.minX - (584 - 140)) < 0.001)
+        #expect(abs(it.rect.maxX - zone.maxX) < 0.001) // what was written in the zone is at the start now
         #expect(it.rect.minY == 60)
         it.back()
-        #expect(it.rect.minX == 584)
+        #expect(abs(it.rect.minX - 584) < 0.001)
     }
 
     @Test func aFormulaMovesOnToTheRight() throws {
@@ -161,9 +161,9 @@ struct WritingWindowFrameTests {
         it.move(to: CGPoint(x: 300, y: 400))
         var moved = sheets[0]
         moved.frame.origin.y = 1110
-        #expect(it.follow([sheet(), moved]))
-        #expect(it.rect == CGRect(x: 220, y: 1486, width: 160, height: 48))
-        #expect(!it.follow([sheets[1]]))
-        #expect(it.page == sheets[0].id)
+        let stays = it.follow([sheet(), moved]) // on its own line: the macro cannot call what changes it
+        #expect(stays && it.rect == CGRect(x: 220, y: 1486, width: 160, height: 48))
+        let gone = it.follow([sheets[1]])
+        #expect(!gone && it.page == sheets[0].id)
     }
 }

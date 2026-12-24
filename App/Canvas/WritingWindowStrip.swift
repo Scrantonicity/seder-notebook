@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import PencilKit
+import SwiftUI
 import UIKit
 
 /// The canvas of the strip. It keeps no steps of its own: PencilKit would register each stroke

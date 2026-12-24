@@ -1,3 +1,4 @@
+import PencilKit
 import SwiftUI
 
 /// The writing window at the bottom of the notebook's screen: its keys, and under them the
