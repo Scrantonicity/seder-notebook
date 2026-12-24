@@ -120,7 +120,7 @@ extension TextBody {
     /// for a text that is not.
     static func start(of text: Substring, fitting room: CGSize) -> Substring {
         func fits(_ count: Int) -> Bool { TextLayout(TextBody(string: String(text.prefix(count))), width: room.width).height <= room.height }
-        let text = text.prefix(4000) // more than a page holds: a long text is not laid out whole for each page
+        let text = text.prefix(8000) // more than a page holds: a long text is not laid out whole for each page
         if fits(text.count) { return text }
         var (low, high) = (1, text.count) // `low` fits, `high` does not
         while high - low > 1 {

@@ -36,12 +36,19 @@ nonisolated struct ExportOptions: Hashable, Sendable {
     var weight = Weight.full
     /// The lines, squares and dots of the paper. Its colour goes out either way.
     var lines = true
+    /// What opens the PDF. Empty: it opens without one. Never kept for the next time.
+    var password = ""
+
+    /// A PDF takes a password of up to 32 letters without accents, digits and signs. One in
+    /// Hebrew would make a file that nothing opens.
+    static func takes(_ password: String) -> Bool { password.count <= 32 && password.utf8.allSatisfy { (0x21...0x7E).contains($0) } }
 
     /// "PDF · גודל מלא · בלי שורות הדף"
     var summary: String {
         var parts = [kind.title]
         if kind == .pdf { parts.append("גודל \(weight.title)") }
         if !lines { parts.append("בלי שורות הדף") }
+        if kind == .pdf, !password.isEmpty { parts.append("עם סיסמה") }
         return parts.joined(separator: " · ")
     }
 }
@@ -107,7 +114,7 @@ nonisolated struct ExportJob: Sendable {
     /// still being sent, are never written over.
     func write(wrote: (Int) -> Void = { _ in }) throws -> Files {
         // Without a page the renderer writes a file that is no PDF.
-        guard count > 0 else { throw CocoaError(.fileWriteUnknown) }
+        guard count > 0, ExportOptions.takes(options.password) else { throw CocoaError(.fileWriteUnknown) }
         let folder = try Self.freshFolder()
         var made = Files()
         var done = 0
@@ -133,7 +140,12 @@ nonisolated struct ExportJob: Sendable {
             switch options.kind {
             case .pdf:
                 let url = folder.appending(path: "\(name).pdf")
-                try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: PageGeometry.size)).writePDF(to: url) { context in
+                let format = UIGraphicsPDFRendererFormat()
+                if !options.password.isEmpty {
+                    format.documentInfo = [kCGPDFContextUserPassword as String: options.password, kCGPDFContextOwnerPassword as String: options.password,
+                                           kCGPDFContextEncryptionKeyLength as String: 128]
+                }
+                try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: PageGeometry.size), format: format).writePDF(to: url) { context in
                     for sheet in part.sheets where !Task.isCancelled {
                         draw(sheet) { page, ink, source, elements in
                             context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])

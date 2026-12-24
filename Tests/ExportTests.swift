@@ -80,6 +80,22 @@ struct ExportTests {
         #expect(sizes[0] > sizes[1] && sizes[1] > sizes[2], "\(sizes)")
     }
 
+    @Test func aPDFWithAPasswordOpensOnlyWithIt() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = try lecture(store)
+        let made = try await ExportJob([notebook], options: ExportOptions(password: "exam-2025"), store: store).files()
+        let pdf = try #require(PDFDocument(url: made.urls[0]))
+        #expect(pdf.isLocked)
+        #expect(!pdf.unlock(withPassword: "exam"))
+        #expect(pdf.unlock(withPassword: "exam-2025"))
+        #expect(pdf.pageCount == 3 && pdf.page(at: 0)?.string?.contains("Central limit theorem") == true)
+        // One that a PDF cannot hold makes no file, rather than one that nothing opens.
+        for wrong in ["סיסמה", "a b", String(repeating: "a", count: 33)] {
+            #expect(!ExportOptions.takes(wrong))
+            #expect(throws: (any Error).self) { try ExportJob([notebook], options: ExportOptions(password: wrong), store: store).write() }
+        }
+    }
+
     @Test func picturesAreOneForEachPageUnderThePagesOwnNumbers() async throws {
         let store = NotebookStore(directory: dir)
         let notebook = try lecture(store)

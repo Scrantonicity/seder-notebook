@@ -22,6 +22,8 @@ struct ExportSheet: View {
     @AppStorage("export.kind") private var kind = ExportOptions.Kind.pdf
     @AppStorage("export.weight") private var weight = ExportOptions.Weight.full
     @AppStorage("export.lines") private var lines = true
+    @State private var locks = false
+    @State private var password = ""
     @State private var scope: Scope
     @State private var range = ""
     @State private var changing: Bool
@@ -49,7 +51,7 @@ struct ExportSheet: View {
     private var notebooks: [Notebook] { request.notebooks.compactMap { store.notebook($0) } }
     /// The one notebook, when only one goes out: then its pages can be chosen.
     private var single: Notebook? { notebooks.count == 1 ? notebooks[0] : nil }
-    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines) }
+    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, password: locks && kind == .pdf ? password : "") }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,7 +62,7 @@ struct ExportSheet: View {
                 if changing {
                     Button("המשך") { changing = false }
                         .buttonStyle(KeyStyle(filled: true))
-                        .disabled(places == nil)
+                        .disabled(places == nil || !ExportOptions.takes(options.password) || (locks && kind == .pdf && password.isEmpty))
                         .accessibilityIdentifier("export.continue")
                 }
             }
@@ -186,6 +188,31 @@ struct ExportSheet: View {
                     ChoiceRow(options: ExportOptions.Weight.allCases.map { ($0, $0.title) }, choice: $weight)
                     Text(weight == .full ? "התמונות באיכות המקורית." : "התמונות דחוסות, והקובץ קל יותר לשליחה.")
                         .font(.app(.note)).foregroundStyle(Color.text2)
+                }
+            }
+            if kind == .pdf {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    Toggle(isOn: $locks) { Text("הקובץ נפתח עם סיסמה").font(.app(.body, .medium)).foregroundStyle(Color.text) }
+                        .tint(Color.keyFill)
+                        .frame(minHeight: Size.control)
+                        .accessibilityIdentifier("export.locks")
+                    if locks {
+                        // In plain sight: a slip in it would make a file that nobody opens.
+                        TextField("הסיסמה של הקובץ", text: $password)
+                            .font(.app(.body))
+                            .foregroundStyle(Color.text)
+                            .keyboardType(.asciiCapable)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(.horizontal, Space.s4)
+                            .frame(minHeight: Size.field)
+                            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+                            .accessibilityIdentifier("export.password")
+                        Text(ExportOptions.takes(password) ? "הסיסמה לא נשמרת כאן. בלי הסיסמה אי אפשר לפתוח את הקובץ."
+                             : "עד 32 תווים: אותיות באנגלית, ספרות וסימנים, בלי רווחים.")
+                            .font(.app(.note))
+                            .foregroundStyle(ExportOptions.takes(password) ? Color.text2 : Color.caution)
+                    }
                 }
             }
             // Asked only where there is something to leave out.
