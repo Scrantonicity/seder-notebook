@@ -29,9 +29,9 @@ struct Notebook: Codable, Identifiable, Hashable {
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// The live pages without the empty ones the app keeps at the end: what is counted, chosen,
     /// printed and sent.
-    var ownPages: [Page] { Array(livePages.prefix((livePages.lastIndex { !$0.isSpare } ?? -1) + 1)) }
+    var ownPages: [Page] { Array(livePages.prefix((livePages.lastIndex { !$0.isWaiting } ?? -1) + 1)) }
     /// Where a page that goes at the end is put: before those empty ones.
-    var end: Int { (pages.lastIndex { !$0.isSpare } ?? -1) + 1 }
+    var end: Int { (pages.lastIndex { !$0.isWaiting } ?? -1) + 1 }
     var isPinned: Bool { pinned ?? false }
 }
 
@@ -257,7 +257,7 @@ final class NotebookStore {
             persistSubjects()
         }
         purge() // a store is made once, at launch
-        for notebook in notebooks { dropSpares(in: notebook.id) }
+        for notebook in notebooks { dropWaitingPages(in: notebook.id) }
         removeUnusedPictures()
     }
 
@@ -477,7 +477,7 @@ final class NotebookStore {
         // The empty page that already waits there is the page that was asked for.
         if size == nil {
             let place = before.map { $0 + 1 } ?? notebook.end
-            if let next = notebook.pages.dropFirst(place).first(where: { $0.deletedAt == nil }), next.isSpare {
+            if let next = notebook.pages.dropFirst(place).first(where: { $0.deletedAt == nil }), next.isWaiting {
                 mutate(id) { Self.keep(next.id, in: &$0) }
                 return next.id
             }
@@ -495,24 +495,24 @@ final class NotebookStore {
     /// Another empty page at the end, for a student who is about to reach it. It is not a
     /// change to the notebook and nothing is written for it: it goes into the index with
     /// whatever is written next, and always before anything that is put on it (`write`).
-    func addSpare(to id: UUID) {
+    func addWaitingPage(to id: UUID) {
         guard let i = notebooks.firstIndex(where: { $0.id == id }), let last = notebooks[i].livePages.last else { return }
         var page = PageStyle(of: last).page()
-        page.spare = true
+        page.waiting = true
         notebooks[i].pages.append(page)
     }
 
     /// The empty pages at the end that nothing was put on go, when the notebook is closed and
     /// when the app starts. Never one with a file that holds something, with ink that waits to
     /// be written or with a mark, and never a notebook's only page.
-    func dropSpares(in id: UUID) {
+    func dropWaitingPages(in id: UUID) {
         guard let notebook = notebook(id) else { return }
         var live = notebook.livePages, gone: Set<UUID> = []
-        while live.count > 1, let last = live.last, last.isSpare, !last.isBookmarked, !isWritten(last.id, in: id) {
+        while live.count > 1, let last = live.last, last.isWaiting, !last.isBookmarked, !isWritten(last.id, in: id) {
             gone.insert(last.id)
             live.removeLast()
         }
-        let alone = live.count == 1 && live[0].isSpare
+        let alone = live.count == 1 && live[0].isWaiting
         guard !gone.isEmpty || alone else { return }
         mutate(id, touch: false) { notebook in
             notebook.pages.removeAll { gone.contains($0.id) }
@@ -524,7 +524,7 @@ final class NotebookStore {
     /// The page is the student's from here on, and so are the empty ones before it.
     private static func keep(_ page: UUID, in notebook: inout Notebook) {
         guard let at = notebook.pages.firstIndex(where: { $0.id == page }) else { return }
-        for i in notebook.pages[...at].indices { notebook.pages[i].spare = nil }
+        for i in notebook.pages[...at].indices { notebook.pages[i].waiting = nil }
     }
 
     /// A blank page right after each of `pages`; returns the new ids in the same order.
@@ -1100,7 +1100,7 @@ final class NotebookStore {
     /// than it shows, is first moved aside; if it cannot be moved, nothing is written.
     private func write(_ item: Unsaved) -> Bool {
         // A page the app put at the end is in the index before anything of it is on disk.
-        if notebook(item.notebook)?.pages.first(where: { $0.id == item.page })?.isSpare == true {
+        if notebook(item.notebook)?.pages.first(where: { $0.id == item.page })?.isWaiting == true {
             mutate(item.notebook) { Self.keep(item.page, in: &$0) }
         }
         let url = files(notebook: item.notebook, page: item.page).url(item.part)

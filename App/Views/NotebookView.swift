@@ -330,7 +330,7 @@ struct NotebookView: View {
         case .paper: paperOpen = true
         case .share:
             canvas.view?.flush() // the export reads the ink from disk
-            export = ExportRequest(notebooks: [notebook.id], page: pages.indices.contains(index) && !pages[index].isSpare ? pages[index].id : nil)
+            export = ExportRequest(notebooks: [notebook.id], page: pages.indices.contains(index) && !pages[index].isWaiting ? pages[index].id : nil)
         }
     }
 

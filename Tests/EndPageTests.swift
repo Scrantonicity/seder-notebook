@@ -77,26 +77,26 @@ import UIKit
     }
 
     @Test func askingForAPageGivesTheOneThatWaits() throws {
-        store.addSpare(to: notebook)
+        store.addWaitingPage(to: notebook)
         let waiting = pages[1].id
         #expect(store.addPage(to: notebook, after: pages[0].id) == waiting)
-        #expect(pages.count == 2 && !pages[1].isSpare)
-        store.dropSpares(in: notebook)
+        #expect(pages.count == 2 && !pages[1].isWaiting)
+        store.dropWaitingPages(in: notebook)
         #expect(pages.count == 2, "a page the student asked for is theirs, empty or not")
-        store.addSpare(to: notebook)
+        store.addWaitingPage(to: notebook)
         #expect(store.addPage(to: notebook) == pages[2].id)
         #expect(store.notebook(notebook)?.ownPages.count == 3)
     }
 
     @Test func aMarkedPageAndTheOnlyPageStay() throws {
-        store.addSpare(to: notebook)
+        store.addWaitingPage(to: notebook)
         store.setBookmark(true, page: pages[1].id, in: notebook)
-        store.dropSpares(in: notebook)
+        store.dropWaitingPages(in: notebook)
         #expect(pages.count == 2)
         store.trashPages([pages[0].id], in: notebook)
         store.setBookmark(false, page: pages[0].id, in: notebook)
-        store.dropSpares(in: notebook)
-        #expect(pages.count == 1 && !pages[0].isSpare)
+        store.dropWaitingPages(in: notebook)
+        #expect(pages.count == 1 && !pages[0].isWaiting)
     }
 
     @Test func thePageAfterTheLastIsTurnedToAsWell() async throws {

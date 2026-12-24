@@ -406,7 +406,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard let self else { return }
             goingOn = false
             guard !closed else { return }
-            store.addSpare(to: notebookID)
+            store.addWaitingPage(to: notebookID)
             reload()
         }
     }
@@ -702,7 +702,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func close() {
         closed = true
         leave()
-        store.dropSpares(in: notebookID)
+        store.dropWaitingPages(in: notebookID)
         (history(canvas) ?? windowHistory)?.removeAllActions()
     }
 
