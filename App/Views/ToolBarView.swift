@@ -225,14 +225,22 @@ struct GlyphKey: View {
     let upright: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var direction
 
     init(_ title: String, _ glyph: Glyph, on: Bool = false, ink: Color? = nil, line: Namespace.ID? = nil, upright: Bool = false, action: @escaping () -> Void) {
         (self.title, self.glyph, self.on, self.ink, self.line, self.upright, self.action) = (title, glyph, on, ink, line, upright, action)
     }
 
     var body: some View {
+        // Away from the line under it, which in an upright box is at its right.
+        let drawn = on && line != nil ? -Motion.drawn : 0
         Button(action: action) {
             GlyphView(glyph: glyph, on: on, ink: ink)
+                .environment(\.layoutDirection, direction)
+                .offset(x: upright ? drawn : 0, y: upright ? 0 : drawn)
+                // To the left in every language.
+                .environment(\.layoutDirection, .leftToRight)
+                .animation(Motion.move, value: on)
                 .modifier(BarPlace(upright: upright))
                 .opacity(isEnabled ? 1 : 0.38)
         }

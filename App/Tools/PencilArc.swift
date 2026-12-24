@@ -114,6 +114,12 @@ nonisolated struct ArcPlan: Equatable {
         abs(hypot(point.x - centre.x, point.y - centre.y) - Self.radius) <= Self.band / 2
             && keys.contains { hypot($0.x - point.x, $0.y - point.y) <= (Self.step + Self.gap) / 2 + 1 }
     }
+
+    /// The key a tip at `point` is over: between two, the nearer.
+    func key(at point: CGPoint) -> Int? {
+        guard takes(point) else { return nil }
+        return keys.indices.min { hypot(keys[$0].x - point.x, keys[$0].y - point.y) < hypot(keys[$1].x - point.x, keys[$1].y - point.y) }
+    }
 }
 
 /// The words of the arc and of its places in the settings.

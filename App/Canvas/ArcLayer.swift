@@ -36,8 +36,9 @@ final class ArcLayer: UIView {
     /// Back into the pencil's tip, and gone. From here on it takes no touch.
     func leave() {
         isUserInteractionEnabled = false
-        let tip = CGPoint(x: plan.centre.x - bounds.midX, y: plan.centre.y - bounds.midY), small = Motion.isStill ? 1 : 0.8
-        UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseIn) {
+        let tip = CGPoint(x: plan.centre.x - bounds.midX, y: plan.centre.y - bounds.midY), small = Motion.seed
+        // From where it is on its way open.
+        UIView.animate(springDuration: 0.18, bounce: 0) {
             self.alpha = 0
             // Around the tip, and not around the middle of the page.
             self.transform = CGAffineTransform(translationX: tip.x, y: tip.y).scaledBy(x: small, y: small).translatedBy(x: -tip.x, y: -tip.y)

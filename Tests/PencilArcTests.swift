@@ -65,5 +65,8 @@ struct PencilArcTests {
         #expect(plan.takes(plan.keys[2]) && plan.takes(plan.lines[0].at) && !plan.takes(tip))
         #expect(!plan.takes(CGPoint(x: tip.x, y: tip.y + ArcPlan.radius)) && !plan.takes(CGPoint(x: tip.x, y: tip.y - ArcPlan.radius - ArcPlan.band)))
         #expect(plan.centre == tip && plan.ends.from > plan.ends.to)
+        // A tip that passes along the band is always over one key, and off the band over none.
+        #expect(plan.keys.indices.allSatisfy { plan.key(at: plan.keys[$0]) == $0 })
+        #expect(plan.key(at: CGPoint(x: plan.keys[2].x + 2, y: plan.keys[2].y)) == 2 && plan.key(at: plan.lines[0].at) != nil && plan.key(at: tip) == nil)
     }
 }
