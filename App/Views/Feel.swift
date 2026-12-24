@@ -16,6 +16,11 @@ extension Motion {
     /// The key under the tip of the pencil, in the arc.
     static var underTip: CGFloat { isStill ? 1 : 1.08 }
 
+    /// How much is seen of the empty page that waits after the last, and how long it takes to become
+    /// a page like the others once something is written on it.
+    static let waitingPage = 0.55
+    static let fills = 0.2
+
     private static func box(_ seconds: Double) -> Animation { isStill ? .easeOut(duration: 0.15) : .spring(duration: seconds, bounce: 0) }
 }
 

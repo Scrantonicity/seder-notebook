@@ -62,6 +62,7 @@ struct PageStrip: View {
                     ForEach(shown) { item in
                         let (page, number) = (item.page, item.number)
                         cell(page, number: number)
+                            .transition(Motion.grown)
                         // Among marked pages alone there is no saying where a new page would go.
                         if page.id == current && !filtered {
                             HStack(spacing: 0) {
@@ -94,6 +95,8 @@ struct PageStrip: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, Space.s4)
+                // A page that was added or carried: the others make room for it.
+                .animation(Motion.move, value: pages.map(\.id))
             }
             .onChange(of: current, initial: true) { _, page in
                 if let page { withAnimation(Motion.calm) { proxy.scrollTo(page, anchor: .center) } }

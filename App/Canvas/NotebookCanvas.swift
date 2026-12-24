@@ -1452,7 +1452,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         unsavedSince = since
         save(after: SaveTiming.wait(alreadyWaited: now - since))
         veil?.refresh()
-        if penStroke { added = true }
+        if penStroke {
+            added = true
+            if let step = rest.steps.last, let page = ledger.layout.nearestPage(to: step.place.y) { underlay.fill(page) }
+        }
         finishStroke()
         reportHistory()
         handle?.writing.inkChanged()

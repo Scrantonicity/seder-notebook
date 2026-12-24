@@ -61,6 +61,8 @@ final class PageUnderlay: UIView {
     private var shown: [UUID: CALayer] = [:]
     /// The first page's own paper above it, up to the top of the screen, under what floats there.
     let above = CALayer()
+    /// The waiting pages that were written on, until the notebook has them as pages like the others.
+    private var filled: Set<UUID> = []
     /// Whether the last drawing held a page: then one more drawing is due to wipe it.
     private var drewPages = false
     private var reach = BackgroundCache.reach
@@ -113,6 +115,18 @@ final class PageUnderlay: UIView {
         ground.changed()
         place()
         setNeedsDisplay()
+    }
+
+    /// A stroke landed on the page. One that waited, pale, at the end of the notebook fills in.
+    func fill(_ page: UUID) {
+        guard strength(of: page) < 1 else { return }
+        filled.insert(page)
+        place()
+    }
+
+    /// The empty page that waits at the end is pale until something is on it.
+    private func strength(of page: UUID) -> Float {
+        pages[page]?.isWaiting == true && !filled.contains(page) ? Float(Motion.waitingPage) : 1
     }
 
     /// Whether the page is on screen as it is now, with everything that lies on it.
@@ -215,6 +229,7 @@ final class PageUnderlay: UIView {
             if layer.contents as AnyObject? !== picture.image { layer.contents = picture.image }
             layer.frame = CGRect(x: slot.frame.minX * zoomScale - contentOffset.x, y: slot.frame.minY * zoomScale - contentOffset.y,
                                  width: slot.frame.width * zoomScale, height: slot.frame.height * zoomScale)
+            bring(layer, to: strength(of: slot.id))
         }
         for (id, layer) in shown where !visible.contains(id) {
             layer.removeFromSuperlayer()
@@ -223,9 +238,22 @@ final class PageUnderlay: UIView {
         // A page smaller than the screen is seen whole, with the desk around it.
         let top = (layout.slots.first?.frame.minY ?? 0) * zoomScale - contentOffset.y
         above.isHidden = top <= 0 || zoomScale < fit * 0.999
+        bring(above, to: layout.slots.first.map { strength(of: $0.id) } ?? 1)
         above.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, top + 1))
         CATransaction.commit()
         if drawsPages || drewPages { setNeedsDisplay() }
+    }
+
+    /// A page that was pale becomes whole in a moment; one that is new here is as it should be at once.
+    private func bring(_ layer: CALayer, to strength: Float) {
+        if layer.opacity < strength {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = layer.presentation()?.opacity ?? layer.opacity
+            fade.duration = Motion.fills
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(fade, forKey: "fills")
+        }
+        layer.opacity = strength
     }
 
     private func newLayer(for page: UUID) -> CALayer {
@@ -308,7 +336,13 @@ final class PageUnderlay: UIView {
             ctx.saveGState()
             ctx.translateBy(x: slot.frame.minX, y: slot.frame.minY)
             ctx.clip(to: CGRect(origin: .zero, size: page.size))
+            let isPale = strength(of: slot.id) < 1
+            if isPale {
+                ctx.setAlpha(Motion.waitingPage)
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
             PageImage.drawBackground(page, source: page.background.flatMap { source($0.source) }, elements: still(page.id), media: media, in: ctx)
+            if isPale { ctx.endTransparencyLayer() }
             ctx.restoreGState()
             // A hairline, so a page stands out from the ground whatever its colour.
             ctx.setStrokeColor(UIColor.pageEdge.cgColor)
