@@ -58,7 +58,7 @@ jobs:
           test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
           # What the app is doing, twice a minute: a test that finds it stuck comes with where it was.
           mkdir -p stacks
-          (while sleep 30; do sample SederNotebook 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1; done) &
+          (while sleep 30; do sample SederNotebook 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1 || true; done) &
           trap "kill $! 2>/dev/null || true" EXIT
           # Once more only where no test began: the machine was not ready. A test that failed is not run again.
           test || { grep -q 'failed to initialize for UI testing' test.log && test; }
