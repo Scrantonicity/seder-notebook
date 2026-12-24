@@ -35,8 +35,6 @@ final class DurabilityTests: XCTestCase {
     /// A new notebook with one line drawn in it by a finger.
     private func writeALine(in app: XCUIApplication) {
         tap("library.new", in: app)
-        app.buttons["מחברת ריקה"].firstMatch.tap()
-        tap("newNotebook.create", in: app)
         waitForStrokes(0, in: app)
         let canvas = element("canvas", in: app)
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))

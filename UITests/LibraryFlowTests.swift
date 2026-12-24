@@ -31,11 +31,9 @@ final class LibraryFlowTests: XCTestCase {
                        "\(id) says \(String(describing: target.value)), not \(value)", file: file, line: line)
     }
 
-    /// From the empty library: "חדש", "מחברת ריקה", "צור". Ends in the new notebook.
+    /// From the empty library: "חדש" makes a notebook and opens it.
     private func createNotebook(in app: XCUIApplication) {
         tap("library.new", in: app)
-        app.buttons["מחברת ריקה"].firstMatch.tap()
-        tap("newNotebook.create", in: app)
         XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 5))
     }
 

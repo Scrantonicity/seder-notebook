@@ -44,6 +44,38 @@ struct LibraryScreenTests {
         #expect(Library.landing(on: .noSubject) == nil)
     }
 
+    @Test func aSecondNotebookOfOneDayIsNumbered() {
+        #expect(Library.freeTitle("מחברת 6 בדצמ׳", among: []) == "מחברת 6 בדצמ׳")
+        #expect(Library.freeTitle("מחברת 6 בדצמ׳", among: ["הסתברות"]) == "מחברת 6 בדצמ׳")
+        #expect(Library.freeTitle("מחברת 6 בדצמ׳", among: ["מחברת 6 בדצמ׳"]) == "מחברת 6 בדצמ׳ 2")
+        // The first number that is free, also between others.
+        #expect(Library.freeTitle("מחברת", among: ["מחברת", "מחברת 3", "מחברת 2", "מחברת 5"]) == "מחברת 4")
+    }
+
+    @Test func aNewNotebookBeginsWithThePaperUsedLast() {
+        func made(_ after: TimeInterval, _ paper: Paper, _ color: PaperColor, file: Bool = false, sample: Bool = false, trashedFirst: Bool = false) -> Notebook {
+            var page = Page(id: UUID(), paper: paper, paperColor: color)
+            if file { page.background = PageBackground(source: "a.pdf", pageIndex: 0, slideRect: .zero) }
+            var pages = [page]
+            if trashedFirst {
+                var old = Page(id: UUID(), paper: .blank, paperColor: .white)
+                old.deletedAt = start
+                pages.insert(old, at: 0)
+            }
+            return Notebook(id: UUID(), title: "", created: start + after, modified: start, pages: pages, isSample: sample)
+        }
+        func last(_ notebooks: [Notebook]) -> [String] {
+            let (paper, color) = Library.lastPaper(notebooks)
+            return [paper.rawValue, color.rawValue]
+        }
+        #expect(last([]) == ["lined", "white"])
+        #expect(last([made(2, .grid, .cream), made(1, .dotted, .white)]) == ["grid", "cream"])
+        // A file's pages and the sample say nothing about paper; a page in the trash is not the first.
+        #expect(last([made(1, .dotted, .white, trashedFirst: true), made(2, .blank, .white, file: true), made(3, .grid, .white, sample: true)])
+            == ["dotted", "white"])
+        #expect(last([made(1, .blank, .white, file: true)]) == ["lined", "white"])
+    }
+
     @Test func aNewSubjectTakesTheFirstColourNoSubjectHas() {
         #expect(Library.nextColour(after: []) == "red")
         #expect(Library.nextColour(after: [subject("א", "red"), subject("ב", "orange")]) == "yellow")

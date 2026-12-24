@@ -23,7 +23,7 @@ struct EmptyLibrary: View {
     }
 
     @ViewBuilder private var doors: some View {
-        door("מחברת חדשה", "דף שורות לבן. את הנייר אפשר להחליף בכל דף.", badge: "plus", action: create) {
+        door("מחברת חדשה", "נפתחת מיד, עם דף אחד מוכן לכתיבה. את הנייר אפשר להחליף בכל דף.", badge: "plus", action: create) {
             // The ruling drawn coarse, so that it reads at this size.
             Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: 100))
                 .border(Color(UIColor.pageEdge))

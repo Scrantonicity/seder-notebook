@@ -15,8 +15,6 @@ final class PageViewTests: XCTestCase {
         app.launchArguments = ["-uiTestDir"]
         app.launch()
         element("library.new", in: app).tap()
-        app.buttons["מחברת ריקה"].firstMatch.tap()
-        element("newNotebook.create", in: app).tap()
         XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 5))
         return app
     }

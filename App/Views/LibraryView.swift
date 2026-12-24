@@ -88,7 +88,8 @@ struct LibraryView: View {
                 .ignoresSafeArea()
             }
             .sheet(isPresented: $creating) {
-                NewNotebookSheet { land($0) }
+                let paper = Library.lastPaper(store.notebooks)
+                NewNotebookSheet(title: freeTitle, paper: paper.paper, color: paper.color) { land($0) }
                     .presented(with: store, thumbnails)
             }
             .sheet(item: $export) { ExportSheet(request: $0).presented(with: store, thumbnails) }
@@ -266,7 +267,7 @@ struct LibraryView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: Space.s3)
-                keys(shown, wordless: width < LibraryGrid.wordless)
+                keys(shown, width: width)
             }
             .frame(minHeight: Size.control)
             .padding(.horizontal, Space.s9)
@@ -385,7 +386,7 @@ struct LibraryView: View {
         return Library.sidebar(store.notebooks, subjects: store.subjects).first { $0.shelf == shelf }?.title ?? Library.everything
     }
 
-    @ViewBuilder private func keys(_ shown: [Notebook], wordless: Bool) -> some View {
+    @ViewBuilder private func keys(_ shown: [Notebook], width: CGFloat) -> some View {
         if inTrash {
             if !store.trashItems.isEmpty {
                 HoldToDelete(name: "ריקון הסל", rest: .danger, hintBelow: true) { store.emptyTrash() } label: { Text("ריקון הסל") }
@@ -405,25 +406,42 @@ struct LibraryView: View {
                     .buttonStyle(KeyStyle())
                     .accessibilityIdentifier("library.choose")
             }
-            Menu {
-                Button { pickingFile = true } label: {
-                    Text("ייבוא קובץ")
-                    Text("PDF או תמונה, מהקבצים באייפד")
-                    Image(systemName: "arrow.down.doc")
-                }
-                // Where there is a camera to scan with.
-                if DocumentScanner.isSupported {
-                    Button { scanning = true } label: {
-                        Text("סריקת מסמך")
-                        Text("דף מודפס הופך לדף במחברת")
-                        Image(systemName: "doc.viewfinder")
-                    }
-                }
-                Button("מחברת ריקה", systemImage: "square.and.pencil") { creating = true }
-            } label: {
-                Label("חדש", systemImage: "plus").modifier(KeyLook(filled: true))
+            Menu { bringingIn } label: {
+                KeyWords(title: "ייבוא", icon: "arrow.down.doc", wordless: width < LibraryGrid.wordless).modifier(KeyLook())
             }
+            .accessibilityIdentifier("library.import")
+            // A tap makes a notebook and opens it. The choices are under a long press.
+            Menu {
+                Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
+                bringingIn
+            } label: {
+                KeyWords(title: "חדש", icon: "plus", wordless: width < LibraryGrid.tight).modifier(KeyLook(filled: true))
+            } primaryAction: {
+                createAtOnce()
+            }
+            .accessibilityLabel("מחברת חדשה")
+            .accessibilityHint("נפתחת מיד. לחיצה ארוכה מציעה גם בחירת נייר")
+            .accessibilityAction(named: Text(Self.choosingPaper)) { creating = true }
             .accessibilityIdentifier("library.new")
+        }
+    }
+
+    private static let choosingPaper = "מחברת עם בחירת נייר"
+
+    /// The ways a file or a printed page becomes a notebook.
+    @ViewBuilder private var bringingIn: some View {
+        Button { pickingFile = true } label: {
+            Text("ייבוא קובץ")
+            Text("PDF או תמונה, מהקבצים באייפד")
+            Image(systemName: "arrow.down.doc")
+        }
+        // Where there is a camera to scan with.
+        if DocumentScanner.isSupported {
+            Button { scanning = true } label: {
+                Text("סריקת מסמך")
+                Text("דף מודפס הופך לדף במחברת")
+                Image(systemName: "doc.viewfinder")
+            }
         }
     }
 
@@ -576,8 +594,12 @@ struct LibraryView: View {
         }
     }
 
-    /// One tap from the empty library: a white lined notebook named for today, open to write in.
+    /// One tap: a notebook named for today, with the paper used last, open to write in.
     private func createAtOnce() {
-        land(store.create(title: NewNotebookSheet.defaultTitle()).id)
+        let paper = Library.lastPaper(store.notebooks)
+        land(store.create(title: freeTitle, paper: paper.paper, paperColor: paper.color).id)
     }
+
+    /// Today's name, with a number when a notebook has it already.
+    private var freeTitle: String { Library.freeTitle(NewNotebookSheet.defaultTitle(), among: store.liveNotebooks.map(\.title)) }
 }

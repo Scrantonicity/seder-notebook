@@ -2,20 +2,30 @@ import PencilKit
 import SwiftUI
 
 /// A new notebook: its name and the paper of its first page. Everything is already chosen
-/// (today's date as the name, white lined paper), so "צור" works at once.
+/// (today's date as the name, the paper used last), so "צור" works at once.
 struct NewNotebookSheet: View {
     @Environment(NotebookStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     /// Called with the new notebook.
     let onCreate: (UUID) -> Void
 
-    @State private var title = NewNotebookSheet.defaultTitle()
-    @State private var paper = Paper.lined
-    @State private var color = PaperColor.white
+    /// The name when the student leaves none.
+    private let given: String
+    @State private var title: String
+    @State private var paper: Paper
+    @State private var color: PaperColor
     /// The form's height as laid out; until then, about what it comes to.
     @State private var formHeight: CGFloat = 400
     /// The room the sheet's own bar takes above the form, and whatever the system keeps under it.
     @State private var bars: CGFloat = Size.head + Size.hair
+
+    init(title: String, paper: Paper, color: PaperColor, onCreate: @escaping (UUID) -> Void) {
+        given = title
+        _title = State(initialValue: title)
+        _paper = State(initialValue: paper)
+        _color = State(initialValue: color)
+        self.onCreate = onCreate
+    }
 
     /// "מחברת 6 בדצמ׳"
     static func defaultTitle(_ date: Date = .now) -> String {
@@ -73,7 +83,7 @@ struct NewNotebookSheet: View {
 
     private func create() {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let notebook = store.create(title: name.isEmpty ? Self.defaultTitle() : name, paper: paper, paperColor: color)
+        let notebook = store.create(title: name.isEmpty ? given : name, paper: paper, paperColor: color)
         dismiss()
         onCreate(notebook.id)
     }

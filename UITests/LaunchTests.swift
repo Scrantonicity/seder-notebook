@@ -24,8 +24,6 @@ final class LaunchTests: XCTestCase {
         app.launch()
         XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10))
         element("library.new", in: app).tap()
-        app.buttons["מחברת ריקה"].firstMatch.tap()
-        element("newNotebook.create", in: app).tap()
         XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
         element("notebook.home", in: app).tap()
         XCTAssertTrue(element("library.notebook", in: app).waitForExistence(timeout: 10))

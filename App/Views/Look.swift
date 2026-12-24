@@ -35,6 +35,17 @@ struct KeyStyle: ButtonStyle {
     }
 }
 
+/// A picture and a word on a key; the picture alone where there is no room for the word.
+struct KeyWords: View {
+    let title: String
+    let icon: String
+    var wordless = false
+
+    var body: some View {
+        if wordless { Label(title, systemImage: icon).labelStyle(.iconOnly) } else { Label(title, systemImage: icon).lineLimit(1) }
+    }
+}
+
 /// The bar that floats over what was chosen, with what can be done to it.
 struct ActionBar: ViewModifier {
     func body(content: Content) -> some View {

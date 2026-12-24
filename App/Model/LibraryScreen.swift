@@ -23,6 +23,23 @@ extension Library {
         return (all.first { !taken.contains($0) } ?? all[subjects.count % all.count]).stored
     }
 
+    /// `name`, or "name 2", "name 3" and on when a notebook has it already: two made on one day
+    /// are told apart.
+    nonisolated static func freeTitle(_ name: String, among titles: [String]) -> String {
+        let taken = Set(titles)
+        guard taken.contains(name) else { return name }
+        return (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name
+    }
+
+    /// The paper a new notebook begins with: that of the notebook made last, as the student has
+    /// it now. A notebook that begins with a page of a file says nothing about paper, and neither
+    /// does the sample. White and lined until there is one.
+    static func lastPaper(_ notebooks: [Notebook]) -> (paper: Paper, color: PaperColor) {
+        let made = notebooks.filter { !$0.isSample && ($0.livePages.first.map { $0.background == nil } ?? false) }
+        guard let page = made.max(by: { $0.created < $1.created })?.livePages.first else { return (.lined, .white) }
+        return (page.paper, page.paperColor)
+    }
+
     /// How the notebooks are laid out. The raw value is what is kept in the iPad's settings.
     nonisolated enum Layout: String, CaseIterable, Sendable {
         /// Pictures of first pages.
