@@ -138,10 +138,10 @@ struct TextBar: View {
             .accessibilityIdentifier("text.numbers")
         BarKey("תיבות סימון", "checklist", on: caret.list == .checks) { objects.write { $0.makeList(.checks) } }
             .accessibilityIdentifier("text.checks")
-        BarKey("הזחה פנימה", "increase.indent") { objects.write { $0.indent(by: 1) } }
+        BarKey("להזיז את השורה פנימה", "increase.indent") { objects.write { $0.indent(by: 1) } }
             .disabled(caret.line.indent == TextBody.Line.deepest)
             .accessibilityIdentifier("text.indent")
-        BarKey("הזחה החוצה", "decrease.indent") { objects.write { $0.indent(by: -1) } }
+        BarKey("להזיז את השורה החוצה", "decrease.indent") { objects.write { $0.indent(by: -1) } }
             .disabled(caret.line.indent == 0)
             .accessibilityIdentifier("text.outdent")
     }
@@ -350,7 +350,7 @@ struct TextBar: View {
     /// What the text lies on, how many words it has, and whether the pencil types in it.
     private func box(_ text: TextBody) -> some View {
         Menu { boxRows(text) } label: { Image(systemName: "square.dashed").modifier(BarKeyLook(on: text.ground != nil)) }
-            .accessibilityLabel("התיבה: רקע, מספר מילים ועט שמקליד")
+            .accessibilityLabel("התיבה: רקע, מספר מילים וכתיבה בעט")
             .accessibilityIdentifier("text.box")
     }
 
@@ -406,7 +406,7 @@ struct TextBar: View {
         }
         Section("כתיבה בעט") {
             Toggle(isOn: Binding(get: { TextStyle.pencilTypes }, set: { TextStyle.pencilTypes = $0 })) {
-                Label("כתב יד הופך לאותיות", systemImage: "applepencil.and.scribble")
+                Label("כתב יד הופך לטקסט", systemImage: "applepencil.and.scribble")
             }
             .accessibilityIdentifier("text.pencil")
             Text("ה-iPad לא קורא כתב יד בעברית.")

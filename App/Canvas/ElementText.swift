@@ -694,7 +694,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     func menu(over range: NSRange, _ suggested: [UIMenuElement]) -> UIMenu? {
         var suggested = suggested
         if board.hasStrings, !Self.has(#selector(pasteAndMatchStyle(_:)), in: suggested) {
-            suggested.append(UIAction(title: "הדבקה בעיצוב של המקום", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.pasteAndMatchStyle(nil) })
+            suggested.append(UIAction(title: "הדבקה בעיצוב של הטקסט כאן", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.pasteAndMatchStyle(nil) })
         }
         if let link = body.link(at: range.location) {
             suggested.append(UIAction(title: "לפתוח את הקישור", image: UIImage(systemName: "link")) { [weak self] _ in self?.onLink(link) })
@@ -733,8 +733,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         }
         return [
             UIAction(title: chosen ? "הקראה" : "הקראה מכאן", image: UIImage(systemName: "speaker.wave.2")) { _ in ReadingAloud.read(words) },
-            UIMenu(title: "קצב ההקראה וסיומה", image: UIImage(systemName: "timer"), children: [
-                UIMenu(title: "קצב", options: .displayInline, children: paces),
+            UIMenu(title: "מהירות ההקראה ועצירה", image: UIImage(systemName: "timer"), children: [
+                UIMenu(title: "מהירות", options: .displayInline, children: paces),
                 UIMenu(title: "ההקראה נעצרת", options: .displayInline, children: ends),
             ]),
         ]
