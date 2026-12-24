@@ -584,7 +584,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 (chosen.element, lines) = ElementGeometry.moved(drag.element, by: by, page: page, reach: Space.s2 / zoom, others: others)
                 chosen.element = chosen.element.lettingGo // a line taken by its middle leaves what it held
                 onSnap(lines == ElementGeometry.Guides() ? nil : lines, point)
-            case .end(let first, _, _): chosen.element = drag(first, end: at, of: drag.element, on: chosen.page, at: point)
+            case .end(let first, _, _): chosen.element = self.drag(first, end: at, of: drag.element, on: chosen.page, at: point)
             case .turn: chosen.element = ElementGeometry.turned(drag.element, from: drag.start, to: at)
             case .edge(let x, let y):
                 chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && x != 0 && y != 0)
