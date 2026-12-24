@@ -45,7 +45,10 @@ struct PageGoesTests {
         let canvas = CanvasHandle(), name = "goes-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let screen = UIHostingController(rootView: Beside(id: id, canvas: canvas, tools: ToolState(defaults: defaults)).presented(with: store, Thumbnails(store: store)))
-        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        // On an iPad only a window of the app's own screen is laid out.
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map(UIWindow.init(windowScene:)) ?? UIWindow()
+        window.frame = CGRect(origin: .zero, size: size)
         window.rootViewController = screen
         window.isHidden = false
         try await until { canvas.view?.fit ?? 0 > 0 }
