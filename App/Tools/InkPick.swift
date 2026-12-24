@@ -4,6 +4,27 @@ import PencilKit
 /// Which strokes a loop or a touch takes hold of. Works on the canvas' own strokes, where they
 /// lie, and asks each stroke only what it must: a page can hold thousands.
 nonisolated enum InkPick {
+    /// Whether a stroke may come into `box`, told by a few of its points and a page's height around
+    /// them. Asked before `renderBounds`: that is worked out at the first ask, and again for every
+    /// stroke once the drawing was put together anew, a second for a notebook of a whole term.
+    /// ponytail: still a look at every stroke, 0.15 ms a page of 300; an index of strokes by page if that is felt.
+    static func near(_ stroke: PKStroke, _ box: CGRect) -> Bool {
+        let path = stroke.path, way = stroke.transform, count = path.count
+        guard count > 0 else { return false }
+        var (low, high) = (CGFloat.infinity, -CGFloat.infinity)
+        func look(_ at: Int) {
+            let place = path[at].location
+            let y = place.x * way.b + place.y * way.d + way.ty
+            (low, high) = (min(low, y), max(high, y))
+        }
+        for at in stride(from: 0, to: count, by: max(1, min(16, count / 4))) { look(at) }
+        look(count - 1)
+        // One that is higher than a page may go anywhere between two of the points.
+        return high - low > far || low - far <= box.maxY && high + far >= box.minY
+    }
+
+    private static let far: CGFloat = 1100
+
     /// The strokes a loop goes around, by their places in `strokes`: every one that comes into it,
     /// also by its tip alone. Where the loop crosses itself, each of its rounds counts.
     static func touched(by loop: [CGPoint], in strokes: [PKStroke], when wanted: (PKStroke) -> Bool = { _ in true }) -> [Int] {
@@ -11,8 +32,7 @@ nonisolated enum InkPick {
         guard loop.count > 2, let box = Track.bounds(loop) else { return [] }
         return strokes.indices.filter { at in
             let stroke = strokes[at]
-            let bounds = stroke.renderBounds
-            guard bounds.intersects(box), wanted(stroke) else { return false }
+            guard near(stroke, box), stroke.renderBounds.intersects(box), wanted(stroke) else { return false }
             return seen(of: stroke) { box.contains($0) && Track.contains($0, in: loop) }
         }
     }
@@ -20,7 +40,8 @@ nonisolated enum InkPick {
     /// The stroke under a touch: the nearest within `reach`, and of two as near the upper one.
     static func stroke(at point: CGPoint, reach: CGFloat, in strokes: [PKStroke], when wanted: (PKStroke) -> Bool = { _ in true }) -> Int? {
         var best: (at: Int, away: CGFloat)?
-        for (at, stroke) in strokes.enumerated() where stroke.renderBounds.insetBy(dx: -reach, dy: -reach).contains(point) && wanted(stroke) {
+        let box = CGRect(origin: point, size: .zero).insetBy(dx: -reach, dy: -reach)
+        for (at, stroke) in strokes.enumerated() where near(stroke, box) && stroke.renderBounds.insetBy(dx: -reach, dy: -reach).contains(point) && wanted(stroke) {
             var away = CGFloat.greatestFiniteMagnitude
             _ = seen(of: stroke) { place in
                 away = min(away, hypot(place.x - point.x, place.y - point.y))

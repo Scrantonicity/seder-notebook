@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import AVFAudio
 import PencilKit
 import Testing
 import UIKit
@@ -210,25 +211,30 @@ struct ElementTextTests {
         let text = ElementTextView(TextBody(string: long, size: 20), width: 700, dark: false)
         text.bounds.size.height = text.linesHeight
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1000, height: 1000))
-        window.addSubview(text)
+        let stage = TextStage()
+        stage.addSubview(text)
+        window.addSubview(stage)
         window.isHidden = false
         for zoom in [1.2, 0.7, 1.6, 0.7] as [CGFloat] {
-            text.center = CGPoint(x: 500, y: 400)
-            text.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+            stage.show(text, at: CGPoint(x: 500, y: 400), CGAffineTransform(scaleX: zoom, y: zoom))
             text.sharpen(zoom * 2)
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(250))
+            var told = "" // what each layer holds, for the day this fails
             func tell(_ layer: CALayer, _ depth: Int) {
                 let image = layer.contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? "image \(($0 as! CGImage).width)x\(($0 as! CGImage).height)" : "\($0)".prefix(90).description } ?? "none"
-                print("MEASURE text zoom \(zoom)", String(repeating: " ", count: depth), type(of: layer), layer.frame, "scale", layer.contentsScale, image)
+                told += "\n" + String(repeating: " ", count: depth) + "\(Swift.type(of: layer)) \(layer.frame) scale \(layer.contentsScale) \(image)"
                 layer.sublayers?.forEach { tell($0, depth + 1) }
             }
             tell(text.layer, 0)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
-            let box = text.frame, right = try #require(image.cgImage?.cropping(to: CGRect(x: box.maxX - 60 * zoom, y: box.minY, width: 60 * zoom, height: box.height)))
-            #expect(Self.dark(right) > 40, "zoom \(zoom)")
+            let box = text.convert(text.bounds, to: window), right = try #require(image.cgImage?.cropping(to: CGRect(x: box.maxX - 60 * zoom, y: box.minY, width: 60 * zoom, height: box.height)))
+            #expect(Self.dark(right) > 40, "zoom \(zoom)\(told)")
+            // The middle of the text takes a touch, and beside it nothing does.
+            #expect(stage.hitTest(stage.convert(CGPoint(x: 500, y: 400), from: window), with: nil) != nil)
+            #expect(stage.hitTest(stage.convert(CGPoint(x: 5, y: 5), from: window), with: nil) == nil)
         }
     }
 

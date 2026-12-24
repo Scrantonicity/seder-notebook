@@ -9,35 +9,61 @@ import UIKit
 /// arrives. A save (of ink, text or pictures) or a change of paper gives the page a new revision,
 /// and with it a new picture.
 ///
-/// Pictures are kept in memory by page, revision and width, and on disk under
-/// `NotebookStore.thumbnailURL`, where a newer revision replaces the older.
+/// Pictures are kept by page and width: in memory as many as there is room for, and on disk under
+/// `NotebookStore.thumbnailURL`. A newer revision replaces the older.
 /// They are drawn from the page's files, so a canvas that shows the page saves first.
-/// ponytail: the pictures in memory are never dropped; bound them if a library of many long
-/// notebooks shows up in memory.
 @Observable
 final class Thumbnails {
     private let store: NotebookStore
-    private var images: [Key: UIImage] = [:]
+    @ObservationIgnored private var places: [Place: Kept] = [:]
+    /// Some hundred and fifty pages: more than are on the screen at any time.
+    @ObservationIgnored private let pictures = NSCache<Kept, UIImage>()
     @ObservationIgnored private var asked: Set<Key> = []
     @ObservationIgnored private let renderer = Renderer()
     /// Pixels per point: every iPad screen is 2x.
     private static let scale: CGFloat = 2
 
-    private struct Key: Hashable {
+    private struct Place: Hashable {
         let page: UUID
-        let revision: Int
         let width: CGFloat
+    }
+
+    private struct Key: Hashable {
+        let place: Place
+        let revision: Int
+    }
+
+    /// What is known of one picture. It stays when the picture itself is let go, so that a view
+    /// that showed it is still told of the next one.
+    @Observable
+    fileprivate final class Kept {
+        /// Read by whoever shows the picture, and counts up when one comes.
+        var came = 0
+        @ObservationIgnored var revision = -1
+        /// A picture on the screen is held by the screen, and is not asked for again.
+        @ObservationIgnored weak var picture: UIImage?
     }
 
     init(store: NotebookStore) {
         self.store = store
+        pictures.totalCostLimit = 128 << 20
     }
+
+    private func kept(_ place: Place) -> Kept {
+        if let kept = places[place] { return kept }
+        let new = Kept()
+        places[place] = new
+        return new
+    }
+
+    private func picture(_ kept: Kept) -> UIImage? { pictures.object(forKey: kept) ?? kept.picture }
 
     /// The picture of the page as it is now, `width` points wide, or nil while it is being drawn.
     func image(notebook: UUID, page id: UUID, width: CGFloat) -> UIImage? {
         guard let page = store.notebook(notebook)?.pages.first(where: { $0.id == id }), !store.isLocked(notebook) else { return nil }
-        let key = Key(page: id, revision: page.revision, width: width)
-        if let image = images[key] { return image }
+        let key = Key(place: Place(page: id, width: width), revision: page.revision), kept = kept(key.place)
+        _ = kept.came
+        if kept.revision == page.revision, let image = picture(kept) { return image }
         guard asked.insert(key).inserted else { return nil }
         let job = Renderer.Job(page: page, width: width, scale: Self.scale,
                                files: store.files(notebook: notebook, page: id), media: store.mediaFolder(notebook),
@@ -46,9 +72,10 @@ final class Thumbnails {
         Task {
             let image = await renderer.picture(job)
             asked.remove(key)
-            // Pictures of the page as it was are of no more use.
-            images = images.filter { $0.key.page != id || $0.key.revision >= page.revision }
-            images[key] = image
+            guard kept.revision <= page.revision else { return } // the page as it was is of no more use
+            (kept.revision, kept.picture) = (page.revision, image)
+            pictures.setObject(image, forKey: kept, cost: Int(image.size.width * image.size.height * image.scale * image.scale) * 4)
+            kept.came += 1
         }
         return nil
     }
@@ -61,7 +88,7 @@ final class Thumbnails {
     func shown(notebook: UUID, page id: UUID, width: CGFloat) -> UIImage? {
         guard !isLocked(notebook) else { return nil }
         return image(notebook: notebook, page: id, width: width)
-            ?? images.first { $0.key.page == id && $0.key.width == width }?.value
+            ?? picture(kept(Place(page: id, width: width)))
     }
 }
 

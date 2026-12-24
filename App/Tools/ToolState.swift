@@ -75,7 +75,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         case .highlighter: [5, 8, 12, 16, 20, 26, 32, 40]
         case .shapes: [1, 1.5, 2, 3, 4, 6, 9, 14]
         case .tape: [2, 4, 6, 8, 12, 18, 24, 30, 36, 42, 48, 64]
-        case .laser: [2, 3, 4, 6, 9, 13]
+        case .laser: [2, 3, 4, 6, 10, 13]
         case .eraser, .lasso, .hand: widths
         }
         return steps.filter(widthRange.contains) // the ends of an ink are PencilKit's to say

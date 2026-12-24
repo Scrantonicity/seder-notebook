@@ -49,6 +49,40 @@ struct PageSelectionTests {
         #expect(InkPick.stroke(at: CGPoint(x: 325, y: 40), reach: 8, in: [moved]) == nil)
     }
 
+    /// A stroke that touches a place is never passed over there, however it was drawn; and what
+    /// is written pages away is told without its outline.
+    @Test func aStrokeIsPassedOverOnlyWhereItIsNot() {
+        var moved = Self.line(CGPoint(x: 10, y: 10), CGPoint(x: 40, y: 10))
+        moved.transform = CGAffineTransform(rotationAngle: .pi / 2).concatenating(CGAffineTransform(translationX: 300, y: 7000))
+        let round = Self.stroke((0...40).map { at in
+            let turn = CGFloat(at) * .pi / 20
+            return CGPoint(x: 400 + 300 * sin(turn), y: 5000 - 2400 * cos(turn))
+        })
+        let strokes = [Self.line(CGPoint(x: 10, y: 10), CGPoint(x: 40, y: 10)), Self.line(CGPoint(x: 90, y: 100), CGPoint(x: 90, y: 6000)),
+                       Self.stroke([CGPoint(x: 50, y: 4000)]), round, moved]
+        for y in stride(from: CGFloat(-500), to: 9000, by: 50) {
+            let box = CGRect(x: 0, y: y, width: 768, height: 60)
+            for stroke in strokes where stroke.renderBounds.intersects(box) { #expect(InkPick.near(stroke, box)) }
+        }
+        #expect(!InkPick.near(strokes[0], CGRect(x: 0, y: 3000, width: 768, height: 60)) && !InkPick.near(moved, CGRect(x: 0, y: 0, width: 768, height: 60)))
+    }
+
+    /// An eraser, a lasso and a pencil that hovers ask which stroke lies under them. In a drawing
+    /// that was just put together no stroke has its outline yet, and only those near by make theirs.
+    @Test func whatLiesUnderTheHandIsFoundInALongNotebookToo() {
+        for pages in [30, 100, 300] {
+            let strokes = (0..<pages * 300).map { (at: Int) -> PKStroke in
+                let (x, y) = (CGFloat(40 + at % 20 * 35), CGFloat(40 + at / 300 * 1110 + at % 300 / 20 * 65))
+                return Self.stroke((0..<30).map { CGPoint(x: x + CGFloat($0), y: y + CGFloat($0 % 5 * 3)) }, at: TimeInterval(at))
+            }
+            let last = strokes.count - 1, place = strokes[last].path[10].location, clock = ContinuousClock()
+            let took = clock.measure { #expect(InkPick.stroke(at: place, reach: 4, in: strokes) == last) } / .milliseconds(1)
+            let whole = clock.measure { for stroke in strokes { _ = stroke.renderBounds } } / .milliseconds(1)
+            print("MEASURE a stroke found among \(pages) pages of 300: \(took) ms; the outlines of all of them: \(whole) ms")
+            #expect(took < whole / 2)
+        }
+    }
+
     @Test func aThingIsTakenByItsOutlineAndNotByWhatLiesOnIt() {
         let picture = PageElement(frame: CGRect(x: 100, y: 100, width: 400, height: 400), kind: .picture(PictureBody(file: "a.jpg")))
         let small = PageElement(frame: CGRect(x: 220, y: 220, width: 40, height: 40), kind: .shape(ShapeBody(form: .ellipse)), angle: 30)

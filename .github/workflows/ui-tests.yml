@@ -38,16 +38,26 @@ jobs:
         id: sim
         run: echo "udid=$(ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"
 
+      # On from the start, so that a slow machine is done with its first minutes when the tests begin.
+      - name: Start the simulator
+        run: xcrun simctl boot "${{ steps.sim.outputs.udid }}"
+
       - name: UI tests
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          xcodebuild test ${ONLY:+"-only-testing:SederNotebookUITests/$ONLY"} \
-            -project SederNotebook.xcodeproj -scheme SederNotebookUITests \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build \
-            -resultBundlePath ui-tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO
+          set -o pipefail
+          run() {
+            xcodebuild "$@" ${ONLY:+"-only-testing:SederNotebookUITests/$ONLY"} \
+              -project SederNotebook.xcodeproj -scheme SederNotebookUITests \
+              -destination "id=${{ steps.sim.outputs.udid }}" \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          }
+          run build-for-testing -quiet
+          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
+          test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
+          # Once more only where no test began: the machine was not ready. A test that failed is not run again.
+          test || { grep -q 'failed to initialize for UI testing' test.log && test; }
 
       - uses: actions/upload-artifact@v7
         if: always()

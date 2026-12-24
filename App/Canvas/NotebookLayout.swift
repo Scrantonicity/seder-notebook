@@ -4,7 +4,7 @@ import Foundation
 /// Where each live page sits in the one canvas that holds the whole notebook: pages stacked
 /// top to bottom with a gap between them, in logical points (768 across, before zoom).
 /// ponytail: lookups walk the pages; index by y if a notebook ever holds thousands of pages.
-struct NotebookLayout: Equatable {
+nonisolated struct NotebookLayout: Equatable {
     /// A page and its place. Equatable only: CGRect is Hashable from iPadOS 18, and a
     /// synthesised hash over it compiles for 17 and fails there.
     struct Slot: Equatable {
@@ -13,7 +13,7 @@ struct NotebookLayout: Equatable {
         /// Where the page's own space begins: its top left corner, and on a board the middle.
         let origin: CGPoint
 
-        nonisolated init(id: UUID, frame: CGRect, origin: CGPoint? = nil) {
+        init(id: UUID, frame: CGRect, origin: CGPoint? = nil) {
             (self.id, self.frame, self.origin) = (id, frame, origin ?? frame.origin)
         }
     }

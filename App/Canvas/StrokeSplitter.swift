@@ -5,7 +5,7 @@ import PencilKit
 /// The canvas holds the whole notebook as one drawing; on disk every page keeps its own.
 /// A stroke belongs to the page under the centre of its bounds (in a gap, the nearest page),
 /// and is stored in that page's own space, so it follows its page when pages move.
-enum StrokeSplitter {
+nonisolated enum StrokeSplitter {
     /// The pages' drawings as one, each moved to its page's place in `layout`.
     /// Drawings of pages that are not in the layout are left out.
     static func merge(_ drawings: [UUID: PKDrawing], layout: NotebookLayout) -> PKDrawing {
@@ -38,10 +38,10 @@ enum StrokeSplitter {
 /// `dataRepresentation()`: those carry an id of the drawing itself, so two drawings with the
 /// same strokes never give the same bytes, and serialising every page costs about 13 ms per
 /// 1000 strokes (measured, 8.12.2026).
-/// ponytail: every stroke is fingerprinted on every save, about 1 ms per 1000 strokes on the
-/// main thread; if a long notebook stutters after pen-up, do it off the main actor
-/// (PKDrawing is Sendable).
-struct InkLedger {
+/// ponytail: every stroke is fingerprinted on every save, about 2 ms per 1000 strokes, so in a
+/// long notebook (`isLong`) that is done away from the main thread. Everything is compared, also
+/// there: whatever changed a stroke, on whatever page, is found without anyone telling of it.
+nonisolated struct InkLedger {
     /// One page to write.
     struct Change {
         let page: UUID
@@ -49,6 +49,15 @@ struct InkLedger {
         let drawing: PKDrawing
         fileprivate let prints: [Int]
     }
+
+    /// What a comparison found: the writes, in order, and the page each stroke is on now.
+    struct Found {
+        let changes: [Change]
+        fileprivate let home: [Int: UUID]
+    }
+
+    /// More strokes than are compared between two frames.
+    static let many = 1000
 
     private(set) var layout: NotebookLayout
     /// Fingerprint → page. A stroke nothing has touched stays on its page.
@@ -99,8 +108,23 @@ struct InkLedger {
     /// in the first round still holding what left it, in the second without. Call `didSave`
     /// for each change the store took, in this order.
     mutating func changed(in drawing: PKDrawing) -> [Change] {
+        let found = find(in: drawing)
+        take(found)
+        return found.changes
+    }
+
+    /// True when the pen would wait for `changed` on the main thread.
+    var isLong: Bool { home.count > Self.many }
+
+    /// What `changed` says, found away from the main thread. The ledger remembers nothing of it
+    /// before `take`, so one that is dropped on the way has changed nothing.
+    @concurrent func found(in drawing: PKDrawing) async -> Found { find(in: drawing) }
+
+    /// Goes on from what this ledger `found`. Only while no page was saved or joined since.
+    mutating func take(_ found: Found) { home = found.home }
+
+    private func find(in drawing: PKDrawing) -> Found {
         let sorted = sort(drawing)
-        home = sorted.home
         let pages = sorted.pages.filter { $0.value.prints != (saved[$0.key] ?? []) }
             .sorted { growth($0.key, $0.value.prints) > growth($1.key, $1.value.prints) }
         let gainers = pages.filter { !Set($0.value.prints).isSubset(of: saved[$0.key] ?? []) }.map(\.key)
@@ -123,7 +147,7 @@ struct InkLedger {
                 second.append(whole)
             }
         }
-        return first + second
+        return Found(changes: first + second, home: sorted.home)
     }
 
     mutating func didSave(_ change: Change) {
@@ -245,8 +269,8 @@ struct InkLedger {
     }
 
     /// Everything PencilKit tells about a stroke, hashed: its ink, its place, when and how it
-    /// was drawn, what the eraser left of it. A stroke the student moved, recoloured or partly
-    /// erased gets a new fingerprint. The path itself is taken by its length, its two ends and
+    /// was drawn, what the eraser left of it. A stroke the student moved, recoloured, made wider or
+    /// partly erased gets a new fingerprint. The path itself is taken by its length, its two ends and
     /// three points between them: a stroke that was steadied keeps all but the last three.
     private static func fingerprint(_ stroke: PKStroke) -> Int {
         var hasher = Hasher()
@@ -269,9 +293,11 @@ struct InkLedger {
         hasher.combine(last?.x)
         hasher.combine(last?.y)
         for quarter in 1...3 where !path.isEmpty {
-            let point = path[path.count * quarter / 4].location
-            hasher.combine(point.x)
-            hasher.combine(point.y)
+            let point = path[path.count * quarter / 4]
+            hasher.combine(point.location.x)
+            hasher.combine(point.location.y)
+            hasher.combine(point.size.width) // a line made wider stays where it was
+            hasher.combine(point.size.height)
         }
         for range in stroke.maskedPathRanges {
             hasher.combine(range.lowerBound)

@@ -165,6 +165,9 @@ nonisolated enum InkTracing {
                 let other = walk(from: start, along: one.count > 1 ? step(from: one[min(4, one.count - 1)], to: start) : nil)
                 var line = Array(other.dropFirst().reversed()) + one
                 let (head, tail) = (join(line[0], beside: line.prefix(4)), join(line[line.count - 1], beside: line.suffix(4)))
+                // A slope that thinning left two pixels wide is one line, and it was followed already.
+                let own = Set(line)
+                if line.allSatisfy({ at in around.contains { skeleton[at + $0] == 2 && !own.contains(at + $0) } }) { continue }
                 // A hair that thinning leaves on the side of a thick line, and dust.
                 if head != nil || tail != nil {
                     let root = max(head.map { far[$0] } ?? 0, tail.map { far[$0] } ?? 0)
