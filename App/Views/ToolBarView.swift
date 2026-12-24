@@ -43,7 +43,7 @@ struct ToolBar: View {
         .environment(\.layoutDirection, .rightToLeft)
         .offset(dragged)
         // Let go, it springs to its place.
-        .animation(dragged == .zero ? Motion.move : nil, value: dragged)
+        .animation(dragged == .zero ? Motion.move : Motion.held, value: dragged)
         // Before the keys': a drag that starts on a key moves the box and is no tap on the key.
         .highPriorityGesture(drag)
         // The finger's way to the right is to the right.

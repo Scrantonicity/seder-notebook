@@ -16,6 +16,10 @@ extension Motion {
     /// The key under the tip of the pencil, in the arc.
     static var underTip: CGFloat { isStill ? 1 : 1.08 }
 
+    /// What is held follows the finger. Caught again while it springs back, it comes to the finger
+    /// from where it is, and does not jump there.
+    static let held = Animation.interactiveSpring(response: 0.05, dampingFraction: 1)
+
     /// How much is seen of the empty page that waits after the last, and how long it takes to become
     /// a page like the others once something is written on it.
     static let waitingPage = 0.55
