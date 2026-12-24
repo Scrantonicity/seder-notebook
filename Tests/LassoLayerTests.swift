@@ -500,6 +500,19 @@ struct LassoLayerTests {
         #expect(saved().count == 3)
     }
 
+    /// A picture that became ink is as many lines as it had, and not the dashes of one.
+    @Test func aLineOfAPictureThatBecameInkGoesAlone() async throws {
+        let lines = [200.0, 230, 260].map { y in PictureInk.Line(points: [CGPoint(x: 100, y: y), CGPoint(x: 300, y: y)], width: 3) }
+        canvas.drawing = PKDrawing(strokes: PictureInk.strokes(lines, from: lasso.origin(of: page)))
+        #expect(saved().count == 3 && saved().allSatisfy { $0.path.creationDate < .now })
+        lasso.tap(at: content(CGPoint(x: 130, y: 231)))
+        #expect(lasso.selection?.ink == [1])
+        lasso.letGo()
+        try await take(.eraser)
+        rub(CGPoint(x: 200, y: 190), CGPoint(x: 200, y: 210))
+        #expect(saved().map { start($0).y.rounded() } == [230, 260])
+    }
+
     // MARK: A page and its copy
 
     /// The strokes of a copied page have the moments of the page's own, and one canvas holds both pages.

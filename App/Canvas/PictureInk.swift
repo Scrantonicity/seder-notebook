@@ -59,10 +59,11 @@ nonisolated enum PictureInk {
         }
     }
 
-    /// The lines as strokes of the pen, `origin` being where their page lies on the canvas.
+    /// The lines as strokes of the pen, `origin` being where their page lies on the canvas. Each has a
+    /// moment of its own, as strokes that were written: strokes of one moment are the dashes of one line.
     static func strokes(_ lines: [Line], from origin: CGPoint) -> [PKStroke] {
-        let now = Date.now
-        return lines.compactMap { line in
+        let began = Date.now.addingTimeInterval(Double(-lines.count) * 0.002)
+        return lines.enumerated().compactMap { order, line in
             guard let first = line.points.first else { return nil }
             // A dot is a stroke that hardly moves.
             let places = line.points.count > 1 ? line.points : [first, CGPoint(x: first.x + 0.1, y: first.y)]
@@ -71,7 +72,7 @@ nonisolated enum PictureInk {
                               size: CGSize(width: line.width, height: line.width), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
             }
             let colour = line.colour.map { UIColor(red: $0[0], green: $0[1], blue: $0[2], alpha: 1) } ?? .black
-            return PKStroke(ink: PKInk(.pen, color: colour), path: PKStrokePath(controlPoints: points, creationDate: now))
+            return PKStroke(ink: PKInk(.pen, color: colour), path: PKStrokePath(controlPoints: points, creationDate: began.addingTimeInterval(Double(order) * 0.002)))
         }
     }
 }
