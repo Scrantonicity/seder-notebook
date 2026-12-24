@@ -191,7 +191,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
             let at = isLine ? middle(in: frame) : CGPoint(x: frame.midX, y: frame.midY)
             return CGRect(x: at.x, y: at.y, width: 0, height: 0).insetBy(dx: -Self.labelSize.width / 2, dy: -Self.labelSize.height / 2)
         }
-        let part: CGRect = points != nil ? CGRect(x: 0.2, y: 0.25, width: 0.6, height: 0.5) : switch form {
+        let part: CGRect = if points != nil { CGRect(x: 0.2, y: 0.25, width: 0.6, height: 0.5) } else { switch form {
         case .line, .rectangle: CGRect(x: 0, y: 0, width: 1, height: 1)
         case .ellipse: CGRect(x: 0.15, y: 0.15, width: 0.7, height: 0.7)
         case .triangle: CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.5)
@@ -199,7 +199,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         case .star: CGRect(x: 0.32, y: 0.38, width: 0.36, height: 0.34)
         // One with odd sides points up, so its middle is lower.
         case .polygon: CGRect(x: 0.2, y: sides.isMultiple(of: 2) ? 0.2 : 0.25, width: 0.6, height: 0.6)
-        }
+        } }
         let wide = part.width * frame.width, side = min(Self.letterMargin + (outlined ? width : 0), wide / 4)
         return CGRect(x: frame.minX + part.minX * frame.width + side, y: frame.minY + part.minY * frame.height,
                       width: max(1, wide - 2 * side), height: max(1, part.height * frame.height))

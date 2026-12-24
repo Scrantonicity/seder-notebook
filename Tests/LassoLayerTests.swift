@@ -50,11 +50,14 @@ struct LassoLayerTests {
 
     private func write(_ lines: (CGPoint, CGPoint)..., ink: PKInk = PKInk(.pen, color: .black)) {
         let strokes = lines.enumerated().map { i, line in
-            let points = (0...20).map { step in
-                PKStrokePoint(location: CGPoint(x: line.0.x + (line.1.x - line.0.x) * CGFloat(step) / 20, y: line.0.y + (line.1.y - line.0.y) * CGFloat(step) / 20),
-                              timeOffset: Double(step) / 60, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            let (from, to) = line
+            let points: [PKStrokePoint] = (0...20).map { step in
+                let part = CGFloat(step) / 20
+                let at = CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part)
+                return PKStrokePoint(location: at, timeOffset: Double(step) / 60, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
             }
-            return PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceReferenceDate: Double(1000 + canvas.drawing.strokes.count + i))))
+            let made = Date(timeIntervalSinceReferenceDate: Double(1000 + canvas.drawing.strokes.count + i))
+            return PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: made))
         }
         canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + strokes)
         view.flush()
@@ -149,8 +152,9 @@ struct LassoLayerTests {
 
     @Test func aConnectorFollowsWhatTheLassoMoves() throws {
         let other = PageElement(frame: CGRect(x: 500, y: 260, width: 80, height: 60), kind: .shape(ShapeBody(form: .ellipse)))
-        var line = ShapeBody(form: .connector)
-        (line.start.hold, line.end.hold) = (.init(id: figure.id, side: .right, way: .right), .init(id: other.id, side: .left, way: .left))
+        var line = ShapeBody(form: .line)
+        line.start.hold = ShapeBody.Hold(id: figure.id, side: .right, way: .right)
+        line.end.hold = ShapeBody.Hold(id: other.id, side: .left, way: .left)
         write((CGPoint(x: 210, y: 290), CGPoint(x: 260, y: 290)))
         put(figure, other, PageElement(frame: CGRect(x: 280, y: 290, width: 220, height: 1), kind: .shape(line)))
         around(CGRect(x: 180, y: 240, width: 120, height: 100))
@@ -384,7 +388,9 @@ struct LassoLayerTests {
         // Over nothing it is ink like any other.
         let other = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x + 300, y: $0.y + 80) }, at: 6000)
         canvas.change(InkChange(put: [(2, other)]), undoManager: manager)
-        #expect(!view.scribble(out: try #require(canvas.drawing.strokes.last)) && saved().count == 3)
+        let last = try #require(canvas.drawing.strokes.last)
+        #expect(!view.scribble(out: last))
+        #expect(saved().count == 3)
     }
 
     // MARK: The highlighter along words

@@ -98,7 +98,8 @@ nonisolated struct PageShapeTests {
             let now = try #require(PageElements.followed([one, two, joined]).last)
             return try #require(now.shape).ends(in: now.frame)
         }
-        #expect(near(try ends().start, CGPoint(x: 200, y: 130)) && near(try ends().end, CGPoint(x: 400, y: 340)))
+        #expect(near(try ends().start, CGPoint(x: 200, y: 130)))
+        #expect(near(try ends().end, CGPoint(x: 400, y: 340)))
         two.frame.origin = CGPoint(x: 500, y: 10)
         #expect(near(try ends().end, CGPoint(x: 500, y: 50)))
         one.frame.size = CGSize(width: 200, height: 100)
@@ -218,7 +219,8 @@ nonisolated struct PageShapeTests {
         let page = [joined, box]
         let data = try PageElements.encode(page)
         let read = try #require(PageElements.decode(data))
-        #expect(read == page && (try PageElements.encode(read)) == data)
+        #expect(read == page)
+        #expect(try PageElements.encode(read) == data)
         // The parts a figure does not use are not in its file.
         let plain = String(decoding: try PageElements.encode([shape(.star, CGRect(x: 0, y: 0, width: 50, height: 50))]), as: UTF8.self)
         #expect(["sides", "start", "end", "route", "fill", "outlined", "line", "text"].allSatisfy { !plain.contains("\"\($0)\"") })

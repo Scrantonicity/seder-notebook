@@ -57,7 +57,8 @@ final class LassoMenu {
     enum Page { case keys, style }
     var shown = Page.keys { didSet { if shown != oldValue { changed() } } }
     /// The choice is one group already, or has more than one thing to make one of.
-    var isGroup = false, groups = false
+    var isGroup = false
+    var groups = false
     /// It has something besides ink, which alone is raised by a step and locked.
     var hasThings = false
     /// The pens' colours as they are seen on the page's paper.

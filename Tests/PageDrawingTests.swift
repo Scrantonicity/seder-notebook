@@ -347,7 +347,8 @@ struct PageDrawingLooksTests {
                                        source: nil, elements: elements, media: nil, width: 768, scale: 1)).marks(in: CGRect(x: 120, y: 194, width: 160, height: 12))
         }
         let strip = try #require(TapeBody.laid(along: [CGPoint(x: 90, y: 200), CGPoint(x: 310, y: 200)], width: 30, colour: [1, 1, 1, 1], pattern: .plain))
-        #expect(try dark([]) > 100 && dark([strip]) == 0 && dark(PageElements.opened([strip], true)) == dark([]))
+        let bare = try dark([]), covered = try dark([strip]), opened = try dark(PageElements.opened([strip], true))
+        #expect(bare > 100 && covered == 0 && opened == bare)
     }
 }
 #endif

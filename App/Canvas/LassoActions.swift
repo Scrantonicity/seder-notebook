@@ -67,7 +67,7 @@ extension LassoLayer {
         case .duplicate:
             let copies = copies(of: selection, strokes, all)
             put(copies.ink, copies.things, from: selection.box, aside: CGPoint(x: ElementLayer.aside, y: ElementLayer.aside), on: page)
-        case .copy: copy()
+        case .copy: _ = copy() as Bool // not the copy every object has
         case .cut: if copy() { perform(.delete) }
         case .picture:
             things.pasteboard.image = look(of: selection, strokes, scale: 3).image()
@@ -224,18 +224,16 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
 // MARK: - A thing in another colour and width
 
 private extension PageElement {
-    var pictureFile: String? { if case .picture(let picture) = kind { picture.file } else { nil } }
-
     mutating func colour(_ colour: [CGFloat]) {
         switch kind {
         case .text(var text):
-            text.colour = colour
+            text = text.coloured(colour)
             kind = .text(text)
         case .shape(var shape):
             // The colour inside stays as clear as it was.
             if !shape.outlined, let fill = shape.fill { shape.fill = Array(colour.prefix(3)) + fill.dropFirst(3) }
             shape.colour = colour
-            shape.text?.colour = colour
+            shape.text = shape.text?.coloured(colour)
             kind = .shape(shape)
         case .tape(var tape):
             tape.colour = colour
