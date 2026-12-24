@@ -488,6 +488,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             // A pencil that is gone fills nothing: no lift would come to let the next one write.
             self?.filling?.cancel()
             if self?.filled == true { self?.putInPlace([]) }
+            // Another tool was taken in the middle, and PencilKit may not tell that it let go of the stroke.
+            if let self, penDown, !canvas.drawingGestureRecognizer.isEnabled { canvasViewDidEndUsingTool(canvas) }
         }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)

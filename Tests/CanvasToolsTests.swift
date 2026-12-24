@@ -662,5 +662,32 @@ struct CanvasToolsTests {
         view.showTools()
         #expect(!canvas.drawingGestureRecognizer.isEnabled && tools.tool == tool)
     }
+
+    /// Another tool is taken while the pencil is on the page: PencilKit lets go of the stroke and
+    /// may say nothing of it. Once the pencil lifts the page can be turned.
+    @Test func aToolTakenInTheMiddleOfAStrokeLeavesThePageFree() async throws {
+        store.addPage(to: notebook)
+        let (view, canvas, _) = try open()
+        view.onePage = true
+        view.reload()
+        let watcher = try #require(canvas.gestureRecognizers?.compactMap { $0 as? RestWatcher }.first)
+        view.canvasViewDidBeginUsingTool(canvas)
+        #expect(!view.mayTurn)
+        watcher.onLift()
+        #expect(!view.mayTurn) // PencilKit has the stroke, and tells of its end itself
+        tools.tap(.shapes)
+        try await turn()
+        #expect(!view.mayTurn)
+        watcher.onLift()
+        #expect(view.mayTurn)
+        // The eraser too: it leaves nothing it rubbed with.
+        tools.tap(.eraser)
+        try await turn()
+        view.canvasViewDidBeginUsingTool(canvas)
+        tools.tap(.lasso)
+        try await turn()
+        watcher.onLift()
+        #expect(view.mayTurn)
+    }
 }
 #endif
