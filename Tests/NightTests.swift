@@ -129,6 +129,8 @@ struct ShownTests {
         let page = try #require(store.notebook(id)?.livePages.first)
         let view = NotebookCanvasView(store: store, notebookID: id)
         defer { view.close() }
+        let handle = CanvasHandle()
+        view.handle = handle
         view.tools = ToolState(defaults: try #require(UserDefaults(suiteName: "read-\(UUID().uuidString)")))
         view.frame = CGRect(x: 0, y: 0, width: 820, height: 1000)
         view.layoutIfNeeded()
