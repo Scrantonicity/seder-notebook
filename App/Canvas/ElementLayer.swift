@@ -67,6 +67,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var windowIsOpen: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
     var pasteboard: UIPasteboard = .general
+    /// Where the letters that lead somewhere are opened; a test only listens.
+    var openLink: (URL) -> Void = { UIApplication.shared.open($0) }
     /// What the screen around the canvas knows of the elements.
     weak var objects: PageObjects? {
         didSet {
@@ -384,9 +386,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     // MARK: A new text, a note, pictures
 
     /// A text at `spot`: empty and waiting for the first letter, or one that was copied.
-    func addText(at spot: Spot, _ string: String = "") {
+    func addText(at spot: Spot, _ string: String = "", dressed: TextBody? = nil) {
         let style = TextStyle(settings)
-        let body = TextBody(string: string, size: style.size, colour: style.colour)
+        var body = TextBody(string: string, size: style.size, colour: style.colour)
+        body.font = style.font
+        if let dressed { body.take(dressed.runs) }
         let line = UIFont.systemFont(ofSize: body.size).lineHeight.rounded(.up)
         let page = size(of: spot.page)
         var element = PageElement(frame: ElementGeometry.textBox(from: spot.at, rightToLeft: body.rightToLeft, lineHeight: line, page: page), kind: .text(body))
@@ -413,9 +417,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     /// Text that was copied, where the student looks.
-    func addText(_ string: String) {
+    func addText(_ string: String, dressed: TextBody? = nil) {
         guard let spot = landing() else { return }
-        addText(at: Spot(page: spot.page, at: free(spot.at, among: elements(on: spot.page))), string)
+        addText(at: Spot(page: spot.page, at: free(spot.at, among: elements(on: spot.page))), string, dressed: dressed)
     }
 
     /// Pictures around `spot`, one a step aside from the other, as one step to take back. One
@@ -445,14 +449,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if let typing, let chosen {
             // Beside the letters but on the note: the student goes on typing.
             let at = self.point(point, on: chosen.page)
-            guard chosen.element.isNote, ElementGeometry.element(at: at, in: [chosen.element]) != nil else { return letGo() }
+            guard (chosen.element.text?.padding ?? 0) > 0, ElementGeometry.element(at: at, in: [chosen.element]) != nil else { return letGo() }
             typing.view.selectedRange = NSRange(location: typing.view.textStorage.length, length: 0)
             return
         }
         if crop != nil { return finish() }
         guard let spot = spot(point) else { return letGo() }
         let hit = element(at: spot)
-        if let hit, tick(hit, at: spot) { return }
+        if let hit, tick(hit, at: spot) || follow(hit, at: spot) { return }
         if mode == .text {
             guard let hit, hit.text != nil, !hit.locked else { return addText(at: spot) }
             choose(hit, on: spot.page)
@@ -482,6 +486,18 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         ticked.kind = .text(text)
         set(elements(on: spot.page).map { $0.id == ticked.id ? ticked : $0 }, on: spot.page)
         if chosen?.element.id == ticked.id { refreshChosen() }
+        return true
+    }
+
+    /// While the pen is in hand a finger on letters that lead somewhere goes there; with the text
+    /// or the objects in hand the text itself is what is touched.
+    private func follow(_ element: PageElement, at spot: Spot) -> Bool {
+        guard mode == .ink, let text = element.text, text.looks.contains(where: { $0.look.link != nil }) else { return false }
+        let own = ElementGeometry.local(spot.at, in: element), corner = element.frame.origin
+        let at = CGPoint(x: own.x - corner.x - text.padding, y: own.y - corner.y - text.padding)
+        guard let letter = TextLayout(text, width: element.frame.width - 2 * text.padding).letter(at: at), let link = text.link(at: letter) else { return false }
+        letGo()
+        openLink(link)
         return true
     }
 
@@ -641,12 +657,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let text = element.text else { return }
         let view = ElementTextView(text, width: element.frame.width - 2 * text.padding, dark: isDark(chosen.page))
         view.delegate = self
+        view.board = pasteboard
         view.onChange = { [weak self] in self?.textChanged() }
         self.chosen?.element = element
         typing = Typing(view: view, before: before, from: from, least: text.note == nil ? 0 : element.frame.height, written: before)
         addSubview(view)
         fitText()
-        if text.note != nil { lift() } else { hide() }
+        if text.padding > 0 { lift() } else { hide() }
         arrange()
         if let point {
             let at = convert(point, to: view)
@@ -664,13 +681,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// A text whose lines all end in their box is typed in a box with room to go on; one the
     /// student made narrow keeps its width.
     private func roomy(_ element: PageElement, page: CGSize) -> PageElement {
-        guard let text = element.text, TextLayout(text, width: element.frame.width).widthOnOneLineEach != nil else { return element }
+        guard let text = element.text, text.padding == 0, TextLayout(text, width: element.frame.width).widthOnOneLineEach != nil else { return element }
         return ElementGeometry.roomy(element, page: page)
     }
 
     /// The box ends where its text does, so that a tap beside the text is beside it.
     private func trimmed(_ element: PageElement) -> PageElement {
-        guard let text = element.text, text.note == nil, element.angle == 0,
+        guard let text = element.text, text.padding == 0, element.angle == 0,
               let width = TextLayout(text, width: element.frame.width).widthOnOneLineEach else { return element }
         return ElementGeometry.resized(element, to: CGSize(width: max(ElementGeometry.least, width), height: element.frame.height),
                                        holding: ElementGeometry.anchor(of: text), -1)
@@ -679,7 +696,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func textChanged() {
         guard let typing, var element = chosen?.element, let page = chosen?.page, let old = element.text else { return }
         let new = typing.view.body
-        if new.note == nil, ElementGeometry.anchor(of: new) != ElementGeometry.anchor(of: old) {
+        if new.padding != old.padding {
+            // The box grows around the letters, or closes in on them: they stay where they are.
+            let by = old.padding - new.padding
+            element.frame = element.frame.insetBy(dx: by, dy: by)
+            element.kind = .text(new)
+            chosen?.element = element
+            if new.padding > 0 { lift() } else { hide() }
+        } else if new.padding == 0, ElementGeometry.anchor(of: new) != ElementGeometry.anchor(of: old) {
             if let from = typing.from, new.alignment == nil, old.alignment == nil {
                 // The first letter says which side: the text goes on from the tap to the other one.
                 element.frame = ElementGeometry.textBox(from: from, rightToLeft: new.rightToLeft, lineHeight: element.frame.height, page: size(of: page))
@@ -724,10 +748,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// A note without its letters: what lies under them while they are typed.
     private func ground(_ element: PageElement) -> PageElement {
-        guard typing != nil, var text = element.text else { return element }
-        (text.string, text.bold, text.underlined) = ("", [], [])
+        guard typing != nil, let text = element.text else { return element }
         var element = element
-        element.kind = .text(text)
+        element.kind = .text(text.withoutLetters)
         return element
     }
 
@@ -760,6 +783,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let typing, var chosen else { return }
         saving?.cancel()
         saving = nil
+        // Only in a text that was typed in: opened and closed, a text is as it was.
+        if var text = chosen.element.text, typing.before.first(where: { $0.id == chosen.element.id })?.text != text {
+            text.findLinks()
+            chosen.element.kind = .text(text)
+        }
         chosen.element = trimmed(chosen.element)
         let new = typed(typing, chosen.element)
         close(typing)
@@ -789,13 +817,20 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     func textViewDidChange(_ textView: UITextView) { typing?.view.typed() }
 
+    func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        typing?.view.menu(over: range, suggestedActions)
+    }
+
     func textViewDidChangeSelection(_ textView: UITextView) {
+        typing?.view.caretMoved()
         tell()
         showCaret()
     }
 
     /// The keyboard was put away.
-    func textViewDidEndEditing(_ textView: UITextView) { letGo() }
+    func textViewDidEndEditing(_ textView: UITextView) {
+        if objects?.asksOfText != true { letGo() }
+    }
 
     /// Takes back what was typed last, while a text is open; false when none is.
     func undoTyping() -> Bool { step(\.canUndo) { $0.undo() } }
@@ -1060,10 +1095,12 @@ private final class SpokenElement: UIAccessibilityElement {
 struct TextStyle {
     var size = TextBody.size
     var colour = TextBody.black
+    var font: String?
 
-    init(_ text: TextBody) { (size, colour) = (text.size, text.colour) }
+    init(_ text: TextBody) { (size, colour, font) = (text.size, text.colour, text.font) }
 
     init(_ settings: UserDefaults) {
+        font = settings.string(forKey: "text.font")
         if let size = settings.object(forKey: "text.size") as? Double, TextBody.sizes.contains(size) { self.size = size }
         if let colour = settings.array(forKey: "text.colour") as? [Double], colour.count == 4 { self.colour = colour.map { CGFloat($0) } }
     }
@@ -1071,5 +1108,13 @@ struct TextStyle {
     func keep(_ settings: UserDefaults) {
         settings.set(Double(size), forKey: "text.size")
         settings.set(colour.map(Double.init), forKey: "text.colour")
+        settings.set(font, forKey: "text.font")
+    }
+
+    /// Whether the pencil's writing in a text that is open becomes letters. Off until asked for:
+    /// a pencil that touches the page writes ink.
+    static var pencilTypes: Bool {
+        get { UserDefaults.standard.bool(forKey: "text.pencil") }
+        set { UserDefaults.standard.set(newValue, forKey: "text.pencil") }
     }
 }
