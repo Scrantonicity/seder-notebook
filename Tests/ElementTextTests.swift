@@ -218,9 +218,10 @@ struct ElementTextTests {
             text.sharpen(zoom * 2)
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(250))
+            var told = "" // what each layer holds, for the day this fails
             func tell(_ layer: CALayer, _ depth: Int) {
                 let image = layer.contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? "image \(($0 as! CGImage).width)x\(($0 as! CGImage).height)" : "\($0)".prefix(90).description } ?? "none"
-                print("MEASURE text zoom \(zoom)", String(repeating: " ", count: depth), type(of: layer), layer.frame, "scale", layer.contentsScale, image)
+                told += "\n" + String(repeating: " ", count: depth) + "\(Swift.type(of: layer)) \(layer.frame) scale \(layer.contentsScale) \(image)"
                 layer.sublayers?.forEach { tell($0, depth + 1) }
             }
             tell(text.layer, 0)
@@ -228,7 +229,7 @@ struct ElementTextTests {
             format.scale = 1
             let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
             let box = text.frame, right = try #require(image.cgImage?.cropping(to: CGRect(x: box.maxX - 60 * zoom, y: box.minY, width: 60 * zoom, height: box.height)))
-            #expect(Self.dark(right) > 40, "zoom \(zoom)")
+            #expect(Self.dark(right) > 40, "zoom \(zoom)\(told)")
         }
     }
 
