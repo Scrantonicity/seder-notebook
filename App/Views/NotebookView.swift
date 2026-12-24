@@ -172,6 +172,7 @@ struct NotebookView: View {
             .overlay(alignment: .bottomTrailing) {
                 if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusChip }
             }
+            .modifier(RecordingScreens(desk: sound, notebookID: notebook.id, canvas: canvas, focused: focused, open: $recordings))
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
             .modifier(WhileOpen())
             .focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID) { answer($0) })
