@@ -553,7 +553,7 @@ struct LassoLayerTests {
         #expect(things.pointing && elements() == [figure])
     }
 
-    @Test func marksAlongWordsAreInkInOneStepAndTheNextGoOnAtOnce() async throws {
+    @Test(.enabled(if: isInTheApp)) func marksAlongWordsAreInkInOneStepAndTheNextGoOnAtOnce() async throws {
         write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
         let page = try TextMarksTests.page()
         try await take(.highlighter)
@@ -572,7 +572,7 @@ struct LassoLayerTests {
 
     /// A finger rests on a word of the file, goes along the line, and what it chose is marked as
     /// the highlighter is set, whatever tool is in the hand.
-    @Test func wordsAFingerRestsOnAreCopiedOrMarkedInOneStep() async throws {
+    @Test(.enabled(if: isInTheApp)) func wordsAFingerRestsOnAreCopiedOrMarkedInOneStep() async throws {
         write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
         let page = try TextMarksTests.page()
         try await take(.ballPen)

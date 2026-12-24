@@ -58,7 +58,7 @@ struct IntentsTests {
         #expect(Doorway.notebook(in: activity) == notebook.id)
         #expect(Doorway.notebook(in: NSUserActivity(activityType: Doorway.open)) == nil)
         // The iPad gives only the kinds the app says it has.
-        guard Bundle.main.bundleIdentifier == "study.seder.notebook" else { return }
+        guard isInTheApp else { return }
         #expect((Bundle.main.object(forInfoDictionaryKey: "NSUserActivityTypes") as? [String])?.contains(Doorway.open) == true)
     }
 }

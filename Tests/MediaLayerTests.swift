@@ -39,11 +39,6 @@ struct MediaLayerTests {
     /// The step of the event that just passed closes, and the screen around has heard of it.
     private func turn() async throws { try await Task.sleep(for: .milliseconds(30)) }
 
-    private func until(_ done: () -> Bool) async throws {
-        for _ in 0..<400 where !done() { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(done())
-    }
-
     private func onPage() -> [PageElement] { store.elements(notebook: notebook, page: page) }
 
     /// A picture on the page of what `draw` draws on white, and chosen.
