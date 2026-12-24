@@ -6,6 +6,10 @@ name: UI tests
 # the run. Pull requests run the unit tests and the screenshots (ci.yml), not these.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: The machine. macos-26-intel is slower, and often free when the others are all taken.
+        default: macos-26
 
 concurrency:
   group: ui-tests-${{ github.ref }}
@@ -17,8 +21,8 @@ permissions:
 jobs:
   ui-tests:
     name: UI tests on an iPad simulator
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
 
