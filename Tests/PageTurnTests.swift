@@ -174,7 +174,10 @@ struct PageTurnTests {
     /// What the student waits for on a turn is the canvas taking the next page's ink.
     @Test func aTurnTakesUpAPageFullOfWritingInTime() throws {
         for page in pages {
-            let lines = (0..<400).map { testInk(at: CGPoint(x: 40 + $0 % 8 * 85, y: 20 + $0 / 8 * 20), to: CGPoint(x: 100 + $0 % 8 * 85, y: 30 + $0 / 8 * 20)) }
+            let lines = (0..<400).map { (i: Int) -> PKDrawing in
+                let left = CGFloat(i % 8 * 85), top = CGFloat(i / 8 * 20)
+                return testInk(at: CGPoint(x: 40 + left, y: 20 + top), to: CGPoint(x: 100 + left, y: 30 + top))
+            }
             store.save(lines.reduce(into: PKDrawing()) { $0.append($1) }, notebook: notebook, page: page)
         }
         let (view, canvas) = try open()
