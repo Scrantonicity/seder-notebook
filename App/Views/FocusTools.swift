@@ -222,6 +222,7 @@ struct PassingWords: View {
                 .modifier(FloatBox())
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("notebook.passing")
+                .transition(Motion.opens(from: .top))
                 .task(id: words) {
                     AccessibilityNotification.Announcement(words).post()
                     try? await Task.sleep(for: .seconds(3))

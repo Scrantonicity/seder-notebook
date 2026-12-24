@@ -158,7 +158,19 @@ struct ToolBar: View {
             if first { Color.divide.frame(width: upright ? Size.hair : nil, height: upright ? nil : Size.hair) }
         }
         .frame(width: upright ? nil : length, height: upright ? length : nil)
-        .transition(.opacity)
+        .transition(Motion.opens(from: handKey(length)))
+    }
+
+    /// Where in its choices the key of the tool in hand touches them: from the left, and from the top.
+    private func handKey(_ length: CGFloat) -> UnitPoint {
+        let before = layout.pages(of: tools, adding: adding)[0].firstIndex(of: .tool(tools.hand)) ?? 0
+        let along = min((ToolBarLayout.padding + (CGFloat(before) + 0.5) * ToolBarLayout.key) / max(length, 1), 1)
+        return switch dock {
+        case .top: UnitPoint(x: 1 - along, y: 0)
+        case .bottom: UnitPoint(x: 1 - along, y: 1)
+        case .right: UnitPoint(x: 1, y: along)
+        case .left: UnitPoint(x: 0, y: along)
+        }
     }
 
     /// The box follows the finger, and docks at the side of the page area it is let go nearest

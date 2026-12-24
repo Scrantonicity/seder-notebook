@@ -45,7 +45,7 @@ struct SplitNotebooks: View {
         }
         .background(Color.desk.ignoresSafeArea())
         .overlay { if listed { NotebookSwitcher(open: $open, isOpen: $listed, size: size) } }
-        .animation(Motion.calm, value: listed)
+        .animation(Motion.move, value: listed)
         // Around the list too: a notebook is dragged from it onto the pages.
         .onDrop(of: [NotebookDrag.type], delegate: EdgeDrop(size: size, edge: $edge) { notebook, edge in
             listed = false
