@@ -150,7 +150,7 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
         for slot in near where covers[slot.id] == nil {
             guard let page = pages.first(where: { $0.id == slot.id }) else { continue }
             let own = played[slot.id] ?? []
-            let veil = PageVeil(frame: slot.frame, paper: page.paperColor.fill, marks: own)
+            let veil = PageVeil(frame: slot.frame, paper: page.ground, marks: own)
             covers[slot.id] = veil
             sheet.addSublayer(veil.layer)
             veil.move(to: second)

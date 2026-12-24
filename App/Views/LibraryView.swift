@@ -28,6 +28,11 @@ struct LibraryView: View {
     @State private var renaming = Renaming()
     @State private var naming = SubjectNaming()
     @State private var creating = false
+    /// The notebook a cover is chosen for.
+    @State private var covering: Notebook?
+    /// The templates are open, to start a notebook from one.
+    @State private var fromTemplate = false
+    @State private var newDiary = false
     @State private var settingsOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedFiles?
@@ -109,6 +114,16 @@ struct LibraryView: View {
                 NewNotebookSheet(title: freeTitle, style: firstPage) { land($0) }
                     .presented(with: store, thumbnails)
             }
+            .sheet(item: $covering) { notebook in
+                let cover = store.cover(of: notebook.id)
+                CoverPicker(design: Cover(name: cover?.form), tint: cover?.tint) { store.setCover($0, in: notebook.id) }
+                    .presented(with: store, thumbnails)
+            }
+            .sheet(isPresented: $fromTemplate) {
+                TemplatePicker(adding: "צור", style: firstPage) { land(store.create(title: freeTitle, style: $0).id) }
+                    .presented(with: store, thumbnails)
+            }
+            .sheet(isPresented: $newDiary) { DiarySheet { land($0) }.presented(with: store, thumbnails) }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
                 SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
@@ -192,6 +207,12 @@ struct LibraryView: View {
             case "bookmarks":
                 Launch.seedBookmarks(store, in: lecture)
                 path = [lecture]
+            case "templates", "cover", "diary":
+                try? await Task.sleep(for: .seconds(1))
+                (fromTemplate, newDiary, covering) = (screen == "templates", screen == "diary", screen == "cover" ? store.notebook(lecture) : nil)
+            case "covers": Launch.seedCovers(store)
+            case "forms": path = [Launch.seedForms(store)]
+            case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
             case "find", "find-none", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
             default: path = [lecture]
             }
@@ -200,7 +221,7 @@ struct LibraryView: View {
 
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
-        !path.isEmpty || creating || settingsOpen || pickingFile || scanning || naming.open
+        !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || pickingFile || scanning || naming.open
             || picked != nil || export != nil || renaming.notebook != nil
     }
 
@@ -271,7 +292,8 @@ struct LibraryView: View {
     private func showArrived() {
         // The open notebook is closed as its own key closes it, which writes its ink to disk.
         if let open = path.first { (left, path) = (open, []) }
-        (creating, settingsOpen, pickingFile, export, picked) = (false, false, false, nil, nil)
+        (creating, fromTemplate, settingsOpen, pickingFile, export, picked) = (false, false, false, false, nil, nil)
+        (newDiary, covering) = (false, nil)
         arriving?.cancel()
         arriving = Task {
             // For the files still to come, and for what was open to be gone.
@@ -463,6 +485,8 @@ struct LibraryView: View {
             // A tap makes a notebook and opens it. The choices are under a long press.
             Menu {
                 Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
+                Button("מחברת מתבנית", systemImage: "square.grid.2x2") { fromTemplate = true }
+                Button("יומן חדש", systemImage: "calendar") { newDiary = true }
                 bringingIn
             } label: {
                 KeyWords(title: "חדש", icon: "plus", wordless: width < LibraryGrid.tight).modifier(KeyLook(filled: true))
@@ -589,6 +613,7 @@ struct LibraryView: View {
         case .pin: store.setPinned(true, notebook: notebook.id)
         case .unpin: store.setPinned(false, notebook: notebook.id)
         case .export: export = ExportRequest(notebooks: [notebook.id])
+        case .cover: covering = notebook
         case .move, .trash: break // a menu and a key of their own
         }
     }
@@ -650,7 +675,12 @@ struct LibraryView: View {
     }
 
     /// The page chosen in the settings for a new notebook, or that of the notebook made last.
-    private var firstPage: PageStyle { NewNotebook.saved().page ?? Library.lastPaper(store.notebooks) }
+    private var firstPage: PageStyle {
+        let shelf = store.templates
+        // A template chosen for every new notebook may have been deleted since.
+        if let page = NewNotebook.saved().page, !(page.form?.hasPrefix(Page.own) ?? false) || shelf.template(page.template) != nil { return page }
+        return Library.lastPaper(store.notebooks, shelf: shelf)
+    }
 
     /// Today's name, with a number when a notebook has it already.
     private var freeTitle: String { Library.freeTitle(NewNotebook.saved().title(), among: store.liveNotebooks.map(\.title)) }

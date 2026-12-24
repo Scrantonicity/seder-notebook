@@ -142,12 +142,12 @@ struct SettingsSheet: View {
             Text("למשל: \(fresh.title())")
         }
         Section {
-            toggle(Binding(get: { fresh.page != nil }, set: { fresh.page = $0 ? Library.lastPaper(store.notebooks) : nil }),
+            toggle(Binding(get: { fresh.page != nil }, set: { fresh.page = $0 ? Library.lastPaper(store.notebooks, shelf: store.templates) : nil }),
                    "newPaper", "doc.text", "נייר קבוע למחברות חדשות", fresh.page != nil
                        ? "כל מחברת חדשה מתחילה בנייר הזה." : "מחברת חדשה מתחילה בנייר של המחברת הקודמת.")
             if let page = fresh.page {
                 let style = Binding(get: { fresh.page ?? page }, set: { fresh.page = $0 })
-                PaperPicker(paper: style.paper, color: style.color, spacing: style.spacing)
+                PaperPicker(style: style)
                     .buttonStyle(.plain)
                 SheetPicker(size: style.size, sideways: style.sideways)
             }

@@ -88,10 +88,12 @@ struct FormLabel: View {
     var body: some View { Text(text).font(.app(.note, .medium)).foregroundStyle(Color.text2).accessibilityAddTraits(.isHeader) }
 }
 
-/// The field that finds notebooks.
+/// The field that finds notebooks, and templates.
 struct SearchField: View {
     @Binding var query: String
-    private static let hint = "חיפוש לפי שם או נושא"
+    var hint = "חיפוש לפי שם או נושא"
+    /// Whose field it is, for the tests.
+    var name = "library"
 
     var body: some View {
         HStack(spacing: Space.s2) {
@@ -105,10 +107,10 @@ struct SearchField: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .background(alignment: .leading) {
-                    if query.isEmpty { Text(Self.hint).font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
+                    if query.isEmpty { Text(hint).font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
                 }
-                .accessibilityLabel(Self.hint)
-                .accessibilityIdentifier("library.search")
+                .accessibilityLabel(hint)
+                .accessibilityIdentifier("\(name).search")
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Label("ניקוי החיפוש", systemImage: "xmark.circle.fill")
@@ -117,7 +119,7 @@ struct SearchField: View {
                         .foregroundStyle(Color.text3)
                         .modifier(TapTarget())
                 }
-                .accessibilityIdentifier("library.clearSearch")
+                .accessibilityIdentifier("\(name).clearSearch")
             }
         }
         .padding(.leading, Space.s3)
