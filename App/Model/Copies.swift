@@ -44,6 +44,7 @@ nonisolated enum CopyError: LocalizedError {
 ///     <name> <id>/notebook.json        the notebook's record and its subject (`CopyRecord`)
 ///     <name> <id>/<page>.drawing …     the files of its pages, as they lie here
 ///     <name> <id>/media, sources, audio
+///     <name> <id>/עמודים.pdf           for reading without the app, when asked for; not needed to come back
 ///
 /// It goes one way: a notebook, a page or a file that is deleted here stays in the copy. The
 /// record is written last, so a copy that was cut short is never taken for a whole one.
@@ -97,6 +98,20 @@ actor Copier {
         if exists(part) { try fm.removeItem(at: part) }
         try fm.copyItem(at: from, to: part)
         if exists(to) { _ = try fm.replaceItemAt(to, withItemAt: part) } else { try fm.moveItem(at: part, to: to) }
+    }
+
+    /// The PDF in the copy of a notebook.
+    static let pages = "עמודים.pdf"
+
+    /// Whether the copy has no PDF of the notebook, or one from before it was last changed.
+    func wantsPDF(_ notebook: Notebook, in target: URL) throws -> Bool {
+        let file = try place(for: notebook, in: target).appending(path: Self.pages)
+        guard let made = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return true }
+        return made < notebook.modified
+    }
+
+    func put(pdf: URL, of notebook: Notebook, in target: URL) throws {
+        try coordinated(writing: target) { target in try put(pdf, at: place(for: notebook, in: target).appending(path: Self.pages)) }
     }
 
     /// The folder of the notebook's copy: the one there is, under the name the notebook has now.
@@ -272,7 +287,22 @@ final class CopyDesk {
     /// Locked notebooks go to the copies too, where nothing hides them.
     var takesLocked: Bool { didSet { defaults.set(takesLocked, forKey: "copy.locked") } }
 
-    struct Progress: Equatable { var done: Int, of: Int }
+    /// A PDF of each notebook goes with its copy.
+    var takesPDF: Bool {
+        didSet {
+            defaults.set(takesPDF, forKey: "copy.pdf")
+            copied = [:] // each is looked at again
+        }
+    }
+
+    /// `making`: the copies are done, and their PDFs are being made.
+    struct Progress: Equatable { var done: Int, of: Int, making = false }
+
+    /// Makes the PDF of a notebook, a file that may be thrown away after. Nil when a page of it did
+    /// not read: a PDF without that page's ink does not take the place of an older one.
+    @ObservationIgnored var makePDF: ((Notebook) async throws -> URL?)?
+    /// The notebooks that got no PDF in the last copy, by name.
+    private var withoutPDF: [String] = []
 
     @ObservationIgnored let store: NotebookStore
     @ObservationIgnored let copier = Copier()
@@ -289,10 +319,15 @@ final class CopyDesk {
         last = defaults.object(forKey: "copy.last") as? Date
         failure = defaults.string(forKey: "copy.failure")
         takesLocked = defaults.bool(forKey: "copy.locked")
+        takesPDF = defaults.bool(forKey: "copy.pdf")
     }
 
     /// The notebooks that go to a copy.
     private var going: [Notebook] { takesLocked ? store.liveNotebooks : store.liveNotebooks.filter { !store.hasLock($0) } }
+    /// What is to be said of a copy that has everything but a PDF. Nil: nothing.
+    var pdfTrouble: String? {
+        withoutPDF.isEmpty ? nil : "הכול הועתק, אבל בלי PDF חדש של \(withoutPDF.map { "„\($0)”" }.joined(separator: ", ")): יש שם עמוד שלא נקרא."
+    }
     /// How many stay out because they are locked.
     var leftOut: Int { store.liveNotebooks.count - going.count }
 
@@ -311,10 +346,26 @@ final class CopyDesk {
         store.retryFailedSaves()
         progress = Progress(done: 0, of: notebooks.count)
         defer { progress = nil }
+        withoutPDF = []
+        let pdf = takesPDF ? makePDF : nil
         for (i, notebook) in notebooks.enumerated() {
             try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
-            after(notebook)
+            if pdf == nil { after(notebook) }
             progress?.done = i + 1
+        }
+        // What brings a notebook back is all there before the first PDF is made.
+        guard let pdf else { return }
+        for (i, notebook) in notebooks.enumerated() {
+            progress = Progress(done: i, of: notebooks.count, making: true)
+            if !notebook.livePages.isEmpty, try await copier.wantsPDF(notebook, in: target) {
+                if let made = try await pdf(notebook) {
+                    defer { try? FileManager.default.removeItem(at: made) }
+                    try await copier.put(pdf: made, of: notebook, in: target)
+                } else {
+                    withoutPDF.append(notebook.title)
+                }
+            }
+            after(notebook)
         }
     }
 
@@ -360,6 +411,7 @@ final class CopyDesk {
                 try await copy(changed, to: folder.appending(path: Self.folder, directoryHint: .isDirectory)) { copied[$0.id] = ($0, sound($0.id)) }
             } while again
             end(with: nil)
+            failure = pdfTrouble
         } catch is CancellationError {
         } catch {
             end(with: NotebookStore.isOutOfSpace(error) ? "אין מספיק מקום בתיקייה שנבחרה." : "הגיבוי לא הסתיים: \(error.localizedDescription)")

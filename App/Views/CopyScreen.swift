@@ -60,6 +60,15 @@ struct CopyScreen: View {
             } footer: {
                 Text("בוחרים את תיקיית הגיבוי, תיקייה של עותק או תיקייה של מחברת אחת. מה שכבר נמצא כאן לא משתנה.")
             }
+            Section {
+                Toggle("גם PDF של כל מחברת", isOn: Binding(get: { desk.takesPDF }, set: { on in
+                    desk.takesPDF = on
+                    if on { Task { await desk.run() } }
+                }))
+                .accessibilityIdentifier("copies.pdf")
+            } footer: {
+                Text("קובץ שנפתח בכל מכשיר, בתוך התיקייה של המחברת. הגיבוי נמשך יותר ותופס יותר מקום.")
+            }
             if store.locks.hasPassword {
                 Section {
                     Toggle("גם מחברות נעולות", isOn: Binding(get: { desk.takesLocked }, set: { desk.takesLocked = $0 }))
@@ -69,7 +78,7 @@ struct CopyScreen: View {
             }
             if let progress = desk.progress {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.of, 1))) {
-                    Text("מועתקות מחברות: \(progress.done) מתוך \(progress.of)")
+                    Text("\(progress.making ? "נוצרים קובצי PDF" : "מועתקות מחברות"): \(progress.done) מתוך \(progress.of)")
                 }
             }
             if let said { Text(said).accessibilityIdentifier("copies.said") }
@@ -96,7 +105,9 @@ struct CopyScreen: View {
         do {
             switch purpose {
             case .keep: await desk.keep(in: folder)
-            case .copy: said = "העותק נשמר בתיקייה „\(try await desk.copyNow(to: folder))”."
+            case .copy:
+                let name = try await desk.copyNow(to: folder)
+                said = ["העותק נשמר בתיקייה „\(name)”.", desk.pdfTrouble].compactMap(\.self).joined(separator: " ")
             case .bring:
                 let inside = folder.startAccessingSecurityScopedResource()
                 defer { if inside { folder.stopAccessingSecurityScopedResource() } }
@@ -197,7 +208,14 @@ struct KeepsCopy: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { await desk.run() }
+            .task {
+                let store = desk.store
+                desk.makePDF = { notebook in
+                    let made = try await ExportJob([notebook], store: store).files()
+                    return made.unread.isEmpty ? made.urls.first : nil
+                }
+                await desk.run()
+            }
             .onChange(of: phase) {
                 guard phase == .background else { return }
                 let desk = desk

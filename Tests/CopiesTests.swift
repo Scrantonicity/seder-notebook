@@ -105,6 +105,47 @@ struct CopiesTests {
         #expect(!FileManager.default.fileExists(atPath: other.folder(notebook.id).path(percentEncoded: false)))
     }
 
+    @Test func aPDFGoesAlongWhenAskedForAndIsMadeAgainOnlyAfterAChange() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store), page = notebook.livePages[0].id
+        var made = 0, reads = true
+        desk.makePDF = { _ in
+            made += 1
+            guard reads else { return nil }
+            let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+            try Data("pdf \(made)".utf8).write(to: file)
+            return file
+        }
+        func pdf() async throws -> String? {
+            let folder = try await desk.copier.find(in: place)[0].folder
+            return (try? Data(contentsOf: folder.appending(path: Copier.pages))).map { String(decoding: $0, as: UTF8.self) }
+        }
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        await desk.keep(in: place)
+        #expect(made == 0)
+        #expect(try await pdf() == nil)
+        desk.takesPDF = true
+        await desk.run()
+        await desk.run()
+        #expect(made == 1)
+        #expect(try await pdf() == "pdf 1")
+        store.save(testInk(at: 40, to: 500), notebook: notebook.id, page: page)
+        await desk.run()
+        #expect(try await pdf() == "pdf 2")
+        // A page that does not read: the older PDF stays, everything else is copied, and it is said.
+        reads = false
+        store.save(testInk(at: 40, to: 600), notebook: notebook.id, page: page)
+        await desk.run()
+        #expect(try await pdf() == "pdf 2")
+        #expect(desk.failure?.contains(notebook.title) == true && desk.last != nil)
+        // The PDF is no part of what comes back.
+        let other = NotebookStore(directory: tempDirectory())
+        try await other.bringBack(try await desk.copier.find(in: place)[0], with: desk.copier)
+        #expect(files(other.folder(notebook.id)) == files(store.folder(notebook.id)))
+    }
+
     @Test func nothingIsCopiedUntilAFolderIsChosen() async throws {
         let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -113,6 +154,7 @@ struct CopiesTests {
         await desk.run()
         #expect(desk.last == nil && desk.place == nil)
 
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         await desk.keep(in: place)
         #expect(desk.failure == nil && desk.last != nil)
         #expect(try await desk.copier.find(in: place).map(\.id) == [notebook.id])
