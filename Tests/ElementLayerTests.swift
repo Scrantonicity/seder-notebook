@@ -626,9 +626,10 @@ struct ElementLayerTests {
             #expect((try? PictureFile(written as Data)) != nil, "\(form) of \(written.length) bytes does not open here")
             #expect(things.pasteboard.data(forPasteboardType: type.identifier) == written as Data, "the clipboard does not give \(form) back")
         }
+        #expect(things.pasteboard.holdsPicture) // the menu offers to paste it
         objects.insert(.paste)
         for _ in 0..<500 where onPage().isEmpty && objects.trouble == nil { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(onPage().count == 1 && objects.trouble == nil)
+        #expect(onPage().count == 1 && objects.trouble == nil, "\(objects.trouble ?? "nothing came")")
     }
 
     /// The first form of it does not come, or cannot be opened, and another can.

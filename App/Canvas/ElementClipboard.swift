@@ -2,6 +2,13 @@ import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
+extension UIPasteboard {
+    /// `hasImages` knows a few forms only: of a photo that is there as HEIC alone it says no.
+    var holdsPicture: Bool {
+        hasImages || types(forItemSet: nil)?.joined().contains { UTType($0)?.conforms(to: .image) == true } == true
+    }
+}
+
 /// Elements and pictures that come from elsewhere: copied, dragged from another app, chosen
 /// from the photos, taken with the camera, or opened as files.
 extension ElementLayer: UIDropInteractionDelegate {
@@ -59,7 +66,7 @@ extension ElementLayer: UIDropInteractionDelegate {
         if pasteFirst() { return }
         if let data = pasteboard.data(forPasteboardType: Self.element), let element = PageElements.decode(data)?.first {
             paste(element, media: pasteboard.data(forPasteboardType: Self.media))
-        } else if pasteboard.hasImages {
+        } else if pasteboard.holdsPicture {
             let board = pasteboard
             bring(board.itemProviders.enumerated().filter { Self.isPicture($0.element) }.map { place, provider in
                 Self.reading(provider) { board.data(forPasteboardType: $0, inItemSet: IndexSet(integer: place))?.first }
