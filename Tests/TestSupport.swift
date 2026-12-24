@@ -18,6 +18,11 @@ nonisolated func tempDirectory() -> URL {
                                         path: PKStrokePath(controlPoints: points, creationDate: .now))])
 }
 
+/// A level stroke, from one distance off the page's left side to another.
+@MainActor func testInk(at left: CGFloat, to right: CGFloat) -> PKDrawing {
+    testInk(at: CGPoint(x: left, y: 100), to: CGPoint(x: right, y: 100))
+}
+
 /// How many times longer than on the machines of an iPad's own kind a piece of work may take here.
 /// The limits in the tests are for those; the Intel ones that share the building are far slower,
 /// and no iPad is one.
