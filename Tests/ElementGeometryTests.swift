@@ -181,6 +181,10 @@ nonisolated struct ElementGeometryTests {
         #expect(near(ElementGeometry.sized(element, edge: 1, 0, by: CGPoint(x: 40, y: 90), proportional: false).frame, CGRect(x: 100, y: 100, width: 240, height: 100)))
         #expect(near(ElementGeometry.sized(element, edge: -1, 0, by: CGPoint(x: 400, y: 0), proportional: false).frame, CGRect(x: 268, y: 100, width: 32, height: 100)))
         #expect(near(ElementGeometry.sized(element, edge: 1, 1, by: CGPoint(x: 10, y: 30), proportional: false).frame, CGRect(x: 100, y: 100, width: 210, height: 130)))
+        // A text of one line is lower than the least a side is dragged to: made narrower, it stays where it is.
+        var line = element
+        line.frame = CGRect(x: 100, y: 100, width: 200, height: 26)
+        #expect(near(ElementGeometry.sized(line, edge: 1, 0, by: CGPoint(x: -40, y: 0), proportional: false).frame, CGRect(x: 100, y: 100, width: 160, height: 26)))
     }
 
     // MARK: Turned
