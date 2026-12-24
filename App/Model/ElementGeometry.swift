@@ -167,11 +167,14 @@ nonisolated enum ElementGeometry {
         element.frame.origin.x += by.x
         element.frame.origin.y += by.y
         let box = bounds(of: element)
-        /// The nearest line of the page, and how far it is.
+        /// The nearest line of the page or of another thing, and how far it is.
         func snap(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat, _ lines: [CGFloat]) -> (line: CGFloat, by: CGFloat)? {
-            ([(length / 2, length / 2 - (low + high) / 2), (0, -low), (length, length - high)]
-                + lines.flatMap { line in [(low + high) / 2, low, high].map { (line, line - $0) } })
-                .filter { abs($0.1) <= reach }.min { abs($0.1) < abs($1.1) }.map { ($0.0, $0.1) }
+            let middle = (low + high) / 2
+            var ways: [(line: CGFloat, by: CGFloat)] = [(length / 2, length / 2 - middle), (0, -low), (length, length - high)]
+            for line in lines {
+                for own in [middle, low, high] { ways.append((line, line - own)) }
+            }
+            return ways.filter { abs($0.by) <= reach }.min { abs($0.by) < abs($1.by) }
         }
         if let x = snap(box.minX, box.maxX, page.width, others.flatMap { [$0.midX, $0.minX, $0.maxX] }) {
             element.frame.origin.x += x.by
