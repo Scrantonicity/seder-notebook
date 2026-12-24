@@ -221,19 +221,21 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     }
 
     /// Waits until the canvas has closed the step of its own eraser, takes that back, and makes `change`.
-    private func settle(_ change: InkChange, of was: PKDrawing, _ strokes: [PKStroke], until: ContinuousClock.Instant,
+    /// A step that stays open for a second is not the eraser's: the ink stays as the canvas left it.
+    private func settle(_ change: InkChange, of was: PKDrawing, _ strokes: [PKStroke], until: ContinuousClock.Instant, turns: Int = 66,
                         unless busy: @escaping () -> Bool, and more: (@MainActor () -> Void)?) {
         guard let manager = things.history() else { return more?() ?? () }
         // The pencil is down again: the ink stays as the canvas left it, and is not set under the pencil.
         guard !busy() else { return more?() ?? () }
         let still = InkErase.same(canvas.drawing.strokes, strokes)
-        if manager.groupingLevel > 0 || still && ContinuousClock.now < until {
+        if manager.groupingLevel > 0 && turns > 0 || still && ContinuousClock.now < until {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(15))
-                self?.settle(change, of: was, strokes, until: until, unless: busy, and: more)
+                self?.settle(change, of: was, strokes, until: until, turns: turns - 1, unless: busy, and: more)
             }
             return
         }
+        guard manager.groupingLevel == 0 else { return more?() ?? () }
         if !still {
             guard manager.canUndo, !manager.isUndoing, !manager.isRedoing else { return more?() ?? () }
             manager.undo()
