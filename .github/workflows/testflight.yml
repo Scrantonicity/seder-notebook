@@ -47,8 +47,7 @@ jobs:
       - name: Generate the Xcode project
         run: |
           xcodebuild -version
-          brew install xcodegen
-          xcodegen generate
+          ci/xcodegen.sh
 
       # Unsigned: a signed archive needs a development profile, and Apple issues one only to a
       # team with a registered device. The export step below signs for App Store Connect.
