@@ -1392,8 +1392,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         var shift = CGAffineTransform(translationX: slot.origin.x - part.minX, y: slot.origin.y - part.minY)
         // As they lie on each other, the lowest first.
         var all = PageElements.pile(things.elements(on: slot.id))
-        let things = all.flatMap(InkFill.walls(of:)).map { InkFill.Wall(way: $0.way.copy(using: &shift) ?? $0.way, width: $0.width) }
-        let around = InkFill.outline(around: at.applying(shift), on: part.size, walls: walls(on: part) + things)?.map { $0.applying(shift.inverted()) }
+        let drawn = all.flatMap(InkFill.walls(of:)).map { InkFill.Wall(way: $0.way.copy(using: &shift) ?? $0.way, width: $0.width) }
+        let around = InkFill.outline(around: at.applying(shift), on: part.size, walls: walls(on: part) + drawn)?.map { $0.applying(shift.inverted()) }
         let new = around.flatMap { InkFill.element($0, colour: colour) }
         // One that is there: what fills all of the place, or, where the ink around it is open, what is already filled.
         let there = all.lastIndex { thing in
@@ -1409,7 +1409,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             all.insert(new, at: below.map { $0 + 1 } ?? 0)
             for i in all.indices { all[i].z = i }
         } else { return false }
-        self.things.set(all, on: slot.id)
+        things.set(all, on: slot.id)
         drawing.feeler.made(at: CGPoint(x: place.x * canvas.zoomScale, y: place.y * canvas.zoomScale))
         return true
     }
