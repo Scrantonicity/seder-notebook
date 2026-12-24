@@ -20,6 +20,9 @@
 # with Apple's tray asked for in the settings, where the app's bar is not shown. The last two
 # are the eraser in hand (the quick strip shows what it takes and its sizes) and the lasso in
 # hand (no strip), with the iPad on its side.
+# Then a page with typed text, a picture and a note among the writing: as it is; with the
+# picture chosen, cropped, and chosen in a window half an iPad wide; with the list being typed;
+# with the note chosen; while things are arranged; and with the page strip, on the iPad's side.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -79,3 +82,11 @@ shoot 29-tools-palette 8 tools-palette
 shoot 30-apple-tray 7 tray
 shoot 31-tools-eraser-in-hand 7 hand-eraser turned
 shoot 32-tools-lasso-in-hand 7 hand-lasso turned
+shoot 50-things 7 things
+shoot 51-things-picture-chosen 8 things-picture
+shoot 52-things-picture-cropped 8 things-crop
+shoot 53-things-text-typed 9 things-text
+shoot 54-things-note-chosen 8 things-note turned
+shoot 55-things-arranged 8 things-mode
+shoot 56-things-page-strip 8 things-strip turned
+shoot 57-things-half-width 8 things-half turned

@@ -126,7 +126,7 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: Launch.sample == "tools-half" || Launch.sample == "tools-more" ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -308,6 +308,14 @@ struct NotebookView: View {
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
         case "bookmarks": stripOpen = true // two pages wear a ribbon
+        case "things-strip": stripOpen = true
+        case "things-mode": canvas.objects.mode = .objects
+        case "things-picture", "things-half", "things-note", "things-text", "things-crop":
+            guard let page = pages.first?.id, let things = canvas.view?.things,
+                  let element = Launch.thing(screen, among: things.elements(on: page)) else { return }
+            things.choose(element, on: page)
+            if screen == "things-text" { things.perform(.edit) }
+            if screen == "things-crop" { things.perform(.crop) }
         case "strip":
             stripOpen = true
             // As after a tap on the first page in the strip: a way back to the page left.
