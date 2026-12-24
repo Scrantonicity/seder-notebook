@@ -206,7 +206,10 @@ struct NotebookView: View {
             .fixedSize()
             .popover(isPresented: $paperOpen) {
                 if pages.indices.contains(index) {
-                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id])
+                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id]) { size, sideways in
+                        paperOpen = false
+                        addPage(to: notebook, after: pages[index].id, size: (size, sideways))
+                    }
                         .presented(with: store, thumbnails)
                 }
             }
@@ -228,7 +231,7 @@ struct NotebookView: View {
                 Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
             }
             ViewMenu(notebook: notebook, canvas: canvas) { focused = true }
-            Button("עט ואצבע", systemImage: "hand.draw") { settingsOpen = true }
+            Button("הגדרות", systemImage: "gearshape") { settingsOpen = true }
         } label: {
             VStack(alignment: .leading, spacing: Space.nudge) {
                 HStack(spacing: Space.s1) {
@@ -300,9 +303,9 @@ struct NotebookView: View {
         .accessibilityIdentifier("notebook.focusChip")
     }
 
-    private func addPage(to notebook: Notebook, after page: UUID?) {
+    private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil) {
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
-        if let added = store.addPage(to: notebook.id, after: page) {
+        if let added = store.addPage(to: notebook.id, after: page, size: size) {
             canvas.view?.scroll(to: added, animated: true)
         }
     }

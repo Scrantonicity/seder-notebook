@@ -55,13 +55,17 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// True for a page the student marked to find again. Absent for any other, and in an index
     /// an earlier build wrote.
     var bookmarked: Bool?
+    /// How far apart its lines are. Absent for the regular distance, and in an index an earlier
+    /// build wrote.
+    var spacing: LineSpacing?
 
+    var lineSpacing: LineSpacing { spacing ?? .regular }
     var isBookmarked: Bool { bookmarked ?? false }
 
     /// A page like this one with an id of its own and nothing on it: the same size, paper and
     /// slide. The mark to find it again is this page's alone.
     func copy() -> Page {
-        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background)
+        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background, spacing: spacing)
     }
 
     /// This page a quarter clockwise, with an id of its own, and where a point of it goes. The

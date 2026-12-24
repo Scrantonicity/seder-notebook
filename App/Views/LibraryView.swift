@@ -106,8 +106,7 @@ struct LibraryView: View {
                 .ignoresSafeArea()
             }
             .sheet(isPresented: $creating) {
-                let paper = Library.lastPaper(store.notebooks)
-                NewNotebookSheet(title: freeTitle, paper: paper.paper, color: paper.color) { land($0) }
+                NewNotebookSheet(title: freeTitle, style: firstPage) { land($0) }
                     .presented(with: store, thumbnails)
             }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
@@ -631,10 +630,12 @@ struct LibraryView: View {
 
     /// One tap: a notebook named for today, with the paper used last, open to write in.
     private func createAtOnce() {
-        let paper = Library.lastPaper(store.notebooks)
-        land(store.create(title: freeTitle, paper: paper.paper, paperColor: paper.color).id)
+        land(store.create(title: freeTitle, style: firstPage).id)
     }
 
+    /// The page chosen in the settings for a new notebook, or that of the notebook made last.
+    private var firstPage: PageStyle { NewNotebook.saved().page ?? Library.lastPaper(store.notebooks) }
+
     /// Today's name, with a number when a notebook has it already.
-    private var freeTitle: String { Library.freeTitle(NewNotebookSheet.defaultTitle(), among: store.liveNotebooks.map(\.title)) }
+    private var freeTitle: String { Library.freeTitle(NewNotebook.saved().title(), among: store.liveNotebooks.map(\.title)) }
 }

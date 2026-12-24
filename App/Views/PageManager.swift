@@ -19,7 +19,7 @@ struct PageManager: View {
     @State private var target: UUID?
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
-    @State private var paperBefore: [UUID: (Paper, PaperColor)] = [:]
+    @State private var paperBefore: [UUID: PageStyle] = [:]
     @State private var export: ExportRequest?
     /// Pages chosen by their numbers.
     @State private var rangeOpen = false
@@ -287,13 +287,13 @@ struct PageManager: View {
     /// changed is one step to undo.
     private func paperChoice(open: Bool) {
         if open {
-            paperBefore = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, ($0.paper, $0.paperColor)) })
+            paperBefore = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, PageStyle(of: $0)) })
             return
         }
         let before = paperBefore
-        guard pages.contains(where: { page in before[page.id].map { $0 != (page.paper, page.paperColor) } ?? false }) else { return }
+        guard pages.contains(where: { page in before[page.id].map { $0 != PageStyle(of: page) } ?? false }) else { return }
         undo.append {
-            for (id, paper) in before { store.setPaper(paper.0, color: paper.1, pages: [id], in: notebookID) }
+            for (id, old) in before { store.setPaper(old.paper, color: old.color, spacing: old.spacing, pages: [id], in: notebookID) }
         }
     }
 

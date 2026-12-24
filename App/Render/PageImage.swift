@@ -38,7 +38,7 @@ nonisolated enum PageImage {
     /// Paper, slide and elements, without ink: what lies behind the canvas on screen. A picture
     /// made of this is good for one `Page.elementsRevision`.
     static func drawBackground(_ page: Page, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil, in ctx: CGContext) {
-        PaperRenderer.draw(page.paper, color: page.paperColor, in: ctx, size: page.size)
+        PaperRenderer.draw(page.paper, color: page.paperColor, in: ctx, size: page.size, spacing: page.lineSpacing)
         drawSlide(of: page, source: source, in: ctx)
         guard !elements.isEmpty else { return }
         UIGraphicsPushContext(ctx)

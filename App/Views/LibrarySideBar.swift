@@ -50,7 +50,7 @@ struct LibrarySideBar: View {
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, Size.control)
             Button(action: openSettings) {
-                sideBarLabel("עט ואצבע", .icon("hand.draw"))
+                sideBarLabel("הגדרות", .icon("gearshape"))
             }
             .buttonStyle(PressStyle())
             .accessibilityIdentifier("sideBar.settings")

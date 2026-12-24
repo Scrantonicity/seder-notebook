@@ -314,8 +314,12 @@ final class NotebookStore {
 
     @discardableResult
     func create(title: String, paper: Paper = .lined, paperColor: PaperColor = .white) -> Notebook {
-        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(),
-                                pages: [Page(id: UUID(), paper: paper, paperColor: paperColor)])
+        create(title: title, style: PageStyle(paper: paper, color: paperColor))
+    }
+
+    @discardableResult
+    func create(title: String, style: PageStyle) -> Notebook {
+        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(), pages: [style.page()])
         notebooks.append(notebook)
         persistIndex()
         return notebook
@@ -363,8 +367,8 @@ final class NotebookStore {
         do {
             try fm.createDirectory(at: folder(copy), withIntermediateDirectories: true)
             for page in original.livePages {
-                let copied = Page(id: UUID(), size: page.size, paper: page.paper, paperColor: page.paperColor, background: page.background,
-                                  elementsRevision: page.elementsRevision, bookmarked: page.bookmarked)
+                var copied = page.copy()
+                (copied.elementsRevision, copied.bookmarked) = (page.elementsRevision, page.bookmarked)
                 try files(notebook: id, page: page.id).copy(to: files(notebook: copy, page: copied.id))
                 pages.append(copied)
             }
@@ -452,14 +456,17 @@ final class NotebookStore {
 
     // MARK: Pages
 
-    /// Adds a blank A4 page after `page` (or at the end) and returns its id. It takes the paper
-    /// and colour of `page`, or of the last page that is not in the trash.
+    /// Adds a blank page after `page` (or at the end) and returns its id. It takes the paper,
+    /// colour and size of `page`, or of the last page that is not in the trash; after a slide it
+    /// is an A4 page. `size`: the sheet the student asked for, whatever the page before it is.
     @discardableResult
-    func addPage(to id: UUID, after page: UUID? = nil) -> UUID? {
+    func addPage(to id: UUID, after page: UUID? = nil, size: (sheet: PaperSize, sideways: Bool)? = nil) -> UUID? {
         guard let notebook = notebook(id) else { return nil }
         let before = notebook.pages.firstIndex { $0.id == page }
         let model = before.map { notebook.pages[$0] } ?? notebook.livePages.last
-        let newPage = Page(id: UUID(), paper: model?.paper ?? .lined, paperColor: model?.paperColor ?? .white)
+        var style = model.map(PageStyle.init(of:)) ?? PageStyle()
+        if let size { (style.size, style.sideways) = (size.sheet, size.sideways) }
+        let newPage = style.page()
         mutate(id) { $0.pages.insert(newPage, at: before.map { $0 + 1 } ?? $0.pages.endIndex) }
         return newPage.id
     }
@@ -528,17 +535,19 @@ final class NotebookStore {
     /// `oneFamily` is for a choice the student makes on screen. The canvas shows all the ink of
     /// a notebook in one way, as on light paper or as on dark, so beside a dark page the writing
     /// on a light one could not be seen. A colour that crosses from light to dark or back is
-    /// then given to every page; the pages not chosen keep their own ruling.
-    func setPaper(_ paper: Paper, color: PaperColor, pages: [UUID]?, in id: UUID, oneFamily: Bool = false) {
+    /// then given to every page; the pages not chosen keep their own ruling. `spacing` nil
+    /// leaves the distance between the lines as it is on each page.
+    func setPaper(_ paper: Paper, color: PaperColor, spacing: LineSpacing? = nil, pages: [UUID]?, in id: UUID, oneFamily: Bool = false) {
         mutate(id) { notebook in
             for i in notebook.pages.indices {
                 var page = notebook.pages[i]
                 if pages?.contains(page.id) ?? true {
                     (page.paper, page.paperColor) = (paper, color)
+                    if let spacing { page.spacing = spacing == .regular ? nil : spacing }
                 } else if oneFamily, page.paperColor.isDark != color.isDark {
                     page.paperColor = color
                 }
-                guard page.paper != notebook.pages[i].paper || page.paperColor != notebook.pages[i].paperColor else { continue }
+                guard page != notebook.pages[i] else { continue }
                 page.revision += 1
                 notebook.pages[i] = page
             }

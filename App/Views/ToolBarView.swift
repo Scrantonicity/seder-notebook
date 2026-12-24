@@ -357,7 +357,7 @@ private struct MorePanel: View {
                 withAnimation(Motion.calm) { dock = dock.other }
             }
             .accessibilityIdentifier("tools.dock")
-            row(ToolWords.settings, "hand.draw") {
+            row(ToolWords.settings, "gearshape") {
                 toSettings = true
                 open.close()
             }
