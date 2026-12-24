@@ -57,6 +57,25 @@ extension Speaker {
 extension Dictation {
     /// Knows every language and hears the same few words in every stretch.
     static func madeUp() -> Dictation {
-        Dictation(knows: { _ in true }, allowed: { true }, words: { _, _ in [Word(from: 0, to: 2, text: "דיבור לדוגמה")] })
+        Dictation(knows: { _ in Launch.sample != "sound-wordless" }, allowed: { true }, words: { _, _ in [Word(from: 0, to: 2, text: "דיבור לדוגמה")] }, listen: { _, heard in
+            let said = "נתחיל מהחזרה על השיעור הקודם. ממוצע המדגם הוא אומד חסר הטיה לתוחלת, כלומר בממוצע על פני כל המדגמים נקבל את התוחלת עצמה".split(separator: " ")
+            let count = Count()
+            // A word for every few drops of sound.
+            return Ear(take: { _ in
+                let words = said.prefix(count.next() / 6).map { Word(from: 0, to: 0, text: String($0)) }
+                Task { @MainActor in heard(words, false) }
+            }, close: { Task { @MainActor in heard([], true) } })
+        })
+    }
+
+    nonisolated private final class Count: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func next() -> Int {
+            lock.withLock {
+                count += 1
+                return count
+            }
+        }
     }
 }

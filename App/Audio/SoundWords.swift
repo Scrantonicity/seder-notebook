@@ -18,6 +18,13 @@ nonisolated struct SoundWords: Codable, Equatable, Sendable {
     var upTo = 0.0
     var lines: [Line] = []
 
+    /// What was heard between two seconds, in the place of what stood there: the words that were
+    /// caught while it was recorded.
+    mutating func put(_ words: [Dictation.Word], from: Double, to: Double) {
+        lines.removeAll { $0.from >= from && $0.from < to }
+        add(words)
+    }
+
     /// Adds what was heard in one stretch. A pause, or a line that is long enough, begins a new one.
     mutating func add(_ words: [Dictation.Word]) {
         var line: Line?
@@ -31,6 +38,7 @@ nonisolated struct SoundWords: Codable, Equatable, Sendable {
             }
         }
         if let line { lines.append(line) }
+        lines.sort { $0.from < $1.from }
     }
 }
 

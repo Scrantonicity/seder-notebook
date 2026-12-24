@@ -35,7 +35,20 @@ final class Transcriber {
         }
     }
 
-    func lines(of recording: RecordingBook.Recording) -> [SpokenLine] { recording.lines { words[$0] } }
+    func lines(of recording: RecordingBook.Recording) -> [SpokenLine] {
+        var recording = recording
+        // The file that is being written has no end yet.
+        if recording.running == true, let last = recording.clips.indices.last { recording.clips[last].to = .greatestFiniteMagnitude }
+        return recording.lines { words[$0] }
+    }
+
+    /// Words caught while the sound was recorded. They stand until the sound itself is gone over,
+    /// which understands more of it; the part that was gone over already takes none.
+    func add(_ caught: [Dictation.Word], of sound: UUID, in notebook: UUID, language: String) {
+        var kept = words[sound] ?? SoundWords(language: language)
+        kept.add(caught.filter { $0.from >= kept.upTo })
+        keep(kept, of: sound, in: notebook)
+    }
 
     /// Every second of the recording was gone over, whether or not somebody spoke in it.
     func isDone(_ recording: RecordingBook.Recording) -> Bool {
@@ -73,6 +86,9 @@ final class Transcriber {
 
     func stop() { work?.cancel() }
 
+    /// The settings key of the language recordings are in.
+    static let languageKey = "transcript.language"
+
     static func cannot(_ language: String) -> String {
         "האייפד הזה לא יודע לתמלל \(name(language)) בעצמו. ההקלטות לא נשלחות לשום מקום, ולכן אין להן תמלול כאן."
     }
@@ -93,6 +109,7 @@ final class Transcriber {
             var kept = words[sound] ?? SoundWords(language: language)
             if again { kept = SoundWords(language: language) }
             kept.language = language
+            var isFresh = again
             while kept.upTo < end - 0.1 {
                 try Task.checkCancellation()
                 guard mayWork() else { throw CancellationError() }
@@ -100,7 +117,10 @@ final class Transcriber {
                 let start = kept.upTo
                 let heard = try await dictation.words(part, language)
                 try Task.checkCancellation()
-                kept.add(heard.map { .init(from: start + $0.from, to: start + $0.to, text: $0.text) })
+                // A line may have been put right since, or the last of the caught words come.
+                if !isFresh, let since = words[sound] { kept.lines = since.lines }
+                isFresh = false
+                kept.put(heard.map { .init(from: start + $0.from, to: start + $0.to, text: $0.text) }, from: start, to: next)
                 kept.upTo = next
                 keep(kept, of: sound, in: notebook)
                 done = min(1, (before + min(next, end)) / whole)
@@ -139,9 +159,12 @@ final class Transcriber {
 
     /// The student puts right what was heard wrong. An empty line is taken out.
     func fix(_ line: SpokenLine, in notebook: UUID, to text: String) {
-        guard var kept = words[line.sound], kept.lines.indices.contains(line.index) else { return }
+        guard var kept = words[line.sound] else { return }
+        // While it was put right, more of the sound may have been gone over and the lines moved.
+        let isThere = kept.lines.indices.contains(line.index) && kept.lines[line.index].text == line.text
+        guard let index = isThere ? line.index : kept.lines.firstIndex(where: { $0.text == line.text }) else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { kept.lines.remove(at: line.index) } else { kept.lines[line.index].text = text }
+        if text.isEmpty { kept.lines.remove(at: index) } else { kept.lines[index].text = text }
         keep(kept, of: line.sound, in: notebook)
     }
 }

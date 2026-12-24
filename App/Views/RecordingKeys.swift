@@ -92,6 +92,8 @@ struct PlayKey: View {
 struct RecordingNow: View {
     let desk: SoundDesk
     let notebookID: UUID
+    /// The words stand open beside the page. Nil where there is no place for them.
+    var words: Binding<Bool>?
 
     var body: some View {
         let recorder = desk.recorder
@@ -104,6 +106,10 @@ struct RecordingNow: View {
                 .foregroundStyle(Color.danger)
                 .padding(.leading, Space.s4)
                 RecordingStarKey(desk: desk)
+                if let words, desk.live.isOn, recorder.notebook == notebookID {
+                    BarKey("תמלול", "text.quote", on: words.wrappedValue) { words.wrappedValue.toggle() }
+                        .accessibilityIdentifier("recording.words")
+                }
             } else {
                 HStack(spacing: Space.s2) {
                     Image(systemName: "mic.slash").font(.iconRow)

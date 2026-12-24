@@ -230,3 +230,4 @@ shoot 165-board-box-joined 9 board-joined
 shoot 166-board-spread 10 board-spread
 shoot 167-board-new 8 board-new
 shoot 169-board-in-library 8 board-library
+shoot 200-sound-without-words 8 sound-wordless

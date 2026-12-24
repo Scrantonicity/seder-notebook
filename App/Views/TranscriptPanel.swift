@@ -11,7 +11,7 @@ struct TranscriptPanel: View {
     let page: UUID?
     let close: () -> Void
     @Environment(NotebookStore.self) private var store
-    @AppStorage("transcript.language") private var language = Dictation.languages[0]
+    @AppStorage(Transcriber.languageKey) private var language = Dictation.languages[0]
     @State private var query = ""
     /// The line that is heard now.
     @State private var heard: String?
@@ -22,7 +22,11 @@ struct TranscriptPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let recording = desk.player.recording.flatMap({ desk.shelf.book(notebookID).recording($0) }) {
+            if let recording = running {
+                top(recording, [])
+                Color.hair.frame(height: Size.hair)
+                live(recording)
+            } else if let recording = desk.player.recording.flatMap({ desk.shelf.book(notebookID).recording($0) }) {
                 let lines = words.lines(of: recording)
                 top(recording, lines)
                 Color.hair.frame(height: Size.hair)
@@ -60,6 +64,48 @@ struct TranscriptPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("words")
+    }
+
+    // MARK: While it is made
+
+    private var running: RecordingBook.Recording? {
+        guard desk.recorder.notebook == notebookID else { return nil }
+        return desk.recorder.recording.flatMap { desk.shelf.book(notebookID).recording($0) }
+    }
+
+    /// The words as they are said, the last at the bottom. It follows them for as long as the
+    /// student is at the bottom, and stays where they went when they are not.
+    @ViewBuilder private func live(_ recording: RecordingBook.Recording) -> some View {
+        let (lines, now) = (words.lines(of: recording), desk.live.now)
+        if !lines.isEmpty || !now.isEmpty {
+            GeometryReader { room in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(lines) { heardLine(soundTime($0.second), $0.text, Color.text) }
+                        ForEach(Array(now.enumerated()), id: \.offset) { heardLine(nil, $0.element, Color.text2) }
+                    }
+                    .padding(.vertical, Space.s2)
+                    .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .topLeading)
+                }
+                .defaultScrollAnchor(.bottom)
+            }
+        } else if let since = desk.live.since {
+            TimelineView(.periodic(from: since, by: 1)) { note(LiveWords.waiting($0.date.timeIntervalSince(since))) }
+            Spacer(minLength: 0)
+        } else {
+            note("אפשר לתמלל אחרי שההקלטה נגמרת.")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func heardLine(_ time: String?, _ text: String, _ colour: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
+            if let time { Text(time).font(.app(.small)).monospacedDigit().foregroundStyle(Color.text3) }
+            Text(text).font(.app(.label)).foregroundStyle(colour).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Space.s4)
+        .padding(.vertical, Space.s2)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Above the lines

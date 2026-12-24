@@ -96,9 +96,9 @@ struct NotebookView: View {
                     // drawn again at every width on the way.
                     .transaction(value: stripOpen) { $0.animation = nil }
                     .zIndex(-1)
-                    if let sound, recordings.words, !notebook.isBoard {
+                    if let sound, recordings.words, !notebook.isBoard, !focused {
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
-                        TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.words = false }
+                        TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.turnWords(false) }
                             .frame(width: min(Size.transcript, width * 0.45))
                     }
                 }
@@ -482,7 +482,7 @@ struct NotebookView: View {
         VStack(spacing: Space.s2) {
             if !focused { SaveChip().fixedSize() }
             if let sound {
-                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id).transition(.move(edge: .top).combined(with: .opacity)) }
+                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.wordsByHand).transition(.move(edge: .top).combined(with: .opacity)) }
                 RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard)
             }
             if find.isOpen && !focused { FindBar(find: find) { closeFind() } }
@@ -571,7 +571,7 @@ struct NotebookView: View {
         case .switcher: place.onList()
         case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
         case .newNotebook: newNotebook()
-        case .choosePage, .newWindow: break // the library's, and the menu's own
+        case .choosePage, .newWindow, .sort: break // the library's, and the menu's own
         }
     }
 

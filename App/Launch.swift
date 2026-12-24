@@ -196,7 +196,8 @@ enum Launch {
         seedRecordings(desk, in: notebook)
         guard let first = desk.shelf.book(notebook).live.first else { return RecordingOpen() }
         switch screen {
-        case "sound-record": await desk.record(in: notebook)
+        // With its words beside it as they are said, and on an iPad that makes none.
+        case "sound-record", "sound-wordless": await desk.record(in: notebook)
         case "sound-list", "sound-clip": return RecordingOpen(list: true)
         case "sound-words":
             let said = ["נתחיל מהחזרה על השיעור הקודם", "ממוצע המדגם הוא אומד חסר הטיה לתוחלת", "כלומר, בממוצע על פני כל המדגמים נקבל את התוחלת עצמה",
