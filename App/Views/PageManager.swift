@@ -163,25 +163,13 @@ struct PageManager: View {
             action("ייצוא", "square.and.arrow.up", id: "export") { exportChosen() }
         }
         .disabled(chosen.isEmpty)
-        .padding(Space.s2)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-        .modifier(Lifted())
+        .modifier(ActionBar())
     }
 
     private func action(_ title: String, _ icon: String, tint: Color = .text, id: String,
                         perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            HStack(spacing: Space.s2) {
-                Image(systemName: icon).font(.iconRow)
-                Text(title)
-            }
-                .font(.app(.label, .medium))
-                .foregroundStyle(tint)
-                .padding(.horizontal, Space.s5)
-                .frame(minHeight: Size.field)
-                .contentShape(Rectangle())
-                .opacity(chosen.isEmpty ? 0.4 : 1)
+            ActionLabel(title: title, icon: icon, tint: tint)
         }
         .buttonStyle(PressStyle())
         .accessibilityIdentifier("manager.\(id)")
@@ -251,8 +239,8 @@ struct PageManager: View {
     }
 }
 
-/// What follows the finger while pages are dragged: the page, and how many go with it.
-private struct DragPicture: View {
+/// What follows the finger while pages or notebooks are dragged: the page, and how many go together.
+struct DragPicture: View {
     let image: UIImage?
     let count: Int
 
@@ -264,11 +252,11 @@ private struct DragPicture: View {
                 Color.white.aspectRatio(0.7, contentMode: .fit)
             }
         }
-        .frame(width: 150)
+        .frame(width: Size.dragged)
         .overlay(alignment: .topTrailing) {
             if count > 1 {
                 Text("\(count)")
-                    .font(.footnote.bold())
+                    .font(.app(.small, .medium))
                     .foregroundStyle(.white)
                     .frame(minWidth: Size.mark, minHeight: Size.mark)
                     .background(Color.ink, in: Circle())

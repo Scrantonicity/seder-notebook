@@ -13,6 +13,8 @@ struct LibrarySideBar: View {
     let openSettings: () -> Void
     /// The subject the student asked to delete, while they are asked whether to.
     @State private var deleting: UUID?
+    /// The row that dragged notebooks are over.
+    @State private var target: Library.Shelf?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -77,14 +79,20 @@ struct LibrarySideBar: View {
     }
 
     /// A shelf of notebooks in the side bar: everything, a subject, or the notebooks under none.
+    /// Notebooks let go on a subject go under it, and on the last line under none.
     private func shelfRow(_ row: Library.Row, _ mark: SideMark) -> some View {
         let on = !inTrash && shelf == row.shelf
         return Button {
             show(row.shelf)
         } label: {
             sideBarLabel(row.title, mark, count: row.count, on: on)
+                .background(target == row.shelf ? Color.landing : .clear, in: RoundedRectangle(cornerRadius: Radius.key))
         }
         .buttonStyle(PressStyle())
+        .onDrop(of: row.shelf == .all ? [] : [NotebookDrag.type],
+                isTargeted: Binding(get: { target == row.shelf }, set: { target = $0 ? row.shelf : target == row.shelf ? nil : target })) { providers in
+            NotebookDrag.take(providers) { store.setSubject(Library.landing(on: row.shelf), notebooks: $0) }
+        }
         .modifier(SideBarRow())
         .accessibilityLabel(row.label)
         .accessibilityAddTraits(on ? .isSelected : [])

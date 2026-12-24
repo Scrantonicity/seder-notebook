@@ -169,4 +169,31 @@ struct LibraryScreenTests {
         one.lastPage = one.pages[0].id
         #expect(Words.leftAt(one, now: now) == "לפני שעה · עמוד אחד")
     }
+
+    /// Notebooks to look at or lines to read: what was chosen is read back by its name.
+    @Test func theLibraryIsAGridOrAList() {
+        #expect(Library.Layout(rawValue: "grid") == .grid && Library.Layout(rawValue: "list") == .list)
+        #expect(Library.Layout.grid.other == .list && Library.Layout.list.other == .grid)
+        #expect(Set(Library.Layout.allCases.map(\.icon)).count == 2)
+    }
+
+    /// A pin for several: it lets go only when all of them are pinned.
+    @Test func severalNotebooksArePinnedTogether() {
+        let (pinned, loose) = (notebook("הסתברות", pinned: true), notebook("חדו״א"))
+        #expect(Library.pinAction(for: [loose]) == .pin)
+        #expect(Library.pinAction(for: [pinned, loose]) == .pin)
+        #expect(Library.pinAction(for: [pinned]) == .unpin)
+        #expect(Library.pinAction(for: []) == .pin)
+    }
+
+    /// Dragging one of the chosen notebooks takes all of them; any other goes alone.
+    @Test func aDragTakesWhatIsChosen() {
+        let ids = (0..<4).map { _ in UUID() }
+        #expect(Library.dragged(ids[1], chosen: [ids[2], ids[1]], order: ids) == [ids[1], ids[2]])
+        #expect(Library.dragged(ids[0], chosen: [ids[2], ids[1]], order: ids) == [ids[0]])
+        #expect(Library.dragged(ids[0], chosen: nil, order: ids) == [ids[0]])
+        // What is carried is read back, and text from anywhere else is no notebook.
+        #expect(Library.notebooks(inDrag: Library.dragText([ids[1], ids[2]])) == [ids[1], ids[2]])
+        #expect(Library.notebooks(inDrag: "שלום\nעולם").isEmpty)
+    }
 }

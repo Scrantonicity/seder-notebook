@@ -23,6 +23,22 @@ extension Library {
         return (all.first { !taken.contains($0) } ?? all[subjects.count % all.count]).stored
     }
 
+    /// How the notebooks are laid out. The raw value is what is kept in the iPad's settings.
+    nonisolated enum Layout: String, CaseIterable, Sendable {
+        /// Pictures of first pages.
+        case grid
+        /// A line for each.
+        case list
+
+        var other: Self { self == .grid ? .list : .grid }
+        /// The key that turns to this layout: its words and its picture.
+        var title: String { self == .grid ? "תצוגת תמונות" : "תצוגת רשימה" }
+        var icon: String { self == .grid ? "square.grid.2x2" : "list.bullet" }
+    }
+
+    /// The settings key the chosen layout is kept under.
+    nonisolated static let layoutKey = "library.layout"
+
     /// The settings key the notebook opened last is kept under, by its id.
     nonisolated static let lastKey = "library.last"
 
@@ -65,6 +81,24 @@ extension Library {
     /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
     static func cardMenu(for notebook: Notebook) -> [CardAction] {
         [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .trash]
+    }
+
+    /// What the pin does to several notebooks at once: lets go only when all of them are pinned.
+    static func pinAction(for notebooks: [Notebook]) -> CardAction {
+        !notebooks.isEmpty && notebooks.allSatisfy(\.isPinned) ? .unpin : .pin
+    }
+
+    /// The notebooks that go when `id` is dragged: all the chosen ones, in the order on screen,
+    /// when it is one of them, else it alone.
+    nonisolated static func dragged(_ id: UUID, chosen: Set<UUID>?, order: [UUID]) -> [UUID] {
+        guard let chosen, chosen.contains(id) else { return [id] }
+        return order.filter(chosen.contains)
+    }
+
+    /// Notebooks as a drag carries them, inside the app only, and read back where they are let go.
+    nonisolated static func dragText(_ ids: [UUID]) -> String { ids.map(\.uuidString).joined(separator: "\n") }
+    nonisolated static func notebooks(inDrag text: String) -> [UUID] {
+        text.split(separator: "\n").compactMap { UUID(uuidString: String($0)) }
     }
 
     /// A place notebooks can be moved to: a subject, or none.

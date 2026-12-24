@@ -35,6 +35,41 @@ struct KeyStyle: ButtonStyle {
     }
 }
 
+/// The bar that floats over what was chosen, with what can be done to it.
+struct ActionBar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(Space.s2)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+            .modifier(Lifted())
+    }
+}
+
+/// A key of that bar: a picture and a word, or where there is no room for words the picture alone.
+struct ActionLabel: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let title: String
+    let icon: String
+    var tint = Color.text
+    var wordless = false
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Image(systemName: icon).font(.iconRow)
+            if !wordless { Text(title).lineLimit(1) }
+        }
+        .font(.app(.label, .medium))
+        .foregroundStyle(tint)
+        .padding(.horizontal, wordless ? Space.s4 : Space.s5)
+        .frame(minHeight: Size.field)
+        .contentShape(Rectangle())
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+}
+
 /// A word that is a key: no box, dark and a little heavier than the words around it, 44 points to tap.
 struct LinkLook: ViewModifier {
     func body(content: Content) -> some View {

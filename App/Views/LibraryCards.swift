@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A notebook in the library: its first page as it really looks, its name, and its age and length.
 struct NotebookCard: View {
@@ -69,6 +70,65 @@ struct NotebookCard: View {
     }
 }
 
+/// A notebook as a line of the list: a small first page, its name, its subject, when it was
+/// changed and how long it is. Where there is no room for columns the details stand under the name.
+struct NotebookLine: View {
+    let notebook: Notebook
+    let subject: Subject?
+    /// Nil when notebooks are not being chosen.
+    let chosen: Bool?
+    /// The width there is for the line.
+    let width: CGFloat
+    /// The columns grow with the reader's text.
+    @ScaledMetric(relativeTo: .footnote) private var scale = 1
+
+    var body: some View {
+        let columns = width >= LibraryGrid.wordless * scale
+        HStack(spacing: Space.s4) {
+            if let chosen { SelectionMark(on: chosen) }
+            if let page = notebook.livePages.first { SmallPage(notebook: notebook.id, page: page) }
+            VStack(alignment: .leading, spacing: Space.s1) {
+                HStack(spacing: Space.s2) {
+                    Text(notebook.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
+                    if notebook.isPinned { Image(systemName: "pin.fill").font(.iconSmall).foregroundStyle(Color.text3).accessibilityHidden(true) }
+                    if notebook.isSample { SampleTag() }
+                }
+                if !columns {
+                    HStack(spacing: Space.s2) {
+                        if subject != nil { subjectName }
+                        details(Words.card(notebook, now: .now)).fixedSize()
+                    }
+                }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if columns {
+                subjectName.frame(width: Size.columns.subject * scale, alignment: .leading)
+                details(Words.age(of: notebook.modified, now: .now)).frame(width: Size.columns.age * scale, alignment: .leading)
+                details(Words.pages(notebook.livePages.count)).frame(width: Size.columns.pages * scale, alignment: .leading)
+            }
+        }
+        .padding(.vertical, Space.s2)
+        .frame(maxWidth: .infinity, minHeight: Size.line, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var subjectName: some View {
+        if let subject {
+            HStack(spacing: Space.s2) {
+                Circle().fill(Color.subject(subject.colour)).frame(width: Size.dot, height: Size.dot)
+                details(subject.name).lineLimit(1)
+            }
+        } else {
+            Color.clear.frame(height: 0)
+        }
+    }
+
+    private func details(_ text: String) -> some View {
+        Text(text).font(.app(.note)).foregroundStyle(Color.text3).monospacedDigit()
+    }
+}
+
 /// Over the notebooks: the one to go on with, and the page it was left on.
 struct LastNotebookRow: View {
     let notebook: Notebook
@@ -114,5 +174,31 @@ struct SmallPage: View {
             .clipShape(RoundedRectangle(cornerRadius: Radius.small))
             .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color(UIColor.pageEdge)) }
             .frame(width: Size.facePicture.width, height: Size.facePicture.height)
+    }
+}
+
+/// Notebooks on their way to a subject. What is carried is their ids, which no other app is shown.
+enum NotebookDrag {
+    static let type = UTType.utf8PlainText
+
+    static func provider(_ ids: [UUID]) -> NSItemProvider {
+        let provider = NSItemProvider()
+        let data = Data(Library.dragText(ids).utf8)
+        provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .ownProcess) { done in
+            done(data, nil)
+            return nil
+        }
+        return provider
+    }
+
+    /// Reads the notebooks that were let go. Text from another app holds none, and nothing happens.
+    static func take(_ providers: [NSItemProvider], then move: @escaping @MainActor ([UUID]) -> Void) -> Bool {
+        guard let provider = providers.first else { return false }
+        _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+            let ids = Library.notebooks(inDrag: String(decoding: data ?? Data(), as: UTF8.self))
+            guard !ids.isEmpty else { return }
+            Task { @MainActor in move(ids) }
+        }
+        return true
     }
 }

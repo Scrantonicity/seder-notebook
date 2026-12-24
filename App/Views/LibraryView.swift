@@ -20,6 +20,7 @@ struct LibraryView: View {
     /// What is typed in the field over the notebooks.
     @State private var query = ""
     @AppStorage(Library.sortKey) private var sort = Library.Sort.recent
+    @AppStorage(Library.layoutKey) private var layout = Library.Layout.grid
     /// The notebook opened last, by its id.
     @AppStorage(Library.lastKey) private var lastOpened = ""
     @State private var renaming = Renaming()
@@ -164,6 +165,7 @@ struct LibraryView: View {
             sideBarOpen = false
         }
     }
+
     private func show(_ shelf: Library.Shelf = .all, trash: Bool = false) {
         (chosenShelf, inTrash) = (shelf, trash)
         chosen = nil
@@ -195,27 +197,18 @@ struct LibraryView: View {
     // MARK: The notebooks, or the trash
 
     private func pane(wide: Bool, width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Found and put in order once for each drawing of the screen, however many notebooks there are.
+        let shown = notebooks
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s2) {
-                if !wide {
-                    Button { sideBarOpen = true } label: {
-                        Label("הצגת הסרגל", systemImage: "sidebar.leading")
-                            .labelStyle(.iconOnly)
-                            .font(.iconBar)
-                            .foregroundStyle(Color.text2)
-                            .modifier(TapTarget())
-                    }
-                    .padding(.leading, -Space.s2)
-                    .accessibilityIdentifier("library.sideBar")
-                }
+                if !wide { sideBarKey }
                 Text(title)
                     .font(.appTitle(.title))
                     .foregroundStyle(Color.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Spacer(minLength: 12)
-                // In half a screen the keys for what is chosen keep their pictures only.
-                keys(wordless: width < LibraryGrid.wordless)
+                Spacer(minLength: Space.s3)
+                keys(shown, wordless: width < LibraryGrid.wordless)
             }
             .frame(minHeight: Size.control)
             .padding(.horizontal, Space.s9)
@@ -226,7 +219,7 @@ struct LibraryView: View {
                 TrashView()
             } else if store.liveNotebooks.isEmpty {
                 EmptyLibrary(create: createAtOnce) { pickingFile = true }
-            } else if notebooks.isEmpty {
+            } else if shown.isEmpty {
                 // An empty subject has nothing to find or to order; a search that found nothing keeps its field.
                 if !query.isEmpty { finding }
                 Text(Words.nothingHere(on: shelf, query: query))
@@ -237,7 +230,6 @@ struct LibraryView: View {
                     .accessibilityIdentifier("library.nothingHere")
             } else {
                 finding
-                let grid = LibraryGrid(width: width - 2 * Space.s9)
                 ScrollView {
                     if let last {
                         LastNotebookRow(notebook: last) { path = [last.id] }
@@ -245,12 +237,13 @@ struct LibraryView: View {
                             .padding(.horizontal, Space.s9)
                             .padding(.bottom, Space.s6)
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(LibraryGrid.card), spacing: grid.gap, alignment: .top), count: grid.columns),
-                              alignment: .leading, spacing: Space.s6) {
-                        ForEach(notebooks) { card($0) }
-                    }
-                    .padding(.horizontal, Space.s9)
-                    .padding(.bottom, Space.s9)
+                    items(shown, width: width - 2 * Space.s9)
+                        .padding(.horizontal, Space.s9)
+                        // The last row clears the bar of what can be done to the chosen ones.
+                        .padding(.bottom, chosen == nil ? Space.s9 : Space.steps(30))
+                }
+                .overlay(alignment: .bottom) {
+                    if chosen != nil { actions(shown).padding(.horizontal, Space.s4).padding(.bottom, Space.s6) }
                 }
             }
             if !wide {
@@ -274,6 +267,45 @@ struct LibraryView: View {
         .animation(Motion.calm, value: welcome)
     }
 
+    /// In a narrow window: opens the side bar over the notebooks, also for notebooks that are
+    /// dragged to it on their way to a subject.
+    private var sideBarKey: some View {
+        Button { sideBarOpen = true } label: {
+            Label("הצגת הסרגל", systemImage: "sidebar.leading")
+                .labelStyle(.iconOnly)
+                .font(.iconBar)
+                .foregroundStyle(Color.text2)
+                .modifier(TapTarget())
+        }
+        .onDrop(of: [NotebookDrag.type], isTargeted: Binding(get: { false }, set: { if $0 { sideBarOpen = true } })) { _ in false }
+        .padding(.leading, -Space.s2)
+        .accessibilityIdentifier("library.sideBar")
+    }
+
+    /// The notebooks, as pictures or as lines.
+    @ViewBuilder private func items(_ shown: [Notebook], width: CGFloat) -> some View {
+        let order = shown.map(\.id)
+        switch layout {
+        case .grid:
+            let grid = LibraryGrid(width: width)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(LibraryGrid.card), spacing: grid.gap, alignment: .top), count: grid.columns),
+                      alignment: .leading, spacing: Space.s6) {
+                ForEach(shown) { notebook in
+                    item(notebook, order: order) { NotebookCard(notebook: notebook, chosen: $0) }
+                }
+            }
+        case .list:
+            LazyVStack(spacing: 0) {
+                ForEach(shown) { notebook in
+                    item(notebook, order: order) {
+                        NotebookLine(notebook: notebook, subject: Library.subject(of: notebook, in: store.subjects), chosen: $0, width: width)
+                    }
+                    Color.hair.frame(height: Size.hair)
+                }
+            }
+        }
+    }
+
     /// The notebook to go on with, over all of them: not over one subject, a search or a choice.
     private var last: Notebook? {
         shelf == .all && query.isEmpty && chosen == nil ? Library.last(store.notebooks, opened: UUID(uuidString: lastOpened)) : nil
@@ -285,34 +317,22 @@ struct LibraryView: View {
         return Library.sidebar(store.notebooks, subjects: store.subjects).first { $0.shelf == shelf }?.title ?? Library.everything
     }
 
-    @ViewBuilder private func keys(wordless: Bool) -> some View {
+    @ViewBuilder private func keys(_ shown: [Notebook], wordless: Bool) -> some View {
         if inTrash {
             if !store.trashItems.isEmpty {
                 HoldToDelete(name: "ריקון הסל", rest: .danger, hintBelow: true) { store.emptyTrash() } label: { Text("ריקון הסל") }
                     .accessibilityIdentifier("trash.empty")
             }
         } else if let chosen {
-            Menu {
-                MoveMenu(store: store, ids: notebooks.map(\.id).filter(chosen.contains), naming: $naming) { self.chosen = nil }
-            } label: {
-                Label("העברה לנושא", systemImage: "folder").labelStyle(KeyLabel(wordless: wordless)).modifier(KeyLook())
+            Button { self.chosen = chosen.isEmpty ? Set(shown.map(\.id)) : [] } label: {
+                Text(chosen.isEmpty ? "בחירת הכול" : "ביטול הבחירה").lineLimit(1).modifier(LinkLook())
             }
-            .disabled(chosen.isEmpty)
-            .opacity(chosen.isEmpty ? 0.4 : 1)
-            .accessibilityIdentifier("library.moveChosen")
-            Button(Library.CardAction.trash.title, systemImage: "trash") {
-                store.trashNotebooks(notebooks.map(\.id).filter(chosen.contains))
-                self.chosen = nil
-            }
-            .labelStyle(KeyLabel(wordless: wordless))
-            .buttonStyle(KeyStyle(tint: .caution))
-            .disabled(chosen.isEmpty)
-            .accessibilityIdentifier("library.trashChosen")
+            .accessibilityIdentifier("library.chooseAll")
             Button("סיום") { self.chosen = nil }
                 .buttonStyle(KeyStyle(filled: true))
                 .accessibilityIdentifier("library.done")
         } else {
-            if !notebooks.isEmpty {
+            if !shown.isEmpty {
                 Button("בחירה") { chosen = [] }
                     .buttonStyle(KeyStyle())
                     .accessibilityIdentifier("library.choose")
@@ -339,7 +359,50 @@ struct LibraryView: View {
         }
     }
 
-    private func card(_ notebook: Notebook) -> some View {
+    /// What can be done to the chosen notebooks, over the notebooks as in the page manager. The
+    /// keys lose their words where there is no room for them.
+    private func actions(_ shown: [Notebook]) -> some View {
+        let notebooks = shown.filter { chosen?.contains($0.id) ?? false }
+        return ViewThatFits(in: .horizontal) {
+            actions(on: notebooks, wordless: false)
+            actions(on: notebooks, wordless: true)
+        }
+        .disabled(notebooks.isEmpty)
+    }
+
+    private func actions(on notebooks: [Notebook], wordless: Bool) -> some View {
+        let ids = notebooks.map(\.id)
+        let pin = Library.pinAction(for: notebooks)
+        func label(_ action: Library.CardAction, tint: Color = .text) -> some View {
+            ActionLabel(title: action.title, icon: action.icon, tint: tint, wordless: wordless)
+        }
+        return HStack(spacing: Space.s1) {
+            Menu { MoveMenu(store: store, ids: ids, naming: $naming) { chosen = nil } } label: { label(.move) }
+                .accessibilityIdentifier("library.moveChosen")
+            Button {
+                // Stops at the first that cannot be copied; the store says why.
+                for id in ids { guard store.duplicateNotebook(id) != nil else { break } }
+                chosen = nil
+            } label: { label(.duplicate) }
+                .accessibilityIdentifier("library.duplicateChosen")
+            Button {
+                for id in ids { store.setPinned(pin == .pin, notebook: id) }
+                chosen = nil
+            } label: { label(pin) }
+                .accessibilityIdentifier("library.pinChosen")
+            Button {
+                store.trashNotebooks(ids)
+                chosen = nil
+            } label: { label(.trash, tint: .caution) }
+                .accessibilityIdentifier("library.trashChosen")
+        }
+        .buttonStyle(PressStyle())
+        .modifier(ActionBar())
+    }
+
+    /// A notebook in the library, drawn as `look` draws it: a tap opens it or chooses it, a long
+    /// press offers what can be done, and it can be dragged to a subject.
+    private func item(_ notebook: Notebook, order: [UUID], look: (_ chosen: Bool?) -> some View) -> some View {
         let isChosen = chosen?.contains(notebook.id) ?? false
         return Button {
             if chosen == nil {
@@ -350,9 +413,15 @@ struct LibraryView: View {
                 chosen?.insert(notebook.id)
             }
         } label: {
-            NotebookCard(notebook: notebook, chosen: chosen == nil ? nil : isChosen)
+            look(chosen == nil ? nil : isChosen)
         }
         .buttonStyle(PressStyle())
+        .onDrag {
+            NotebookDrag.provider(Library.dragged(notebook.id, chosen: chosen, order: order))
+        } preview: {
+            DragPicture(image: notebook.livePages.first.flatMap { thumbnails.shown(notebook: notebook.id, page: $0.id, width: PageThumbnail.width) },
+                        count: Library.dragged(notebook.id, chosen: chosen, order: order).count)
+        }
         .contextMenu {
             ForEach(Library.cardMenu(for: notebook), id: \.self) { action in
                 switch action {
@@ -420,6 +489,11 @@ struct LibraryView: View {
             .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
             .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
             Spacer(minLength: 0)
+            Button { layout = layout.other } label: {
+                Image(systemName: layout.other.icon).font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())
+            }
+            .accessibilityLabel(layout.other.title)
+            .accessibilityIdentifier("library.layout")
             Menu {
                 Picker("סדר", selection: $sort) {
                     ForEach(Library.Sort.allCases) { Text($0.title).tag($0) }
@@ -462,17 +536,5 @@ struct LibraryView: View {
     /// One tap from the empty library: a white lined notebook named for today, open to write in.
     private func createAtOnce() {
         land(store.create(title: NewNotebookSheet.defaultTitle()).id)
-    }
-}
-
-/// A key's picture and word, or in a narrow window its picture alone (the word stays for VoiceOver).
-private struct KeyLabel: LabelStyle {
-    let wordless: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: Space.s2) {
-            configuration.icon
-            if !wordless { configuration.title }
-        }
     }
 }

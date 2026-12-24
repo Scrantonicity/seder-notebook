@@ -37,6 +37,10 @@ enum Size {
     /// A line that offers one notebook to go on with, at its widest, and the page drawn in it.
     static let lastNotebook: CGFloat = 480
     static let facePicture = CGSize(width: 44, height: 56)
+    /// The columns of the library's list, at the usual text size.
+    static let columns = (subject: CGFloat(150), age: CGFloat(100), pages: CGFloat(84))
+    /// The picture that follows the finger while something is dragged.
+    static let dragged: CGFloat = 150
     /// A sentence that explains a screen, at its widest.
     static let sentence: CGFloat = 560
     /// A door of the empty library: narrowest, widest, and least high.
@@ -115,6 +119,8 @@ extension Color {
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?) -> Color { Color(UIColor.subject(name)) }
+    /// The ground of a row that what is dragged would land on.
+    static let landing = text.opacity(0.12)
     /// The body of a writing tool drawn in the bar, and the wood of a pencil.
     static let toolBody = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .white })
     static let pencilWood = Color(red: 0.91, green: 0.82, blue: 0.67)
