@@ -19,12 +19,19 @@ struct MediaSheets: ViewModifier {
                     }
                 case .order(let tray): TraySheet(tray: tray) { objects.layer?.bring($0) }
                 case .link(let ask): LinkSheet(ask: ask) { await objects.layer?.add($0, leadingTo: $1, title: $2, for: ask) }
+                case .sticker(let draft):
+                    if let layer = objects.layer { StickerMaker(draft: draft, shelf: layer.store.stickers) { layer.keep($0) } }
                 case .replace, .scan: EmptyView()
                 }
             }
             .modifier(PageScan(canvas: canvas))
             .overlay {
                 if let url = objects.watching { WatchPanel(url: url) { objects.watching = nil } }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let place = objects.stickers, let layer = objects.layer {
+                    StickerPanel(shelf: layer.store.stickers, objects: objects, place: Binding(get: { place }, set: { objects.stickers = $0 })).padding(Space.s4)
+                }
             }
             .onChange(of: objects.media) { _, now in
                 if now == nil { canvas.view?.showTools() }

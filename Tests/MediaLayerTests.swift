@@ -152,6 +152,34 @@ struct MediaLayerTests {
         #expect(onPage().first?.picture == card.picture)
     }
 
+    /// What was written and typed becomes one picture that lies on a page as large as it was.
+    @Test func theChoiceBecomesASticker() async throws {
+        let text = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 40), kind: .text(TextBody(string: "שלום")))
+        let points = [CGPoint(x: 80, y: 180), CGPoint(x: 340, y: 180)].map {
+            PKStrokePoint(location: $0, timeOffset: 0, size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        let ink = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))])
+        #expect(things.makeSticker(of: []) == nil)
+        let sticker = try #require(things.makeSticker(of: [text], ink: ink, named: "ברכה"))
+        #expect(objects.stickers == .pack(StickerShelf.mine) && store.stickers.all == [sticker])
+        #expect(onPage().isEmpty)
+
+        things.add([sticker], at: .init(page: page, at: CGPoint(x: 300, y: 300)))
+        try await turn()
+        let put = try #require(onPage().first)
+        #expect(abs(put.frame.width - (sticker.width ?? 0)) < 0.5 && put.frame.width > 250 && put.frame.height < 120)
+        #expect(store.stickers.recent.map(\.id) == [sticker.id])
+        manager.undo()
+        #expect(onPage().isEmpty)
+    }
+
+    @Test func theAppComesWithStickers() {
+        objects.openStickers()
+        objects.openStickers()
+        #expect(store.stickers.packs.map(\.stickers.count) == [12, 9, 12])
+        #expect(objects.stickers == store.stickers.packs.first.map { .pack($0.id) })
+    }
+
     // MARK: On their way
 
     private func photo(_ width: CGFloat, _ height: CGFloat, _ draw: (CGContext) -> Void = { _ in }) -> UIImage {

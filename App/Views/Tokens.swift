@@ -111,6 +111,9 @@ enum Size {
     /// A video beside the page.
     static let watch = CGSize(width: 400, height: 290)
     static let watchLarge = CGSize(width: 680, height: 450)
+    /// The panel of stickers beside the page, at its highest, and one of them in it.
+    static let stickers = CGSize(width: 320, height: 520)
+    static let sticker: CGFloat = 80
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
 }
@@ -365,6 +368,11 @@ nonisolated enum Thing {
     static let pictureCorners: ClosedRange<CGFloat> = 2...80
     static let pictureBorder: CGFloat = 2
     static let pictureBorders: ClosedRange<CGFloat> = 0.5...12
+    /// A sticker on the page: how wide one is, a sign's side, and the letters on a tag and a sign.
+    static let stickerWidth: CGFloat = 160
+    static let stickerSide: CGFloat = 48
+    static let stickerLetters: CGFloat = 17
+    static let stickerSign: CGFloat = 26
     /// How dark the rest of a picture is while it is cropped.
     static let cropShade: CGFloat = 0.45
 }
@@ -383,6 +391,11 @@ nonisolated extension UIColor {
         case .blue: colour(0xDFEBF7, 0x2C3B4B)
         case .pink: colour(0xF9E4E6, 0x4A343A)
         }
+    }
+
+    /// The stickers the app comes with: colours white letters are read on.
+    static let stickers: [UIColor] = [0xB3372F, 0x9A4A00, 0x8A6400, 0x2F6B3A, 0x2B5C9E, 0x6A4398].map {
+        UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1)
     }
 
     /// The line around a note, so it stands out from a page of nearly its colour.

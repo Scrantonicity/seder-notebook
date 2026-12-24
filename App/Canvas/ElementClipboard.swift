@@ -127,6 +127,7 @@ extension ElementLayer: UIDropInteractionDelegate {
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
         guard let spot = spot(session.location(in: self)) else { return }
+        guard !drop(stickerOf: session, at: spot) else { return }
         let pictures = session.items.map(\.itemProvider).filter(Self.isPicture)
         guard pictures.isEmpty else { return bring(pictures.map(Self.reading), at: spot) }
         guard !drop(linkOf: session, at: spot) else { return }

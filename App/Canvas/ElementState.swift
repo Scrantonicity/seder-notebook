@@ -95,6 +95,8 @@ final class PageObjects {
     var media: MediaSheet?
     /// The video that plays beside the page.
     var watching: URL?
+    /// What the panel of stickers shows, while it is open beside the page.
+    var stickers: StickerPlace?
     /// What went wrong, in the words the student is shown.
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?
