@@ -33,6 +33,11 @@ enum InputSettings {
     /// The notebooks that are open, as tabs over the page.
     static let tabs = "view.tabs"
 
+    /// The number of the page over the page, with arrows.
+    static let pageCounter = "view.pageCounter"
+    /// In focus, a small key that tells what the fingers do.
+    static let focusHelp = "view.focusHelp"
+
     /// While the app is dark, light pages are shown dark too, unless a notebook has a choice of its own.
     static let pageNight = "view.pageNight"
 

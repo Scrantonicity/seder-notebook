@@ -20,6 +20,8 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.statusBar) private var statusBar = true
     @AppStorage(InputSettings.switcher) private var switcher = true
     @AppStorage(InputSettings.tabs) private var tabs = true
+    @AppStorage(InputSettings.pageCounter) private var pageCounter = true
+    @AppStorage(InputSettings.focusHelp) private var focusHelp = true
     @AppStorage(AppLook.key) private var look = AppLook.system
     @AppStorage(AppLook.from) private var darkFrom = AppLook.usual.from
     @AppStorage(AppLook.to) private var darkTo = AppLook.usual.to
@@ -155,6 +157,8 @@ struct SettingsSheet: View {
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
+            toggle($focusHelp, "focusHelp", "questionmark", "עזרה כשרואים רק את הדף", focusHelp
+                ? "כפתור קטן בפינה מראה מה עושות האצבעות." : "אין כפתור עזרה בפינה.")
             toggle($switcher, "switcher", "rectangle.righthalf.inset.filled.arrow.right", "החלקה מהקצה: רשימת המחברות", switcher
                 ? "אצבע שנכנסת מהקצה הימני פותחת את המחברות האחרונות." : "אצבע שנכנסת מהקצה הימני חוזרת לספרייה.")
         }
@@ -196,6 +200,8 @@ struct SettingsSheet: View {
                 ? "המחברות הפתוחות מופיעות מעל הדף, כשיש יותר מאחת." : "עוברים בין מחברות ברשימת המחברות.")
             toggle($onePage, "onePage", "rectangle.portrait", "דף אחד בכל פעם", onePage
                 ? "מדפדפים הצידה, דף אחרי דף." : "כל הדפים בגלילה אחת.")
+            toggle($pageCounter, "pageCounter", "number", "מספר הדף", pageCounter
+                ? "מופיע מעל הדף, עם חצים לדף הקודם ולדף הבא." : "מופיע רק מתחת לשם המחברת.")
             toggle($turnAnimation, "turnAnimation", "book.pages", "תנועה בדפדוף", turnAnimation
                 ? "הדף זז הצידה כשמדפדפים." : "הדף הבא מופיע מיד.")
             toggle($statusBar, "statusBar", "clock", "שעה וסוללה במחברת", statusBar

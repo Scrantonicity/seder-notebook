@@ -52,6 +52,7 @@ extension ElementLayer: UIDropInteractionDelegate {
 
     /// What was copied, here or in another app, where the student looks.
     func paste() {
+        guard !isReading else { return }
         if let data = pasteboard.data(forPasteboardType: Self.element), let element = PageElements.decode(data)?.first {
             paste(element, media: pasteboard.data(forPasteboardType: Self.media))
         } else if pasteboard.hasImages {
@@ -128,7 +129,7 @@ extension ElementLayer: UIDropInteractionDelegate {
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
         let held = session.items.map(\.itemProvider)
         // A notebook that is dragged here opens beside this one: the screen around the page takes it.
-        return !NotebookDrag.holds(held) && (Self.element(in: held) != nil
+        return !isReading && !NotebookDrag.holds(held) && (Self.element(in: held) != nil
             || session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.plainText.identifier]))
     }
 

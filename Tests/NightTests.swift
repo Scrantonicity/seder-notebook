@@ -88,3 +88,77 @@ struct NightTests {
         return Double(pixel[0]) / 255
     }
 }
+
+/// What is shown, and where: only read, only the typed text, the corner of the one key, the page's number.
+struct ShownTests {
+    @Test func theKeyLandsInTheNearestCorner() {
+        let size = CGSize(width: 800, height: 1000)
+        #expect(FocusCorner(nearest: CGPoint(x: 10, y: 10), in: size) == .topLeft)
+        #expect(FocusCorner(nearest: CGPoint(x: 500, y: 400), in: size) == .topRight)
+        #expect(FocusCorner(nearest: CGPoint(x: 300, y: 600), in: size) == .bottomLeft)
+        #expect(FocusCorner(nearest: CGPoint(x: 790, y: 990), in: size) == .bottomRight)
+    }
+
+    @Test func aNumberIsAPageOrTheNearestOne() {
+        #expect(PageCounter.page("3", of: 6) == 3)
+        #expect(PageCounter.page(" 60 ", of: 6) == 6)
+        #expect(PageCounter.page("0", of: 6) == 1)
+        #expect(PageCounter.page("שלוש", of: 6) == nil)
+    }
+
+    @Test func typedTextIsReadFromTheTopAndFromTheRight() {
+        let text = { (string: String, x: CGFloat, y: CGFloat) in
+            PageElement(frame: CGRect(x: x, y: y, width: 200, height: 30), kind: .text(TextBody(string: string)))
+        }
+        let first = Page(id: UUID(), paper: .lined, paperColor: .white), second = Page(id: UUID(), paper: .lined, paperColor: .white)
+        var notebook = Notebook(id: UUID(), title: "", created: .now, modified: .now, pages: [first, second])
+        notebook.textOnly = true
+        let parts = TextOnly.parts(of: notebook) { page in
+            page == second.id ? [text("שלישי", 400, 300), text("שני", 100, 102), text("  ", 0, 0), text("ראשון", 400, 100)] : []
+        }
+        #expect(parts.map(\.number) == [2])
+        #expect(parts.first?.texts.compactMap { if case .text(let text) = $0.kind { text.string } else { nil } } == ["ראשון", "שני", "שלישי"])
+    }
+
+    /// While a notebook is only read the canvas takes no ink, nothing is pasted and nothing is
+    /// taken back; after it, the steps are there again.
+    @Test func aNotebookThatIsOnlyReadTakesNoInk() throws {
+        let store = NotebookStore(directory: .temporaryDirectory.appending(path: "read-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let id = store.create(title: "קריאה").id
+        let page = try #require(store.notebook(id)?.livePages.first)
+        let view = NotebookCanvasView(store: store, notebookID: id)
+        defer { view.close() }
+        view.tools = ToolState(defaults: try #require(UserDefaults(suiteName: "read-\(UUID().uuidString)")))
+        view.frame = CGRect(x: 0, y: 0, width: 820, height: 1000)
+        view.layoutIfNeeded()
+        view.things.pasteboard = .withUniqueName()
+        view.things.pasteboard.string = "טקסט"
+        let steps = try #require(view.paper.undoManager)
+        steps.groupsByEvent = false
+        /// How many texts the page has, after one more is asked to be pasted when `pasting`.
+        func texts(pasting: Bool = false) -> Int {
+            if pasting {
+                steps.beginUndoGrouping()
+                view.things.paste()
+                view.things.letGo()
+                steps.endUndoGrouping()
+            }
+            return view.things.elements(on: page.id).count
+        }
+        #expect(texts(pasting: true) == 1)
+        #expect(view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(steps.canUndo)
+
+        view.isReading = true
+        #expect(!view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(!steps.canUndo)
+        steps.undo()
+        #expect(texts(pasting: true) == 1)
+
+        view.isReading = false
+        #expect(view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(steps.canUndo)
+        #expect(texts(pasting: true) == 2)
+    }
+}

@@ -20,6 +20,8 @@ struct NotebookCanvas: UIViewRepresentable {
     var onePage = false
     /// The light pages are shown on dark paper.
     var night = false
+    /// No touch writes on the pages.
+    var reading = false
     /// Where the app's bar of tools floats over the canvas, nil when it is not shown; and how
     /// high it is with everything that belongs to it.
     var bar: ToolBarDock?
@@ -46,6 +48,7 @@ struct NotebookCanvas: UIViewRepresentable {
         view.onFocusTap = onFocusTap
         view.onNight = onNight
         view.night = night
+        view.isReading = reading
         view.onPencilOptions = onPencilOptions
         view.toolsAway = focused
         view.onePage = onePage
@@ -86,6 +89,16 @@ final class CanvasHandle {
     @ObservationIgnored let objects = PageObjects()
     /// The strip at the bottom that shows part of the page enlarged, to write in.
     let writing = WritingWindow()
+}
+
+/// What was done on one canvas and can be taken back. While the notebook is only read the steps
+/// wait: the keyboard and the system's gesture find nothing to take back either.
+private final class Steps: UndoManager {
+    var rest = false
+    override var canUndo: Bool { !rest && super.canUndo }
+    override var canRedo: Bool { !rest && super.canRedo }
+    override func undo() { if !rest { super.undo() } }
+    override func redo() { if !rest { super.redo() } }
 }
 
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
@@ -176,6 +189,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var night: Bool {
         didSet { things.isNight = night }
     }
+    /// The notebook is only read: every touch scrolls, whatever tool is in hand, and there is
+    /// nothing to take back until it is written in again.
+    var isReading = false {
+        didSet {
+            guard isReading != oldValue else { return }
+            (things.isReading, steps.rest) = (isReading, isReading)
+            followTools()
+            reportHistory()
+        }
+    }
     /// Only the page: the pen tools stay away until this is false again.
     var toolsAway = false {
         didSet { if toolsAway != oldValue { showTools() } }
@@ -212,7 +235,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var history: @MainActor (PKCanvasView) -> UndoManager? = { $0.undoManager }
     /// Two notebooks may lie side by side in one window, so the window's manager will not do:
     /// undo in one of them would take back what was written in the other.
-    private let steps = UndoManager()
+    private let steps = Steps()
     override var undoManager: UndoManager? { steps }
     /// How long the pencil had rested at the end of the stroke it lifted from.
     lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
@@ -567,7 +590,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// What the pencil asked of the tools; `point` is where it hovers over this view, when
     /// the iPad tells. Under another screen nothing: the student does not see the tools change.
     func pencilAsked(_ ask: PencilAsk, at point: CGPoint? = nil) {
-        guard !systemTools, !covered, let tools else { return }
+        guard !systemTools, !covered, !isReading, let tools else { return }
         switch ask {
         case .nothing: break
         case .eraser:
@@ -645,8 +668,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// The touches on the page are those of this tool; nil: of Apple's own.
-    private func takeInHand(_ kind: ToolKind?) {
-        drawing.tools = kind == nil ? nil : tools
+    private func takeInHand(_ tool: ToolKind?) {
+        let kind = isReading ? .hand : tool
+        drawing.tools = kind == nil || isReading ? nil : tools
         things.toolWrites = kind?.isCanvasTool ?? true
         if things.isHand != (kind == .hand) {
             things.isHand = kind == .hand

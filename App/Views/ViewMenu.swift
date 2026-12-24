@@ -14,12 +14,25 @@ struct ViewMenu: View {
     @AppStorage(InputSettings.onePage) private var onePage = false
     @AppStorage(InputSettings.statusBar) private var statusBar = true
 
+    /// The ways the pages are laid on the screen.
+    private enum Flow { case scroll, single, text }
+
+    private var flow: Binding<Flow> {
+        Binding {
+            notebook.textOnly == true ? .text : notebook.onePage ?? onePage ? .single : .scroll
+        } set: { flow in
+            store.setTextOnly(flow == .text, in: notebook.id)
+            // The typed text alone is over the pages, which stay as they were laid.
+            if flow != .text { store.setOnePage(flow == .single, in: notebook.id) }
+        }
+    }
+
     var body: some View {
         Menu("תצוגה", systemImage: "rectangle.portrait.on.rectangle.portrait") {
-            Picker("תצוגה", selection: Binding(get: { notebook.onePage ?? onePage },
-                                               set: { store.setOnePage($0, in: notebook.id) })) {
-                Label("גלילה רציפה", systemImage: "arrow.up.and.down").tag(false)
-                Label("עמוד אחד בכל פעם", systemImage: "arrow.left.and.right").tag(true)
+            Picker("תצוגה", selection: flow) {
+                Label("גלילה רציפה", systemImage: "arrow.up.and.down").tag(Flow.scroll)
+                Label("עמוד אחד בכל פעם", systemImage: "arrow.left.and.right").tag(Flow.single)
+                Label("רק טקסט", systemImage: "text.alignright").tag(Flow.text)
             }
             .pickerStyle(.inline)
             .labelsHidden()
@@ -28,6 +41,8 @@ struct ViewMenu: View {
                     Button("\(Int(zoom * 100))%") { canvas.view?.zoom(to: zoom) }
                 }
             }
+            Toggle("קריאה בלבד", systemImage: "book", isOn: Binding(get: { notebook.readOnly == true },
+                                                                    set: { store.setReadOnly($0, in: notebook.id) }))
             Toggle("מצב לילה", systemImage: "moon", isOn: $night)
             Toggle("שעון וסוללה", systemImage: "battery.75percent", isOn: $statusBar)
             Button("רק הדף", systemImage: "arrow.up.left.and.arrow.down.right", action: onFocus)

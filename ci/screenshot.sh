@@ -166,3 +166,6 @@ shoot 141-one-notebook-twice 9 split-same
 shoot 142-one-above-the-other 9 split-column
 shoot 143-tabs 8 tabs
 shoot 144-list-of-notebooks 8 switcher
+shoot 145-night 8 night
+shoot 146-reading-only 8 reading
+shoot 147-typed-text-only 9 words-only

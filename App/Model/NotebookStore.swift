@@ -27,6 +27,10 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     var onePage: Bool?
     /// Whether its light pages are shown dark. Nil for a notebook that does as the settings say.
     var night: Bool?
+    /// True while it is only read: no touch writes on its pages.
+    var readOnly: Bool?
+    /// True while only its typed text is shown.
+    var textOnly: Bool?
 
     nonisolated var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// How many pages the student is told of. The empty one that waits at the end is not one yet.
@@ -807,6 +811,18 @@ final class NotebookStore {
     func setNight(_ on: Bool?, in id: UUID) {
         guard notebook(id)?.night != on else { return }
         mutate(id, touch: false) { $0.night = on }
+    }
+
+    /// Only read, or written in again. Nothing on its pages changes.
+    func setReadOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.readOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.readOnly = on ? true : nil }
+    }
+
+    /// Only its typed text on the screen, or its pages again. Nothing on them changes.
+    func setTextOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.textOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.textOnly = on ? true : nil }
     }
 
     // MARK: Clear, turn, copy and paste

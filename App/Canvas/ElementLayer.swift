@@ -108,6 +108,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             tapesSeen = []
         }
     }
+    /// The notebook is only read: nothing is pasted or dropped on its pages.
+    var isReading = false
     /// Whether the tool in hand takes this touch and draws with it itself (`PageDrawing`).
     var toolTakes: (UITouch) -> Bool = { _ in false }
     /// The student asked to change the look of the chosen figure.
