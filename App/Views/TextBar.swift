@@ -202,6 +202,8 @@ struct TextBar: View {
                     chosen(colour.name, nil, on: look.behind == colour.parts) { objects.write { $0.dress { $0.behind = colour.parts } } }
                 }
             }
+            Button("נוסחה…", systemImage: "function") { objects.write { objects.ask(.formula($0.chosenLatex)) } }
+                .accessibilityIdentifier("text.formula")
             if look.link == nil {
                 Button("קישור…", systemImage: "link") {
                     link = ""

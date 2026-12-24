@@ -8,13 +8,17 @@ struct BlockSheets: ViewModifier {
         content.sheet(item: $objects.sheet, onDismiss: goOn) { sheet in
             switch sheet {
             case .table: TableSheet { objects.insert(.table(rows: $0, columns: $1, header: $2)) }
+            case .formula(let latex): FormulaSheet(latex: latex) { objects.insert(.formula($0)) }
             }
         }
     }
 
     /// A text that was open under the screen goes on where it was.
     private func goOn() {
-        objects.write { $0.becomeFirstResponder() }
+        objects.write {
+            $0.asksNoMore()
+            $0.becomeFirstResponder()
+        }
         objects.asksOfText = false
     }
 }

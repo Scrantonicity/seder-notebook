@@ -20,6 +20,7 @@ struct InsertKey: View {
             }
             Section {
                 Button("טבלה…", systemImage: "tablecells") { objects.ask(.table) }
+                Button("נוסחה…", systemImage: "function") { objects.ask(.formula("")) }
             }
             Section {
                 Button("תמונות", systemImage: "photo.on.rectangle") { objects.insert(.photos) }

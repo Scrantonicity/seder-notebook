@@ -26,6 +26,8 @@ nonisolated extension TextBody {
         var font: String?
         /// Where the letters lead; empty: to what they say, an address or a number.
         var link: String?
+        /// The letter is a formula, and this is what was typed for it (`TextFormulas`).
+        var formula: String?
 
         /// Without what the file keeps elsewhere.
         var rest: Look {

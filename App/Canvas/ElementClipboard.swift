@@ -17,7 +17,7 @@ extension ElementLayer: UIDropInteractionDelegate {
         guard let data = try? PageElements.encode([element]) else { return false }
         var item: [String: Any] = [Self.element: data]
         switch element.kind {
-        case .text(let text): item[UTType.utf8PlainText.identifier] = text.string
+        case .text(let text): item[UTType.utf8PlainText.identifier] = text.plain
         case .picture(let picture):
             guard let media = try? Data(contentsOf: store.mediaURL(notebook: notebookID, file: picture.file)) else {
                 objects?.trouble = "קובץ התמונה לא נמצא, ולכן היא לא הועתקה"

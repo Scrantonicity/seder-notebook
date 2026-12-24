@@ -7,6 +7,29 @@ nonisolated extension NSAttributedString.Key {
     static let line = NSAttributedString.Key("study.seder.notebook.line")
 }
 
+/// The room a formula takes in its line. What is seen of it is drawn by the lines (`TextGroundManager`)
+/// as a path, so it stays sharp in a PDF; a picture in its place would not.
+nonisolated final class FormulaAttachment: NSTextAttachment {
+    let formula: FormulaLayout
+
+    init(_ formula: FormulaLayout, said: String) {
+        self.formula = formula
+        super.init(data: nil, ofType: nil)
+        accessibilityLabel = said
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func attachmentBounds(for container: NSTextContainer?, proposedLineFragment line: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect {
+        // One wider than its box is as large as fits.
+        let by = min(1, max(1, line.width) / formula.width)
+        return CGRect(x: 0, y: -formula.descent * by, width: formula.width * by, height: (formula.ascent + formula.descent) * by)
+    }
+
+    override func image(forBounds bounds: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { Self.nothing }
+    private static let nothing = UIImage()
+}
+
 /// What lies behind the letters of a line of its own kind: a bar beside words that are quoted, a
 /// ground under code. One for the page and for the box that types, so both look the same.
 nonisolated final class TextGroundManager: NSLayoutManager {
@@ -38,6 +61,22 @@ nonisolated final class TextGroundManager: NSLayoutManager {
             }
         }
         super.drawBackground(forGlyphRange: glyphs, at: origin)
+    }
+
+    override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
+        super.drawGlyphs(forGlyphRange: glyphs, at: origin)
+        guard let storage = textStorage, let context = UIGraphicsGetCurrentContext() else { return }
+        storage.enumerateAttribute(.attachment, in: characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)) { value, range, _ in
+            guard let formula = (value as? FormulaAttachment)?.formula else { return }
+            let glyph = glyphIndexForCharacter(at: range.location), size = attachmentSize(forGlyphAt: glyph)
+            guard size.width > 0 else { return }
+            let row = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil), place = location(forGlyphAt: glyph), by = size.width / formula.width
+            context.saveGState()
+            context.translateBy(x: origin.x + row.minX + place.x, y: origin.y + row.minY + place.y)
+            context.scaleBy(x: by, y: by)
+            formula.draw(at: .zero, colour: (storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor ?? .black).cgColor, in: context)
+            context.restoreGState()
+        }
     }
 }
 
@@ -127,7 +166,9 @@ nonisolated struct TextLayout {
             if own != TextBody.Line() { styled.setAttributes(attributes(text, own, dark: dark), range: all) }
             for run in runs {
                 let part = NSIntersectionRange(NSRange(location: run.start, length: run.length), all)
-                if part.length > 0 { styled.setAttributes(attributes(text, run.look, own, dark: dark), range: part) }
+                guard part.length > 0 else { continue }
+                styled.setAttributes(attributes(text, run.look, own, dark: dark), range: part)
+                if let latex = run.look.formula { set(latex, in: part, of: styled, size: run.look.size ?? text.size(of: own), line: line.text) }
             }
             guard let mark = TextList.mark(of: line.text) else { continue }
             if mark.list == .checks {
@@ -138,6 +179,15 @@ nonisolated struct TextLayout {
             styled.addAttribute(.paragraphStyle, value: paragraph(text, own, indent: max(0, width)), range: NSRange(location: line.start, length: letters))
         }
         return styled
+    }
+
+    /// The letters of `range` that stand for a formula have its room; by itself in its line it is larger.
+    private static func set(_ latex: String, in range: NSRange, of styled: NSMutableAttributedString, size: CGFloat, line: String) {
+        let alone = line.dropFirst(TextList.mark(of: line)?.length ?? 0).trimmingCharacters(in: .whitespaces) == Formula.mark
+        guard let formula = FormulaLayout.of(latex, size: size, alone: alone) else { return }
+        for at in range.location..<NSMaxRange(range) where (styled.string as NSString).character(at: at) == 0xFFFC {
+            styled.addAttribute(.attachment, value: FormulaAttachment(formula, said: latex), range: NSRange(location: at, length: 1))
+        }
     }
 
     private static func attributes(_ text: TextBody, _ line: TextBody.Line, dark: Bool) -> [NSAttributedString.Key: Any] {
@@ -152,7 +202,14 @@ nonisolated struct TextLayout {
     static func spans(of styled: NSAttributedString) -> (bold: [TextBody.Span], underlined: [TextBody.Span], looks: [TextBody.Run]) {
         var runs: [TextBody.Run] = []
         styled.enumerateAttribute(.look, in: NSRange(location: 0, length: styled.length)) { value, range, _ in
-            if let look = value as? TextBody.Look { runs.append(TextBody.Run(start: range.location, length: range.length, look: look)) }
+            guard let look = value as? TextBody.Look else { return }
+            guard look.formula != nil else { return runs.append(TextBody.Run(start: range.location, length: range.length, look: look)) }
+            // Letters that were typed by a formula are none, whatever they took from it.
+            for at in range.location..<NSMaxRange(range) {
+                var own = look
+                if (styled.string as NSString).character(at: at) != 0xFFFC { own.formula = nil }
+                if own != TextBody.Look() { runs.append(TextBody.Run(start: at, length: 1, look: own)) }
+            }
         }
         var body = TextBody(string: styled.string)
         body.take(runs)
@@ -282,7 +339,8 @@ nonisolated extension TextBody {
 
     /// What another app's styled letters have that a page can keep.
     init(styled: NSAttributedString) {
-        self.init(string: styled.string.replacingOccurrences(of: "\r", with: "\n"))
+        // A picture among the letters is not one of them; a space keeps the places of the rest.
+        self.init(string: styled.string.replacingOccurrences(of: "\r", with: "\n").replacingOccurrences(of: Formula.mark, with: " "))
         var runs: [Run] = []
         styled.enumerateAttributes(in: NSRange(location: 0, length: styled.length)) { has, range, _ in
             var look = Look()

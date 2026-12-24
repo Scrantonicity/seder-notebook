@@ -10,11 +10,15 @@ enum PageMode { case ink, text, objects }
 enum Insertion: Hashable {
     case text, note(TextBody.Note), photos, camera, file, paste
     case table(rows: Int, columns: Int, header: Bool)
+    /// In the text being typed, and else in one of its own.
+    case formula(String)
 }
 
 /// A screen over the page that makes a block of a text, or changes one.
 enum BlockSheet: Hashable, Identifiable {
     case table
+    /// What was typed for the formula; empty for a new one.
+    case formula(String)
 
     var id: Self { self }
 }
@@ -96,6 +100,7 @@ final class PageObjects {
         case .camera: ask(.camera)
         case .file: ask(.file)
         case .table(let rows, let columns, let header): layer?.addTable(rows: rows, columns: columns, header: header)
+        case .formula(let latex): doing == .typing ? write { $0.putFormula(latex) } : layer?.addFormula(latex)
         }
     }
 

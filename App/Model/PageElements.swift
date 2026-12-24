@@ -147,7 +147,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Between the box's edge and the letters.
     var padding: CGFloat { note == nil && ground == nil ? 0 : Self.notePadding }
 
-    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, looks, lines, font, ground, block }
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, looks, lines, font, ground, block, formulas }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -164,21 +164,24 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         lines = (try? values.decodeIfPresent([Int: Line].self, forKey: .lines)) ?? [:]
         font = try? values.decodeIfPresent(String.self, forKey: .font)
         ground = try? values.decodeIfPresent(Ground.self, forKey: .ground)
-        block = try? values.decodeIfPresent(Block.self, forKey: .block)
+        if let block = try? values.decodeIfPresent(Block.self, forKey: .block) { set(block) }
+        if let formulas = try? values.decodeIfPresent([Span].self, forKey: .formulas) { read(formulas: formulas) }
     }
 
     /// What a text does not have is not written.
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(string, forKey: .string)
+        let (letters, formulas) = spelled
+        try values.encode(letters.string, forKey: .string)
+        if !formulas.isEmpty { try values.encode(formulas, forKey: .formulas) }
         try values.encode(size, forKey: .size)
         try values.encode(colour, forKey: .colour)
         try values.encode(rightToLeft, forKey: .rightToLeft)
         try values.encodeIfPresent(alignment, forKey: .alignment)
-        if !bold.isEmpty { try values.encode(bold, forKey: .bold) }
-        if !underlined.isEmpty { try values.encode(underlined, forKey: .underlined) }
+        if !letters.bold.isEmpty { try values.encode(letters.bold, forKey: .bold) }
+        if !letters.underlined.isEmpty { try values.encode(letters.underlined, forKey: .underlined) }
         try values.encodeIfPresent(note, forKey: .note)
-        if !looks.isEmpty { try values.encode(looks, forKey: .looks) }
+        if !letters.looks.isEmpty { try values.encode(letters.looks, forKey: .looks) }
         let lines = lines.filter { $0.value != Line() }
         if !lines.isEmpty { try values.encode(lines, forKey: .lines) }
         try values.encodeIfPresent(font, forKey: .font)

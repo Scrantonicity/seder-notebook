@@ -97,6 +97,12 @@ enum Size {
     static let meter: ClosedRange<CGFloat> = 3...18
     /// The words of a recording, open beside the page.
     static let transcript: CGFloat = 320
+    /// A formula as it is typed: large in its preview, small on a key; and the letters it is typed in.
+    static let formula: CGFloat = 28
+    static let formulaKey: CGFloat = 17
+    static let source: CGFloat = 16
+    /// The place of a preview, and of the field under it.
+    static let formulaPreview: CGFloat = 96
 }
 
 /// What was not yet written at the second that is heard, under the page's own paper.

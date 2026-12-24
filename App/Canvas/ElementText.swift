@@ -9,7 +9,7 @@ import UIKit
 ///
 /// `body` is what the text is. The letters on the screen carry their look and their line's
 /// (`.look`, `.line`), so whatever the keyboard does to them, `body` is read back from them.
-final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
+final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestureRecognizerDelegate {
     private(set) var body: TextBody
     private let dark: Bool
     /// The side the lines start at follows the first letter, until the student chooses one.
@@ -23,6 +23,10 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
     var onChange: () -> Void = {}
     /// In a cell of a table: goes to the next one, or (-1) to the one before.
     var leave: ((Int) -> Void)?
+    /// Asks for a formula to be written again: this is what was typed for it.
+    var onFormula: (String) -> Void = { _ in }
+    /// The formula that is asked about, until the screen that asks is closed.
+    private var asked: Int?
 
     init(_ body: TextBody, width: CGFloat, dark: Bool) {
         (self.body, self.dark) = (body, dark)
@@ -46,6 +50,10 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
         accessibilityLabel = "טקסט על הדף"
         // Whether the pencil's writing is read as letters is the student's to say.
         addInteraction(UIScribbleInteraction(delegate: self))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        tap.name = Self.formulaTap
+        tap.delegate = self
+        addGestureRecognizer(tap)
         textStorage.setAttributedString(TextLayout.styled(body, dark: dark))
         selectedRange = NSRange(location: textStorage.length, length: 0)
         setTyping(lookByCaret)
@@ -76,7 +84,11 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
     private var line: TextBody.Line { body.lines[place] ?? TextBody.Line() }
 
     /// What the next letter typed has.
-    private var nextLook: TextBody.Look { typingAttributes[.look] as? TextBody.Look ?? TextBody.Look() }
+    private var nextLook: TextBody.Look {
+        var look = typingAttributes[.look] as? TextBody.Look ?? TextBody.Look()
+        look.formula = nil
+        return look
+    }
 
     var caret: PageObjects.Caret {
         let look = selectedRange.length > 0 ? body.look(in: selectedRange) : nextLook
@@ -96,7 +108,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
 
     private func own(_ at: Int) -> TextBody.Look {
         var look = textStorage.attribute(.look, at: at, effectiveRange: nil) as? TextBody.Look ?? TextBody.Look()
-        look.link = nil // what is typed after a link is not of it
+        (look.link, look.formula) = (nil, nil) // what is typed after a link is not of it
         return look
     }
 
@@ -315,6 +327,10 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
             case .list(let list): makeList(list)
             }
             return false
+        case "$" where range.length == 0:
+            guard let found = body.formula(closedAt: range.location) else { return true }
+            put(Self.formula(found.latex, nextLook), in: found.range)
+            return false
         case "" where range.length == 1 && mark.map({ NSMaxRange(range) == line.start + $0.length }) ?? false:
             make([TextList.Edit(range: NSRange(location: line.start, length: mark?.length ?? 0), text: "")])
             typed()
@@ -346,6 +362,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
     func typed(after: TextBody.Line? = nil) {
         guard !isEditing, markedTextRange == nil else { return }
         let look = nextLook, line = typingAttributes[.line] as? TextBody.Line ?? TextBody.Line()
+        asked = nil
         body.string = textStorage.string
         let count = TextList.lines(of: body.string).count
         body.lines = TextLayout.lines(of: textStorage, last: after ?? (count > lineCount ? line : body.lines[count - 1] ?? TextBody.Line()))
@@ -426,7 +443,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
     override func copy(_ sender: Any?) {
         let part = body.part(selectedRange)
         guard selectedRange.length > 0, let data = try? JSONEncoder().encode(part) else { return super.copy(sender) }
-        board.setItems([["public.utf8-plain-text": part.string, Self.copied: data]])
+        board.setItems([["public.utf8-plain-text": part.plain, Self.copied: data]])
     }
 
     override func cut(_ sender: Any?) {
@@ -441,16 +458,72 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
         put(text)
     }
 
-    /// Puts the letters of `text` where the caret is, each with its look.
-    func put(_ text: TextBody) {
+    /// Puts the letters of `text` where the caret is, or in the place of `range`, each with its look.
+    func put(_ text: TextBody, in range: NSRange? = nil) {
+        if let range { selectedRange = range }
         let at = selectedRange.location
         guard let chosen = selectedTextRange else { return }
+        isEditing = true
         replace(chosen, withText: text.string)
+        isEditing = false
         for run in text.runs where at + run.start + run.length <= textStorage.length {
             textStorage.addAttribute(.look, value: run.look, range: NSRange(location: at + run.start, length: run.length))
         }
         typed()
     }
+
+    // MARK: Formulas
+
+    private static let formulaTap = "formula"
+
+    /// A formula as a text of one letter, with the look of the letters around it.
+    static func formula(_ latex: String, _ look: TextBody.Look = .init()) -> TextBody {
+        var (text, look) = (TextBody(string: Formula.mark), look)
+        look.formula = latex.replacingOccurrences(of: "\n", with: " ")
+        text.take([TextBody.Run(start: 0, length: 1, look: look)])
+        return text
+    }
+
+    /// Puts a formula where the caret is, or in the place of the one that was asked about.
+    func putFormula(_ latex: String) {
+        let place = asked.map { NSRange(location: $0, length: 1) }
+        asked = nil
+        put(Self.formula(latex, place.map(body.look) ?? nextLook), in: place)
+    }
+
+    /// What the chosen letters are, to make a formula of: `1+1=2`, or a formula that was chosen.
+    var chosenLatex: String {
+        let chosen = body.part(selectedRange).plain.trimmingCharacters(in: .whitespacesAndNewlines)
+        return chosen.count > 2 && chosen.first == "$" && chosen.last == "$" ? String(chosen.dropFirst().dropLast()) : chosen
+    }
+
+    /// Opens the formula under `point`; false when none is there.
+    @discardableResult
+    func askFormula(at point: CGPoint) -> Bool {
+        guard let at = formula(at: point), let latex = body.look(in: NSRange(location: at, length: 1)).formula else { return false }
+        asked = at
+        selectedRange = NSRange(location: at, length: 1)
+        onFormula(latex)
+        return true
+    }
+
+    /// The screen was closed.
+    func asksNoMore() { asked = nil }
+
+    private func formula(at point: CGPoint) -> Int? {
+        TextLayout(body, width: bounds.width, dark: dark).letter(at: point).flatMap { at in
+            body.look(in: NSRange(location: at, length: 1)).formula == nil ? nil : at
+        }
+    }
+
+    @objc private func tapped(_ tap: UITapGestureRecognizer) { askFormula(at: tap.location(in: self)) }
+
+    /// A finger on a formula is the formula's, and no other touch is.
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        gesture.name != Self.formulaTap || formula(at: touch.location(in: self)) != nil
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { gesture.name == Self.formulaTap }
 
     // MARK: The menu over chosen letters
 

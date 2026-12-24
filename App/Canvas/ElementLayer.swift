@@ -396,7 +396,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let style = TextStyle(settings)
         var body = TextBody(string: string, size: style.size, colour: style.colour)
         body.font = style.font
-        if let dressed { body.take(dressed.runs) }
+        if let dressed {
+            body.take(dressed.runs)
+            body.lines = dressed.lines
+        }
         let line = UIFont.systemFont(ofSize: body.size).lineHeight.rounded(.up)
         let page = size(of: spot.page)
         var element = PageElement(frame: ElementGeometry.textBox(from: spot.at, rightToLeft: body.rightToLeft, lineHeight: line, page: page), kind: .text(body))
@@ -420,6 +423,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let frame = ElementGeometry.onPage(CGRect(x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side), page: size(of: spot.page))
         put([PageElement(frame: frame, kind: .text(TextBody(string: "", size: TextStyle(settings).size, note: colour)))], on: spot.page)
         type()
+    }
+
+    /// A formula in a text of its own, where the student looks.
+    func addFormula(_ latex: String) {
+        let text = ElementTextView.formula(latex)
+        addText(text.string, dressed: text)
     }
 
     /// Text that was copied, where the student looks.
@@ -682,12 +691,17 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         fitText()
         if text.padding > 0 { lift() } else { hide() }
         arrange()
-        if let point {
-            let at = convert(point, to: view)
-            view.selectedTextRange = view.closestPosition(to: at).flatMap { view.textRange(from: $0, to: $0) }
-        }
+        start(view, at: point)
+    }
+
+    /// The keyboard comes up with the caret where the finger was; a formula under it is opened.
+    private func start(_ view: ElementTextView, at point: CGPoint?) {
+        view.onFormula = { [weak self] in self?.objects?.ask(.formula($0)) }
+        let at = point.map { convert($0, to: view) }
+        if let at { view.selectedTextRange = view.closestPosition(to: at).flatMap { view.textRange(from: $0, to: $0) } }
         view.becomeFirstResponder()
         tell()
+        if let at { view.askFormula(at: at) }
     }
 
     /// Changes how the text being typed looks; the bar over the keyboard calls it.
@@ -772,12 +786,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         addSubview(view)
         lift()
         arrange()
-        if let point {
-            let at = convert(point, to: view)
-            view.selectedTextRange = view.closestPosition(to: at).flatMap { view.textRange(from: $0, to: $0) }
-        }
-        view.becomeFirstResponder()
-        tell()
+        start(view, at: point)
         showCaret()
     }
 
@@ -1198,7 +1207,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     static func words(_ element: PageElement) -> String {
         let name = switch element.kind {
         case .picture: "תמונה"
-        case .text(let text): (text.table != nil ? "טבלה" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.string)")
+        case .text(let text): (text.table != nil ? "טבלה" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.plain)")
         }
         return element.locked ? name + ", נעול במקום" : name
     }
