@@ -6,6 +6,10 @@ name: TestFlight
 # (an App Store Connect API team key with Admin access, for cloud signing).
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: The machine. macos-26-intel is slower, and often free when the others are all taken.
+        default: macos-26
   push:
     tags: ["v*"]
 
@@ -19,7 +23,7 @@ permissions:
 jobs:
   upload:
     name: Archive and upload
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     env:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
