@@ -7,7 +7,7 @@ import SwiftUI
 struct SettingsSheet: View {
     /// The writing tools, for what holding the pencil still does.
     @Bindable var tools: ToolState
-    /// Shows the trash in the library. Nil where the settings were opened from a notebook.
+    /// Shows the trash in the library. Nil in a notebook: there it opens inside the settings.
     var openTrash: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -85,14 +85,18 @@ struct SettingsSheet: View {
                         NavigationLink { LessonSettings(desk: lessons) } label: { SettingRow(icon: "calendar", title: "שיעורי היום") }
                             .accessibilityIdentifier("settings.lessons")
                     }
+                    let trash = SettingRow(icon: "trash", title: "סל מחזור", value: store.trashItems.isEmpty ? nil : "\(store.trashItems.count)")
                     if let openTrash {
                         Button {
                             dismiss()
                             openTrash()
-                        } label: {
-                            SettingRow(icon: "trash", title: "סל מחזור", value: store.trashItems.isEmpty ? nil : "\(store.trashItems.count)")
-                        }
-                        .accessibilityIdentifier("settings.trash")
+                        } label: { trash }
+                            .accessibilityIdentifier("settings.trash")
+                    } else {
+                        NavigationLink {
+                            TrashView().padding(.top, Space.s4).background(Color.ground).navigationTitle("סל מחזור").navigationBarTitleDisplayMode(.inline)
+                        } label: { trash }
+                            .accessibilityIdentifier("settings.trash")
                     }
                 }
                 Section { group("עזרה ואיפוס", "questionmark.circle", "help") { help } }
