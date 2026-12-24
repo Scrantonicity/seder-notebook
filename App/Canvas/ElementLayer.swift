@@ -79,6 +79,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var onWrite: (UUID, [PageElement], [PageElement]) -> Void = { _, _, _ in }
     /// Text goes on over the end of a page that none comes after: puts one there.
     var addPage: () -> Void = {}
+    /// Scrolls the pages by so many points of the screen.
+    var scroll: (CGFloat) -> Void = { _ in }
     /// The caret goes to another page: where one page is shown at a time, that one is.
     var turnTo: (UUID) -> Void = { _ in }
     /// While the writing window is open a tap on the page moves it there, whatever lies under it.
@@ -181,6 +183,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private let around = ElementFrame()
     private var bar: UIView?
     private var kept: [UUID: (revision: Int?, elements: [PageElement])] = [:]
+    /// The page as it is with the lines a loop took out of its text, until something is done with them.
+    private var loose: (page: UUID, id: UUID, elements: [PageElement])?
     private var saving: Task<Void, Never>?
 
     private let tap = UITapGestureRecognizer()
@@ -258,8 +262,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         arrange()
     }
 
-    /// What lies on a page: the file is read once for each change of it.
+    /// What lies on a page, the lines a loop holds as a text of their own.
     func elements(on page: UUID) -> [PageElement] {
+        if let loose, loose.page == page { return loose.elements }
+        return stored(on: page)
+    }
+
+    /// The file is read once for each change of it.
+    private func stored(on page: UUID) -> [PageElement] {
         let revision = self.page(page)?.elementsRevision
         if let kept = kept[page], kept.revision == revision { return kept.elements }
         let read = store.elements(notebook: notebookID, page: page)
@@ -282,7 +292,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func isDark(_ page: UUID) -> Bool { self.page(page)?.paperColor.isDark ?? false }
 
     func write(_ elements: [PageElement], on page: UUID) {
-        let old = self.elements(on: page)
+        let old = stored(on: page)
+        if loose?.page == page { loose = nil }
         store.save(elements, notebook: notebookID, page: page)
         kept[page] = (self.page(page)?.elementsRevision, elements)
         onWrite(page, old, elements)
@@ -291,6 +302,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The notebook is open in another place too, and the things on this page changed there.
     /// The text that is typed here goes on, over the page as it is now.
     func changedElsewhere(on page: UUID, from old: [PageElement], to new: [PageElement]) {
+        if loose?.page == page { loose = nil }
         if let before = typing?.others[page] { typing?.others[page] = PageElements.changed(before, from: old, to: new) }
         guard layout.frame(of: page) != nil else { return }
         if chosen?.page == page, let typing {
@@ -305,9 +317,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// `before`: what the step leads back to, when that is not what the page has now.
     /// A line that holds on to something goes where that now is, in the same step.
     func set(_ new: [PageElement], on page: UUID, from before: [PageElement]? = nil) {
-        let old = before ?? elements(on: page), new = PageElements.flowed(PageElements.followed(new))
+        let old = before ?? stored(on: page), new = PageElements.flowed(PageElements.followed(new))
         if let now = new.first(where: { $0.id == chosen?.element.id }), now.text?.around != chosen?.element.text?.around { chosen?.element = now }
-        if new != elements(on: page) { write(new, on: page) }
+        // Lines that were only held, and are where they were, are the page's text still.
+        if before == nil, let loose, loose.page == page, new == loose.elements { return underlay.refresh() }
+        if new != stored(on: page) { write(new, on: page) }
         if new != old { registerWayBack(to: old, from: new, on: page) }
         underlay.refresh()
     }
@@ -325,6 +339,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let isThere = store.notebook(notebookID)?.livePages.contains { $0.id == page } ?? false
         guard layout.frame(of: page) != nil || isThere && TextStream.text(in: old) != TextStream.text(in: new) else { return }
         flush()
+        loose = nil
         if doing != .chosen { forget() }
         let now = elements(on: page)
         // A strip is as open as it was a moment ago: showing what is under it is no step.
@@ -384,7 +399,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     // MARK: Chosen
 
     func choose(_ element: PageElement, on page: UUID) {
+        let held = loose
         letGo()
+        if let held, held.id == element.id {
+            loose = held
+            underlay.refresh()
+        }
         chosen = Chosen(page: page, element: element)
         chosenAt = ProcessInfo.processInfo.systemUptime
         // With a tool that writes a figure is first changed by its points, with any other by its box.
@@ -397,10 +417,43 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// Nothing is chosen any more; what was typed or cropped stays.
     func letGo() {
         finish()
-        guard chosen != nil else { return }
+        guard let id = chosen?.element.id else { return }
         chosen = nil
+        tighten([id])
         arrange()
         tell()
+    }
+
+    // MARK: Lines of the page's own text in a loop
+
+    /// Takes the lines of the page's own text that `loop` goes through out of it, as a text of their
+    /// own to move, copy or delete. The file keeps them where they are until something is done.
+    func loosen(_ loop: [CGPoint], on page: UUID) -> UUID? {
+        guard let own = ownText(on: page), !own.isHidden, let text = own.text, let size = self.page(page)?.size,
+              let taken = TextStream.taking(from: text, width: own.frame.width, where: { row in
+                  let row = row.offsetBy(dx: own.frame.minX, dy: own.frame.minY)
+                  let middle = [CGPoint(x: row.minX, y: row.midY), CGPoint(x: row.maxX, y: row.midY)]
+                  return Track.dense(middle, spacing: 6).contains { Track.contains($0, in: loop) }
+              }) else { return nil }
+        let all = elements(on: page)
+        var lines = taken.lines, rest = own
+        (lines.flow, lines.around) = (nil, nil)
+        let height = TextLayout(lines, width: own.frame.width).height
+        var box = PageElement(frame: CGRect(x: own.frame.minX, y: own.frame.minY + taken.top, width: own.frame.width, height: height), kind: .text(lines))
+        // A line to the left among lines to the right stays where it is only in the whole width.
+        if lines.lines.values.allSatisfy({ $0.rightToLeft == nil && $0.alignment == nil }) { box = trimmed(box) }
+        rest.kind = .text(taken.rest)
+        let without = Self.isBlank(taken.rest.string) ? TextStream.put(nil, in: all) : TextStream.put(laid(rest, among: all, on: size), in: all)
+        loose = (page, box.id, PageElements.flowed(PageElements.adding([box], to: without)))
+        underlay.refresh()
+        return box.id
+    }
+
+    /// Lines that were taken out of the page's text and not touched are in it again.
+    func tighten(_ ids: Set<UUID>) {
+        guard let loose, ids.contains(loose.id) else { return }
+        self.loose = nil
+        underlay.refresh()
     }
 
     /// Ends the typing or the crop. The page has it from here.
@@ -961,6 +1014,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             return
         }
         if chosen.element.text?.table != nil { return type(in: point.map(cell) ?? TableBody.Place(row: 0, column: 0), at: point) }
+        if loose?.id == chosen.element.id {
+            let all = elements(on: chosen.page)
+            loose = nil
+            set(all, on: chosen.page)
+        }
         // A box wider than its letters was made so by hand, for every other one ends where they do.
         let drawn = drawn || from == nil && chosen.element.frame.width > trimmed(chosen.element).frame.width + 1
         let before = elements(on: chosen.page)
@@ -978,6 +1036,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         view.delegate = self
         view.board = pasteboard
         view.onChange = { [weak self] in self?.textChanged() }
+        view.overEdge = { [weak self] in self?.goOver($0) }
         self.chosen?.element = element
         let least = element.isNote || element.shape != nil ? element.frame.height : 0
         typing = Typing(view: view, before: before, from: from, least: least, written: before, drawn: drawn)
@@ -1301,6 +1360,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// `after`: the text on the page before that this one goes on from.
     private func typeOnPage(_ page: UUID, at point: CGPoint? = nil, caret: Int? = nil, others: [UUID: [PageElement]] = [:], after: UUID? = nil) {
         letGo()
+        loose = nil
         guard !layout.isBoard, layout.frame(of: page) != nil, let size = self.page(page)?.size else { return }
         let now = elements(on: page), room = TextStream.room(on: size)
         var element = TextStream.text(in: now) ?? newOwnText()
@@ -1323,6 +1383,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         view.board = pasteboard
         view.onChange = { [weak self] in self?.textChanged() }
         view.stepBack = { [weak self] in self?.goToPageBefore() ?? false }
+        view.overEdge = { [weak self] in self?.goOver($0) }
         var others = others
         let before = others.removeValue(forKey: page) ?? now
         chosen = Chosen(page: page, element: element)
@@ -1494,6 +1555,16 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         goOn(to: before, caret: .max)
         typing?.view.deleteBackward()
         return true
+    }
+
+    /// An arrow over the first line or the last one: the text of the page before or after, when it
+    /// is one text with this one; otherwise the page scrolls.
+    private func goOver(_ step: Int) {
+        if let typing, typing.flows, let id = chosen?.element.id, let page = chosen?.page, let next = pageID(step, from: page) {
+            if step > 0, goesOn(from: id, on: page) != nil { return goOn(to: next, caret: 0) }
+            if step < 0, let after = chosen?.element.text?.flow?.after, TextStream.text(in: elements(on: next))?.id == after { return goOn(to: next, caret: .max) }
+        }
+        scroll(CGFloat(step) * Size.head)
     }
 
     /// So many letters are typed in one go before the page's end parts them into two steps: who

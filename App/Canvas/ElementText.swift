@@ -25,6 +25,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     var leave: ((Int) -> Void)?
     /// At the start of a page's own text the key that deletes goes back to the page before; false where there is none.
     var stepBack: () -> Bool = { false }
+    /// An arrow up from the first line (-1), or down from the last one (1).
+    var overEdge: (Int) -> Void = { _ in }
     /// Asks for a formula to be written again: this is what was typed for it.
     var onFormula: (String) -> Void = { _ in }
     /// The formula that is asked about, until the screen that asks is closed.
@@ -524,8 +526,25 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         out.wantsPriorityOverSystemBehavior = true
         let soft = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(newRow))
         soft.wantsPriorityOverSystemBehavior = true
-        return [out, soft] + (super.keyCommands ?? [])
+        return [out, soft] + edges.map { step in
+            let over = UIKeyCommand(input: step < 0 ? UIKeyCommand.inputUpArrow : UIKeyCommand.inputDownArrow, modifierFlags: [], action: step < 0 ? #selector(goUp) : #selector(goDown))
+            over.wantsPriorityOverSystemBehavior = true
+            return over
+        } + (super.keyCommands ?? [])
     }
+
+    /// Where the caret has no line more to go to: over it (-1), under it (1).
+    var edges: [Int] {
+        guard leave == nil, markedTextRange == nil, let at = selectedTextRange, at.isEmpty else { return [] }
+        let caret = caretRect(for: at.start)
+        var edges: [Int] = []
+        if caret.midY <= caretRect(for: beginningOfDocument).maxY { edges.append(-1) }
+        if caret.midY >= caretRect(for: endOfDocument).minY { edges.append(1) }
+        return edges
+    }
+
+    @objc private func goUp() { overEdge(-1) }
+    @objc private func goDown() { overEdge(1) }
 
     @objc private func outdent() { if let leave { leave(-1) } else if body.code != nil { shift(-1) } else { indent(by: -1) } }
 

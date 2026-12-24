@@ -303,6 +303,16 @@ nonisolated struct TextLayout {
         return storage.length
     }
 
+    /// The lines as they lie, each with its letters. The empty one after the last end has none.
+    var rows: [(box: CGRect, letters: NSRange)] {
+        manager.ensureLayout(for: container)
+        var rows: [(box: CGRect, letters: NSRange)] = []
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [manager] _, used, _, glyphs, _ in
+            rows.append((used, manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)))
+        }
+        return rows
+    }
+
     /// Where the characters in `range` (of the text as UTF-16) lie, in the box's own space.
     /// As a selection of them would be marked; over several lines, the rectangle around all of it.
     func rect(of range: NSRange) -> CGRect {

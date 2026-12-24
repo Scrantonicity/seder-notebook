@@ -405,6 +405,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
         things.addPage = { [weak self] in self?.addPage() }
+        things.scroll = { [weak self] in self?.move(by: $0) }
         things.turnTo = { [weak self] page in
             guard let self, onePage else { return }
             show(page)

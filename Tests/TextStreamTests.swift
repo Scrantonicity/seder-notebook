@@ -428,10 +428,102 @@ struct PageTypingTests {
         #expect(all.utf16.count == was.utf16.count + " ועוד".utf16.count)
     }
 
-    @Test func theTextOfThePageIsNotTakenByTheLasso() throws {
-        try fill(1)
-        let loop = [CGPoint(x: 0, y: 0), CGPoint(x: 900, y: 0), CGPoint(x: 900, y: 900), CGPoint(x: 0, y: 900)]
-        #expect(PageSelection.things(in: loop, of: onPage(pages[0])).isEmpty)
+    // MARK: Lines in a loop
+
+    private let lines = ["הממוצע", "The mean", "השונות", "סטיית התקן"]
+
+    private func save(_ string: String) {
+        var text = TextBody(string: string)
+        text.flow = TextBody.Flow()
+        store.save([PageElement(frame: TextStream.room(on: things.size(of: pages[0])), kind: .text(text))], notebook: notebook, page: pages[0])
+        view.reload()
+    }
+
+    /// Four lines on the first page, with a loop round those that `from` and `to` say.
+    private func loop(_ from: Int, _ to: Int) throws -> UUID {
+        save(lines.joined(separator: "\n"))
+        let own = try #require(TextStream.text(in: onPage(pages[0]))), text = try #require(own.text)
+        let rows = TextLayout(text, width: own.frame.width).rows.map { $0.box.offsetBy(dx: own.frame.minX, dy: own.frame.minY) }
+        let (top, bottom) = (rows[from].midY - 4, rows[to].midY + 4)
+        let way = [CGPoint(x: 0, y: top), CGPoint(x: 900, y: top), CGPoint(x: 900, y: bottom), CGPoint(x: 0, y: bottom)]
+        view.lasso.take(way, on: pages[0])
+        return try #require(things.chosen?.element.id)
+    }
+
+    @Test func linesInALoopThatAreLetGoAreInThePageAsTheyWere() throws {
+        _ = try loop(1, 2)
+        #expect(things.chosen?.element.text?.string == "The mean\nהשונות")
+        #expect(own(pages[0])?.string == lines.joined(separator: "\n"))
+        things.letGo()
+        #expect(things.elements(on: pages[0]).count == 1)
+        #expect(own(pages[0])?.string == lines.joined(separator: "\n"))
+        #expect(!manager.canUndo)
+    }
+
+    @Test func linesInALoopAreMovedAndNothingElseOnThePageMoves() throws {
+        let id = try loop(1, 1), before = onPage(pages[0])
+        let layout = { (text: TextBody) in TextLayout(text, width: self.room(self.pages[0]).width).rows }
+        let last = try #require(own(pages[0]).map { layout($0)[3].box })
+        things.chosen?.element.frame.origin.y += 300
+        things.keepChosen()
+        let moved = try #require(onPage(pages[0]).first { $0.id == id })
+        #expect(moved.text?.string == "The mean")
+        #expect(moved.text?.flow == nil)
+        #expect(own(pages[0])?.string == "הממוצע\n\nהשונות\nסטיית התקן")
+        let now = try #require(own(pages[0]).map { layout($0)[3].box })
+        #expect(abs(now.minY - last.minY) < 1)
+        manager.undo()
+        #expect(onPage(pages[0]) == before)
+    }
+
+    @Test func linesInALoopAreDeletedAlone() throws {
+        _ = try loop(3, 3)
+        things.perform(.delete)
+        #expect(own(pages[0])?.string.hasPrefix("הממוצע\nThe mean\nהשונות") == true)
+        #expect(own(pages[0])?.string.contains("סטיית") == false)
+        manager.undo()
+        #expect(own(pages[0])?.string == lines.joined(separator: "\n"))
+    }
+
+    @Test func allTheLinesInALoopLeaveNoEmptyText() throws {
+        let id = try loop(0, 3)
+        things.chosen?.element.frame.origin.y += 100
+        things.keepChosen()
+        #expect(onPage(pages[0]).map(\.id) == [id])
+        #expect(onPage(pages[0]).first?.text?.string == lines.joined(separator: "\n"))
+    }
+
+    @Test func aLoopBesideTheLettersTakesNone() throws {
+        save("הממוצע")
+        view.lasso.take([CGPoint(x: 0, y: 0), CGPoint(x: 200, y: 0), CGPoint(x: 200, y: 900), CGPoint(x: 0, y: 900)], on: pages[0])
+        #expect(things.chosen == nil)
+    }
+
+    // MARK: Arrows
+
+    @Test func anArrowFromTheLastLineGoesOnToTheNextPage() throws {
+        let made = try fill(2)
+        try open(made[0])
+        let view = try #require(typing)
+        #expect(!view.edges.contains(-1))
+        #expect(view.edges.contains(1))
+        view.overEdge(1)
+        #expect(things.chosen?.page == made[1])
+        #expect(typing?.selectedRange.location == 0)
+        #expect(typing?.edges.contains(-1) == true)
+        typing?.overEdge(-1)
+        #expect(things.chosen?.page == made[0])
+    }
+
+    @Test func anArrowOverTheFirstLineOfAllScrollsAndKeepsTheText() throws {
+        var by: [CGFloat] = []
+        things.scroll = { by.append($0) }
+        objects.mode = .text
+        try type("שורה")
+        typing?.overEdge(-1)
+        typing?.overEdge(1)
+        #expect(by.map { $0 < 0 } == [true, false])
+        #expect(typing?.text.hasSuffix("שורה") == true)
     }
 
     @Test func aKeyOnPagesFullOfTextIsQuick() throws {

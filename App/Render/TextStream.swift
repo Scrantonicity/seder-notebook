@@ -175,6 +175,42 @@ nonisolated enum TextStream {
         return made
     }
 
+    // MARK: Lines that are taken out
+
+    /// What of `text` is taken by who takes the lines `isTaken` says, as they lie in `width`, with all
+    /// between them: those lines, where they begin, and what stays. An empty line stays in the place
+    /// of each, so nothing else on the page moves.
+    static func taking(from text: TextBody, width: CGFloat, where isTaken: (CGRect) -> Bool) -> (lines: TextBody, top: CGFloat, rest: TextBody)? {
+        let string = text.string as NSString, rows = TextLayout(text, width: width).rows
+        let taken = rows.indices.filter { !string.substring(with: rows[$0].letters).allSatisfy(\.isWhitespace) && isTaken(rows[$0].box) }
+        guard var first = taken.first, var last = taken.last else { return nil }
+        // A picture may part a line in two: whole lines are taken.
+        while first > 0, rows[first].box.minY < rows[first - 1].box.midY { first -= 1 }
+        while last + 1 < rows.count, rows[last + 1].box.minY < rows[last].box.midY { last += 1 }
+        let from = rows[first].letters.location, to = NSMaxRange(rows[last].letters)
+        let within = from > 0 && string.character(at: from - 1) != 10, ends = string.character(at: to - 1) == 10
+        let lines = text.part(NSRange(location: from, length: to - from - (ends ? 1 : 0)))
+
+        // Each empty line is as high as the one that was there.
+        var places: [Int] = []
+        for row in first...last where places.isEmpty || rows[row].box.minY >= rows[row - 1].box.midY { places.append(rows[row].letters.location) }
+        if within { places.insert(from - 1, at: 0) } // the end of the line it went on from
+        if to == string.length, !ends { places.removeLast() }
+        var empty = text.part(NSRange(location: 0, length: 0))
+        empty.string = String(repeating: "\n", count: places.count)
+        empty.take(places.enumerated().map { i, at in
+            let look = text.look(in: NSRange(location: at, length: 1))
+            return TextBody.Run(start: i, length: 1, look: TextBody.Look(size: look.size, font: look.font))
+        })
+        empty.lines = [:]
+        for (i, at) in places.enumerated() {
+            guard let line = text.lines[text.lines(in: NSRange(location: at, length: 0)).lowerBound] else { continue }
+            empty.lines[i] = TextBody.Line(style: line.style == .quote || line.style == .code ? nil : line.style, spacing: line.spacing, rightToLeft: line.rightToLeft)
+        }
+        let before = text.part(NSRange(location: 0, length: from))
+        return (lines, rows[first].box.minY, joined(joined(before, empty), to == string.length ? nil : split(text, at: to).1))
+    }
+
     // MARK: A tap below the last line
 
     /// The text with as many empty lines after it as bring the caret to the height `y` of its room.
