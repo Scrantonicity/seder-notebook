@@ -77,7 +77,7 @@ shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
 shoot 12-sample-notebook 7 start
-shoot 13-import 7 import
+shoot 13-import 12 import
 shoot 16-subjects 5 subjects
 shoot 17-search 5 search
 shoot 18-notebooks-chosen 5 chosen
@@ -98,10 +98,10 @@ shoot 32-tools-lasso-in-hand 7 hand-lasso
 shoot 40-library-list 5 list
 shoot 41-search-by-subject 5 search-subject
 shoot 42-export 7 export
-shoot 43-import-several 7 import-several
+shoot 43-import-several 12 import-several
 shoot 44-import-locked 7 import-locked
 shoot 45-import-some-pages 7 import-some
-shoot 46-import-into-a-notebook 7 import-into
+shoot 46-import-into-a-notebook 12 import-into
 shoot 50-things 7 things
 shoot 51-things-picture-chosen 8 things-picture
 shoot 52-things-picture-cropped 8 things-crop

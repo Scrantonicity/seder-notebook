@@ -134,7 +134,7 @@ struct ExportSheet: View {
         let count = pages?.count ?? notebooks.reduce(0) { $0 + $1.pageCount }
         return HStack(spacing: Space.s4) {
             VStack(alignment: .leading, spacing: Space.nudge) {
-                Text(notebooks.count > 1 ? Words.pages(count) : [single?.title, single?.isBoard == true ? Words.board : Words.pages(count)].compactMap(\.self).joined(separator: " · "))
+                Text(notebooks.count > 1 ? Words.pages(count) : [single?.title, single?.isBoard == true ? Words.board : Words.pages(count)].compactMap(\.self).joined(separator: "\u{200F} · ")) // a name in Latin letters takes no number along
                     .font(.app(.body, .medium))
                     .foregroundStyle(Color.text)
                     .lineLimit(2)

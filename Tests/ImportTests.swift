@@ -370,14 +370,14 @@ struct ImportTests {
         let file = try PickedFile(try slides(3))
         defer { file.release() }
         #expect(file.name == "מבוא לכלכלה הרצאה 4") // the notebook's name, unless another is typed
-        #expect(file.details.hasPrefix("קובץ PDF · 3 עמודים · "))
+        #expect(file.details.hasPrefix("קובץ PDF\u{200F} · 3 עמודים · "))
         #expect(file.details.hasSuffix(" ק״ב"))
         // The first slide on its page, for each place the writing room can go.
         #expect(Set(file.previews.keys) == Set(Margin.choices))
         let alone = try #require(file.previews[Margin.none]), left = try #require(file.previews[.left])
         #expect(abs(alone.size.height / alone.size.width - 432.0 / 768) < 0.01)
         #expect(abs(left.size.height / left.size.width - 288.0 / 768) < 0.01) // half as wide again, and as high
-        #expect(try PickedFile(pdf([Self.slide], name: "אחד.pdf")).details.hasPrefix("קובץ PDF · עמוד אחד · "))
+        #expect(try PickedFile(pdf([Self.slide], name: "אחד.pdf")).details.hasPrefix("קובץ PDF\u{200F} · עמוד אחד · "))
 
         let garbage = files.appending(path: "garbage.pdf")
         try Data("not a PDF".utf8).write(to: garbage)
