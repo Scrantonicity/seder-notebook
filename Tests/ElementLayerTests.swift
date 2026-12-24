@@ -622,6 +622,9 @@ struct ElementLayerTests {
             CGImageDestinationAddImage(file, try #require(image.cgImage), nil)
             try #require(CGImageDestinationFinalize(file))
             things.pasteboard.setData(written as Data, forPasteboardType: type.identifier)
+            // What a machine without the codec makes of it is told apart from what the clipboard does to it.
+            #expect((try? PictureFile(written as Data)) != nil, "\(form) of \(written.length) bytes does not open here")
+            #expect(things.pasteboard.data(forPasteboardType: type.identifier) == written as Data, "the clipboard does not give \(form) back")
         }
         objects.insert(.paste)
         for _ in 0..<500 where onPage().isEmpty && objects.trouble == nil { try await Task.sleep(for: .milliseconds(10)) }
