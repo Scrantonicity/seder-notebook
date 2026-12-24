@@ -9,7 +9,8 @@ import Testing
     }
 
     @Test func subjectsGoInsideSubjectsSixDeepAndNeverIntoThemselves() throws {
-        let directory = tempDirectory(), store = NotebookStore(directory: directory)
+        // A file keeps a moment to the second.
+        let directory = tempDirectory(), store = NotebookStore(directory: directory, now: { Date(timeIntervalSince1970: 1_800_000_000) })
         let a = store.createSubject(name: "א"), b = store.createSubject(name: "ב"), c = store.createSubject(name: "ג", in: a.id)
         #expect(names(store) == ["א", "-ג", "ב"])
         store.moveSubject(b.id, into: c.id)
