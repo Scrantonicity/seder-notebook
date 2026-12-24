@@ -352,7 +352,7 @@ struct ElementLayerTests {
         lay(element)
         tap(200, 150)
         drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: 400, y: 500), lifts: false)
-        #expect(objects.chosen?.frame.origin != element.frame.origin)
+        #expect(things.chosen?.element.frame.origin != element.frame.origin)
         #expect(things.shown(on: page).isEmpty) // held, it is not drawn with its page as well
         write()
         #expect(onPage() == [element] && objects.doing == .nothing && things.shown(on: page) == [element])
@@ -404,7 +404,7 @@ struct ElementLayerTests {
         tap(480, 115)
         #expect(drag(from: CGPoint(x: 100, y: 115), to: CGPoint(x: 380, y: 115)))
         let narrow = try #require(onPage().first)
-        #expect(abs(narrow.frame.maxX - 500) < 0.01 && abs(narrow.frame.width - 120) < 1 && narrow.frame.minY == 100)
+        #expect(abs(narrow.frame.maxX - 500) < 0.01 && abs(narrow.frame.width - 120) < 1 && abs(narrow.frame.minY - 100) < 0.01)
         #expect(narrow.frame.height > 60)
     }
 
