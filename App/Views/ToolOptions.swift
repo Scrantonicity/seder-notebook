@@ -162,6 +162,8 @@ struct WidthDots: View {
     var upright = false
     /// Whether the setter stands open from the chosen dot. Nil where a second tap does nothing.
     var setting: Binding<Bool>?
+    /// The room of each.
+    var cell = CGSize(width: Size.control, height: Size.control)
 
     static func count(for tools: ToolState) -> Bool {
         tools.tool != .eraser || tools.style.eraser == .part
@@ -182,7 +184,7 @@ struct WidthDots: View {
                         .frame(width: Size.swatch, height: Size.swatch)
                         .background(Color.field, in: Circle())
                         .modifier(ChosenRing(on: chosen))
-                        .frame(width: Size.control, height: Size.control)
+                        .frame(width: cell.width, height: cell.height)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle(isKey: true))
@@ -265,6 +267,8 @@ struct ColourKeys: View {
     /// Whether the pages of colours stand open from the chosen one: a second tap on it. Nil where
     /// that does nothing.
     var changes: Binding<Bool>?
+    /// The room of each.
+    var cell = CGSize(width: Size.control, height: Size.control)
     /// In place of that, what a second tap does in a panel.
     var onAgain: (() -> Void)?
     /// The colour of the row that is being changed for another.
@@ -277,7 +281,7 @@ struct ColourKeys: View {
             Button {
                 if !chosen { tools.chooseColour(index) } else if let onAgain { onAgain() } else { changes?.wrappedValue = true }
             } label: {
-                Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen)
+                Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen, cell: cell)
             }
                 .buttonStyle(PressStyle(isKey: true))
                 .popover(isPresented: Binding(get: { chosen && changes?.wrappedValue == true }, set: { if !$0 { changes?.wrappedValue = false } })) {

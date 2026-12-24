@@ -274,3 +274,5 @@ shoot 216-text-box-marks-night 9 typed-night
 shoot 217-table-handles 9 typed-table
 shoot 218-no-pencil 8 what-writes
 shoot 219-fresh-page 9 fresh
+shoot 220-backup-offered 7 backup
+shoot 221-low-room-on-a-page 8 low-room-page

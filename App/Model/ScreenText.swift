@@ -290,13 +290,13 @@ enum PageLayout {
             case .bookmark: Words.bookmark(on: false)
             case .unbookmark: Words.bookmark(on: true)
             case .blankAfter: Words.Key(title: "דף ריק אחרי", icon: "plus")
-            case .copy: Words.Key(title: "העתק", icon: "doc.on.doc")
-            case .cut: Words.Key(title: "גזור", icon: "scissors")
-            case .paste: Words.Key(title: "הדבק אחרי", icon: "doc.on.clipboard")
-            case .duplicate: Words.Key(title: "שכפל", icon: "plus.square.on.square")
-            case .turn: Words.Key(title: "סובב", icon: "rotate.right")
-            case .clear: Words.Key(title: "נקה את הדף", icon: "eraser")
-            case .trash: Words.Key(title: "העבר לסל", icon: "trash")
+            case .copy: Words.Key(title: "העתקה", icon: "doc.on.doc")
+            case .cut: Words.Key(title: "גזירה", icon: "scissors")
+            case .paste: Words.Key(title: "הדבקה אחרי", icon: "doc.on.clipboard")
+            case .duplicate: Words.Key(title: "שכפול", icon: "plus.square.on.square")
+            case .turn: Words.Key(title: "סיבוב", icon: "rotate.right")
+            case .clear: Words.Key(title: "ניקוי הדף", icon: "eraser")
+            case .trash: Words.Key(title: "העברה לסל", icon: "trash")
             }
         }
     }

@@ -39,6 +39,19 @@ struct CopiesTests {
         try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
     }
 
+    @Test func aCopyIsOfferedOnceThereIsSomethingToLose() throws {
+        let store = NotebookStore(directory: place.appending(path: "a"))
+        var notebook = store.create(title: "הרצאה 1")
+        #expect(!BackupLine.isDue([]) && !BackupLine.isDue(store.liveNotebooks))
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
+        store.addPage(to: notebook.id)
+        #expect(BackupLine.isDue(store.liveNotebooks))
+        // The page the app made for trying the pen is nothing to lose.
+        notebook = try #require(store.notebook(notebook.id))
+        notebook.isSample = true
+        #expect(!BackupLine.isDue([notebook]))
+    }
+
     @Test func aCopyComesBackWholeOnAnotherIPad() async throws {
         let store = NotebookStore(directory: tempDirectory()), copier = Copier()
         let notebook = try full(store)

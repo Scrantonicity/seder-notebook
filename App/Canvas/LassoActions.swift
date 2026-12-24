@@ -235,8 +235,8 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
             ])
         }
         guard let spot = pastesAt else { return nil }
-        // Pencils with no squeeze and no double tap, and fingers, open the tools here.
-        var actions = [UIAction(title: "כלי הכתיבה", image: UIImage.icon("pencil.tip")) { [weak self] _ in self?.onTools(configuration.sourcePoint) }]
+        // Pasting first: it is what a finger rests here for.
+        var actions: [UIAction] = []
         if canPaste { actions.append(UIAction(title: "הדבקה") { [weak self] _ in self?.things.paste(at: spot) }) }
         if things.pasteboard.hasStrings {
             actions.append(UIAction(title: "הדבקה כטקסט רגיל") { [weak self] _ in
@@ -244,7 +244,7 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
                 self?.things.addText(at: spot, string)
             })
         }
-        // What the "+" of the tools adds where the student looks, here where the finger rests.
+        // The two that are wanted at a place. The rest of what can be added is behind the "+" of the tools.
         actions += [
             UIAction(title: "טקסט") { [weak self] _ in self?.things.addText(at: spot) },
             UIAction(title: "פתק") { [weak self] _ in
@@ -253,17 +253,10 @@ extension LassoLayer: UIEditMenuInteractionDelegate {
                 things.addNote(.yellow)
                 things.aim = nil
             },
-            // The screen that asks what is in it is open meanwhile: the place is kept until it closes.
-            UIAction(title: "נוסחה…") { [weak self] _ in self?.ask(.formula(""), at: spot) },
-            UIAction(title: "גרף…") { [weak self] _ in self?.ask(.graph(GraphBody()), at: spot) },
-            UIAction(title: WindowWords.title) { [weak self] _ in self?.onWindow(spot) },
+            // Pencils with no squeeze and no double tap, and fingers, open the tools here.
+            UIAction(title: "כלי הכתיבה") { [weak self] _ in self?.onTools(configuration.sourcePoint) },
         ]
         return UIMenu(children: actions)
-    }
-
-    private func ask(_ sheet: BlockSheet, at spot: ElementLayer.Spot) {
-        things.objects?.ask(sheet)
-        things.aim = spot
     }
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {

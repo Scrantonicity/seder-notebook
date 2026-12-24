@@ -26,7 +26,7 @@ struct BringPages: ViewModifier {
                 if case .success(let urls) = result { Task { picked = await PickedFiles.open(urls, ours: false, from: notebookID) } }
             }
             .sheet(item: $picked, onDismiss: back) { files in
-                ImportSheet(picked: files, target: .existing) { _, _ in
+                ImportSheet(picked: files, target: .existing, after: page?.id) { _, _ in
                     if case .running = store.imports[notebookID]?.state { letWait() }
                 }
                     .presented(with: store, thumbnails)
@@ -58,7 +58,7 @@ struct BringPages: ViewModifier {
             let file = try scanPDF(pages)
             defer { try? FileManager.default.removeItem(at: file) } // the notebook has its own copy
             canvas.view?.flush()
-            try store.importPDF(at: file, joining: notebookID, options: ImportOptions(title: "", margin: .none, blankAfterEach: false))
+            try store.importPDF(at: file, joining: notebookID, after: page?.id, options: ImportOptions(title: "", margin: .none, blankAfterEach: false))
             letWait()
         } catch {
             store.lastError = error.localizedDescription

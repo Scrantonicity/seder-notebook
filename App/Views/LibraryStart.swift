@@ -4,6 +4,7 @@ import VisionKit
 /// The library before its first notebook: what will stand here, and the key that makes it.
 struct EmptyLibrary: View {
     let create: () -> Void
+    let bring: () -> Void
 
     var body: some View {
         VStack(spacing: Space.s5) {
@@ -19,6 +20,19 @@ struct EmptyLibrary: View {
                 .labelStyle(.titleAndIcon)
                 .buttonStyle(KeyStyle(filled: true))
                 .accessibilityIdentifier("library.new")
+            // For who comes with notebooks from another app: how they come out of it, and in here.
+            VStack(spacing: Space.s1) {
+                Text("יש לך מחברות באפליקציה אחרת? מייצאים אותן שם כ־PDF לתיקייה, ובוחרים כאן את התיקייה.")
+                    .font(.app(.label))
+                    .foregroundStyle(Color.text2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: bring) { Text("בחירת קבצים או תיקייה").modifier(LinkLook()) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityIdentifier("library.bring")
+            }
+            .frame(maxWidth: 420)
+            .padding(.top, Space.s5)
         }
         .padding(LibraryView.margin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

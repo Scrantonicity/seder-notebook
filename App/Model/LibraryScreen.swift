@@ -73,7 +73,7 @@ extension Library {
             case .unpin: "הסרה מהמועדפות"
             case .move: "העברה לנושא"
             case .cover: "כריכה"
-            case .export: "ייצוא"
+            case .export: "שיתוף"
             case .lock: "נעילה"
             case .unlock: "הסרת הנעילה"
             case .details: "פרטים"

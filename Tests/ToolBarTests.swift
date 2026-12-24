@@ -23,17 +23,22 @@ struct ToolBarTests {
         // An iPad either way up: all six tools, the keys that put something on the page, a tool from
         // the second page and the key that plays.
         for width: CGFloat in [1366, 1180, 820] {
-            #expect(box(width).tools == 6 && box(width).adds, "\(width)")
-            #expect(box(width, tools: 7, adding: 4).tools == 7 && box(width, tools: 7, adding: 4).adds, "\(width)")
+            #expect(box(width).tools == 6 && box(width).adds == 3 && box(width).colours == 5, "\(width)")
+            #expect(box(width, tools: 7, adding: 4).tools == 7 && box(width, tools: 7, adding: 4).adds == 4, "\(width)")
         }
-        #expect(box(820).length(adding: 3) == 433)
-        // Half the screen: fewer tools, and the rest behind the arrow.
-        #expect(box(590).tools == 3 && box(590).adds)
+        #expect(box(820).length == 433)
+        // The notebook's name has room beside the box when the iPad lies on its side.
+        #expect(ToolBarLayout.named(in: 1180, beside: box(1180, tools: 7, adding: 4).length) && !ToolBarLayout.named(in: 820, beside: box(820).length))
+        #expect(ToolBarLayout.named(in: 820, beside: 0) && !ToolBarLayout.named(in: 320, beside: 0))
+        // Half the screen: fewer tools, and the rest behind the arrow. The pen, the highlighter and
+        // the eraser stay, and a recording that can be played changes nothing: its key waits there too.
+        #expect(box(590) == box(590, adding: 4) && box(590).tools == 3 && box(590).adds == 3 && box(590).colours == 3)
+        #expect(ToolState.ownBar.prefix(3).map(\.kind) == [.ballPen, .highlighter, .eraser])
         // A sliver: the box stands at the foot of the page, as wide as it.
         #expect(ToolBarDock.top.standing(in: 479) == .bottom && ToolBarDock.top.standing(in: 480) == .top)
         #expect(ToolBarDock.left.standing(in: 320) == .left)
-        #expect(box(440).tools == 5 && box(440).adds)
-        #expect(box(320).tools == 5 && !box(320).adds)
+        #expect(box(440).tools == 5 && box(440).adds == 3)
+        #expect(box(320).tools == 5 && box(320).adds == 0)
     }
 
     @Test func theBoxIsNeverLongerThanItsRoom() {
@@ -43,29 +48,28 @@ struct ToolBarTests {
                     let at = dock.standing(in: width), bar = box(width, dock, height: width, tools: tools, adding: adding)
                     let room = at.isSide ? width - ToolBarLayout.top - ToolBarLayout.margin : at == .bottom ? width - 2 * ToolBarLayout.margin
                         : width - 4 * ToolBarLayout.edge - ToolBarLayout.height - ToolBarLayout.capsule(4)
-                    #expect(bar.length(adding: adding) <= room, "\(dock) \(width) \(tools) \(adding)")
+                    #expect(bar.length <= room, "\(dock) \(width) \(tools) \(adding)")
                     #expect(bar.tools >= 1 && bar.tools <= tools && bar.upright == at.isSide)
                 }
             }
         }
     }
 
-    /// The row of choices of the tool in hand: three colours and a key to the rest, and the three
+    /// The row of choices of the tool in hand: five colours and a key to the rest, and the three
     /// widths; for the eraser what it takes and its sizes; for the lasso how it goes around.
     @Test func theQuickStripHoldsTheFirstColoursAndTheWidthsOfTheToolInHand() throws {
         for kind in [ToolKind.ballPen, .fountainPen, .pencil, .highlighter] {
-            #expect(kind.hasStrip && kind.defaultStyle.quickColours(of: kind) == 3)
+            #expect(kind.hasStrip && kind.defaultStyle.quickColours(of: kind) == min(5, kind.colours.count) && kind.defaultStyle.quickColours(of: kind, most: 3) == 3)
         }
         #expect(ToolKind.eraser.hasStrip && ToolKind.eraser.defaultStyle.quickColours(of: .eraser) == 0)
         #expect(ToolKind.lasso.hasStrip && !ToolKind.hand.hasStrip && ToolKind.lasso.defaultStyle.quickColours(of: .lasso) == 0)
-        #expect(ToolBarLayout.stripColours == 3)
-        // The key to the rest wears the ring when the colour in hand is none of the three.
+        // The key to the rest wears the ring when the colour in hand is none of those in the row.
         let tools = try tools()
         #expect(!tools.style.usesOtherColour(of: .ballPen))
         tools.chooseColour(2)
         #expect(!tools.style.usesOtherColour(of: .ballPen))
         tools.chooseColour(3)
-        #expect(tools.style.usesOtherColour(of: .ballPen))
+        #expect(tools.style.usesOtherColour(of: .ballPen, most: 3) && !tools.style.usesOtherColour(of: .ballPen))
         tools.chooseColour(0)
         tools.setColour([0.2, 0.4, 0.6, 1]) // in the place of the first
         #expect(!tools.style.usesOtherColour(of: .ballPen))

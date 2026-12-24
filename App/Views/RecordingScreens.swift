@@ -4,26 +4,8 @@ import UIKit
 /// What of the recordings stands open in a notebook.
 struct RecordingOpen: Equatable {
     var list = false
-    /// The words of the recording, beside the page.
+    /// The words of the recording, beside the page: opened and closed by their key alone.
     var words = false
-
-    private static let closedKey = "transcript.closed"
-
-    /// They open by themselves, unless the student closed them.
-    mutating func offerWords() {
-        if !Launch.toolDefaults.bool(forKey: Self.closedKey) { words = true }
-    }
-
-    /// The student's own key: closed by it, they stay closed until it opens them.
-    mutating func turnWords(_ on: Bool) {
-        words = on
-        Launch.toolDefaults.set(!on, forKey: Self.closedKey)
-    }
-}
-
-extension Binding<RecordingOpen> {
-    /// For the keys that open and close the words.
-    var wordsByHand: Binding<Bool> { Binding<Bool>(get: { wrappedValue.words }, set: { wrappedValue.turnWords($0) }) }
 }
 
 /// Over the page: the player, and what has to be said about a recording.
@@ -49,7 +31,7 @@ struct RecordingRows: View {
                 } close: { desk.shelf.found[notebookID] = nil }
             }
             if desk.player.notebook == notebookID {
-                PlayerBar(desk: desk, list: { open.list = true }, wordsOpen: $open.wordsByHand, hasWords: hasWords)
+                PlayerBar(desk: desk, list: { open.list = true }, wordsOpen: $open.words, hasWords: hasWords)
                     .transition(Motion.opens(from: .top))
             }
         }
@@ -96,9 +78,6 @@ struct RecordingScreens: ViewModifier {
             let running = desk.recorder.notebook == notebookID ? desk.recorder.recording : nil
             content
                 .onAppear { desk.shelf.open(notebookID) }
-                .onChange(of: running != nil && desk.live.isOn, initial: true) { _, on in
-                    if on { open.offerWords() }
-                }
                 // The words that were read while it was made stay on screen when it ends.
                 .onChange(of: running) { old, new in
                     if let old, new == nil, open.words { Task { await desk.play(old, in: notebookID, playing: false) } }
@@ -106,10 +85,7 @@ struct RecordingScreens: ViewModifier {
                 .onDisappear { if desk.player.notebook == notebookID { desk.player.close() } }
                 .onChange(of: shown) { old, new in
                     if old?.id != new?.id {
-                        if let new {
-                            desk.transcriber.open(new.id, in: notebookID)
-                            if !desk.transcriber.lines(of: new).isEmpty { open.offerWords() }
-                        }
+                        if let new { desk.transcriber.open(new.id, in: notebookID) }
                         if new == nil {
                             canvas.view?.veil = nil
                             open.words = false

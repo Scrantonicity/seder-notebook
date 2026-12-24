@@ -87,7 +87,9 @@ nonisolated final class TextGroundManager: NSLayoutManager {
             guard size.width > 0 else { return }
             let row = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil), place = location(forGlyphAt: glyph), by = size.width / formula.width
             context.saveGState()
-            context.translateBy(x: origin.x + row.minX + place.x, y: origin.y + row.minY + place.y)
+            // Its place is the foot of its room, which is under the line the letters stand on by the
+            // part of it that hangs there.
+            context.translateBy(x: origin.x + row.minX + place.x, y: origin.y + row.minY + place.y - formula.descent * by)
             context.scaleBy(x: by, y: by)
             formula.draw(at: .zero, colour: (storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? UIColor ?? .black).cgColor, in: context)
             context.restoreGState()

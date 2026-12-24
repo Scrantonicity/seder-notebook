@@ -51,6 +51,9 @@ nonisolated enum Size {
     static let under = CGSize(width: 21, height: 2.5)
     /// The least a control is high or wide to tap.
     static let control: CGFloat = 44
+    /// A colour or a width in the row of the tool in hand, along the row: as high as a control, and
+    /// narrower, so that five of a pen's colours stand there with its widths.
+    static let choice: CGFloat = 35
     /// A field to type in, and a key in a bar of actions.
     static let field: CGFloat = 48
     /// A bar of words across a screen: the page manager's head, a line about an import.

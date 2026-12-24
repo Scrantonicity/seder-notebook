@@ -17,6 +17,8 @@ struct LibraryView: View {
     @State private var open = OpenNotebooks()
     /// The same, as the system keeps it with the window, to put back when the app starts again.
     @SceneStorage("open") private var kept: Data?
+    /// The same, for when the system forgets the window: an app that is swiped away.
+    @AppStorage("library.window") private var keptLast: Data?
     @Environment(\.scenePhase) private var phase
     @Environment(\.supportsMultipleWindows) private var supportsWindows
     @Environment(\.openWindow) private var openWindow
@@ -171,7 +173,7 @@ struct LibraryView: View {
                 if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
             }
             .sheet(item: $picked, onDismiss: goBack) { files in
-                ImportSheet(picked: files, target: Launch.sample == "import-into" ? .existing : .one,
+                ImportSheet(picked: files, target: Launch.sample == "import-into" || isForLesson(files) ? .existing : .one,
                             partly: Launch.sample == "import-some") { land($0, open: $1) }
                     .presented(with: store, thumbnails)
             }
@@ -201,14 +203,7 @@ struct LibraryView: View {
                 SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)) { show(trash: true) }.presented(with: store, thumbnails)
             }
             .sheet(isPresented: $storageOpen) {
-                VStack(spacing: 0) {
-                    SheetBar(title: "מקום באייפד") {
-                        RoundKey("סגירה", "xmark", raised: true) { storageOpen = false }
-                    } trailing: { EmptyView() }
-                    StorageScreen()
-                }
-                .background(Color.ground)
-                .presented(with: store, thumbnails)
+                StorageSheet().presented(with: store, thumbnails)
             }
             .sheet(isPresented: $lessonsOpen) {
                 if let lessons {
@@ -286,7 +281,7 @@ struct LibraryView: View {
                 Task { await copies?.run() }
             }
         }
-        .onChange(of: open) { kept = open.kept }
+        .onChange(of: open) { (kept, keptLast) = (open.kept, open.kept) }
         .task {
             putBack()
             if Launch.isOrdinary, start == nil { welcome = SampleNotebook.firstLaunch(store) }
@@ -335,7 +330,7 @@ struct LibraryView: View {
             case "locked":
                 Launch.seedLock(store, on: lecture)
                 path = [lecture]
-            case "lessons", "low-room": _ = Launch.seedSubjects(store)
+            case "lessons", "low-room", "backup": _ = Launch.seedSubjects(store)
             case "inner": if let subject = Launch.seedInnerSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "new-subject":
                 _ = Launch.seedSubjects(store)
@@ -387,7 +382,8 @@ struct LibraryView: View {
     /// for a picture of a screen, which starts from the same place each time.
     private func putBack() {
         guard Launch.sample == nil, open.sides.isEmpty else { return }
-        if let kept, Launch.isOrdinary || Launch.putsWindowsBack {
+        let isOnly = UIApplication.shared.connectedScenes.filter { $0.session.role == .windowApplication }.count == 1
+        if let kept = kept ?? (isOnly && start == nil ? keptLast : nil), Launch.isOrdinary || Launch.putsWindowsBack {
             var was = OpenNotebooks(kept: kept)
             was.keep(only: Set(store.liveNotebooks.map(\.id)))
             open = was
@@ -544,6 +540,12 @@ struct LibraryView: View {
         }
     }
 
+    /// Files that came while a notebook was written in, in the last two hours, are first offered to
+    /// it: slides that are sent in the middle of a lesson. Any others start a notebook.
+    private func isForLesson(_ files: PickedFiles) -> Bool {
+        files.from.flatMap { id in store.liveNotebooks.first { $0.id == id } }.map { !$0.isBoard && $0.modified > .now - 2 * 3600 } ?? false
+    }
+
     /// Back to the notebook that was open, when the files that came did not lead to another.
     private func goBack() {
         if picked == nil, arriving == nil, let left {
@@ -568,7 +570,10 @@ struct LibraryView: View {
             }
             .frame(minHeight: Size.bar)
             .padding(.horizontal, Self.margin)
-            if !inTrash { LowRoomLine { storageOpen = true } }
+            if !inTrash {
+                LowRoomLine { storageOpen = true }
+                BackupLine()
+            }
             // What was there goes at once, and what comes rises a little into its place.
             ZStack(alignment: .top) {
                 content(shown, width: width)
@@ -943,7 +948,7 @@ struct LibraryView: View {
     @ViewBuilder private var bringingIn: some View {
         Button { pickingFile = true } label: {
             Text("ייבוא קובץ")
-            Text("PDF או תמונה, מהקבצים באייפד")
+            Text("PDF, תמונה, Office או תיקייה שלמה")
             Image(icon: "arrow.down.doc")
         }
         .accessibilityIdentifier("library.import")

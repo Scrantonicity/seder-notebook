@@ -227,6 +227,28 @@ struct ElementTextTests {
         #expect(view.body.plain.hasSuffix(" $5 או 6$"))
     }
 
+    /// What is drawn of a formula lies in its own line: not over the letters above it, nor under it.
+    @Test(arguments: [#"\frac{\frac{a}{b}}{\frac{c}{d}}"#, #"\sum_{i=1}^{n} i"#, "x^2"])
+    func aFormulaIsDrawnInItsOwnLine(_ latex: String) throws {
+        var body = TextBody(string: "\n\(Formula.mark)\n", size: 24) // empty lines: all that is drawn is the formula
+        body.take([.init(start: 1, length: 1, look: .init(formula: latex))])
+        let layout = TextLayout(body, width: 300), line = try #require(layout.rows.dropFirst().first).box, over = 40
+        let format = UIGraphicsImageRendererFormat()
+        (format.scale, format.opaque) = (1, true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: Int(layout.height) + 2 * over), format: format).image {
+            UIColor.white.setFill()
+            $0.fill($0.format.bounds)
+            layout.draw(at: CGPoint(x: 0, y: over))
+        }
+        let drawn = try #require(image.cgImage), (width, height) = (drawn.width, drawn.height)
+        var grey = [UInt8](repeating: 255, count: width * height)
+        try #require(CGContext(data: &grey, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            .draw(drawn, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let inked = (0..<height).filter { row in grey[row * width..<(row + 1) * width].contains { $0 < 160 } }
+        let (top, bottom) = (CGFloat(try #require(inked.first) - over), CGFloat(try #require(inked.last) + 1 - over))
+        #expect(top >= line.minY - 2 && bottom <= line.maxY + 2, "\(top)–\(bottom) in a line of \(line.minY)–\(line.maxY)")
+    }
+
     @Test func aFormulaIsChangedInItsPlace() {
         view.putFormula("a+b")
         type(" ועוד")

@@ -41,7 +41,7 @@ struct BookmarkScreenTests {
         slide.background = PageBackground(source: "ab12.pdf", pageIndex: 0, slideRect: CGRect(x: 0, y: 0, width: 768, height: 432))
         #expect(PageLayout.stripMenu(for: slide, pasting: true) == [.bookmark, .blankAfter, .duplicate, .copy, .cut, .paste, .turn, .clear, .trash])
         #expect([Action.bookmark, .unbookmark].map(\.key) == [Words.bookmark(on: false), Words.bookmark(on: true)])
-        #expect([Action.blankAfter, .duplicate, .trash].map(\.key.title) == ["דף ריק אחרי", "שכפל", "העבר לסל"])
+        #expect([Action.blankAfter, .duplicate, .trash].map(\.key.title) == ["דף ריק אחרי", "שכפול", "העברה לסל"])
     }
 
     /// A bookmark is the student's mark, not a change to the page: the store keeps it without

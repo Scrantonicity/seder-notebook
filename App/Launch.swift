@@ -53,7 +53,8 @@ enum Launch {
     /// writing from left to right, and "window-on" moved on along the second line.
     /// What keeps the notebooks: "history" opens the lecture's earlier versions, "copies" the copy
     /// of everything, "locked" the lecture behind its password, "storage" what takes room and
-    /// "low-room" the library when little of it is left, "details" what is known of the lecture.
+    /// "low-room" the library when little of it is left and "low-room-page" a page then, "backup" the
+    /// library while nothing is copied out of it, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
     /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
     /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,

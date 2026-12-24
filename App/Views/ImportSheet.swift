@@ -21,6 +21,8 @@ struct ImportSheet: View {
     @State private var title: String
     /// The notebook to add the pages to.
     @State private var joined: UUID?
+    /// The notebook that was open, and the page of it that was on screen: they go in after it.
+    private let open: (notebook: UUID, page: UUID?)?
     @State private var choosing = false
     /// Whether only some of the pages are wanted, and which, as typed.
     @State private var partly: Bool
@@ -28,6 +30,8 @@ struct ImportSheet: View {
     /// The choice is kept for the next import.
     @AppStorage("import.room") private var margin = Margin.none
     @State private var blankAfterEach = false
+    /// What is seldom changed: which pages, the room beside them, and a blank page after each.
+    @State private var showsMore: Bool
     @State private var working: Task<Void, Never>?
     @State private var failure: String?
     /// Whether all the files are listed, when there are many.
@@ -35,7 +39,7 @@ struct ImportSheet: View {
 
     private static let names: [Margin: String] = [.none: "בלי", .right: "מימין", .left: "משמאל", .both: "משני הצדדים"]
 
-    init(picked: PickedFiles, target: Target = .one, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
+    init(picked: PickedFiles, target: Target = .one, after page: UUID? = nil, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
         unread = picked.unread
         self.onImport = onImport
         _files = State(initialValue: picked.files)
@@ -44,8 +48,10 @@ struct ImportSheet: View {
         _title = State(initialValue: folder ?? picked.files.first?.name ?? "")
         _previews = State(initialValue: picked.files.first { !$0.isLocked }?.previews ?? [:])
         _joined = State(initialValue: picked.from)
+        open = picked.from.map { ($0, page) }
         _target = State(initialValue: folder != nil && target == .one ? .each : target)
         _partly = State(initialValue: partly)
+        _showsMore = State(initialValue: partly)
     }
 
     /// The pages wanted of the one file. Nil for all of them.
@@ -119,6 +125,37 @@ struct ImportSheet: View {
                     }
                 }
             }
+            Button { withAnimation(Motion.calm) { showsMore.toggle() } } label: {
+                HStack(spacing: Space.s3) {
+                    VStack(alignment: .leading, spacing: Space.nudge) {
+                        Text("עוד אפשרויות").font(.app(.body, .medium)).foregroundStyle(Color.text)
+                        if !showsMore, !chosenMore.isEmpty { Text(chosenMore).font(.app(.note)).foregroundStyle(Color.text2) }
+                    }
+                    Spacer(minLength: Space.s2)
+                    Image(icon: "chevron.down").font(.iconSmall).foregroundStyle(Color.text2).rotationEffect(.degrees(showsMore ? 180 : 0))
+                }
+                .frame(minHeight: Size.control)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityValue(showsMore ? "פתוח" : "סגור")
+            .accessibilityIdentifier("import.more")
+            if showsMore { more.transition(.opacity) }
+        }
+        .padding(.horizontal, Space.s7)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s6)
+    }
+
+    /// What of it is not as at first, under its closed row: the room beside the pages is kept from
+    /// the last time.
+    private var chosenMore: String {
+        [partly ? "חלק מהעמודים" : nil, margin == .none ? nil : "מקום לכתוב \(Self.names[margin] ?? "")", blankAfterEach ? "דף ריק אחרי כל עמוד" : nil]
+            .compactMap(\.self).joined(separator: ", ")
+    }
+
+    private var more: some View {
+        VStack(alignment: .leading, spacing: Space.s6) {
             if files.count == 1, files[0].document.pageCount > 1 {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     FormLabel("אילו עמודים")
@@ -143,9 +180,6 @@ struct ImportSheet: View {
             .tint(Color.keyFill)
             .frame(minHeight: Size.control)
         }
-        .padding(.horizontal, Space.s7)
-        .padding(.top, Space.s6)
-        .padding(.bottom, Space.s6)
     }
 
     /// Only what can be chosen: a file by itself has nothing to be apart from, and in an empty
@@ -169,10 +203,16 @@ struct ImportSheet: View {
         }
     }
 
+    /// The page the files go in after: the one on screen, in the notebook that was open.
+    private var page: UUID? {
+        guard let open, let notebook = joinedNotebook, notebook.id == open.notebook else { return nil }
+        return notebook.livePages.first { $0.id == open.page ?? notebook.lastPage && !$0.isWaiting }?.id
+    }
+
     /// The notebook the pages are added to, and the way to another.
     private var existing: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
-            FormLabel("העמודים ייכנסו בסוף המחברת")
+            FormLabel(page == nil ? "העמודים ייכנסו בסוף המחברת" : "העמודים ייכנסו אחרי הדף שהיה פתוח")
             Button { choosing = true } label: {
                 HStack(spacing: Space.s3) {
                     Text(joinedNotebook?.title ?? "").font(.app(.body)).foregroundStyle(Color.text).multilineTextAlignment(.leading)
@@ -277,10 +317,10 @@ struct ImportSheet: View {
             return (made, nil)
         case .existing:
             guard let id = joinedNotebook?.id else { throw ImportError.unreadable }
-            let options = named(joinedNotebook?.title ?? "")
+            let options = named(joinedNotebook?.title ?? ""), page = page
             try await take(files) { url in
                 let had = Set(store.notebook(id)?.pages.map(\.id) ?? [])
-                try store.importPDF(at: url, joining: id, options: options)
+                try store.importPDF(at: url, joining: id, after: page, options: options)
                 // It opens on the first page that came in.
                 if let first = store.notebook(id)?.livePages.first(where: { !had.contains($0.id) }) { store.setLastPage(first.id, in: id) }
             }

@@ -150,10 +150,10 @@ struct ToolBar: View {
     private var choices: some View {
         let upright = layout.upright, first = dock == .bottom || dock == .left
         let across = upright ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        let length = layout.length(adding: adding.count)
+        let length = layout.length
         return across {
             if !first { Color.divide.frame(width: upright ? Size.hair : nil, height: upright ? nil : Size.hair) }
-            ToolStrip(tools: tools, canvas: canvas, open: $open, upright: upright)
+            ToolStrip(tools: tools, canvas: canvas, open: $open, upright: upright, colours: layout.colours)
                 .frame(width: upright ? ToolBarLayout.stripHeight : length, height: upright ? length : ToolBarLayout.stripHeight)
             if first { Color.divide.frame(width: upright ? Size.hair : nil, height: upright ? nil : Size.hair) }
         }
@@ -292,6 +292,7 @@ struct ChosenRing: ViewModifier {
 /// "+" on a soft patch: the way to one more of what stands before it.
 struct PlusMark: View {
     var chosen = false
+    var cell = CGSize(width: Size.control, height: Size.control)
 
     var body: some View {
         Image(icon: "plus")
@@ -300,7 +301,7 @@ struct PlusMark: View {
             .frame(width: Size.swatch, height: Size.swatch)
             .background(Color.field, in: Circle())
             .modifier(ChosenRing(on: chosen))
-            .frame(width: Size.control, height: Size.control)
+            .frame(width: cell.width, height: cell.height)
             .contentShape(Rectangle())
     }
 }
@@ -314,6 +315,12 @@ struct ToolStrip: View {
     @Binding var open: ToolBarOpen
     /// In a box that stands upright: a key under a key, and pictures without their words.
     var upright = false
+    /// How many colours have room.
+    var colours = ToolBarLayout.stripColours.whole
+
+    private var cell: CGSize { upright ? CGSize(width: Size.control, height: Size.choice) : CGSize(width: Size.choice, height: Size.control) }
+    /// A row with less room has less between its groups too.
+    private var tight: Bool { colours < ToolBarLayout.stripColours.whole }
 
     var body: some View {
         let way: Axis.Set = upright ? .vertical : .horizontal
@@ -332,17 +339,17 @@ struct ToolStrip: View {
             switch kind {
             case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser:
                 group {
-                    ColourKeys(tools: tools, first: style.quickColours(of: kind), changes: opens(.colour))
-                    Button { open.panel = .colours } label: { PlusMark(chosen: style.usesOtherColour(of: kind)) }
+                    ColourKeys(tools: tools, first: style.quickColours(of: kind, most: colours), changes: opens(.colour), cell: cell)
+                    Button { open.panel = .colours } label: { PlusMark(chosen: style.usesOtherColour(of: kind, most: colours), cell: cell) }
                         .buttonStyle(PressStyle(isKey: true))
                         .accessibilityLabel(ToolWords.otherColour)
                         .accessibilityIdentifier("tools.strip.more")
                         .modifier(StripPanel(panel: .colours, tools: tools, canvas: canvas, open: $open))
                 }
                 divide
-                group { WidthDots(tools: tools, upright: upright, setting: opens(.width)) }
+                group { WidthDots(tools: tools, upright: upright, setting: opens(.width), cell: cell) }
             case .eraser:
-                group { WidthDots(tools: tools, upright: upright) }
+                group { WidthDots(tools: tools, upright: upright, cell: cell) }
                 divide
                 group {
                     pill(EraserMode.whole.name, "scribble", style.eraser == .whole) { tools.style.eraser = .whole }
@@ -387,7 +394,7 @@ struct ToolStrip: View {
 
     private func group(@ViewBuilder _ keys: () -> some View) -> some View {
         let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        return along { keys() }.padding(upright ? .vertical : .horizontal, Space.s2)
+        return along { keys() }.padding(upright ? .vertical : .horizontal, tight ? Space.s1 : Space.s2)
     }
 
     /// From one edge of the row to the other.
@@ -415,7 +422,7 @@ struct ToolStrip: View {
             default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
-        .frame(minWidth: kind == .shapes ? Size.control : Size.field, maxWidth: upright ? nil : .infinity, minHeight: Size.control)
+        .frame(minWidth: kind == .shapes || tight ? Size.control : Size.field, maxWidth: upright ? nil : .infinity, minHeight: Size.control)
         .contentShape(Rectangle())
     }
 
@@ -497,13 +504,14 @@ struct LineMark: View {
 struct Swatch: View {
     let colour: Color
     var chosen = false
+    var cell = CGSize(width: Size.control, height: Size.control)
 
     var body: some View {
         Circle().fill(colour)
             .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
             .frame(width: Size.swatch, height: Size.swatch)
             .modifier(ChosenRing(on: chosen))
-            .frame(width: Size.control, height: Size.control)
+            .frame(width: cell.width, height: cell.height)
             .contentShape(Rectangle())
     }
 }

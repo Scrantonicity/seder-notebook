@@ -67,6 +67,8 @@ final class PDFImportJob {
     private let options: ImportOptions
     /// Pages that showed the same file before this import began, in a notebook that was joined.
     private let before: Set<UUID>
+    /// The page the slides follow. Nil: they come at the end.
+    private let after: UUID?
 
     /// Slides added between two turns of everything else on the main actor.
     private static let batch = 5
@@ -102,6 +104,7 @@ final class PDFImportJob {
         source = marker.source
         options = marker.options
         before = marker.before ?? []
+        after = marker.after
         total = document.pageCount
         let start = min(max(0, marker.nextIndex), total)
         state = .running(done: start, total: total)
@@ -126,7 +129,7 @@ final class PDFImportJob {
     fileprivate init(failed message: String, notebookID: UUID, document: PDFDocument = PDFDocument()) {
         self.notebookID = notebookID
         self.document = document
-        (source, options, before, total) = ("", ImportOptions(title: "", margin: .none, blankAfterEach: false), [], 0)
+        (source, options, before, after, total) = ("", ImportOptions(title: "", margin: .none, blankAfterEach: false), [], nil, 0)
         state = .failed(message)
     }
 
@@ -141,15 +144,23 @@ final class PDFImportJob {
         for index in again {
             let pages = self.pages(forSlide: index)
             guard !pages.isEmpty else { continue }
-            // After the slide before it, and after the blank page that follows that slide.
-            // With none before it, ahead of the first that came in after it, and else at the end.
-            var at = notebook.pages.lastIndex { slide(on: $0).map { $0 < index } ?? false }.map { $0 + 1 }
-                ?? notebook.pages.firstIndex { slide(on: $0) != nil } ?? notebook.end
-            if options.blankAfterEach, at > 0, at < notebook.pages.count, notebook.pages[at].background == nil { at += 1 }
-            notebook.pages.insert(contentsOf: pages, at: at)
+            notebook.pages.insert(contentsOf: pages, at: place(ofSlide: index, in: notebook))
         }
         store.update(notebook)
         finish()
+    }
+
+    /// Where slide `index` goes among the pages: after the slide before it, and after the blank page
+    /// that follows that slide. With none before it, ahead of the first that came in after it, and
+    /// else after the page they were asked for at, or at the end.
+    private func place(ofSlide index: Int, in notebook: Notebook) -> Int {
+        guard let last = notebook.pages.lastIndex(where: { slide(on: $0).map { $0 < index } ?? false }) else {
+            return notebook.pages.firstIndex { slide(on: $0) != nil }
+                ?? after.flatMap { after in notebook.pages.firstIndex { $0.id == after && !$0.isWaiting } }.map { $0 + 1 } ?? notebook.end
+        }
+        let at = last + 1
+        let follows = options.blankAfterEach && at < notebook.pages.count && notebook.pages[at].background == nil && !notebook.pages[at].isWaiting
+        return follows ? at + 1 : at
     }
 
     /// Adds `count` slides from `next` on and moves the marker on. Returns the slide after
@@ -161,10 +172,11 @@ final class PDFImportJob {
         // notebook. A slide the notebook holds, in the trash too, is not added again.
         let held = Set(notebook.pages.compactMap(slide(on:)))
         for index in next..<end where !held.contains(index) {
-            notebook.pages.insert(contentsOf: pages(forSlide: index), at: notebook.end) // the page that waits stays the last
+            // The page that waits stays the last.
+            notebook.pages.insert(contentsOf: pages(forSlide: index), at: after == nil ? notebook.end : place(ofSlide: index, in: notebook))
         }
         store.update(notebook)
-        try? Marker(source: source, options: options, nextIndex: end, before: before.isEmpty ? nil : before).write(to: store.importMarker(notebookID))
+        try? Marker(source: source, options: options, nextIndex: end, before: before.isEmpty ? nil : before, after: after).write(to: store.importMarker(notebookID))
         state = .running(done: end, total: total)
         return end
     }
@@ -215,9 +227,11 @@ final class PDFImportJob {
         var nextIndex: Int
         /// The pages that showed this file already: they are not slides this import has brought.
         var before: Set<UUID>?
+        /// The page they follow. Nil, and in the markers of earlier builds: the last one.
+        var after: UUID?
 
-        init(source: String, options: ImportOptions, nextIndex: Int, before: Set<UUID>? = nil) {
-            (self.source, self.options, self.nextIndex, self.before) = (source, options, nextIndex, before)
+        init(source: String, options: ImportOptions, nextIndex: Int, before: Set<UUID>? = nil, after: UUID? = nil) {
+            (self.source, self.options, self.nextIndex, self.before, self.after) = (source, options, nextIndex, before, after)
         }
 
         init?(at url: URL) {
@@ -256,11 +270,11 @@ extension NotebookStore {
         return start(PDFImportJob(store: self, notebookID: id, marker: marker, document: document))
     }
 
-    /// Adds the slides of the PDF at `url` after the last page of a notebook that is there
-    /// already. Throws as `importPDF(at:options:)` does, and while pages are still on their way
+    /// Adds the slides of the PDF at `url` to a notebook that is there already: after `page`, or
+    /// after its last one. Throws as `importPDF(at:options:)` does, and while pages are still on their way
     /// into the notebook; the notebook is then as it was.
     @discardableResult
-    func importPDF(at url: URL, joining id: UUID, options: ImportOptions) throws -> PDFImportJob {
+    func importPDF(at url: URL, joining id: UUID, after page: UUID? = nil, options: ImportOptions) throws -> PDFImportJob {
         guard let notebook = notebook(id), !notebook.isBoard else { throw ImportError.unreadable }
         // A marker belongs to one import. Another one must not take its place.
         if case .running = imports[id]?.state { throw ImportError.busy }
@@ -270,7 +284,7 @@ extension NotebookStore {
             let source = try keepSource(url, in: id)
             let document = try PDFImportJob.open(sourceURL(notebook: id, source: source))
             let before = Set(notebook.pages.filter { $0.background?.source == source }.map(\.id))
-            let marker = PDFImportJob.Marker(source: source, options: options, nextIndex: 0, before: before.isEmpty ? nil : before)
+            let marker = PDFImportJob.Marker(source: source, options: options, nextIndex: 0, before: before.isEmpty ? nil : before, after: page)
             try marker.write(to: importMarker(id))
             return start(PDFImportJob(store: self, notebookID: id, marker: marker, document: document))
         } catch {

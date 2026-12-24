@@ -1,6 +1,43 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Over the notebooks, once there is something to lose and no copy of it: where they are, and the way
+/// to a copy. Put away, it does not come back.
+struct BackupLine: View {
+    @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    @Environment(CopyDesk.self) private var copies: CopyDesk?
+    @AppStorage("told.backup") private var told = false
+    @State private var open = false
+
+    /// More than a page was written in one of the student's own notebooks.
+    static func isDue(_ notebooks: [Notebook]) -> Bool { notebooks.contains { !$0.isSample && $0.pageCount > 1 } }
+
+    var body: some View {
+        if let copies, copies.place == nil, !told, Launch.isOrdinary || Launch.sample == "backup", Self.isDue(store.liveNotebooks) || open {
+            HStack(spacing: Space.s3) {
+                Text("המחברות נמצאות רק באייפד הזה.")
+                    .font(.app(.label))
+                    .foregroundStyle(Color.text)
+                Spacer(minLength: Space.s2)
+                Button { open = true } label: { Text("גיבוי ל־iCloud Drive").modifier(LinkLook()) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityIdentifier("library.backup")
+                RoundKey("לא עכשיו", "xmark") { told = true }
+            }
+            .padding(.leading, Space.s4)
+            .frame(minHeight: Size.control)
+            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
+            .padding(.horizontal, LibraryView.margin)
+            .padding(.bottom, Space.s5)
+            .transition(.opacity)
+            .sheet(isPresented: $open) {
+                NavigationStack { CopyScreen(desk: copies) }.presented(with: store, thumbnails)
+            }
+        }
+    }
+}
+
 /// A copy of all the notebooks outside the app: one that keeps itself up to date in a folder the
 /// student chose, one made now, and the way back from either.
 struct CopyScreen: View {

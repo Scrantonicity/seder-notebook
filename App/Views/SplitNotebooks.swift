@@ -12,7 +12,7 @@ struct SplitNotebooks: View {
     let finding: String
     /// Makes a notebook, and opens it in the side in use.
     let newNotebook: () -> Void
-    @AppStorage(InputSettings.tabs) private var showsTabs = true
+    @AppStorage(InputSettings.tabs) private var showsTabs = false
     /// The room under the tabs, whether or not a keyboard covers a part of it.
     @State private var size = CGSize.zero
     /// How far the line was pulled from where it lies.
@@ -34,7 +34,7 @@ struct SplitNotebooks: View {
         VStack(spacing: 0) {
             // With one at a time, the row is also the way to the other side.
             let hidden = arrangement == .one && open.isSplit
-            if open.front.map(bare.contains) != true, showsTabs && open.tabs.count > 1 || hidden {
+            if open.front.map(bare.contains) != true, (showsTabs || Launch.sample == "tabs") && open.tabs.count > 1 || hidden {
                 NotebookTabs(open: $open, listed: $listed, otherSide: hidden)
             }
             sides(arrangement)

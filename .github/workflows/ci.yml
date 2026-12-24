@@ -85,7 +85,7 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           # All of them take longer than the tests do, so a run with tests takes the main screens.
-          SHOTS: ${{ inputs.pictures || '^(1|2|5|10|18|24|25|36|50|60|101|124|131|137|154|160|170|174|179|181|188|210|219)-' }}
+          SHOTS: ${{ inputs.pictures || '^(1|2|5|10|18|24|25|36|50|60|101|124|131|137|154|160|170|174|179|181|188|210|219|220|221)-' }}
         run: ci/screenshot.sh "${{ steps.sim.outputs.udid }}"
 
       - uses: actions/upload-artifact@v7

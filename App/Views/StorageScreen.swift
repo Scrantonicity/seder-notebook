@@ -53,6 +53,22 @@ struct StorageScreen: View {
     }
 }
 
+/// The same by itself, with its own way out: from the line over the notebooks, and from a save that
+/// failed for want of room.
+struct StorageSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SheetBar(title: "מקום באייפד") {
+                RoundKey("סגירה", "xmark", raised: true) { dismiss() }
+            } trailing: { EmptyView() }
+            StorageScreen()
+        }
+        .background(Color.ground)
+    }
+}
+
 /// Over the notebooks, while the iPad is nearly full: how much is left, and the way to what takes it.
 struct LowRoomLine: View {
     @Environment(NotebookStore.self) private var store
@@ -90,7 +106,7 @@ struct LowRoomLine: View {
 
     /// A picture of the line has a made-up number.
     static func room(_ store: NotebookStore) async -> Int? {
-        if Launch.sample == "low-room" { return 320_000_000 }
+        if Launch.sample?.hasPrefix("low-room") == true { return 320_000_000 }
         return await Storage.room(at: store.directory)
     }
 }

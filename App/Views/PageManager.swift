@@ -205,17 +205,17 @@ struct PageManager: View {
     private func bar(wordless: Bool) -> some View {
         HStack(spacing: Space.s1) {
             Group {
-                action("העבר לסל", "trash", tint: .caution, wordless, id: "trash") { act(.trash) }
+                action("העברה לסל", "trash", tint: .caution, wordless, id: "trash") { act(.trash) }
                     .keyboardShortcut(.delete, modifiers: [])
-                action("שכפל", "square.on.square", wordless, id: "duplicate") { act(.duplicate) }
+                action("שכפול", "square.on.square", wordless, id: "duplicate") { act(.duplicate) }
                     .keyboardShortcut("d")
-                action("העתק", "doc.on.doc", wordless, id: "copy") { act(.copy) }
+                action("העתקה", "doc.on.doc", wordless, id: "copy") { act(.copy) }
                     .keyboardShortcut("c")
             }
             .disabled(chosen.isEmpty)
             if store.clipboard != nil {
                 // After the chosen pages, and with none chosen at the end.
-                action("הדבק", "doc.on.clipboard", wordless, id: "paste") { act(.paste) }
+                action("הדבקה", "doc.on.clipboard", wordless, id: "paste") { act(.paste) }
                     .keyboardShortcut("v")
             }
             Group {
@@ -224,7 +224,7 @@ struct PageManager: View {
                         PaperPopover(notebookID: notebookID, pages: chosenInOrder, before: { canvas.view?.flush() })
                             .presented(with: store, thumbnails)
                     }
-                action("ייצוא", "square.and.arrow.up", wordless, id: "export") { exportChosen() }
+                action("שיתוף", "square.and.arrow.up", wordless, id: "export") { exportChosen() }
                 Menu {
                     let marked = pages.filter { chosen.contains($0.id) }.allSatisfy(\.isBookmarked)
                     let slides = pages.contains { chosen.contains($0.id) && $0.background != nil }
@@ -240,7 +240,7 @@ struct PageManager: View {
         }
         // A menu's own key works only while the menu is open.
         .background {
-            Button("גזור") { act(.cut) }
+            Button("גזירה") { act(.cut) }
                 .keyboardShortcut("x")
                 .disabled(chosen.isEmpty)
                 .opacity(0)

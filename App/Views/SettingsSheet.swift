@@ -27,7 +27,7 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.stayAwake) private var stayAwake = false
     @AppStorage(InputSettings.statusBar) private var statusBar = false
     @AppStorage(InputSettings.switcher) private var switcher = true
-    @AppStorage(InputSettings.tabs) private var tabs = true
+    @AppStorage(InputSettings.tabs) private var tabs = false
     @AppStorage(InputSettings.pageCounter) private var pageCounter = true
     @AppStorage(InputSettings.focusHelp) private var focusHelp = true
     @AppStorage(AppLook.key) private var look = AppLook.system

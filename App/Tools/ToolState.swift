@@ -438,7 +438,8 @@ final class ToolState {
 
     // MARK: Which tools stand in the bar
 
-    static let ownBar = [ToolKind.ballPen, .pencil, .highlighter, .eraser, .lasso, .shapes].map { ToolSlot($0) }
+    /// Most used first: where few fit, those that stand are the pen, the highlighter and the eraser.
+    static let ownBar = [ToolKind.ballPen, .highlighter, .eraser, .pencil, .lasso, .shapes].map { ToolSlot($0) }
 
     /// The tools stand over a board, or over a notebook again: each has its bar, and what is
     /// arranged in one is not in the other.

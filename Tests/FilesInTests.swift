@@ -103,6 +103,30 @@ struct FilesInTests {
         #expect(NotebookStore(directory: dir).notebook(notebook.id)?.livePages.map(\.id) == pages.map(\.id))
     }
 
+    /// From inside a notebook they follow the page on screen, with their blank pages, also when the
+    /// app was closed in the middle; and the page that waits at the end stays there.
+    @Test func pagesJoinAfterThePageOnScreen() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let first = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: first)
+        let second = try #require(store.addPage(to: notebook.id))
+        func shown() -> [Int?]? { store.notebook(notebook.id)?.livePages.filter { !$0.isWaiting }.map(\.background?.pageIndex) }
+        let job = try store.importPDF(at: pdf(Array(repeating: 300, count: 7), name: "א.pdf"), joining: notebook.id, after: first, options: options(blank: true))
+        let marker = try #require(PDFImportJob.Marker(at: dir.appending(path: "\(notebook.id.uuidString)/import.json")))
+        #expect(marker.after == first && marker.nextIndex == 1)
+        await job.task?.value
+        #expect(shown() == [nil] + (0..<7).flatMap { [$0, nil] } + [nil])
+        #expect(store.notebook(notebook.id)?.livePages.filter { !$0.isWaiting }.last?.id == second)
+        // A page that is gone meanwhile: at the end.
+        let last = try store.importPDF(at: pdf([500], name: "ב.pdf"), joining: notebook.id, after: UUID(), options: options())
+        await last.task?.value
+        #expect(shown()?.last == 0)
+        // A marker of an earlier build has no such page, and is read.
+        let old = Data(#"{"source":"a.pdf","nextIndex":2,"options":{"title":"","margin":"none","blankAfterEach":false,"isSample":false}}"#.utf8)
+        #expect(try JSONDecoder().decode(PDFImportJob.Marker.self, from: old).after == nil)
+    }
+
     @Test func theSameFileCanComeInAgain() async throws {
         let store = NotebookStore(directory: dir)
         let file = try pdf([300, 310], name: "א.pdf")

@@ -69,7 +69,7 @@ struct ExportSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetBar(title: notebooks.count > 1 ? "ייצוא \(notebooks.count) מחברות" : "ייצוא") {
+            SheetBar(title: notebooks.count > 1 ? "שיתוף \(notebooks.count) מחברות" : "שיתוף") {
                 RoundKey("סגירה", "xmark") { dismiss() }
             } trailing: {
                 if changing {

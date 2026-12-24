@@ -96,7 +96,7 @@ struct NotebookView: View {
                     .zIndex(-1)
                     if let sound, recordings.words, !notebook.isBoard, !focused {
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
-                        TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.turnWords(false) }
+                        TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.words = false }
                             .frame(width: min(Size.transcript, width * 0.45))
                     }
                 }
@@ -348,15 +348,32 @@ struct NotebookView: View {
     /// The way back in a circle, the box of tools, and the capsule with the rest.
     private func topRow(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, dock: ToolBarDock, area: CGSize, boxShown: Bool, writes: Bool) -> some View {
         HStack(alignment: .top, spacing: ToolBarLayout.edge) {
-            Button { dismiss() } label: {
-                Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.icon)
-                    .frame(width: ToolBarLayout.height, height: ToolBarLayout.height)
-                    .modifier(FloatBox(corner: ToolBarLayout.height / 2))
-                    .contentShape(Circle())
+            HStack(spacing: 0) {
+                Button { dismiss() } label: {
+                    Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.icon)
+                        .frame(width: ToolBarLayout.height, height: ToolBarLayout.height)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressStyle(isKey: true))
+                .accessibilityLabel("הספרייה")
+                .accessibilityIdentifier("notebook.home")
+                // Where there is room beside the box: the notebook's name, and a tap gives it another.
+                if ToolBarLayout.named(in: area.width, beside: boxShown && dock == .top ? boxLayout(notebook, dock: dock, area: area).length : 0) {
+                    Button { renaming = Renaming(notebook) } label: {
+                        Text(notebook.title)
+                            .font(.app(.label, .medium))
+                            .foregroundStyle(Color.text)
+                            .lineLimit(1)
+                            .padding(.trailing, Space.s4)
+                            .frame(height: ToolBarLayout.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressStyle())
+                    .accessibilityHint("שינוי שם")
+                    .accessibilityIdentifier("notebook.name")
+                }
             }
-            .buttonStyle(PressStyle(isKey: true))
-            .accessibilityLabel("הספרייה")
-            .accessibilityIdentifier("notebook.home")
+            .modifier(FloatBox(corner: ToolBarLayout.height / 2))
             if boxShown, dock == .top {
                 toolBox(notebook, dock: dock, area: area)
             } else if !writes {
@@ -373,8 +390,12 @@ struct NotebookView: View {
 
     private func toolBox(_ notebook: Notebook, dock: ToolBarDock, area: CGSize) -> some View {
         let adding = adding(to: notebook)
-        return ToolBar(tools: tools, canvas: canvas, layout: ToolBarLayout(dock: dock, size: area, tools: tools.shown().count, adding: adding.count),
+        return ToolBar(tools: tools, canvas: canvas, layout: boxLayout(notebook, dock: dock, area: area),
                        dock: Binding(get: { dock }, set: { kept = $0 }), open: $open, area: area, notebookID: notebook.id, adding: adding, sound: sound) { recordings.list = true }
+    }
+
+    private func boxLayout(_ notebook: Notebook, dock: ToolBarDock, area: CGSize) -> ToolBarLayout {
+        ToolBarLayout(dock: dock, size: area, tools: tools.shown().count, adding: adding(to: notebook).count)
     }
 
     /// The keys that put something on the page. What plays is there when there is something to play.
@@ -517,7 +538,7 @@ struct NotebookView: View {
         VStack(spacing: Space.s2) {
             if !focused { SaveChip().fixedSize() }
             if let sound {
-                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.wordsByHand).transition(.move(edge: .top).combined(with: .opacity).lettingGo) }
+                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.words).transition(.move(edge: .top).combined(with: .opacity).lettingGo) }
                 RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard)
             }
             // Out of the key it is asked for from, over its left end.
@@ -527,7 +548,10 @@ struct NotebookView: View {
                 .animation(Motion.calm, value: store.imports[notebook.id]?.state)
             if canvas.objects.arriving > 0 { arriving.transition(Motion.opens(from: .top)) }
             if notebook.isBoard { BoardChips(canvas: canvas) }
-            if !focused { ShowingKey(canvas: canvas) }
+            if !focused {
+                ShowingKey(canvas: canvas)
+                LowRoomChip().fixedSize()
+            }
             if canvas.asksWhatWrites && !focused { WhatWrites(answer: whatWrites).transition(Motion.opens(from: .top)) }
             PassingWords(words: $passing)
             wayBack(pages)

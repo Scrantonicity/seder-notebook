@@ -12,7 +12,6 @@ struct ViewMenu: View {
     @Binding var night: Bool
     let onFocus: () -> Void
     @AppStorage(InputSettings.onePage) private var onePage = false
-    @AppStorage(InputSettings.statusBar) private var statusBar = false
 
     /// The ways the pages are laid on the screen.
     private enum Flow { case scroll, single, text }
@@ -44,7 +43,6 @@ struct ViewMenu: View {
             Toggle("קריאה בלבד", icon: "book", isOn: Binding(get: { notebook.readOnly == true },
                                                                     set: { store.setReadOnly($0, in: notebook.id) }))
             Toggle("מצב לילה", icon: "moon", isOn: $night)
-            Toggle("שעון וסוללה", icon: "battery.75percent", isOn: $statusBar)
             Button("רק הדף", icon: "arrow.up.left.and.arrow.down.right", action: onFocus)
         }
     }
@@ -70,9 +68,10 @@ struct WearsLook: ViewModifier {
     }
 }
 
-/// What the settings ask of the screen while a notebook is open: that it stays awake, and
-/// that it shows the time or not.
+/// What the settings ask of the screen while a notebook is open: that it stays awake, as it does
+/// in any case while a recording is made, and that it shows the time or not.
 struct WhileOpen: ViewModifier {
+    @Environment(SoundDesk.self) private var sound: SoundDesk?
     @AppStorage(InputSettings.stayAwake) private var stayAwake = false
     @AppStorage(InputSettings.statusBar) private var statusBar = false
 
@@ -82,7 +81,7 @@ struct WhileOpen: ViewModifier {
             // counted it would start lower, and jump up a moment after the notebook is on the screen.
             .ignoresSafeArea(.container, edges: Self.isTopFree(on: Self.scene, statusBar: statusBar) ? .top : [])
             .statusBarHidden(!statusBar)
-            .onChange(of: stayAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
+            .onChange(of: stayAwake || sound?.recorder.isOn == true, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 

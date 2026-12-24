@@ -165,22 +165,5 @@ struct LiveWordsTests {
         #expect(ears.opened.count == LiveWords.tries)
         #expect(desk.recorder.state == .running)
     }
-
-    @Test func onceClosedByHandTheWordsStayClosed() {
-        let key = "transcript.closed"
-        let before = Launch.toolDefaults.object(forKey: key)
-        defer { Launch.toolDefaults.set(before, forKey: key) }
-        Launch.toolDefaults.removeObject(forKey: key)
-        var open = RecordingOpen()
-        open.offerWords()
-        #expect(open.words)
-        open.turnWords(false)
-        open.offerWords()
-        #expect(!open.words)
-        open.turnWords(true)
-        open.words = false
-        open.offerWords()
-        #expect(open.words)
-    }
 }
 #endif

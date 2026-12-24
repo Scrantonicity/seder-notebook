@@ -35,7 +35,7 @@ struct LibraryHome<Lessons: View, Latest: View>: View {
                     .padding(.bottom, Space.steps(11))
                 lessons
                 if store.liveNotebooks.isEmpty {
-                    EmptyLibrary(create: create).padding(.bottom, Space.steps(11))
+                    EmptyLibrary(create: create) { quick.first { $0.id == "import" }?.act() }.padding(.bottom, Space.steps(11))
                 } else {
                     HomeHeading(title: "אחרונות") {
                         Button { open(.notebooks) } label: { Text("לכל המחברות").modifier(LinkLook()) }

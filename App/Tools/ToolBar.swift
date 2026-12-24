@@ -76,13 +76,14 @@ struct ToolBarLayout: Equatable {
     static func capsule(_ keys: Int) -> CGFloat { CGFloat(keys) * key + 2 * padding }
     /// The room those take over the page, and the box with them.
     static let top = height + 2 * margin
-    /// How many colours the row of choices shows before its key to the rest.
-    static let stripColours = 3
+    /// How many colours the row of choices shows before its key to the rest: in a box with room for
+    /// all its tools, and in a shorter one.
+    static let stripColours = (whole: 5, short: 3)
 
     /// How many tools stand in the box; the others are behind its arrow.
     let tools: Int
-    /// The keys that put something on the page stand after them, and are not behind the arrow too.
-    let adds: Bool
+    /// How many of the keys that put something on the page stand after them. The others are behind the arrow.
+    let adds: Int
     /// The box stands upright at a side of the page.
     let upright: Bool
 
@@ -96,24 +97,32 @@ struct ToolBarLayout: Equatable {
         }
         /// The tools that fit beside so many other keys, the line and the arrow.
         func fits(_ others: Int) -> Int { Int((room - 2 * Self.padding - Self.divider) / Self.key) - 1 - others }
-        // The keys that add stay while at least three tools stand beside them.
-        adds = fits(adding) >= min(asked, 3)
-        tools = max(1, min(asked, fits(adds ? adding : 0)))
+        // The keys that add stay while at least three tools stand beside them. The one that plays, the
+        // last of four, is the first to go: the others stay where they were before there was a recording.
+        adds = [adding, min(adding, 3)].first { fits($0) >= min(asked, 3) } ?? 0
+        tools = max(1, min(asked, fits(adds)))
         upright = dock.isSide
     }
 
-    /// How long the box is.
-    func length(adding: Int) -> CGFloat {
-        CGFloat(tools + (adds ? adding : 0) + 1) * Self.key + Self.divider + 2 * Self.padding
+    /// Whether the notebook's name has room beside the way back, in a page area `width` wide with a
+    /// box so long next to it.
+    static func named(in width: CGFloat, beside box: CGFloat) -> Bool {
+        width - 4 * edge - height - capsule(4) - box >= 4 * key
     }
+
+    /// How long the box is.
+    var length: CGFloat { CGFloat(tools + adds + 1) * Self.key + Self.divider + 2 * Self.padding }
+
+    /// The colours in the row of choices, which is as long as the box.
+    var colours: Int { length >= Self.key * 10 ? Self.stripColours.whole : Self.stripColours.short }
 
     /// The box's pages, each as many keys as the first at the most. On the first the tools of the
     /// student's order, and `adding`; then everything that has no room there, and what is asked for less.
     func pages(of tools: ToolState, adding: [BarItem]) -> [[BarItem]] {
-        let first = tools.shown(most: self.tools), size = max(first.count + (adds ? adding.count : 0), 1)
+        let first = tools.shown(most: self.tools), size = max(first.count + adds, 1)
         let guest = first.last.flatMap { $0 == tools.guest ? $0 : nil }
-        let own = (guest == nil ? first : first.dropLast()).map(BarItem.tool) + (adds ? adding : []) + (guest.map { [.tool($0)] } ?? [])
-        let rest = tools.away(most: self.tools).map(BarItem.tool) + (adds ? [] : adding) + [.window, .ruler, .arrange]
+        let own = (guest == nil ? first : first.dropLast()).map(BarItem.tool) + adding.prefix(adds) + (guest.map { [.tool($0)] } ?? [])
+        let rest = tools.away(most: self.tools).map(BarItem.tool) + adding.dropFirst(adds) + [.window, .ruler, .arrange]
         return [own] + stride(from: 0, to: rest.count, by: size).map { Array(rest.dropFirst($0).prefix(size)) }
     }
 
@@ -135,13 +144,13 @@ extension ToolKind {
 }
 
 extension ToolStyle {
-    /// How many of the tool's colours the quick strip shows.
-    func quickColours(of kind: ToolKind) -> Int { min(ToolBarLayout.stripColours, colours(of: kind).count) }
+    /// How many of the tool's colours the quick strip shows, where it has room for `most`.
+    func quickColours(of kind: ToolKind, most: Int = ToolBarLayout.stripColours.whole) -> Int { min(most, colours(of: kind).count) }
 
     /// The colour in hand is none of those the quick strip shows: one further along the
     /// tool's row, or one from the colour picker.
-    func usesOtherColour(of kind: ToolKind) -> Bool {
-        customColour != nil || colour >= quickColours(of: kind)
+    func usesOtherColour(of kind: ToolKind, most: Int = ToolBarLayout.stripColours.whole) -> Bool {
+        customColour != nil || colour >= quickColours(of: kind, most: most)
     }
 }
 

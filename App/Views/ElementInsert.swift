@@ -46,9 +46,6 @@ struct InsertKey: View {
                     Button("כתב יד לטקסט…", icon: "text.viewfinder") { objects.ask(.handwriting) }
                 }
             }
-            Section {
-                Button("בחירה והזזה", icon: "hand.point.up.left") { objects.mode = .objects }
-            }
         } label: {
             GlyphView(glyph: .plus, on: objects.mode == .objects).modifier(BarPlace(upright: upright))
         }

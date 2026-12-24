@@ -53,6 +53,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         clipsToBounds = false
         allowsEditingTextAttributes = false // its own bar does that, and in what a page can keep
         if #available(iOS 18.0, *) { writingToolsBehavior = .none } // what is written here is the student's own
+        // One bar over the keyboard, the app's own: the system's has the same keys once more.
+        (inputAssistantItem.leadingBarButtonGroups, inputAssistantItem.trailingBarButtonGroups) = ([], [])
         tintColor = UIColor(Color.link)
         accessibilityLabel = "טקסט על הדף"
         // Whether the pencil's writing is read as letters is the student's to say.

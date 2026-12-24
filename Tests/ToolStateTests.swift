@@ -505,7 +505,7 @@ struct ToolStateTests {
         #expect(tools.shown() == ToolState.ownBar + slots(.laser) && tools.away(most: 6) == slots(.fountainPen) + nib + slots(.tape, .laser, .hand))
         // Where fewer fit, the one in hand is among them.
         tools.tap(.laser)
-        #expect(tools.shown(most: 5) == slots(.ballPen, .pencil, .highlighter, .eraser, .laser))
+        #expect(tools.shown(most: 5) == slots(.ballPen, .highlighter, .eraser, .pencil, .laser))
         #expect(tools.away(most: 5) == slots(.lasso, .shapes, .fountainPen) + nib + slots(.tape, .hand))
         tools.setBar(slots(.shapes, .laser, .ballPen))
         #expect(tools.shown() == slots(.shapes, .laser, .ballPen) && tools.guest == nil && tools.folded.count == 7 + nib.count)
