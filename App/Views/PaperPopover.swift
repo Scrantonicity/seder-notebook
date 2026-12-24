@@ -8,6 +8,14 @@ struct PaperPopover: View {
     let pages: [UUID]
     /// A new page of the sheet that was chosen, after the last of `pages`.
     var onNewPage: ((PaperSize, Bool) -> Void)?
+    /// A new page from a template, in the same place.
+    var onTemplate: ((PageStyle) -> Void)?
+    /// Writes what the canvas holds, before the page's size changes under it.
+    var before: () -> Void = {}
+    @Environment(Thumbnails.self) private var thumbnails
+    @State private var choosing = false
+    /// A size that was chosen for a page that is written on, until the student says yes.
+    @State private var asked: (size: PaperSize, sideways: Bool)?
 
     var body: some View {
         let live = store.notebook(notebookID)?.livePages ?? []
@@ -27,19 +35,21 @@ struct PaperPopover: View {
                     }
                 }
                 Color.hair.frame(height: Size.hair)
-                PaperPicker(paper: Binding(get: { page.paper }, set: { set($0, page.paperColor, page.lineSpacing, pages) }),
-                            color: Binding(get: { page.paperColor }, set: { set(page.paper, $0, page.lineSpacing, pages) }),
-                            spacing: Binding(get: { page.lineSpacing }, set: { set(page.paper, page.paperColor, $0, pages) }))
+                PaperPicker(style: Binding(get: { page.style }, set: { set($0, of: page.style, on: pages) }))
                 // Said before it happens: a dark colour, or a light one in a dark notebook, changes every page.
                 Text("נייר כהה או בהיר נקבע לכל המחברת, כדי שהכתב ייראה בכל דף")
                     .font(.app(.note))
                     .foregroundStyle(Color.text3)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("החל על כל הדפים") { set(page.paper, page.paperColor, page.lineSpacing, nil) }
+                Button("החל על כל הדפים") { set(page.style, of: nil, on: nil) }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("paper.allPages")
-                // A page that is there keeps its size: what is written on it would not fit another.
-                if let onNewPage {
+                if page.takesSheet {
+                    let style = page.style
+                    SheetPicker(size: Binding(get: { style.size }, set: { ask($0, style.sideways) }),
+                                sideways: Binding(get: { style.sideways }, set: { ask(style.size, $0) }))
+                } else if let onNewPage {
+                    // The size of a file's page is the file's.
                     Menu {
                         ForEach(PaperSize.allCases) { size in
                             Button("\(size.title) לאורך", systemImage: "rectangle.portrait") { onNewPage(size, false) }
@@ -50,15 +60,45 @@ struct PaperPopover: View {
                     }
                     .accessibilityIdentifier("paper.newPage")
                 }
+                if let onTemplate {
+                    Button { choosing = true } label: { Text("עמוד חדש מתבנית").modifier(LinkLook()).frame(maxWidth: .infinity) }
+                        .accessibilityIdentifier("paper.newFromTemplate")
+                        .sheet(isPresented: $choosing) {
+                            TemplatePicker(adding: "הוספה", style: PageStyle(of: page), onChoose: onTemplate).presented(with: store, thumbnails)
+                        }
+                }
             }
             .padding(.horizontal, Space.s6)
             .padding(.top, Space.s4)
             .padding(.bottom, Space.s6)
             .frame(width: 470)
+            .alert("לשנות את גודל הדף?", isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), presenting: asked) { asked in
+                Button("שינוי") { store.resizePages(pages, to: asked.size, sideways: asked.sideways, in: notebookID) }
+                Button("ביטול", role: .cancel) {}
+            } message: { _ in
+                Text("אם הכתב לא נכנס בדף החדש, הוא יוקטן כדי להיכנס")
+            }
         }
     }
 
-    private func set(_ paper: Paper, _ color: PaperColor, _ spacing: LineSpacing, _ pages: [UUID]?) {
-        store.setPaper(paper, color: color, spacing: spacing, pages: pages, in: notebookID, oneFamily: true)
+    /// The new size, at once on an empty page, and after a word on one that is written on.
+    private func ask(_ size: PaperSize, _ sideways: Bool) {
+        before()
+        if store.resizeMoves(pages, to: size, sideways: sideways, in: notebookID) {
+            asked = (size, sideways)
+        } else {
+            store.resizePages(pages, to: size, sideways: sideways, in: notebookID)
+        }
+    }
+
+    /// Gives the pages what was changed in the style shown, `old`, and leaves the rest of each
+    /// page's paper as it is. Without `old` they take all of it.
+    private func set(_ new: PageStyle, of old: PageStyle?, on pages: [UUID]?) {
+        store.restyle(pages, in: notebookID, oneFamily: true) { style in
+            if old?.paper != new.paper || old?.form != new.form { (style.paper, style.form) = (new.paper, new.form) }
+            if old?.color != new.color || old?.tint != new.tint { (style.color, style.tint) = (new.color, new.tint) }
+            if old?.spacing != new.spacing { style.spacing = new.spacing }
+            if old?.narrow != new.narrow { style.narrow = new.narrow }
+        }
     }
 }

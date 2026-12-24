@@ -273,7 +273,7 @@ extension Page {
         look.revision = 0
         look.elementsRevision = nil
         look.deletedAt = nil
-        (look.bookmarked, look.bookmarkName) = (nil, nil)
+        (look.bookmarked, look.bookmarkName, look.waiting) = (nil, nil, nil)
         return look
     }
 }
@@ -300,7 +300,7 @@ private actor BackgroundRenderer {
             documents[source] = document
         }
         // The pixels are rounded up from the page's size: paper under the last row too.
-        ctx.setFillColor(page.paperColor.fill.cgColor)
+        ctx.setFillColor(page.ground.cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         // Page space: the origin at the top left, one unit a point of the page.
         ctx.translateBy(x: 0, y: CGFloat(height))

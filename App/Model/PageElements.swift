@@ -154,6 +154,26 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// The element as it is on a page whose things were all made smaller: its letters and its lines too.
+    func smaller(by part: CGFloat, _ transform: CGAffineTransform) -> PageElement {
+        var element = self
+        element.frame = frame.applying(transform)
+        switch kind {
+        case .shape(var shape):
+            shape.width *= part
+            element.kind = .shape(shape)
+        case .tape(var tape):
+            tape.width *= part
+            element.kind = .tape(tape)
+        case .text, .picture, .unknown: break
+        }
+        if var letters = element.letters {
+            letters.size *= part
+            element.letters = letters
+        }
+        return element
+    }
+
     /// Whether this build knows what it is. What it does not know cannot be tapped or read aloud.
     var isKnown: Bool {
         if case .unknown = kind { false } else { true }

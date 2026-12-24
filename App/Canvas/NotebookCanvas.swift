@@ -260,6 +260,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var onePage = false {
         didSet { if onePage != oldValue { applyInputSettings() } }
     }
+    /// Follows the links of a diary's pages.
+    private(set) lazy var links = PageLinks(on: canvas, things: things, store: store, notebookID: notebookID) { [weak self] in
+        self?.scroll(to: $0, animated: false)
+    }
     private lazy var turning = PageTurn(on: self, canvas: canvas)
     /// The notebook's live pages, and those of them the canvas holds.
     private var live: [Page] = []
@@ -368,9 +372,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                                                name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(leave),
                                                name: UIScene.didEnterBackgroundNotification, object: nil)
-        // Opens on the page the student left.
+        _ = links
+        // Opens on the page the student left, and a diary on today.
         let live = store.notebook(notebookID)?.livePages ?? []
-        let last = store.notebook(notebookID)?.lastPage
+        let last = store.notebook(notebookID)?.opens()
         current = live.first { $0.id == last }?.id ?? live.first?.id
         openAt = current
         reload()
@@ -1283,14 +1288,8 @@ extension NotebookCanvasView {
     var sheets: [WritingWindowFrame.Sheet] {
         pages.compactMap { page in
             guard let frame = layout.frame(of: page.id) else { return nil }
-            let spacing: CGFloat? = switch page.paper {
-            case .lined, .cornell: PaperRenderer.lineSpacing
-            case .grid, .dotted: PaperRenderer.gridSpacing
-            case .blank: nil
-            }
-            // The one printed margin is the column of headings, at the right.
-            return WritingWindowFrame.Sheet(id: page.id, frame: frame, firstLine: PaperRenderer.topMargin, spacing: spacing,
-                         right: page.paper == .cornell ? PaperRenderer.cueWidth + Space.s2 : Space.s6, left: Space.s6)
+            return WritingWindowFrame.Sheet(id: page.id, frame: frame, firstLine: page.topMargin, spacing: page.rows,
+                         right: page.printedMargin.map { $0 + Space.s2 } ?? Space.s6, left: Space.s6)
         }
     }
 

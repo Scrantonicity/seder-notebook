@@ -14,6 +14,8 @@ struct NotebookView: View {
     @State private var stripOpen = false
     @State private var managing = false
     @State private var paperOpen = false
+    /// The pages as they were when the paper choice opened: what changed there is one step back.
+    @State private var paperBefore: [Page] = []
     @State private var contentsOpen = false
     /// The way back after a jump through the page strip.
     @State private var jump = JumpBack()
@@ -50,7 +52,7 @@ struct NotebookView: View {
     var body: some View {
         if let notebook = store.notebook(notebookID) {
             let pages = notebook.livePages
-            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.lastPage) } ?? 0
+            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.opens()) } ?? 0
             VStack(spacing: 0) {
                 if !focused {
                     GeometryReader { row in
@@ -133,6 +135,11 @@ struct NotebookView: View {
                             .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                             .transition(.opacity)
                         }
+                        if writing, !focused, !canvas.writing.isOpen, pages.indices.contains(index) {
+                            EmptyPageRow(notebookID: notebook.id, page: pages[index], canvas: canvas)
+                                .padding(.bottom, Space.s4 + (barShown && dock == .bottom ? barHeight + ToolBarLayout.margin : 0))
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                        }
                         if canvas.writing.isOpen {
                             WritingWindowView(writing: canvas.writing, rulerOn: canvas.rulerOn)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -203,6 +210,11 @@ struct NotebookView: View {
                             chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
                     .presented(with: store, thumbnails)
             }
+            // The page after the last one is there before the student needs it.
+            .onChange(of: Ending(last: pages.last, importing: store.imports[notebook.id]?.state), initial: true) { store.keepPageWaiting(in: notebook.id) }
+            .onChange(of: paperOpen) { _, open in
+                if open { paperBefore = notebook.pages } else { store.offerPaperBack(to: paperBefore, in: notebook.id) }
+            }
             .onChange(of: paperOpen || contentsOpen) { _, open in
                 if !open { canvas.view?.showTools() }
             }
@@ -261,10 +273,13 @@ struct NotebookView: View {
             .fixedSize()
             .popover(isPresented: $paperOpen) {
                 if pages.indices.contains(index) {
-                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id]) { size, sideways in
+                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id], onNewPage: { size, sideways in
                         paperOpen = false
                         addPage(to: notebook, after: pages[index].id, size: (size, sideways))
-                    }
+                    }, onTemplate: { style in
+                        paperOpen = false
+                        addPage(to: notebook, after: pages[index].id, style: style)
+                    }, before: { canvas.view?.flush() })
                         .presented(with: store, thumbnails)
                 }
             }
@@ -302,7 +317,7 @@ struct NotebookView: View {
                 }
                 // Quiet while the student writes; in full while the pages are open beside the page.
                 HStack(spacing: Space.s1) {
-                    Text(Words.pageCount(index + 1, of: pages.count))
+                    Text(Words.pageCount(index + 1, of: pages.isEmpty ? 0 : max(notebook.pageCount, index + 1)))
                         .font(.app(.small))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -359,9 +374,9 @@ struct NotebookView: View {
         .accessibilityIdentifier("notebook.focusChip")
     }
 
-    private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil) {
+    private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil, style: PageStyle? = nil) {
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
-        if let added = store.addPage(to: notebook.id, after: page, size: size) {
+        if let added = store.addPage(to: notebook.id, after: page, size: size, style: style) {
             canvas.view?.scroll(to: added, animated: true)
         }
     }
@@ -418,8 +433,12 @@ struct NotebookView: View {
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
         case "bookmarks": stripOpen = true // two pages wear a ribbon
-        case "things-strip", "figures-strip": stripOpen = true
+        case "things-strip", "figures-strip", "forms": stripOpen = true
         case "figures-open": canvas.view?.things.setAllTapes(open: true)
+        // The page that waits at the notebook's end, with the papers at its foot.
+        case "empty-row": if let last = store.notebook(notebookID)?.livePages.last { canvas.view?.scroll(to: last.id, animated: false) }
+        case _ where screen.hasPrefix("diary-"):
+            if let page = pages.first(where: { $0.form == Launch.diaryPage(screen)?.form }) { canvas.view?.scroll(to: page.id, animated: false) }
         case "things-mode": canvas.objects.mode = .objects
         case "things-picture", "things-half", "things-note", "things-text", "things-crop",
              "figures-chosen", "figures-half", "figures-line", "figures-tape":
@@ -523,6 +542,12 @@ private extension PageBar.Key {
 
     /// Nothing to choose paper for or to share in a notebook with no page.
     var needsPage: Bool { self == .paper || self == .share }
+}
+
+/// What says that the notebook may need another empty page at its end.
+private struct Ending: Equatable {
+    let last: Page?
+    let importing: PDFImportJob.State?
 }
 
 /// A box of the bar, on the ground around the page.

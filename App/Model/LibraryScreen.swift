@@ -33,11 +33,16 @@ extension Library {
 
     /// The paper a new notebook begins with: that of the notebook made last, as the student has
     /// it now. A notebook that begins with a page of a file says nothing about paper, and neither
-    /// does the sample. White and lined until there is one.
-    static func lastPaper(_ notebooks: [Notebook]) -> PageStyle {
-        let made = notebooks.filter { !$0.isSample && ($0.livePages.first.map { $0.background == nil } ?? false) }
-        guard let page = made.max(by: { $0.created < $1.created })?.livePages.first else { return PageStyle() }
-        return PageStyle(of: page)
+    /// does the sample. A cover is passed over, to the page after it. White and lined until there
+    /// is one. `shelf`: a template of the student's own that is no longer there is not begun with.
+    static func lastPaper(_ notebooks: [Notebook], shelf: TemplateShelf? = nil) -> PageStyle {
+        func paper(of notebook: Notebook) -> Page? {
+            guard !notebook.isSample, let page = notebook.livePages.first(where: { !$0.isCover }), !page.isDiary else { return nil }
+            guard page.isOwn else { return page.background == nil ? page : nil }
+            return page.form.flatMap { shelf?.template($0) } == nil ? nil : page
+        }
+        let made = notebooks.compactMap { one in paper(of: one).map { (one.created, $0) } }
+        return made.max { $0.0 < $1.0 }.map { PageStyle(of: $0.1) } ?? PageStyle()
     }
 
     /// How the notebooks are laid out. The raw value is what is kept in the iPad's settings.
@@ -69,7 +74,7 @@ extension Library {
 
     /// What a long press on a notebook offers.
     nonisolated enum CardAction: Hashable, Sendable {
-        case rename, duplicate, pin, unpin, move, export, trash
+        case rename, duplicate, pin, unpin, move, cover, export, trash
 
         var title: String {
             switch self {
@@ -78,6 +83,7 @@ extension Library {
             case .pin: "הצמדה"
             case .unpin: "ביטול הצמדה"
             case .move: "העברה לנושא"
+            case .cover: "כריכה"
             case .export: "ייצוא"
             case .trash: "העברה לסל"
             }
@@ -91,6 +97,7 @@ extension Library {
             case .pin: "pin"
             case .unpin: "pin.slash"
             case .move: "folder"
+            case .cover: "book.closed"
             case .export: "square.and.arrow.up"
             case .trash: "trash"
             }
@@ -99,7 +106,7 @@ extension Library {
 
     /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
     static func cardMenu(for notebook: Notebook) -> [CardAction] {
-        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .export, .trash]
+        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .cover, .export, .trash]
     }
 
     /// What the pin does to several notebooks at once: lets go only when all of them are pinned.
@@ -173,7 +180,7 @@ extension Words {
     /// whose page is not known, says its age and length.
     static func leftAt(_ notebook: Notebook, now: Date) -> String {
         let pages = notebook.livePages
-        guard pages.count > 1, let at = pages.firstIndex(where: { $0.id == notebook.lastPage }) else { return card(notebook, now: now) }
-        return "\(pageCount(at + 1, of: pages.count)) · \(age(of: notebook.modified, now: now))"
+        guard notebook.pageCount > 1, let at = pages.firstIndex(where: { $0.id == notebook.lastPage }) else { return card(notebook, now: now) }
+        return "\(pageCount(at + 1, of: max(notebook.pageCount, at + 1))) · \(age(of: notebook.modified, now: now))"
     }
 }

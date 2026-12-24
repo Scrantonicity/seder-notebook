@@ -103,14 +103,17 @@ nonisolated struct ExportJob: Sendable {
     @MainActor
     init(_ notebooks: [Notebook], pages: [UUID]? = nil, options: ExportOptions = ExportOptions(), store: NotebookStore) {
         // Only a store that could not write holds ink that is not in the files.
-        let waits = if case .saved = store.saveState { false } else { true }
+        let unsaved = if case .saved = store.saveState { false } else { true }
         let asked = pages.map(Set.init)
         parts = notebooks.map { notebook in
             Part(title: notebook.title, media: store.mediaFolder(notebook.id), sheets: notebook.livePages.enumerated().compactMap { place, page in
-                guard asked?.contains(page.id) ?? true else { return nil }
+                // The empty page at the end is there to write on, and is no page of the notebook yet.
+                // Asked for alone, it is what the student wants.
+                let waits = page.waiting == true && !store.isWritten(page.id, in: notebook.id)
+                guard asked.map({ $0.contains(page.id) && (!waits || $0.count == 1) }) ?? !waits else { return nil }
                 return Sheet(page: page, number: place + 1, files: store.files(notebook: notebook.id, page: page.id),
                              source: page.background.map { store.sourceURL(notebook: notebook.id, source: $0.source) },
-                             waiting: waits ? (store.drawing(notebook: notebook.id, page: page.id).dataRepresentation(),
+                             waiting: unsaved ? (store.drawing(notebook: notebook.id, page: page.id).dataRepresentation(),
                                                store.elements(notebook: notebook.id, page: page.id)) : nil)
             })
         }
@@ -145,7 +148,11 @@ nonisolated struct ExportJob: Sendable {
                     if ink == nil || elements == nil { made.unread.append(sheet.number) }
                     if let url = sheet.source, open[url] == nil { open[url] = PDFDocument(url: url) }
                     var page = sheet.page
-                    if !options.lines { page.paper = .blank }
+                    if !options.lines {
+                        page.paper = .blank
+                        // A form is what the page is, and a ruling only helps the hand.
+                        if page.known?.isRuling == true { page.form = nil }
+                    }
                     if elements?.contains(where: { $0.tape != nil }) == true { made.taped = true }
                     drawing(page, ink ?? PKDrawing(), sheet.source.flatMap { open[$0] }, options.tapes.laid(elements ?? []))
                 }
@@ -155,10 +162,15 @@ nonisolated struct ExportJob: Sendable {
             switch options.kind {
             case .pdf:
                 let url = folder.appending(path: "\(name).pdf")
+                // A notebook with a sheet of a named size is printed on its real sheets, all its
+                // pages in one measure. Any other keeps the page as large as the canvas counts.
+                let real = part.sheets.contains { $0.page.sheet != nil }
                 try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: PageGeometry.size)).writePDF(to: url) { context in
                     for sheet in part.sheets where !Task.isCancelled {
                         draw(sheet) { page, ink, source, elements in
-                            context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
+                            let zoom = real ? page.printedWidth / page.size.width : 1
+                            context.beginPage(withBounds: CGRect(x: 0, y: 0, width: page.size.width * zoom, height: page.size.height * zoom), pageInfo: [:])
+                            context.cgContext.scaleBy(x: zoom, y: zoom)
                             PageImage.draw(page, ink: ink, source: source, elements: elements, media: part.media,
                                            packing: options.weight.packing, in: context.cgContext)
                         }

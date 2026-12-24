@@ -133,14 +133,14 @@ struct LibraryScreenTests {
 
     @Test func aLongPressOnANotebookOffersWhatFitsItsState() {
         typealias Action = Library.CardAction
-        #expect(Library.cardMenu(for: notebook("הסתברות")) == [.rename, .duplicate, .pin, .move, .export, .trash])
-        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: true)) == [.rename, .duplicate, .unpin, .move, .export, .trash])
+        #expect(Library.cardMenu(for: notebook("הסתברות")) == [.rename, .duplicate, .pin, .move, .cover, .export, .trash])
+        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: true)) == [.rename, .duplicate, .unpin, .move, .cover, .export, .trash])
         // A notebook that was pinned once and let go is offered the pin again.
         #expect(Library.cardMenu(for: notebook("הסתברות", pinned: false)).contains(.pin))
-        #expect([Action.rename, .duplicate, .pin, .unpin, .move, .export, .trash].map(\.title)
-            == ["שינוי שם", "שכפול", "הצמדה", "ביטול הצמדה", "העברה לנושא", "ייצוא", "העברה לסל"])
+        #expect([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.title)
+            == ["שינוי שם", "שכפול", "הצמדה", "ביטול הצמדה", "העברה לנושא", "כריכה", "ייצוא", "העברה לסל"])
         // Each has a picture of its own.
-        #expect(Set([Action.rename, .duplicate, .pin, .unpin, .move, .export, .trash].map(\.icon)).count == 7)
+        #expect(Set([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.icon)).count == 8)
     }
 
     /// The field over the notebooks finds among those on the shelf on screen, in the chosen

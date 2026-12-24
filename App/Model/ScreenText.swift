@@ -50,7 +50,7 @@ enum Words {
 
     /// Under a notebook in the library: "לפני שעה · 4 עמודים".
     static func card(_ notebook: Notebook, now: Date) -> String {
-        "\(age(of: notebook.modified, now: now)) · \(pages(notebook.livePages.count))"
+        "\(age(of: notebook.modified, now: now)) · \(pages(notebook.pageCount))"
     }
 
     /// The name a copy of a notebook starts with: "סטטיסטיקה א (עותק)".
@@ -171,7 +171,7 @@ struct TrashItem: Identifiable {
     func details(now: Date, calendar: Calendar = .current) -> String {
         let when = Words.deleted(deletedAt, now: now, calendar: calendar)
         let left = Words.daysLeft(deletedAt: deletedAt, now: now)
-        if pages.isEmpty { return "מחברת, \(Words.pages(notebook.livePages.count)) · נמחקה \(when) · \(left)" }
+        if pages.isEmpty { return "מחברת, \(Words.pages(notebook.pageCount)) · נמחקה \(when) · \(left)" }
         return "\(pages.count == 1 ? "נמחק" : "נמחקו") \(when) · \(left)"
     }
 }
@@ -297,7 +297,9 @@ enum PageLayout {
     /// What is offered for `page`, in order: a marked page to lose its mark, a page of a slide
     /// to be turned, and a paste once pages were copied (`pasting`).
     static func stripMenu(for page: Page, pasting: Bool = false) -> [StripAction] {
-        [page.isBookmarked ? .unbookmark : .bookmark, .blankAfter, .duplicate, .copy, .cut]
+        // The empty page that waits at the end is not thrown out: another would take its place.
+        if page.waiting == true { return [.bookmark, .duplicate, .copy] + (pasting ? [.paste] : []) }
+        return [page.isBookmarked ? .unbookmark : .bookmark, .blankAfter, .duplicate, .copy, .cut]
             + (pasting ? [.paste] : []) + (page.background == nil ? [] : [.turn]) + [.clear, .trash]
     }
 

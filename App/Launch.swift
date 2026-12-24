@@ -244,6 +244,48 @@ enum Launch {
         return deck.id
     }
 
+    /// The page of the diary a picture is about.
+    static func diaryPage(_ screen: String) -> DiaryPage? {
+        let year = Diary(year: 2027)
+        return switch screen {
+        case "diary-year": year.page(.year, year.start)
+        case "diary-month": year.page(.month, Day(2027, 4, 1))
+        case "diary-week": year.page(.week, Day(2027, 4, 18))
+        case "diary-day": year.page(.day, Day(2027, 4, 22))
+        default: nil
+        }
+    }
+
+    /// A diary with writing on one of its days, and with a cover. Made once.
+    static func seedDiary(_ store: NotebookStore) -> UUID {
+        let title = "יומן 2027"
+        if let made = store.liveNotebooks.first(where: { $0.title == title }) { return made.id }
+        let pages = Diary(year: 2027).sheets(), diary = store.create(title: title, pages: pages)
+        if let day = pages.first(where: { $0.form == diaryPage("diary-day")?.form }) {
+            store.save(PKDrawing(strokes: [300, 420, 540].flatMap { scribble(from: CGPoint(x: 640, y: $0), length: 220, height: 9) }), notebook: diary.id, page: day.id)
+        }
+        store.setCover(.design(.sun, tint: "#2A8C7E"), in: diary.id)
+        store.lastTrashed = nil
+        return diary.id
+    }
+
+    /// A notebook with a page of each of these forms. Made once.
+    static func seedForms(_ store: NotebookStore) -> UUID {
+        let title = "דפי תכנון"
+        if let made = store.liveNotebooks.first(where: { $0.title == title }) { return made.id }
+        let forms: [PaperForm] = [.timetable, .lecture, .reading, .exam, .habits, .todo]
+        return store.create(title: title, pages: forms.map { Page(id: UUID(), paper: $0.paper, paperColor: .white, form: $0.rawValue) }).id
+    }
+
+    /// Covers on the sample notebooks.
+    static func seedCovers(_ store: NotebookStore) {
+        _ = seedDiary(store)
+        for (notebook, cover) in zip(store.liveNotebooks.filter { $0.livePages.first?.isCover == false }, [(Cover.waves, "#2F5D8C"), (.hills, "#E07A4F"), (.label, "#7A5C9E")]) {
+            store.setCover(.design(cover.0, tint: cover.1), in: notebook.id)
+        }
+        store.lastTrashed = nil
+    }
+
     /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
     /// or the deck locked with a password.
     static func files(for screen: String) -> [URL] {

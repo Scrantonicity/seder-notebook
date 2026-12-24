@@ -61,6 +61,18 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// How far apart its lines are. Absent for the regular distance, and in an index an earlier
     /// build wrote.
     var spacing: LineSpacing?
+    /// A ruling or a form beyond `paper` (`PaperForm`), by its name. This and the four after it are
+    /// absent for a page without them, and in an index an earlier build wrote. A name from a
+    /// later build is kept, and the page is shown with the paper beside it.
+    var form: String?
+    /// A colour beyond `paperColor` (`PaperTint`), by its name.
+    var tint: String?
+    /// The sheet the page is printed on, when its size does not say it (`PaperSize.isNamed`).
+    var sheet: String?
+    /// True for a page whose lines begin close to its edge.
+    var narrow: Bool?
+    /// True for the empty page the app keeps at the notebook's end, until it is written on.
+    var waiting: Bool?
 
     var lineSpacing: LineSpacing { spacing ?? .regular }
     var isBookmarked: Bool { bookmarked ?? false }
@@ -68,7 +80,8 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// A page like this one with an id of its own and nothing on it: the same size, paper and
     /// slide. The mark to find it again is this page's alone.
     func copy() -> Page {
-        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background, spacing: spacing)
+        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background, spacing: spacing,
+             form: form, tint: tint, sheet: sheet, narrow: narrow)
     }
 
     /// This page a quarter clockwise, with an id of its own, and where a point of it goes. The
@@ -103,6 +116,15 @@ nonisolated struct PageBackground: Codable, Hashable {
     /// Quarter turns clockwise the student gave the slide. Absent for one that was not turned, and
     /// in an index an earlier build wrote.
     var turn: Int?
+
+    /// In the same place on a page of another size, or smaller when it does not fit there.
+    func fitting(_ page: CGSize) -> PageBackground {
+        let part = min(1, page.height / max(1, slideRect.maxY))
+        var fitted = self
+        fitted.slideRect = CGRect(x: page.width - (page.width - slideRect.minX) * part, y: slideRect.minY * part,
+                                  width: slideRect.width * part, height: slideRect.height * part)
+        return fitted
+    }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(source)

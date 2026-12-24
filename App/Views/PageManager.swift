@@ -19,8 +19,10 @@ struct PageManager: View {
     @State private var target: UUID?
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
-    @State private var paperBefore: [UUID: PageStyle] = [:]
+    @State private var paperBefore: [Page] = []
     @State private var export: ExportRequest?
+    /// What a page's menu asked of the templates.
+    @State private var template: TemplateAsk?
     /// Pages chosen by their numbers.
     @State private var rangeOpen = false
     @State private var range = ""
@@ -50,6 +52,7 @@ struct PageManager: View {
         }
         .sheet(item: $export) { ExportSheet(request: $0).presented(with: store, thumbnails) }
         .onChange(of: paperOpen) { _, open in paperChoice(open: open) }
+        .modifier(AnsweringTemplates(ask: $template, notebookID: notebookID, canvas: canvas))
         // The pictures are drawn from the pages' files, and so is a copy of a page.
         .onAppear { canvas.view?.flush() }
     }
@@ -177,11 +180,12 @@ struct PageManager: View {
             ForEach(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), id: \.self) { one in
                 Button(one.key.title, systemImage: one.key.icon, role: one == .trash ? .destructive : nil) { act(one, on: on) }
             }
+            PaperButtons(page: page.id, on: on, notebookID: notebookID, ask: $template) { remember() }
         }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("עמוד \(number)")
-        .accessibilityValue(page.paper.title) // a page read aloud is told apart by its paper
+        .accessibilityValue(page.style.title) // a page read aloud is told apart by its paper
         .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("manager.page.\(number)")
     }
@@ -214,7 +218,7 @@ struct PageManager: View {
             Group {
                 action("נייר", "doc.text", wordless, id: "paper") { paperOpen = true }
                     .popover(isPresented: $paperOpen) {
-                        PaperPopover(notebookID: notebookID, pages: chosenInOrder)
+                        PaperPopover(notebookID: notebookID, pages: chosenInOrder, before: { canvas.view?.flush() })
                             .presented(with: store, thumbnails)
                     }
                 action("ייצוא", "square.and.arrow.up", wordless, id: "export") { exportChosen() }
@@ -287,14 +291,12 @@ struct PageManager: View {
     /// changed is one step to undo.
     private func paperChoice(open: Bool) {
         if open {
-            paperBefore = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, PageStyle(of: $0)) })
+            paperBefore = store.notebook(notebookID)?.pages ?? []
             return
         }
-        let before = paperBefore
-        guard pages.contains(where: { page in before[page.id].map { $0 != PageStyle(of: page) } ?? false }) else { return }
-        undo.append {
-            for (id, old) in before { store.setPaper(old.paper, color: old.color, spacing: old.spacing, pages: [id], in: notebookID) }
-        }
+        store.lastTrashed = nil
+        store.offerPaperBack(to: paperBefore, in: notebookID)
+        remember()
     }
 
     private func exportChosen() {
