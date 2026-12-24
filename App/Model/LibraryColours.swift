@@ -47,11 +47,30 @@ nonisolated enum Shade {
     static let steps = 7
     static let all = 0..<(hues.count * steps)
 
-    static func title(_ shade: Int) -> String { "\(hues[shade / steps].title) \(shade % steps + 1)" }
-    static func stored(_ shade: Int) -> String? { hues[shade / steps].stored }
+    /// The lively ones, after all the steps: eight hues, the first a new subject is offered.
+    static let vivid = all.upperBound..<(all.upperBound + lively.count)
+    private static let lively: [(hue: Int, saturation: Double, brightness: Double)] = [
+        (0, 0.68, 0.95), (1, 0.75, 0.98), (2, 0.75, 0.97), (3, 0.55, 0.76), (5, 0.62, 0.92), (6, 0.68, 0.96), (7, 0.55, 0.9), (8, 0.5, 0.95),
+    ]
+    /// The patches of the small sheet, a row after a row: the lively, the deep and the pale, each
+    /// hue under itself.
+    static let patches: [Int] = Array(vivid) + lively.map { $0.hue * steps + 3 } + lively.map { $0.hue * steps }
+
+    /// Whether this build has it. A later one may have more.
+    static func has(_ shade: Int) -> Bool { all.contains(shade) || vivid.contains(shade) }
+
+    private static func hue(_ shade: Int) -> Int { vivid.contains(shade) ? lively[shade - vivid.lowerBound].hue : shade / steps }
+    static func title(_ shade: Int) -> String {
+        vivid.contains(shade) ? hues[hue(shade)].title : "\(hues[hue(shade)].title) \(shade % steps + 1)"
+    }
+    static func stored(_ shade: Int) -> String? { hues[hue(shade)].stored }
 
     /// Hue, saturation and brightness.
     static func parts(_ shade: Int) -> (Double, Double, Double) {
+        if vivid.contains(shade) {
+            let one = lively[shade - vivid.lowerBound]
+            return (hues[one.hue].hue ?? 0, one.saturation, one.brightness)
+        }
         let step = Double(shade % steps) / Double(steps - 1)
         guard let hue = hues[shade / steps].hue else { return (0, 0, 0.82 - 0.6 * step) }
         return (hue, 0.35 + 0.5 * step, 0.96 - 0.5 * step)

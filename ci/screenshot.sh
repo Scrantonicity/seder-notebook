@@ -201,3 +201,4 @@ shoot 156-bar-at-the-right 8 ruler-bar-right
 shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
 shoot 158-bar-second-page 8 ruler-bar-page
 shoot 159-two-pens-in-the-order 9 ruler-order
+shoot 179-new-subject 8 new-subject

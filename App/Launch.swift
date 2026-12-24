@@ -53,6 +53,7 @@ enum Launch {
     /// of everything, "locked" the lecture behind its password, "storage" what takes room and
     /// "low-room" the library when little of it is left, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
+    /// "new-subject" the small sheet of a new one,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a

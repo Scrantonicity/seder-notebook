@@ -282,7 +282,6 @@ struct MoveMenu: View {
 struct SubjectNaming: Equatable {
     /// Whether the name is being asked for now.
     var open = false
-    var name = ""
     /// The subject it will be in. Nil: it stands by itself.
     var parent: UUID?
     /// The notebooks to put under the new subject once it has its name.

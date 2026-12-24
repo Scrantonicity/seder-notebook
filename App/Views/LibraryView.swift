@@ -181,12 +181,14 @@ struct LibraryView: View {
                 PasswordSheet { putLock(on: lock) }.presented(with: store, thumbnails)
             }
             .sheet(item: $editing) { subject in
-                SubjectSheet(subject: subject).presented(with: store, thumbnails)
+                SubjectSheet(subject: subject, more: Launch.sample == "subject-sheet") { changed in
+                    store.renameSubject(subject.id, to: changed.name)
+                    store.setSubjectColour(changed.colour, shade: changed.shade, emoji: changed.emoji, subject: subject.id)
+                }
+                .presented(with: store, thumbnails)
             }
-            .alert("נושא חדש", isPresented: $naming.open) {
-                TextField("שם", text: $naming.name)
-                Button("שמירה") { saveSubject() }
-                Button("ביטול", role: .cancel) {}
+            .sheet(isPresented: $naming.open) {
+                SubjectSheet(newAfter: store.subjects) { saveSubject($0) }.presented(with: store, thumbnails)
             }
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
                                                     set: { if !$0 { store.lastError = nil } })) {
@@ -268,6 +270,10 @@ struct LibraryView: View {
                 path = [lecture]
             case "lessons", "low-room": _ = Launch.seedSubjects(store)
             case "inner": if let subject = Launch.seedInnerSubjects(store) { chosenShelf = .subject(subject) }
+            case "new-subject":
+                _ = Launch.seedSubjects(store)
+                try? await Task.sleep(for: .seconds(1)) // a sheet asked for before the window is up is not shown
+                naming = SubjectNaming(open: true)
             case "subject-sheet":
                 _ = Launch.seedInnerSubjects(store)
                 try? await Task.sleep(for: .seconds(1))
@@ -386,9 +392,10 @@ struct LibraryView: View {
 
     // MARK: Subjects
 
-    /// The name typed for a new subject. Notebooks that were on their way to it go under it.
-    private func saveSubject() {
-        let made = store.createSubject(name: naming.name, colour: Library.nextColour(after: store.subjects), in: naming.parent)
+    /// A new subject. Notebooks that were on their way to it go under it.
+    private func saveSubject(_ new: Subject) {
+        let made = store.createSubject(name: new.name, colour: new.colour, in: naming.parent)
+        if new.shade != nil { store.setSubjectColour(new.colour, shade: new.shade, emoji: nil, subject: made.id) }
         let moving = naming.moving
         guard !moving.isEmpty else { return }
         unlocked(moving) {

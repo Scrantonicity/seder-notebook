@@ -243,7 +243,7 @@ extension UIColor {
     /// The colour of a subject by its stored name. A subject with no colour, or with one this
     /// build does not know, has a neutral dot.
     static func subject(_ name: String?, shade: Int? = nil) -> UIColor {
-        if let shade, Shade.all.contains(shade) {
+        if let shade, Shade.has(shade) {
             let (hue, saturation, brightness) = Shade.parts(shade)
             return UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1)
         }
