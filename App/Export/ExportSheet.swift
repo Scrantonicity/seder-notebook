@@ -22,6 +22,9 @@ struct ExportSheet: View {
     @AppStorage("export.kind") private var kind = ExportOptions.Kind.pdf
     @AppStorage("export.weight") private var weight = ExportOptions.Weight.full
     @AppStorage("export.lines") private var lines = true
+    @AppStorage("export.tapes") private var tapes = ExportOptions.Tapes.asIs
+    /// The files made last had strips of tape in them, so what becomes of those is asked.
+    @State private var taped = false
     @State private var scope: Scope
     @State private var range = ""
     @State private var changing: Bool
@@ -49,7 +52,7 @@ struct ExportSheet: View {
     private var notebooks: [Notebook] { request.notebooks.compactMap { store.notebook($0) } }
     /// The one notebook, when only one goes out: then its pages can be chosen.
     private var single: Notebook? { notebooks.count == 1 ? notebooks[0] : nil }
-    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines) }
+    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, tapes: tapes) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -103,6 +106,7 @@ struct ExportSheet: View {
             made = try await ExportJob(notebooks, pages: pages, options: options, store: store).files { count in
                 Task { @MainActor in done = count }
             }
+            taped = made?.taped == true
         } catch is CancellationError {
             // Something else was asked for, or the sheet is closed.
         } catch {
@@ -195,6 +199,12 @@ struct ExportSheet: View {
                 }
                 .tint(Color.keyFill)
                 .frame(minHeight: Size.control)
+            }
+            if taped {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    FormLabel("סרטי כיסוי")
+                    ChoiceRow(options: ExportOptions.Tapes.allCases.map { ($0, $0.title) }, choice: $tapes)
+                }
             }
         }
         .padding(.horizontal, Space.s7)

@@ -108,6 +108,26 @@ struct ExportTests {
         #expect(store.notebook(notebook.id)?.pages[0].paper == .grid)
     }
 
+    /// An open strip leaves a frame and shows the ink under it; a covering one hides it.
+    @Test(arguments: [(ExportOptions.Tapes.asIs, false), (.asIs, true), (.covered, true), (.open, false)])
+    func aStripGoesOutAsAsked(tapes: ExportOptions.Tapes, openOnPage: Bool) async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "הסתברות", paper: .blank)
+        let page = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: page)
+        // The test's ink runs by (200, 120).
+        var strip = try #require(TapeBody.laid(along: [CGPoint(x: 120, y: 120), CGPoint(x: 320, y: 120)], width: 60, colour: [1, 0.9, 0.5, 1], pattern: .plain))
+        strip = PageElements.opened([strip], openOnPage)[0]
+        store.save([strip], notebook: notebook.id, page: page)
+        let made = try await ExportJob([notebook], options: ExportOptions(kind: .png, tapes: tapes), store: store).files()
+        #expect(made.taped)
+        let picture = try #require(UIImage(contentsOfFile: made.urls[0].path(percentEncoded: false)))
+        let place = CGRect(x: 195, y: 110, width: 10, height: 20).applying(CGAffineTransform(scaleX: picture.size.width / 768, y: picture.size.width / 768))
+        let shows = switch tapes { case .asIs: openOnPage; case .covered: false; case .open: true }
+        let inkIsSeen = try darkest(picture, place) < 0.5
+        #expect(inkIsSeen == shows, "\(tapes) \(openOnPage)")
+    }
+
     @Test func notebooksOfOneNameAreFilesOfTheirOwn() async throws {
         let store = NotebookStore(directory: dir)
         let notebooks = [store.create(title: "אלגברה: א/ב"), store.create(title: "אלגברה: א/ב"), store.create(title: " ")]
