@@ -56,6 +56,7 @@ nonisolated struct PageSelection {
     /// and made smaller when it is larger than the page. What stuck out of the page before may go on
     /// sticking out as far.
     static func kept(_ box: PageElement, was: PageElement, page: CGSize) -> PageElement {
+        guard !page.isEndless else { return box }
         let room = CGRect(origin: .zero, size: page).union(ElementGeometry.bounds(of: was))
         var box = box
         var bounds = ElementGeometry.bounds(of: box)

@@ -78,6 +78,10 @@ nonisolated enum ElementGeometry {
     /// Where a text starts that is typed from `point`: its first letter stands there, its lines
     /// run on to the page's margin, and it is on the page whole.
     static func textBox(from point: CGPoint, rightToLeft: Bool, lineHeight: CGFloat, page: CGSize) -> CGRect {
+        if page.isEndless {
+            let width = (page.sheet.width * 0.6).rounded()
+            return CGRect(x: rightToLeft ? point.x - width : point.x, y: point.y - lineHeight / 2, width: width, height: lineHeight)
+        }
         let least: CGFloat = 120
         let y = min(max(0, point.y - lineHeight / 2), max(0, page.height - lineHeight))
         let start = min(max(margin, point.x), page.width - margin)
@@ -91,7 +95,7 @@ nonisolated enum ElementGeometry {
 
     /// `frame` moved by the least that puts it on the page; one larger than the page is at its start.
     static func onPage(_ frame: CGRect, page: CGSize) -> CGRect {
-        CGRect(x: max(0, min(frame.minX, page.width - frame.width)), y: max(0, min(frame.minY, page.height - frame.height)),
+        page.isEndless ? frame : CGRect(x: max(0, min(frame.minX, page.width - frame.width)), y: max(0, min(frame.minY, page.height - frame.height)),
                width: frame.width, height: frame.height)
     }
 
@@ -110,6 +114,7 @@ nonisolated enum ElementGeometry {
         guard let text = element.text, text.padding == 0, element.angle == 0 else { return element }
         let (frame, x) = (element.frame, anchor(of: text))
         let width = switch x {
+        case _ where page.isEndless: page.sheet.width * 0.6
         case 1: frame.maxX - margin
         case -1: page.width - margin - frame.minX
         default: 2 * min(frame.midX - margin, page.width - margin - frame.midX)
@@ -174,7 +179,7 @@ nonisolated enum ElementGeometry {
         /// The nearest line of the page or of another thing, and how far it is.
         func snap(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat, _ lines: [CGFloat]) -> (line: CGFloat, by: CGFloat)? {
             let middle = (low + high) / 2
-            var ways: [(line: CGFloat, by: CGFloat)] = [(length / 2, length / 2 - middle), (0, -low), (length, length - high)]
+            var ways: [(line: CGFloat, by: CGFloat)] = page.isEndless ? [] : [(length / 2, length / 2 - middle), (0, -low), (length, length - high)]
             for line in lines {
                 for own in [middle, low, high] { ways.append((line, line - own)) }
             }
@@ -193,6 +198,7 @@ nonisolated enum ElementGeometry {
         } else if let line = near(box.maxY, ruling.y) {
             element.frame.origin.y += line - box.maxY
         }
+        guard !page.isEndless else { return (element, guides) }
         element.frame.origin.x = min(max(element.frame.midX, 0), page.width) - element.frame.width / 2
         element.frame.origin.y = min(max(element.frame.midY, 0), page.height) - element.frame.height / 2
         return (element, guides)

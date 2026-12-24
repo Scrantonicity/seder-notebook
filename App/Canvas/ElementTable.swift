@@ -10,7 +10,7 @@ extension ElementLayer {
         var cell = TextBody(string: "", size: style.size, colour: style.colour)
         cell.font = style.font
         // As wide as three quarters of the page; more columns than fit there take what they need.
-        let table = TableBody(rows: rows, columns: columns, width: page.width * 0.75, header: header, like: cell)
+        let table = TableBody(rows: rows, columns: columns, width: page.sheet.width * 0.75, header: header, like: cell)
         let size = TableLayout(table).size, centre = free(spot.at, among: elements(on: spot.page))
         let frame = CGRect(x: centre.x - size.width / 2, y: centre.y - size.height / 2, width: size.width, height: size.height)
         put([PageElement(frame: ElementGeometry.onPage(frame, page: page), kind: .text(TextBody(.table(table), size: style.size, colour: style.colour)))], on: spot.page)

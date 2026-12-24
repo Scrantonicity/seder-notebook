@@ -180,8 +180,10 @@ nonisolated struct ExportJob: Sendable {
                 try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: PageGeometry.size), format: format).writePDF(to: url) { context in
                     for sheet in part.sheets where !Task.isCancelled {
                         draw(sheet) { page, ink, source, elements in
-                            let zoom = real ? page.printedWidth / page.size.width : 1
-                            context.beginPage(withBounds: CGRect(x: 0, y: 0, width: page.size.width * zoom, height: page.size.height * zoom), pageInfo: [:])
+                            // A board is one sheet as large as what is on it, as far as a PDF's sheet goes.
+                            let shown = PageImage.part(of: page, ink: ink, elements: elements)
+                            let zoom = page.isBoard ? min(1, 14_400 / max(shown.width, shown.height)) : real ? page.printedWidth / page.size.width : 1
+                            context.beginPage(withBounds: CGRect(x: 0, y: 0, width: shown.width * zoom, height: shown.height * zoom), pageInfo: [:])
                             context.cgContext.scaleBy(x: zoom, y: zoom)
                             PageImage.draw(page, ink: ink, source: source, elements: elements, media: part.media,
                                            packing: options.weight.packing, in: context.cgContext)

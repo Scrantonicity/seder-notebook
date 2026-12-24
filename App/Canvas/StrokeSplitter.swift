@@ -10,7 +10,7 @@ enum StrokeSplitter {
     /// Drawings of pages that are not in the layout are left out.
     static func merge(_ drawings: [UUID: PKDrawing], layout: NotebookLayout) -> PKDrawing {
         PKDrawing(strokes: layout.slots.flatMap { slot in
-            moved(drawings[slot.id]?.strokes ?? [], by: slot.frame.origin)
+            moved(drawings[slot.id]?.strokes ?? [], by: slot.origin)
         })
     }
 
@@ -157,7 +157,7 @@ struct InkLedger {
     }
 
     private func pageDrawing(_ strokes: [PKStroke], of page: UUID) -> PKDrawing {
-        let origin = layout.frame(of: page)?.origin ?? .zero
+        let origin = layout.origin(of: page) ?? .zero
         return PKDrawing(strokes: StrokeSplitter.moved(strokes, by: CGPoint(x: -origin.x, y: -origin.y)))
     }
 

@@ -9,6 +9,8 @@ enum InputSettings {
     static let scribbleErases = "input.scribbleErases"
     /// A pen that rests in a closed place fills it.
     static let inkFills = "input.inkFills"
+    /// A line written on a board begins and ends on the dots of its ground.
+    static let inkToDots = "input.inkToDots"
     /// A tap with two fingers takes back the last stroke.
     static let twoFingerUndo = "input.twoFingerUndo"
     /// A tap with three fingers puts back what was taken back.
@@ -33,7 +35,7 @@ enum InputSettings {
     static let statusBar = "view.statusBar"
 
     /// What is off until the student turns it on: everything else is on.
-    static let offAtFirst: Set<String> = [scribbleErases, fingerDraws, systemTools, onePage, stayAwake]
+    static let offAtFirst: Set<String> = [scribbleErases, inkToDots, fingerDraws, systemTools, onePage, stayAwake]
 
     /// A choice as it stands. Before the student chose, a finger does not write, the tools
     /// are the app's own, the pages are one scroll and the iPad locks as it is set to.
