@@ -6,6 +6,8 @@ import SwiftUI
 struct SettingsSheet: View {
     /// The writing tools, for what holding the pencil still does.
     @Bindable var tools: ToolState
+    /// Shows the trash in the library. Nil where the settings were opened from a notebook.
+    var openTrash: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InputSettings.fingerDraws) private var fingerDraws = false
@@ -72,6 +74,18 @@ struct SettingsSheet: View {
                 night
                 newNotebook
                 safety
+                if let openTrash {
+                    Section {
+                        Button {
+                            dismiss()
+                            openTrash()
+                        } label: {
+                            SettingRow(icon: "trash", title: "סל מחזור", text: "מה שנמחק נשאר כאן 30 יום.",
+                                       value: store.trashItems.isEmpty ? nil : "\(store.trashItems.count)")
+                        }
+                        .accessibilityIdentifier("settings.trash")
+                    }
+                }
                 Section("עזרה") {
                     Button { showTips = true } label: {
                         SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",

@@ -73,7 +73,9 @@ final class LibraryFlowTests: XCTestCase {
 
         // Back in the library the trash holds it; "שחזור" puts it back.
         tap("notebook.home", in: app) // the bar's first key
-        openSideBar("trash", in: app)
+        openSideBar("settings", in: app)
+        for _ in 0..<6 where !element("settings.trash", in: app).isHittable { app.swipeUp() }
+        tap("settings.trash", in: app)
         tap("trash.restore", in: app)
         XCTAssertFalse(element("trash.restore", in: app).waitForExistence(timeout: 2))
         openSideBar("all", in: app)

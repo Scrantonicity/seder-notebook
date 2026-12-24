@@ -133,17 +133,6 @@ enum Words {
     }
 }
 
-extension SaveState {
-    /// The line at the foot of the library. With no notebook yet there is nothing that was
-    /// saved, so it says where notebooks will be kept.
-    func libraryLine(empty: Bool) -> String {
-        switch self {
-        case .saved(let date): empty ? "המחברות נשמרות באייפד" : "הכול נשמר באייפד · \(Self.time(date))"
-        case .saving, .failed: label
-        }
-    }
-}
-
 /// One row of the trash: a notebook, or the pages of one notebook that went there together.
 struct TrashItem: Identifiable {
     let notebook: Notebook

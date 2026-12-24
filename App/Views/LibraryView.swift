@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The library: every notebook with its first page as its face, the trash, and whether
-/// everything is saved. A notebook opens over all of it.
+/// something failed to save. A notebook opens over all of it.
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
@@ -160,7 +160,7 @@ struct LibraryView: View {
             .sheet(isPresented: $newDiary) { DiarySheet { land($0) }.presented(with: store, thumbnails) }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
-                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
+                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)) { show(trash: true) }.presented(with: store, thumbnails)
             }
             .sheet(isPresented: $storageOpen) {
                 NavigationStack {
@@ -361,7 +361,7 @@ struct LibraryView: View {
     private var sideBar: some View {
         LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), quick: Library.quickRows(store.notebooks, opened: opened),
                        shelf: shelf, inTrash: inTrash, naming: $naming, acts: subjectActs,
-                       show: { open($0) }, showTrash: { show(trash: true) }) {
+                       show: { open($0) }) {
             settingsOpen = true
             sideBarOpen = false
         }

@@ -87,7 +87,7 @@ struct ExportSheet: View {
     /// The places from 0 of the pages asked for. Nil when what was typed is not pages of the notebook.
     private var places: [Int]? {
         guard let single, scope == .range else { return [] }
-        return PageRange.places(range, of: single.pageCount)
+        return PageRange.places(range, of: single.ownPages.count)
     }
 
     /// The pages that go out, or nil for all of them.
@@ -97,7 +97,7 @@ struct ExportSheet: View {
         case .all: return nil
         case .this: return request.page.map { [$0] }
         case .chosen: return request.chosen
-        case .range: return places?.map { single.livePages[$0].id }
+        case .range: return places?.map { single.ownPages[$0].id }
         }
     }
 
@@ -170,7 +170,7 @@ struct ExportSheet: View {
             if let single {
                 VStack(alignment: .leading, spacing: Space.s1) {
                     FormLabel("מה מייצאים")
-                    let live = single.livePages
+                    let live = single.ownPages
                     line(.all, "כל המחברת", Words.pages(single.pageCount))
                     if let place = live.firstIndex(where: { $0.id == request.page }) { line(.this, "העמוד הזה", "עמוד \(place + 1)") }
                     if !request.chosen.isEmpty { line(.chosen, "העמודים שנבחרו", Words.pages(request.chosen.count)) }
@@ -220,7 +220,7 @@ struct ExportSheet: View {
                 }
             }
             // Asked only where there is something to leave out.
-            if notebooks.contains(where: { $0.livePages.contains { $0.paper != .blank } }) {
+            if notebooks.contains(where: { $0.ownPages.contains { $0.paper != .blank } }) {
                 Toggle(isOn: $lines) {
                     Text("עם השורות והמשבצות של הדף").font(.app(.body, .medium)).foregroundStyle(Color.text)
                 }

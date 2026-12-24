@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The library's side bar: every notebook, the subjects in the student's order, the trash, and
-/// whether everything is saved.
+/// The library's side bar: every notebook and the subjects in the student's order, with the
+/// settings, which hold the trash, in its corner.
 struct LibrarySideBar: View {
     @Environment(NotebookStore.self) private var store
     let rows: [Library.Row]
@@ -12,7 +12,6 @@ struct LibrarySideBar: View {
     @Binding var naming: SubjectNaming
     let acts: SubjectActs
     let show: (Library.Shelf) -> Void
-    let showTrash: () -> Void
     let openSettings: () -> Void
     /// The subject the student asked to delete, while they are asked whether to.
     @State private var deleting: UUID?
@@ -24,10 +23,19 @@ struct LibrarySideBar: View {
     var body: some View {
         let tree = Library.tree(store.subjects, closed: Set(Library.notebooks(inDrag: closed)))
         VStack(alignment: .leading, spacing: 0) {
-            Text("מחברות")
-                .font(.appTitle(.title))
-                .foregroundStyle(Color.text)
-                .padding(.horizontal, Space.s2)
+            HStack(spacing: 0) {
+                Text("מחברות")
+                    .font(.appTitle(.title))
+                    .foregroundStyle(Color.text)
+                Spacer(minLength: Space.s2)
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("הגדרות")
+                .accessibilityIdentifier("sideBar.settings")
+            }
+                .padding(.leading, Space.s2)
                 .padding(.top, Space.s4)
                 .padding(.bottom, Space.s4)
             // A list, so that the subjects scroll when they are many, and are put in order by dragging.
@@ -61,17 +69,6 @@ struct LibrarySideBar: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, Size.control)
-            Button(action: openSettings) {
-                sideBarLabel("הגדרות", .icon("gearshape"))
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityIdentifier("sideBar.settings")
-            Button(action: showTrash) {
-                sideBarLabel("סל מחזור", .icon("trash"), count: store.trashItems.isEmpty ? nil : store.trashItems.count, on: inTrash)
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityAddTraits(inTrash ? .isSelected : [])
-            .accessibilityIdentifier("sideBar.trash")
             SaveLine()
                 .padding(.horizontal, Space.s3)
                 .padding(.top, Space.s4)
@@ -250,23 +247,21 @@ enum ColourDot {
     }
 }
 
-/// Whether everything is on disk, in words, as in a notebook's top bar.
+/// That something is not on disk, in words, as in a notebook's top bar. Nothing when all is.
 struct SaveLine: View {
     @Environment(NotebookStore.self) private var store
 
-    private var failed: Bool {
-        if case .failed = store.saveState { true } else { false }
-    }
-
     var body: some View {
-        HStack(spacing: Space.s2) {
-            Circle().fill(failed ? SaveChip.warning : SaveChip.good).frame(width: Size.dot, height: Size.dot)
-            Text(store.saveState.libraryLine(empty: store.liveNotebooks.isEmpty))
+        if case .failed = store.saveState {
+            HStack(spacing: Space.s2) {
+                Circle().fill(SaveChip.warning).frame(width: Size.dot, height: Size.dot)
+                Text(store.saveState.label)
+            }
+            .font(.app(.note))
+            .foregroundStyle(Color.text3)
+            .monospacedDigit()
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("library.saveLine")
         }
-        .font(.app(.note))
-        .foregroundStyle(Color.text3)
-        .monospacedDigit()
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("library.saveLine")
     }
 }

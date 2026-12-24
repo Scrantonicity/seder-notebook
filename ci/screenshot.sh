@@ -5,7 +5,7 @@
 # named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page, the
 # library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
-# the pen and finger settings, what a tap on the save state opens, and the first page of the
+# the settings, and the first page of the
 # notebook the first launch made, and what is asked before a deck of slides comes in.
 # Every picture is of an upright iPad: only a test can turn it (UITests/SidewaysTests.swift).
 # The last ones put the sample notebooks under subjects, so they come after every other: the
@@ -69,7 +69,6 @@ shoot 7-trash 5 trash
 shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
-shoot 11-save-details 7 saved
 shoot 12-sample-notebook 7 start
 shoot 13-import 7 import
 shoot 16-subjects 5 subjects

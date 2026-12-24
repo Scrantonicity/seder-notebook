@@ -339,6 +339,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// in between are not where the student is.
     private var settling = false
     private var dirty = false
+    /// An empty page at the end is on its way.
+    private var goingOn = false
+    private var closed = false
     /// The save that waits for a pause in the writing, when there is one.
     private(set) var saveTask: Task<Void, Never>?
     /// When that save's wait is over. Nil when no save waits.
@@ -519,7 +522,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                 reportHistory()
             }
             updateContentSize()
-            if fitScale > 0 {
+            // Pages added at the end alone move nothing, and must not stop a scroll on its way.
+            if fitScale > 0, old.slots.isEmpty || !layout.slots.starts(with: old.slots) {
                 var newTop = top
                 if let pageTop, let frame = current.flatMap({ layout.frame(of: $0) }) {
                     newTop = frame.minY + top - pageTop
@@ -539,6 +543,26 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         reportStrokes()
         handle?.writing.pagesChanged(on: self)
         audience?.pagesChanged()
+        goOn()
+    }
+
+    /// There is always another page below. When the end of the notebook comes within a screen
+    /// of what is in view, or the last page is the one on screen, an empty page follows it.
+    private func goOn() {
+        // While the ink of a change waits for the disk the canvas keeps the pages it has (`reload`).
+        guard fitScale > 0, !goingOn, onePage || live.count == pages.count, let last = live.last else { return }
+        let near = onePage ? current == last.id
+            : canvas.contentOffset.y + 2 * canvas.bounds.height > canvas.contentSize.height
+        guard near else { return }
+        goingOn = true
+        // Not from inside a layout pass: SwiftUI follows the store.
+        Task { [weak self] in
+            guard let self else { return }
+            goingOn = false
+            guard !closed else { return }
+            store.addWaitingPage(to: notebookID)
+            reload()
+        }
     }
 
     private func reportStrokes() {
@@ -1010,9 +1034,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The notebook is closed for good. What was drawn in it can no longer be taken back.
     func close() {
+        closed = true
         leave()
         Showing.shared.closed(self)
         Self.open.remove(self)
+        // Beside another view of the same notebook its empty pages stay: that one shows them.
+        if !Self.open.allObjects.contains(where: { $0.notebookID == notebookID }) { store.dropWaitingPages(in: notebookID) }
         history(canvas)?.removeAllActions()
     }
 
@@ -1077,6 +1104,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             let zoom = canvas.zoomScale
             canvas.contentOffset.y = layout.clampedY((canvas.contentOffset.y - grown) / zoom, zoom: zoom, viewportHeight: bounds.height)
         }
+        goOn()
         // At the top of the notebook the first page starts under the room kept for a bar docked over it.
         if canvas.contentOffset.y <= 0, canvas.contentOffset.y != -inset.top, !canvas.isTracking { canvas.contentOffset.y = -inset.top }
         syncUnderlay()
@@ -1296,7 +1324,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The start of the notebook, or its end.
     func jump(toEnd: Bool) {
-        guard let page = toEnd ? live.last : live.first else { return }
+        // The end is the student's last page, not the empty one after it.
+        guard let page = toEnd ? store.notebook(notebookID)?.ownPages.last ?? live.last : live.first else { return }
+        if toEnd, !onePage, page.id != live.last?.id { return scroll(to: page.id, animated: !UIAccessibility.isReduceMotionEnabled) }
         if onePage { show(page.id) }
         move(by: toEnd ? .greatestFiniteMagnitude : -.greatestFiniteMagnitude)
     }
@@ -1621,6 +1651,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         syncUnderlay()
         updateCurrentPage()
+        goOn()
     }
 
     // The page to open on next time is written when scrolling comes to rest, not on every

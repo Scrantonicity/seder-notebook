@@ -101,7 +101,7 @@ struct DiaryTests {
         let store = store
         let id = store.create(title: "יומן 2027", pages: year.sheets()).id
         let count = year.pages.count + 5
-        store.keepPageWaiting(in: id)
+        store.addWaitingPage(to: id)
         #expect(store.notebook(id)?.livePages.count == count)
         let size = try Data(contentsOf: dir.appending(path: "notebooks.json")).count
         #expect(size < 250_000)

@@ -114,9 +114,9 @@ nonisolated struct ExportJob: Sendable {
         let asked = pages.map(Set.init)
         parts = notebooks.map { notebook in
             Part(title: notebook.title, media: store.mediaFolder(notebook.id), sheets: notebook.livePages.enumerated().compactMap { place, page in
-                // The empty page at the end is there to write on, and is no page of the notebook yet.
-                // Asked for alone, it is what the student wants.
-                let waits = page.waiting == true && !store.isWritten(page.id, in: notebook.id)
+                // The empty pages at the end are there to write on, and are no pages of the notebook yet.
+                // One of them asked for alone is what the student wants.
+                let waits = place >= notebook.ownPages.count && !store.isWritten(page.id, in: notebook.id)
                 guard asked.map({ $0.contains(page.id) && (!waits || $0.count == 1) }) ?? !waits else { return nil }
                 return Sheet(page: page, number: place + 1, files: store.files(notebook: notebook.id, page: page.id),
                              source: page.background.map { store.sourceURL(notebook: notebook.id, source: $0.source) },

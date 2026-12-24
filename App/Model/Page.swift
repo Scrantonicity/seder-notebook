@@ -77,6 +77,12 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// drawn with light and dark changed over. Never on a page of the store, so in no file.
     var night: Bool?
 
+    /// True for an empty page the app put at the end by itself, for the student to go on to.
+    /// The first thing saved on it makes it a page like any other. Absent for every other page,
+    /// and in an index an earlier build wrote.
+    var waiting: Bool?
+
+    var isWaiting: Bool { waiting ?? false }
     var lineSpacing: LineSpacing { spacing ?? .regular }
     var isBookmarked: Bool { bookmarked ?? false }
 

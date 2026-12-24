@@ -27,7 +27,7 @@ struct PageManager: View {
     @State private var rangeOpen = false
     @State private var range = ""
 
-    private var pages: [Page] { store.notebook(notebookID)?.livePages ?? [] }
+    private var pages: [Page] { store.notebook(notebookID)?.ownPages ?? [] }
     /// The chosen pages in the order they have in the notebook.
     private var chosenInOrder: [UUID] { pages.map(\.id).filter(chosen.contains) }
 
@@ -168,15 +168,7 @@ struct PageManager: View {
         .onTapGesture {
             if isChosen { chosen.remove(page.id) } else { chosen.insert(page.id) }
         }
-        .contextMenu {
-            // On one of the chosen pages, for all of them.
-            let on = isChosen ? chosenInOrder : [page.id]
-            ForEach(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), id: \.self) { one in
-                Button(one.key.title, systemImage: one.key.icon, role: one == .trash ? .destructive : nil) { act(one, on: on) }
-            }
-            PaperButtons(page: page.id, on: on, notebookID: notebookID, ask: $template) { remember() }
-        }
-        // Around the menu, as in the strip: a page that is held and then moved is dragged, and the menu goes.
+        // No menu on a long press: a page that is held is dragged, and what can be done to pages is in the bar below.
         .onDrag {
             dragged = page.id
             return PageDrag.provider(pages.map(\.id).filter(PageLayout.moving(page.id, chosen: chosen).contains), in: notebookID)
@@ -259,10 +251,10 @@ struct PageManager: View {
 
     // MARK: What the actions do
 
-    /// Does it to the chosen pages, or to those given, as one step to undo.
-    private func act(_ action: PageLayout.StripAction, on given: [UUID]? = nil) {
+    /// Does it to the chosen pages, as one step to undo.
+    private func act(_ action: PageLayout.StripAction) {
         store.lastTrashed = nil
-        PageActions(store: store, canvas: canvas, notebookID: notebookID)(action, on: given ?? chosenInOrder)
+        PageActions(store: store, canvas: canvas, notebookID: notebookID)(action, on: chosenInOrder)
         remember()
         // A page that was cleared or turned stands in another's place.
         let live = Set(pages.map(\.id))

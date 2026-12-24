@@ -3,7 +3,7 @@ import PencilKit
 import Testing
 @testable import SederNotebook
 
-/// The empty page that waits at the end of a notebook.
+/// The empty page that waits at the end of a notebook, among the things that are done to pages.
 @MainActor
 struct WaitingPageTests {
     let dir = tempDirectory()
@@ -20,10 +20,8 @@ struct WaitingPageTests {
         style.choose(Paper.grid)
         let id = store.create(title: "חשבון", style: style).id
         let page = try #require(store.notebook(id)?.livePages.first?.id)
-        store.keepPageWaiting(in: id)
-        #expect(store.notebook(id)?.pages.count == 1) // an empty last page is enough
         write(store, page, in: id)
-        store.keepPageWaiting(in: id)
+        store.addWaitingPage(to: id)
         let last = try #require(store.notebook(id)?.livePages.last)
         #expect(last.waiting == true && last.id != page && last.paper == .grid)
         return (store, id, page, last.id)
@@ -31,25 +29,24 @@ struct WaitingPageTests {
 
     @Test func onePageWaitsAfterTheLastWrittenOneAndIsNotCounted() throws {
         let (store, id, _, waiting) = try written()
-        store.keepPageWaiting(in: id)
         #expect(store.notebook(id)?.livePages.count == 2 && store.notebook(id)?.pageCount == 1)
         write(store, waiting, in: id)
         #expect(store.notebook(id)?.pageCount == 2)
-        store.keepPageWaiting(in: id)
+        // One that nothing was put on is not there the next time the app opens.
+        store.addWaitingPage(to: id)
+        store.setPinned(true, notebook: id)
         let again = try #require(NotebookStore(directory: dir).notebook(id))
-        #expect(again.livePages.map { $0.waiting == true } == [false, false, true])
+        #expect(again.livePages.map(\.isWaiting) == [false, false])
     }
 
     @Test func itStaysLastWhateverIsAdded() throws {
         let (store, id, page, waiting) = try written()
-        let added = try #require(store.addPage(to: id))
-        let after = try #require(store.addPage(to: id, after: waiting))
+        let sheet = try #require(store.addPage(to: id, size: (.a4, true)))
         store.copyPages([page], in: id)
         let pasted = store.pastePages(in: id)
-        #expect(store.notebook(id)?.livePages.map(\.id) == [page, added, after] + pasted + [waiting])
-        store.movePages([waiting], in: id, toLiveIndex: 0)
-        store.keepPageWaiting(in: id)
-        #expect(store.notebook(id)?.livePages.last?.id == waiting)
+        #expect(store.notebook(id)?.livePages.map(\.id) == [page, sheet] + pasted + [waiting])
+        // A page that is asked for at the end is the one that waits there.
+        #expect(store.addPage(to: id) == waiting && store.notebook(id)?.pageCount == 3 + pasted.count)
     }
 
     @Test func itIsNotThrownOutUntilSomethingIsOnIt() throws {
@@ -71,10 +68,10 @@ struct WaitingPageTests {
         #expect(ExportJob([try #require(store.notebook(id))], store: store).count == 2)
     }
 
-    @Test func aCopyOfTheNotebookHasItsOwn() throws {
+    @Test func aCopyOfTheNotebookGoesWithoutIt() throws {
         let (store, id, _, _) = try written()
         let copy = try #require(store.duplicateNotebook(id))
-        #expect(store.notebook(copy)?.livePages.map { $0.waiting == true } == [false, true])
+        #expect(store.notebook(copy)?.livePages.map(\.isWaiting) == [false])
     }
 
     @Test func anEmptyPageStandsBehindThePagesThatCameIn() throws {
