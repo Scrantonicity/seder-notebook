@@ -19,6 +19,8 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.stayAwake) private var stayAwake = false
     @AppStorage(InputSettings.statusBar) private var statusBar = true
     @AppStorage(InputSettings.showTips) private var showTips = true
+    @AppStorage(Feel.key) private var feel = true
+    @State private var arranging = Launch.sample == "order"
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
     @Environment(NotebookStore.self) private var store
@@ -54,6 +56,7 @@ struct SettingsSheet: View {
         }
         .frame(idealWidth: 640)
         .onChange(of: fresh) { fresh.save() }
+        .sheet(isPresented: $arranging) { ToolOrderSheet(tools: tools).environment(\.layoutDirection, .rightToLeft) }
         // In a narrow window the sheet may stand at half height; the list scrolls.
         .presentationDetents([.medium, .large])
         .fittedSheet(vertical: false)
@@ -74,6 +77,11 @@ struct SettingsSheet: View {
             toggle($systemTools, "systemTools", "pencil.and.outline", "סרגל הכלים של Apple", systemTools
                 ? "הכלים של Apple מופיעים במקום סרגל הכלים של המחברת." : "כותבים עם סרגל הכלים של המחברת.")
             if !systemTools {
+                Button { arranging = true } label: {
+                    SettingRow(icon: "slider.horizontal.3", title: ToolWords.arrange, text: "אילו כלים מופיעים בסרגל, ובאיזה סדר.")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.toolOrder")
                 toggle($tools.snapsOnHold, "snapsOnHold", "line.diagonal", "קו ישר וצורות בהחזקה", tools.snapsOnHold
                     ? "מציירים, מחזיקים את העט במקום, והציור מתיישר." : "הציור נשאר כמו שצויר.")
                 if tools.snapsOnHold {
@@ -93,6 +101,8 @@ struct SettingsSheet: View {
         Section("Apple Pencil") {
             SettingRow(icon: "pencil", title: "הקשה כפולה על העט", text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
             SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)", text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
+            toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
+                ? "מרגישים כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
         }
     }
 

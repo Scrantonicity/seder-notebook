@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
 /// A plain value with no actor of its own, as a page is: pages are also drawn off the main actor.
 nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
-        case text(TextBody), picture(PictureBody)
+        case text(TextBody), picture(PictureBody), shape(ShapeBody), tape(TapeBody)
         /// A kind this build does not know, as a later one wrote it: never shown, never touched,
         /// and written back with its page as it was.
         case unknown([String: JSONValue])
@@ -33,8 +33,9 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// In the file an element is `{"id", "frame", "z"}` and its body under the name of its
-    /// kind: `"text"` or `"picture"`. What it is not (turned, locked) is not written.
-    private enum CodingKeys: String, CodingKey { case id, frame, z, angle, locked, text, picture }
+    /// kind: `"text"`, `"picture"`, `"shape"` or `"tape"`. What it is not (turned, locked) is
+    /// not written.
+    private enum CodingKeys: String, CodingKey { case id, frame, z, angle, locked, text, picture, shape, tape }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -47,7 +48,12 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
             kind = .text(text)
         } else if values.contains(.picture) {
             kind = .picture(try values.decode(PictureBody.self, forKey: .picture))
+        } else if let shape = try? values.decode(ShapeBody.self, forKey: .shape) {
+            kind = .shape(shape)
+        } else if let tape = try? values.decode(TapeBody.self, forKey: .tape) {
+            kind = .tape(tape)
         } else {
+            // Also a figure of a form this build has not got.
             kind = .unknown(try [String: JSONValue](from: decoder))
         }
     }
@@ -66,6 +72,8 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         switch kind {
         case .text(let text): try values.encode(text, forKey: .text)
         case .picture(let picture): try values.encode(picture, forKey: .picture)
+        case .shape(let shape): try values.encode(shape, forKey: .shape)
+        case .tape(let tape): try values.encode(tape, forKey: .tape)
         case .unknown: break
         }
     }
@@ -91,6 +99,60 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     }
 
     var isNote: Bool { text?.note != nil }
+
+    /// The letters on it: a text's own, or those inside a figure.
+    var letters: TextBody? {
+        get { text ?? shape?.text }
+        set {
+            switch kind {
+            case .text: if let newValue { kind = .text(newValue) }
+            case .shape(var shape):
+                shape.text = newValue
+                kind = .shape(shape)
+            case .picture, .tape, .unknown: break
+            }
+        }
+    }
+
+    /// Whether letters can be typed on it.
+    var takesLetters: Bool { text != nil || shape != nil }
+
+    /// Whether something of it lies under its letters: a note's paper, a figure.
+    var hasGround: Bool { isNote || shape != nil }
+
+    /// Where its letters are set, before it is turned. Those of a figure or a line stand in the middle of it.
+    var room: CGRect {
+        if let shape { return shape.room(in: frame) }
+        let padding = text?.padding ?? 0
+        return CGRect(x: frame.minX + padding, y: frame.minY + padding, width: max(1, frame.width - 2 * padding), height: max(1, frame.height - 2 * padding))
+    }
+
+    /// How high it is with letters `lines` high on it: a text as high as they are, a note or a
+    /// figure `least` or as much more as they need.
+    func height(ofLines lines: CGFloat, least: CGFloat) -> CGFloat {
+        if let text { return max(text.note == nil ? 0 : least, lines + 2 * text.padding) }
+        // A line is where its ends are, however much is written on it.
+        return shape?.isLine == true ? frame.height : max(least, lines * frame.height / room.height)
+    }
+
+    /// The figure or the line, when the element is one.
+    var shape: ShapeBody? {
+        if case .shape(let shape) = kind { shape } else { nil }
+    }
+
+    /// The strip that covers part of the page, when the element is one.
+    var tape: TapeBody? {
+        if case .tape(let tape) = kind { tape } else { nil }
+    }
+
+    /// Whether a line can hold on to it.
+    var canBeHeld: Bool {
+        switch kind {
+        case .text, .picture: true
+        case .shape(let shape): !shape.isLine
+        case .tape, .unknown: false
+        }
+    }
 
     /// Whether this build knows what it is. What it does not know cannot be tapped or read aloud.
     var isKnown: Bool {

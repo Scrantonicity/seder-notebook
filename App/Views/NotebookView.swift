@@ -122,7 +122,7 @@ struct NotebookView: View {
                             .transition(.opacity)
                         } else if barShown {
                             GeometryReader { area in
-                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count)
+                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count, tools: tools.shown().count)
                                 ToolBar(tools: tools, canvas: canvas, layout: layout,
                                         dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)
@@ -156,7 +156,7 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "sound-half", "window-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "sound-half", "window-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -418,9 +418,11 @@ struct NotebookView: View {
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
         case "bookmarks": stripOpen = true // two pages wear a ribbon
-        case "things-strip": stripOpen = true
+        case "things-strip", "figures-strip": stripOpen = true
+        case "figures-open": canvas.view?.things.setAllTapes(open: true)
         case "things-mode": canvas.objects.mode = .objects
-        case "things-picture", "things-half", "things-note", "things-text", "things-crop":
+        case "things-picture", "things-half", "things-note", "things-text", "things-crop",
+             "figures-chosen", "figures-half", "figures-line", "figures-tape":
             guard let page = pages.first?.id, let things = canvas.view?.things,
                   let element = Launch.thing(screen, among: things.elements(on: page)) else { return }
             things.choose(element, on: page)

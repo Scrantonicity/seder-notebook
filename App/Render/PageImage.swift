@@ -71,7 +71,7 @@ nonisolated enum PageImage {
         guard !elements.isEmpty else { return }
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
-        for element in PageElements.pile(elements) { draw(element, on: page.paperColor, media: media, packing: packing, in: ctx) }
+        for element in PageElements.pile(elements) where element.tape == nil { draw(element, on: page.paperColor, media: media, packing: packing, in: ctx) }
     }
 
     /// One element, turned as it is, in the current context: its place is the page's own.
@@ -94,8 +94,7 @@ nonisolated enum PageImage {
                 ground.stroke()
             }
             // The box's height is not a bound: a text is never cut where its box ends.
-            TextLayout(text, width: frame.width - 2 * text.padding, dark: paper.isDark)
-                .draw(at: CGPoint(x: frame.minX + text.padding, y: frame.minY + text.padding))
+            if let letters = element.laidLetters(dark: paper.isDark) { letters.layout.draw(at: letters.at) }
         case .picture(let picture):
             let whole = ElementGeometry.whole(frame, crop: picture.crop)
             if let media, let image = Self.picture(named: picture.file, in: media) {
@@ -106,6 +105,19 @@ nonisolated enum PageImage {
                 paper.rule.setFill()
                 UIRectFill(frame)
             }
+        case .shape(let shape):
+            let letters = element.laidLetters(dark: paper.isDark)
+            ctx.saveGState()
+            if let gap = element.gap {
+                // The line stops at its letters, whatever paper is under them.
+                ctx.addRect(frame.union(gap).insetBy(dx: -PageElement.farthest, dy: -PageElement.farthest))
+                ctx.addRect(gap)
+                ctx.clip(using: .evenOdd)
+            }
+            shape.draw(in: frame, ink: { colour($0, dark: paper.isDark).cgColor }, on: ctx)
+            ctx.restoreGState()
+            if let letters { letters.layout.draw(at: letters.at) }
+        case .tape(let tape): tape.draw(in: frame, on: ctx)
         case .unknown: break
         }
     }
@@ -158,6 +170,8 @@ nonisolated enum PageImage {
     private static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement], media: URL?,
                              packing: Packing? = nil, in ctx: CGContext, inkScale: CGFloat) {
         drawBackground(page, source: source, elements: elements, media: media, packing: packing, in: ctx)
+        // A strip that covers part of the page covers the writing too.
+        defer { for tape in PageElements.pile(elements) where tape.tape != nil { draw(tape, on: page.paperColor, media: nil, in: ctx) } }
         guard !ink.strokes.isEmpty else { return }
         let rect = CGRect(origin: .zero, size: page.size)
         var picture = UIImage()
@@ -186,6 +200,26 @@ extension PageBackground {
         case 3: return CGAffineTransform(a: 0, b: -rect.height / w, c: -rect.width / h, d: 0, tx: rect.maxX, ty: rect.maxY)
         default: return CGAffineTransform(a: rect.width / w, b: 0, c: 0, d: -rect.height / h, tx: rect.minX, ty: rect.maxY)
         }
+    }
+}
+
+nonisolated extension PageElement {
+    /// Its letters as they are set, and the corner their first line starts from, before it is turned.
+    func laidLetters(dark: Bool = false) -> (layout: TextLayout, at: CGPoint)? {
+        guard let letters else { return nil }
+        let room = room, layout = TextLayout(letters, width: room.width, dark: dark)
+        return (layout, CGPoint(x: room.minX, y: shape == nil ? room.minY : room.midY - layout.height / 2))
+    }
+
+    /// Farther than a line's width or its arrow heads reach out of its frame.
+    static let farthest: CGFloat = 200
+
+    /// Where a line is not drawn: behind the letters on it.
+    var gap: CGRect? {
+        guard shape?.isLine == true, let letters, let laid = laidLetters() else { return nil }
+        let wide = laid.layout.widthOnOneLineEach ?? room.width
+        let x = room.minX + (room.width - wide) * (ElementGeometry.anchor(of: letters) + 1) / 2
+        return CGRect(x: x, y: laid.at.y, width: wide, height: laid.layout.height).insetBy(dx: -4, dy: 0)
     }
 }
 

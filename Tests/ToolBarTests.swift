@@ -16,44 +16,48 @@ struct ToolBarTests {
 
     @Test func theBarShowsWhatFitsAndFoldsTheRestBehindMore() {
         typealias Bar = ToolBarLayout
-        // An iPad on its side: one row. Undo and redo, the six tools, the quick strip of the tool
+        // An iPad on its side: one row. Undo and redo, the eight tools, the quick strip of the tool
         // in hand, as many saved pens as there is room for with the key that saves one, and the last key.
-        #expect(Bar(width: 1180, savedPens: 8) == Bar(undo: true, strip: .inRow, pens: 5, saves: true, pensFolded: true))
+        #expect(Bar(width: 1180, savedPens: 8) == Bar(undo: true, strip: .inRow, pens: 3, saves: true, pensFolded: true))
         #expect(Bar(width: 1180, savedPens: 3) == Bar(undo: true, strip: .inRow, pens: 3, saves: true, pensFolded: false))
         #expect(Bar(width: 1180, savedPens: 0) == Bar(undo: true, strip: .inRow, pens: 0, saves: true, pensFolded: false))
         #expect(Bar(width: 1366, savedPens: 8) == Bar(undo: true, strip: .inRow, pens: 8, saves: true, pensFolded: false))
-        // With the pages beside the page there is room for two; at 900 for none, and they are behind the last key.
-        #expect(Bar(width: 1012, savedPens: 8) == Bar(undo: true, strip: .inRow, pens: 2, saves: true, pensFolded: true))
-        #expect(Bar(width: 900, savedPens: 8) == Bar(undo: true, strip: .inRow, pens: 0, saves: false, pensFolded: true))
-        // Under 900 points the quick strip is a row of its own, and the saved pens have the bar's room.
+        // With the pages beside the page there is room for the key that saves one, and the pens are behind the last key.
+        #expect(Bar(width: 1012, savedPens: 8) == Bar(undo: true, strip: .inRow, pens: 0, saves: true, pensFolded: true))
+        // Where the quick strip does not fit it is a row of its own, and the saved pens have the bar's room.
+        #expect(Bar(width: 900, savedPens: 8) == Bar(undo: true, strip: .row, pens: 6, saves: true, pensFolded: true))
         #expect(Bar(width: 899, savedPens: 0) == Bar(undo: true, strip: .row, pens: 0, saves: true, pensFolded: false))
-        #expect(Bar(width: 820, savedPens: 8) == Bar(undo: true, strip: .row, pens: 7, saves: true, pensFolded: true))
+        #expect(Bar(width: 820, savedPens: 8) == Bar(undo: true, strip: .row, pens: 5, saves: true, pensFolded: true))
         #expect(Bar(width: 820, savedPens: 5) == Bar(undo: true, strip: .row, pens: 5, saves: true, pensFolded: false))
-        #expect(Bar(width: 697, savedPens: 8) == Bar(undo: true, strip: .row, pens: 4, saves: true, pensFolded: true))
-        #expect(Bar(width: 600, savedPens: 1) == Bar(undo: true, strip: .row, pens: 1, saves: true, pensFolded: false))
+        #expect(Bar(width: 697, savedPens: 8) == Bar(undo: true, strip: .row, pens: 2, saves: true, pensFolded: true))
+        #expect(Bar(width: 650, savedPens: 1) == Bar(undo: true, strip: .row, pens: 1, saves: true, pensFolded: false))
         // Under 600 the saved pens are behind the last key, however few they are.
         #expect(Bar(width: 599, savedPens: 1) == Bar(undo: true, strip: .row, pens: 0, saves: false, pensFolded: true))
         #expect(Bar(width: 590, savedPens: 8) == Bar(undo: true, strip: .row, pens: 0, saves: false, pensFolded: true))
         #expect(Bar(width: 590, savedPens: 0) == Bar(undo: true, strip: .row, pens: 0, saves: false, pensFolded: false))
-        #expect(Bar(width: 454, savedPens: 0).undo)
-        // A sliver beside another app: the six tools and the last key, undo and redo behind it;
+        #expect(Bar(width: 542, savedPens: 0).undo)
+        // A sliver beside another app: the tools and the last key, undo and redo behind it;
         // the strip keeps its colours, and the widths are in the tool's panel.
-        #expect(Bar(width: 453, savedPens: 2) == Bar(undo: false, strip: .row, pens: 0, saves: false, pensFolded: true))
+        #expect(Bar(width: 541, savedPens: 2) == Bar(undo: false, strip: .row, pens: 0, saves: false, pensFolded: true))
         #expect(Bar(width: 440, savedPens: 0) == Bar(undo: false, strip: .short, pens: 0, saves: false, pensFolded: false))
-        #expect(Bar(width: 320, savedPens: 0) == Bar(undo: false, strip: .short, pens: 0, saves: false, pensFolded: false, padding: 4))
+        #expect(Bar(width: 320, savedPens: 0) == Bar(undo: false, strip: .short, pens: 0, saves: false, pensFolded: false, padding: 4, tools: 5))
+        // With fewer tools in it the bar has the room it had for the strip and the pens.
+        #expect(Bar(width: 900, savedPens: 8, tools: 6) == Bar(undo: true, strip: .inRow, pens: 0, saves: false, pensFolded: true, tools: 6))
+        // Ten tools where eight fit: the others are behind the last key.
+        #expect(Bar(width: 440, savedPens: 0, tools: 10).tools == 8)
     }
 
     @Test func theBarIsNeverWiderThanThePageArea() {
         for width in stride(from: CGFloat(320), through: 1400, by: 7) {
-            for pens in 0...Favourites.limit {
-                let bar = ToolBarLayout(width: width, savedPens: pens)
+            for (pens, tools) in (0...Favourites.limit).flatMap({ pens in [1, 6, 8, 10].map { (pens, $0) } }) {
+                let bar = ToolBarLayout(width: width, savedPens: pens, tools: tools)
                 #expect(bar.width <= width, "\(width) wide with \(pens) pens: the bar is \(bar.width)")
-                // Every key is whole: six tools and the last key at the least.
-                #expect(bar.width >= 7 * ToolBarLayout.key)
+                // Every key is whole: five tools of those asked for and the last key at the least.
+                #expect(bar.width >= CGFloat(min(tools, 5) + 1) * ToolBarLayout.key && bar.tools <= tools)
                 #expect(bar.stripWidth <= width && bar.pens <= pens)
                 // Whatever is not in the bar is behind the last key: no saved pen is out of reach.
                 #expect(bar.pensFolded == (bar.pens < pens))
-                if width >= 348 { #expect(bar.width <= width - 2 * ToolBarLayout.margin, "\(width), \(pens)") }
+                #expect(bar.width <= width - 2 * ToolBarLayout.margin, "\(width), \(pens), \(tools)")
             }
         }
         // The bar is one key of 64 points high; the strip as a row of its own adds its height.
@@ -61,20 +65,20 @@ struct ToolBarTests {
         #expect(ToolBarLayout(width: 820, savedPens: 0).height(strip: true) == 120)
         #expect(ToolBarLayout(width: 820, savedPens: 0).height(strip: false) == 64)
         // The widths, as they add up.
-        #expect(ToolBarLayout(width: 1180, savedPens: 0).width == 897)
-        #expect(ToolBarLayout(width: 590, savedPens: 0).width == 430)
+        #expect(ToolBarLayout(width: 1180, savedPens: 0).width == 985)
+        #expect(ToolBarLayout(width: 590, savedPens: 0).width == 518)
         #expect(ToolBarLayout(width: 590, savedPens: 0).stripWidth == 421)
-        #expect(ToolBarLayout(width: 320, savedPens: 0).width == 316)
+        #expect(ToolBarLayout(width: 320, savedPens: 0).width == 272)
     }
 
     /// The quick strip of the tool in hand: five colours and a key to the rest, and the three
     /// widths; for the eraser what it takes and its sizes; for the lasso nothing.
     @Test func theQuickStripHoldsTheFirstColoursAndTheWidthsOfTheToolInHand() throws {
         for kind in [ToolKind.ballPen, .fountainPen, .pencil, .highlighter] {
-            #expect(kind.hasStrip && kind.quickColours == 5)
+            #expect(kind.hasStrip && kind.defaultStyle.quickColours(of: kind) == 5)
         }
-        #expect(ToolKind.eraser.hasStrip && ToolKind.eraser.quickColours == 0)
-        #expect(!ToolKind.lasso.hasStrip && ToolKind.lasso.quickColours == 0)
+        #expect(ToolKind.eraser.hasStrip && ToolKind.eraser.defaultStyle.quickColours(of: .eraser) == 0)
+        #expect(!ToolKind.lasso.hasStrip && !ToolKind.hand.hasStrip && ToolKind.lasso.defaultStyle.quickColours(of: .lasso) == 0)
         #expect(ToolBarLayout.stripColours == 5)
         // The key to the rest wears the ring when the colour in hand is none of the five.
         let tools = try tools()
@@ -142,11 +146,11 @@ struct ToolBarTests {
             open.tap(kind, in: tools)
             #expect(tools.tool == kind && open.options == nil, "\(kind)")
         }
-        // The tool in hand: its options open; the lasso has none.
+        // The tool in hand: its options open; the lasso and the hand have none.
         for kind in ToolKind.allCases {
             open.tap(kind, in: tools)
             open.tap(kind, in: tools)
-            #expect(open.options == (kind == .lasso ? nil : kind), "\(kind)")
+            #expect(open.options == (kind == .lasso || kind == .hand ? nil : kind), "\(kind)")
             // Once more: they close.
             open.tap(kind, in: tools)
             #expect(open.options == nil && tools.tool == kind, "\(kind)")
@@ -177,7 +181,18 @@ struct ToolBarTests {
         #expect(ToolKind.pencil.options == [.width, .colour])
         #expect(ToolKind.highlighter.options == [.width, .colour, .opacity, .alwaysStraight])
         #expect(ToolKind.eraser.options == [.eraserMode, .width, .backToPen])
-        #expect(ToolKind.lasso.options.isEmpty)
+        #expect(ToolKind.lasso.options.isEmpty && ToolKind.hand.options.isEmpty)
+        // A choice that has nothing to choose for the figure in hand is not shown.
+        var shapes = ToolKind.shapes.defaultStyle
+        func shown(_ figure: Figure) -> [ToolOption] {
+            shapes.figure = figure
+            return ToolKind.shapes.options.filter(shapes.shows)
+        }
+        #expect(shown(.line) == [.figure, .width, .colour, .line])
+        #expect(shown(.arrow) == [.figure, .heads, .width, .colour, .line])
+        #expect(shown(.connector) == [.figure, .route, .heads, .width, .colour, .line])
+        #expect(shown(.star) == [.figure, .width, .colour, .line, .fill])
+        #expect(shown(.polygon) == [.figure, .sides, .width, .colour, .line, .fill])
         for kind in ToolKind.allCases {
             #expect(kind.hasOptions == !kind.options.isEmpty) // a panel opens only where there is something in it
             #expect(kind.options.contains(.colour) == !kind.colours.isEmpty)
@@ -215,12 +230,15 @@ struct ToolBarTests {
 
     @Test func everyToolHasAShortNameWithNoMarkAtItsEnd() {
         let names = ToolKind.allCases.map(\.name)
-        #expect(names == ["עט כדורי", "עט נובע", "עיפרון", "מרקר", "מחק", "לאסו"])
+        #expect(names == ["עט כדורי", "עט נובע", "עיפרון", "מרקר", "מחק", "לאסו", "צורות", "סרט כיסוי", "לייזר", "יד"])
         let labels = names + LineStyle.allCases.map(\.name) + Smoothing.allCases.map(\.name) + EraserMode.allCases.map(\.name)
             + ToolBarDock.allCases.map(\.moveName) + [ToolWords.width, ToolWords.colour, ToolWords.line, ToolWords.smoothing, ToolWords.opacity,
                                                       ToolWords.alwaysStraight, ToolWords.backToPen, ToolWords.savePen, ToolWords.penSaved,
                                                       ToolWords.pensFull, ToolWords.savedPens, ToolWords.remove, ToolWords.ruler, ToolWords.settings,
-                                                      ToolWords.more, ToolWords.undo, ToolWords.redo, ToolWords.otherColour, ToolWords.size, ToolWords.eraserMode, ToolWords.savedPen]
+                                                      ToolWords.more, ToolWords.undo, ToolWords.redo, ToolWords.otherColour, ToolWords.size, ToolWords.eraserMode, ToolWords.savedPen,
+                                                      ToolWords.figure, ToolWords.sides, ToolWords.route, ToolWords.start, ToolWords.end, ToolWords.swap, ToolWords.fill,
+                                                      ToolWords.noFill, ToolWords.outlined, ToolWords.pattern, ToolWords.trail, ToolWords.dot, ToolWords.coverAll,
+                                                      ToolWords.openAll, ToolWords.addColour, ToolWords.editColour, ToolWords.ownColours, ToolWords.arrange]
         for label in labels {
             #expect(!label.isEmpty && label.count <= 24, "\(label)")
             #expect(!label.hasSuffix(".") && !label.contains("!"), "\(label)")

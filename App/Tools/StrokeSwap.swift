@@ -95,6 +95,28 @@ extension PKCanvasView {
         exchange([drawn], for: strokes, at: index, manager: manager)
     }
 
+    /// Puts `new` in for `drawn`, a stroke that became a figure before the pencil lifted and so
+    /// never was in the drawing. The steps are those of a stroke that was drawn and then swapped:
+    /// one undo brings the stroke as it was drawn, a second takes it away.
+    func add(_ drawn: PKStroke, as new: [PKStroke], undoManager manager: UndoManager?) {
+        let at = drawing.strokes.count
+        // Two steps, also within one turn of the run loop, where the manager makes one of both.
+        func step(_ back: @escaping @MainActor (PKCanvasView, UndoManager) -> Void) {
+            guard let manager else { return }
+            let byEvent = manager.groupsByEvent
+            if manager.groupingLevel == 0 { manager.groupsByEvent = false }
+            manager.beginUndoGrouping()
+            manager.registerUndo(withTarget: manager) { [weak self] manager in
+                if let self { back(self, manager) }
+            }
+            manager.endUndoGrouping()
+            if manager.groupingLevel == 0 { manager.groupsByEvent = byEvent }
+        }
+        step { $0.exchange([drawn], for: [], at: at, manager: $1) }
+        step { $0.exchange(new, for: [drawn], at: at, manager: $1) }
+        drawing = PKDrawing(strokes: drawing.strokes + new)
+    }
+
     /// Puts the strokes `new` where the strokes `old` are, from `index` on, and registers the
     /// way back: the same exchange the other way round, which registers the way forward again.
     /// Strokes that are not where the step left them are not touched, and nothing is

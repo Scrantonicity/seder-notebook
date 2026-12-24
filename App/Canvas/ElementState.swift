@@ -13,14 +13,20 @@ enum Insertion: Hashable {
 
 /// What can be done with the chosen element.
 enum ElementAction: CaseIterable {
-    case edit, crop, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
+    case edit, crop, style, write, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
 
     /// The keys over an element, in their order. A locked one is only unlocked: so nothing is
     /// moved or deleted by mistake.
     static func keys(for element: PageElement, cropping: Bool = false) -> [ElementAction] {
         if cropping { return [.whole, .done] }
         if element.locked { return [.unlock] }
-        return [element.text == nil ? .crop : .edit, .copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]
+        let first: [ElementAction] = switch element.kind {
+        case .text: [.edit]
+        case .picture: [.crop]
+        case .shape: [.style, .write]
+        case .tape, .unknown: []
+        }
+        return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]
     }
 }
 
@@ -60,7 +66,7 @@ final class PageObjects {
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?
 
-    var text: TextBody? { chosen?.text }
+    var text: TextBody? { chosen?.letters }
 
     /// The one way to put something on the page. A text waits for a tap that says where; a picture
     /// that a screen has to ask for comes through the layer's `bring`; the rest lands where the

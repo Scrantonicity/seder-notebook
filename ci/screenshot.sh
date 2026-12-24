@@ -21,6 +21,9 @@
 # Then a page with typed text, a picture and a note among the writing: as it is; with the
 # picture chosen, cropped, and chosen in a window half an iPad wide; with the list being typed;
 # with the note chosen; while things are arranged; and with the page strip.
+# Last, a page of figures, lines that hold on to them and strips of tape: as it is; with a figure
+# and with a line chosen; the choices of the figures, of the tape and of the laser; the list the
+# bar is arranged in; every strip open; a strip chosen; half an iPad wide; and the page strip.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -105,3 +108,15 @@ shoot 70-window 8 window
 shoot 72-window-half-width 8 window-half
 shoot 73-window-left-to-right 8 window-right
 shoot 74-window-next-line 8 window-on
+shoot 33-figures 8 figures
+shoot 34-figure-chosen 8 figures-chosen
+shoot 35-line-chosen 8 figures-line
+shoot 36-tools-shapes 8 tools-shapes
+shoot 37-tools-tape 8 tools-tape
+shoot 38-tools-laser 8 tools-laser
+shoot 39-tools-order 8 order
+shoot 90-tape-open 8 figures-open
+shoot 91-tape-chosen 8 figures-tape
+shoot 92-figures-half-width 8 figures-half
+shoot 93-figures-page-strip 8 figures-strip
+shoot 94-hand 8 hand-hand

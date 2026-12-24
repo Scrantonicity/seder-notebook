@@ -76,6 +76,34 @@ struct ElementScreensTests {
         }
     }
 
+    /// The sample page of figures: its lines lie where they hold, and it is drawn with its strips
+    /// covering and open.
+    @Test func theSamplePageOfFigures() throws {
+        let store = NotebookStore(directory: tempDirectory())
+        let notebook = try #require(Launch.seedFigures(store))
+        #expect(Launch.seedFigures(store) == notebook) // once
+        let page = try #require(store.notebook(notebook)?.livePages.first)
+        let source = store.elements(notebook: notebook, page: page.id)
+        #expect(source.count == 11)
+        #expect(PageElements.followed(source) == source)
+        for screen in ["figures-chosen", "figures-line", "figures-tape"] { #expect(Launch.thing(screen, among: source) != nil) }
+        for open in [false, true] {
+            leave(PageImage.image(page, ink: store.drawing(notebook: notebook, page: page.id), source: nil, elements: PageElements.opened(source, open),
+                                  media: store.mediaFolder(notebook), width: 768, scale: 1.5), as: open ? "figures-open" : "figures-page")
+        }
+    }
+
+    /// The bar's order in the settings, with a tool hidden.
+    @Test func theOrderOfTheBar() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "order.\(UUID().uuidString)"))
+        let tools = ToolState(defaults: defaults)
+        tools.setBar(ToolState.ownBar.filter { $0 != .pencil })
+        #expect(tools.folded.contains(.pencil))
+        for (dark, large) in [(false, false), (true, false), (false, true)] {
+            look(try await host(ToolOrderSheet(tools: tools), CGSize(width: 480, height: 820), dark: dark, large: large), "order\(dark ? "-dark" : "")\(large ? "-large" : "")")
+        }
+    }
+
     /// The whole notebook, with each thing of the sample page as the screenshots show it.
     @Test func theNotebookWithThingsOnItsPage() async throws {
         let store = NotebookStore(directory: tempDirectory())

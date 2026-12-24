@@ -38,10 +38,10 @@ struct AppKey: Identifiable {
                        AppKey(.focus, "רק הדף", "f", [.command, .shift])]
     static let notebook = [AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
     /// The tools as they stand in the bar, and after them the pens the student saved.
-    static let tools = (0..<9).map { place in
-        let kinds = ToolKind.allCases
-        return AppKey(.tool(place), place < kinds.count ? kinds[place].name : "עט שמור \(place - kinds.count + 1)", digit(place + 1))
-    }
+    static var tools: [AppKey] { tools(ToolState.keptBar()) }
+    static func tools(_ kinds: [ToolKind]) -> [AppKey] { (0..<9).map { place in
+         AppKey(.tool(place), place < kinds.count ? kinds[place].name : "עט שמור \(place - kinds.count + 1)", digit(place + 1))
+    } }
     static let otherTools = [AppKey(.lastTool, "הכלי הקודם"), AppKey(.eraser, "למחק")]
     static let widths = [AppKey(.width(0), "קו דק", "1", [.control, .option]), AppKey(.width(1), "קו רגיל", "2", [.control, .option]),
                          AppKey(.width(2), "קו עבה", "3", [.control, .option])]
@@ -56,13 +56,13 @@ struct AppKey: Identifiable {
 extension ToolState {
     /// What a key asks of the tools.
     func answer(_ key: KeyAsk) {
-        let colours = tool.colours.count
+        let colours = style.colours(of: tool).count
         switch key {
         case .tool(let place):
-            if ToolKind.allCases.indices.contains(place) {
-                tap(ToolKind.allCases[place])
-            } else if savedPens.indices.contains(place - ToolKind.allCases.count) {
-                take(savedPens[place - ToolKind.allCases.count])
+            if bar.indices.contains(place) {
+                tap(bar[place])
+            } else if savedPens.indices.contains(place - bar.count) {
+                take(savedPens[place - bar.count])
             }
         case .lastTool: doubleTapForLastTool()
         case .eraser: tap(.eraser)

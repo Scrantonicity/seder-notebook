@@ -249,8 +249,7 @@ actor Finder {
         let elements = PageElements.read(PageFiles(folder: folder, page: page.id).url(.elements))
         let boxes = elements.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
             .compactMap { element -> (id: UUID, text: FoldedText)? in
-                guard case .text(let body) = element.kind else { return nil }
-                return (element.id, FoldedText(body.string))
+                element.letters.map { (element.id, FoldedText($0.string)) }
             }
         typed[page.id] = (number, boxes)
         return boxes

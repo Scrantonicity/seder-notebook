@@ -25,6 +25,8 @@ extension ElementLayer: UIDropInteractionDelegate {
             }
             item[Self.media] = media
             if let seen = seen(element) { item[UTType.png.identifier] = seen }
+        case .shape, .tape:
+            if let seen = seen(element) { item[UTType.png.identifier] = seen }
         case .unknown: break
         }
         pasteboard.setItems([item])

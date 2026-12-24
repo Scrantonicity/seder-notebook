@@ -32,16 +32,35 @@ nonisolated struct ExportOptions: Hashable, Sendable {
         }
     }
 
+    /// What becomes of the strips of tape: as each is on its page, or all covering, or all open.
+    enum Tapes: String, CaseIterable, Sendable {
+        case asIs, covered, open
+
+        var title: String {
+            switch self {
+            case .asIs: "כמו בדף"
+            case .covered: "סגורים"
+            case .open: "פתוחים"
+            }
+        }
+
+        func laid(_ elements: [PageElement]) -> [PageElement] {
+            self == .asIs ? elements : PageElements.opened(elements, self == .open)
+        }
+    }
+
     var kind = Kind.pdf
     var weight = Weight.full
     /// The lines, squares and dots of the paper. Its colour goes out either way.
     var lines = true
+    var tapes = Tapes.asIs
 
     /// "PDF · גודל מלא · בלי שורות הדף"
     var summary: String {
         var parts = [kind.title]
         if kind == .pdf { parts.append("גודל \(weight.title)") }
         if !lines { parts.append("בלי שורות הדף") }
+        if tapes != .asIs { parts.append("סרטי כיסוי \(tapes.title)") }
         return parts.joined(separator: " · ")
     }
 }
@@ -70,6 +89,8 @@ nonisolated struct ExportJob: Sendable {
     struct Files: Sendable, Equatable {
         var urls: [URL] = []
         var unread: [Int] = []
+        /// A strip of tape is on one of the pages.
+        var taped = false
     }
 
     var parts: [Part]
@@ -125,7 +146,8 @@ nonisolated struct ExportJob: Sendable {
                     if let url = sheet.source, open[url] == nil { open[url] = PDFDocument(url: url) }
                     var page = sheet.page
                     if !options.lines { page.paper = .blank }
-                    drawing(page, ink ?? PKDrawing(), sheet.source.flatMap { open[$0] }, elements ?? [])
+                    if elements?.contains(where: { $0.tape != nil }) == true { made.taped = true }
+                    drawing(page, ink ?? PKDrawing(), sheet.source.flatMap { open[$0] }, options.tapes.laid(elements ?? []))
                 }
                 done += 1
                 wrote(done)

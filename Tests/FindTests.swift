@@ -80,6 +80,22 @@ struct FindTests {
         #expect(await finder.hits("demand", in: less).count == 2)
     }
 
+    /// Letters in a figure are found, and marked in its middle, where they stand.
+    @MainActor @Test func aWordInAFigureIsFoundWhereItStands() async throws {
+        let (store, notebook, finder) = try await notebook([["nothing"]])
+        var body = ShapeBody(form: .rectangle), text = TextBody(string: "demand")
+        text.alignment = .middle
+        body.text = text
+        let figure = PageElement(frame: CGRect(x: 100, y: 200, width: 300, height: 200), kind: .shape(body))
+        let page = notebook.pages[0]
+        store.save([figure], notebook: notebook.id, page: page.id)
+        let place = FindNotebook(try #require(store.notebook(notebook.id)), in: store.folder(notebook.id))
+        let hits = await finder.hits("demand", in: place)
+        #expect(hits.map(\.piece) == [.text(figure.id)])
+        let rect = try #require(await finder.rects(of: hits, on: page, in: place.folder).first?.first)
+        #expect(abs(rect.midX - 250) < 3 && abs(rect.midY - 300) < 3 && rect.width < 200)
+    }
+
     @MainActor @Test func theMarkLiesOnTheWord() async throws {
         let (store, notebook, finder) = try await notebook([["one two demand", "two"]], margin: .side)
         let page = notebook.pages[0]

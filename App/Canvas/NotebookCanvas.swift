@@ -84,6 +84,12 @@ final class CanvasHandle {
 /// the touch that wrote had been resting when it lifted (`RestWatch`).
 final class RestWatcher: UIGestureRecognizer {
     private var watch = RestWatch<ObjectIdentifier>()
+    /// Told of each step of a touch. It is the canvas' touch: nothing here takes it.
+    var onMove: (UITouch, UIEvent) -> Void = { _, _ in }
+    /// Told when the touch that wrote is gone, however it went.
+    var onLift: () -> Void = {}
+    /// Where the touch that writes has been since it came down.
+    private(set) var steps: [HeldFigure.Step] = []
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -99,18 +105,42 @@ final class RestWatcher: UIGestureRecognizer {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         // In the screen's points: the window's.
-        for touch in touches { watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp) }
+        for touch in touches {
+            watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp)
+            if watch.isWriting(ObjectIdentifier(touch)) { steps = [step(touch)] }
+        }
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        for touch in touches { watch.moved(ObjectIdentifier(touch), to: touch.location(in: nil), time: touch.timestamp) }
+        for touch in touches {
+            watch.moved(ObjectIdentifier(touch), to: touch.location(in: nil), time: touch.timestamp)
+            if watch.isWriting(ObjectIdentifier(touch)) { steps += (event.coalescedTouches(for: touch) ?? [touch]).map(step) }
+            onMove(touch, event)
+        }
+    }
+
+    /// Where a touch is on the page, whatever the page is shown at.
+    private func step(_ touch: UITouch) -> HeldFigure.Step {
+        let (at, zoom) = (touch.preciseLocation(in: view), (view as? UIScrollView)?.zoomScale ?? 1)
+        return HeldFigure.Step(place: CGPoint(x: at.x / zoom, y: at.y / zoom), time: touch.timestamp, force: touch.type == .pencil ? touch.force : 1,
+                               azimuth: touch.azimuthAngle(in: view), altitude: touch.type == .pencil ? touch.altitudeAngle : .pi / 2)
+    }
+
+    // Also when it was switched off under a touch.
+    override func reset() {
+        super.reset()
+        onLift()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
 
     private func lift(_ touches: Set<UITouch>, _ event: UIEvent) {
-        for touch in touches { watch.lifted(ObjectIdentifier(touch), time: touch.timestamp) }
+        for touch in touches {
+            let wrote = watch.isWriting(ObjectIdentifier(touch))
+            watch.lifted(ObjectIdentifier(touch), time: touch.timestamp)
+            if wrote { onLift() }
+        }
         // Done only when no touch is left: a hand may rest on the screen through many strokes,
         // and each of them is to be watched.
         let left = event.allTouches?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
@@ -192,9 +222,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private let underlay = PageUnderlay()
     /// What lies on the pages with the ink, over the canvas while a hand works on it.
     let things: ElementLayer
+    /// The tools that draw without ink: figures, tape and the laser.
+    let drawing: PageDrawing
+    /// The eraser of whole strokes is on the page: it takes figures and tape as well.
+    private var erasing = false
+    /// How a finger scrolls the canvas, while the hand has it otherwise.
+    private var scrolling: (touches: [NSNumber], fingers: Int)?
     /// What a search found, marked over the paper and under the ink.
     private lazy var marks = FindMarks(in: underlay)
     private let rest = RestWatcher(target: nil, action: nil)
+    /// The figure the stroke in hand became, while the pencil is still down.
+    let held: HeldFigure
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -205,6 +243,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private var following = 0
     /// True while a stroke of a pen is under way, or waits to be finished.
     private var penStroke = false
+    /// The tool a squeeze of the pencil took, the one before it, and since when.
+    private var lent: (took: ToolKind, was: ToolKind, since: TimeInterval)?
     /// The choices of the pen the stroke under way is drawn with. The stroke was begun after
     /// `strokeSince`: one that says it is older is another stroke.
     private var strokeStyle = ToolStyle()
@@ -254,7 +294,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         self.notebookID = notebookID
         self.settings = settings
         things = ElementLayer(store: store, notebookID: notebookID, canvas: canvas, underlay: underlay, settings: settings)
+        drawing = PageDrawing(things: things, canvas: canvas, media: store.mediaFolder(notebookID), settings: settings)
+        held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         super.init(frame: .zero)
+        held.onMade = { [weak self] in self?.put($1, for: $0) }
+        drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
         underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
@@ -264,6 +308,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addSubview(underlay)
         addSubview(canvas)
         addSubview(things)
+        addSubview(drawing)
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
         backgroundColor = .desk
         // The underlay is put inside the canvas, whose look follows the paper (`applyStyle`); its own stays the screen's.
@@ -291,6 +336,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addInteraction(pencil)
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
         canvas.addGestureRecognizer(rest)
+        rest.onMove = { [weak self] in
+            guard let self else { return }
+            erase(with: $0, $1)
+            if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
+        }
+        rest.onLift = { [weak self] in self?.held.finish() }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)
         }
@@ -451,7 +502,36 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     @available(iOS 17.5, *)
     func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
-        if squeeze.phase == .ended { pencilAsked(InputSettings.squeezeAsk, at: squeeze.hoverPose?.location) }
+        let phase: Squeezed = switch squeeze.phase { case .began: .began; case .ended: .ended; case .cancelled: .cancelled; default: .goesOn }
+        pencilSqueezed(phase, asks: InputSettings.squeezeAsk, at: squeeze.hoverPose?.location)
+    }
+
+    enum Squeezed { case began, goesOn, ended, cancelled }
+
+    /// A squeeze this long is held: the tool it took goes when it does.
+    static let squeezeHeld: TimeInterval = 0.4
+
+    /// A squeeze that changes the tool does so at once. A short one leaves it so; one that is held
+    /// lends the tool, and the one before comes back when the fingers let go. What else it may ask
+    /// for opens when it ends.
+    func pencilSqueezed(_ phase: Squeezed, asks ask: PencilAsk, at point: CGPoint? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        switch phase {
+        case .began:
+            guard ask == .eraser || ask == .lastTool, let was = tools?.tool else { return }
+            pencilAsked(ask, at: point)
+            if let took = tools?.tool, took != was { lent = (took, was, now) }
+        case .goesOn: break
+        case .ended, .cancelled:
+            guard let lent else {
+                if phase == .ended, ask != .eraser, ask != .lastTool { pencilAsked(ask, at: point) }
+                return
+            }
+            self.lent = nil
+            // Another tool taken from the bar in the meantime stays.
+            guard phase == .cancelled || now - lent.since >= Self.squeezeHeld, tools?.tool == lent.took else { return }
+            tools?.tap(lent.was)
+            tookTool(at: point)
+        }
     }
 
     /// What the pencil asked of the tools; `point` is where it hovers over this view, when
@@ -462,14 +542,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         case .nothing: break
         case .eraser:
             tools.doubleTapForEraser()
-            followTools()
+            tookTool(at: point)
         case .lastTool:
             tools.doubleTapForLastTool()
-            followTools()
+            tookTool(at: point)
         case .options:
             if onPencilOptions?() != true { showPalette(at: point) }
         case .palette: showPalette(at: point)
         }
+    }
+
+    /// The hand feels that the pencil holds another tool: the eyes are on the page and not on the bar.
+    private func tookTool(at point: CGPoint?) {
+        followTools()
+        drawing.feeler.made(at: canvas.convert(point ?? CGPoint(x: bounds.midX, y: bounds.midY), from: self))
     }
 
     private var screen: UIViewController? {
@@ -513,16 +599,50 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func followTools() {
         following += 1
         let turn = following
-        withObservationTracking {
-            guard !systemTools, let tools else { return }
+        let kind: ToolKind? = withObservationTracking {
+            guard !systemTools, let tools else { return nil }
             canvas.tool = tools.canvasTool
+            _ = tools.style // a figure that was just drawn follows it
+            return tools.tool
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.following == turn else { return }
                 self.followTools()
             }
         }
+        takeInHand(kind)
         handle?.writing.toolChanged()
+    }
+
+    /// The touches on the page are those of this tool; nil: of Apple's own.
+    private func takeInHand(_ kind: ToolKind?) {
+        drawing.tools = kind == nil ? nil : tools
+        things.toolWrites = kind?.isCanvasTool ?? true
+        if things.isHand != (kind == .hand) {
+            things.isHand = kind == .hand
+            applyInputSettings()
+        }
+        drawing.toolChanged()
+    }
+
+    /// With the hand every touch scrolls, one finger's and the pencil's.
+    private func applyHand() {
+        let pan = canvas.panGestureRecognizer
+        if things.isHand {
+            if scrolling == nil { scrolling = (pan.allowedTouchTypes, pan.minimumNumberOfTouches) }
+            canvas.drawingPolicy = .pencilOnly
+            pan.allowedTouchTypes = [UITouch.TouchType.direct, .pencil, .indirectPointer].map { NSNumber(value: $0.rawValue) }
+            pan.minimumNumberOfTouches = 1
+        } else if let was = scrolling {
+            (pan.allowedTouchTypes, pan.minimumNumberOfTouches) = was
+            scrolling = nil
+        }
+    }
+
+    /// What lies under the eraser of whole strokes and is no ink goes with it.
+    private func erase(with touch: UITouch, _ event: UIEvent) {
+        guard erasing else { return }
+        for step in event.coalescedTouches(for: touch) ?? [touch] { things.erase(at: step.preciseLocation(in: things)) }
     }
 
     /// Takes back the last step, as the bar's key and a tap with two fingers do.
@@ -560,7 +680,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func applyInputSettings() {
         let fingerDraws = Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws, in: settings)
         canvas.drawingPolicy = InputSettings.drawingPolicy(fingerDraws: fingerDraws)
-        turning.set(on: onePage, fingerDraws: fingerDraws)
+        applyHand()
+        turning.set(on: onePage, fingerDraws: fingerDraws && !things.isHand)
         applyPinch()
         handle?.writing.toolChanged()
     }
@@ -695,6 +816,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let grown = bounds.height - canvas.frame.height
         canvas.frame = bounds
         things.frame = bounds
+        drawing.frame = bounds
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
         // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
@@ -755,6 +877,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         hostUnderlay()
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
+        drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
+        held.show()
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
         handle?.writing.follow()
@@ -1023,6 +1147,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // it, or tells of it only now that the pencil is down again.
         let owed = penStroke && lifted && !added
         (penStroke, lifted, added) = (false, false, false)
+        erasing = !systemTools && (canvas.tool as? PKEraserTool)?.eraserType == .vector
         guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
         rest.strokeBegan()
         penStroke = true
@@ -1030,11 +1155,18 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         strokeSince = Date().addingTimeInterval(-Self.early)
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
+        if let hold = tools.hold {
+            held.watch(hold: hold, rested: { [weak self] in self?.restedAtLift() ?? 0 }, steps: { [weak self] in self?.rest.steps ?? [] },
+                       pages: ledger.layout.slots.map(\.frame))
+        }
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         penDown = false
+        held.stopWatching()
         things.penLifted()
+        erasing = false
+        things.eraserLifted()
         // After erasing, the pen comes back to hand when the student set it so.
         if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
         (lifted, liftedAt) = (true, Date())
@@ -1062,9 +1194,27 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                                 undoManager: history(canvas)) { [weak self] in self?.writing ?? true }
     }
 
+    /// The pencil lifted from a figure it had made by resting (`HeldFigure`).
+    private func put(_ figure: PKStroke, for drawn: PKStroke) {
+        penStroke = false
+        if penDown {
+            penDown = false
+            things.penLifted()
+        }
+        things.gate()
+        let new = StrokeProcessor.dashed(figure, line: strokeStyle.line) ?? [figure]
+        let strokes = canvas.drawing.strokes
+        // PencilKit was told to let go of the stroke. When it kept it all the same, that is the one.
+        if let last = strokes.last, last.path.creationDate > strokeSince {
+            canvas.swapStroke(at: strokes.count - 1, for: new, undoManager: history(canvas))
+        } else {
+            canvas.add(drawn, as: new, undoManager: history(canvas))
+        }
+    }
+
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
-    private var writing: Bool { penDown || rest.pencilDown }
+    private var writing: Bool { penDown || rest.pencilDown || held.isOn }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()
@@ -1178,7 +1328,7 @@ extension NotebookCanvasView {
     func lend(_ on: Bool) {
         penStroke = false // a stroke that was cancelled here is not the one that comes from the window
         if on { things.letGo() }
-        canvas.drawingGestureRecognizer.isEnabled = !on && handle?.objects.mode != .objects
+        things.isLent = on
         if on { canvas.pinchGestureRecognizer?.isEnabled = false } else { applyPinch() }
         setNeedsLayout()
     }
