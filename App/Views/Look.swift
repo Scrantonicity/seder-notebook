@@ -385,3 +385,51 @@ extension View {
         if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }
     }
 }
+
+// MARK: - A card that opens into its screen
+
+extension View {
+    /// The place that a screen grows out of, and goes back into.
+    @ViewBuilder func opens(_ id: UUID, in space: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: id, in: space) {
+                $0.clipShape(RoundedRectangle(cornerRadius: Radius.surface, style: .continuous))
+            }
+        } else { self }
+    }
+
+    /// The screen that grows out of the card of `id`. Before iOS 18 it is pushed, and so it is when
+    /// `grows` is false, for who asked for less motion.
+    @ViewBuilder func opened(from id: UUID, in space: Namespace.ID, grows: Bool) -> some View {
+        if #available(iOS 18.0, *), grows {
+            navigationTransition(.zoom(sourceID: id, in: space)).background(StaysOpen())
+        } else { self }
+    }
+}
+
+/// A screen that grew out of a card can by itself be pulled down, or pinched, back into it. Over
+/// paper those are a stroke and a zoom, so here only the key goes back.
+private struct StaysOpen: UIViewRepresentable {
+    func makeUIView(context: Context) -> Quiet { Quiet() }
+    func updateUIView(_ view: Quiet, context: Context) { view.hush() }
+
+    final class Quiet: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            isUserInteractionEnabled = false
+            hush()
+            // The system adds them as the screen arrives, which can be after this.
+            for wait in [0.1, 0.6, 1.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.hush() }
+            }
+        }
+
+        func hush() {
+            for view in sequence(first: self as UIView, next: \.superview) {
+                for gesture in view.gestureRecognizers ?? [] where gesture.name?.contains("ZoomInteractiveDismiss") == true {
+                    gesture.isEnabled = false
+                }
+            }
+        }
+    }
+}

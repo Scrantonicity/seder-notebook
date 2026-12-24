@@ -56,6 +56,12 @@ struct LibraryView: View {
     /// Whether files are being held over the notebooks.
     @State private var landing = false
     @State private var scanning = false
+    /// The cards as places that a notebook opens from.
+    @Namespace private var cards
+    /// The notebook that was open last: it goes back into its card.
+    @State private var entered = UUID()
+    /// Read once. A change while a notebook is open would build its pages again.
+    @State private var grows = !Motion.isStill
     @State private var export: ExportRequest?
     /// The subject whose name and look are being changed.
     @State private var editing: Subject?
@@ -118,7 +124,10 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: Notebooks.self) { _ in SplitNotebooks(open: $open, finding: query, newNotebook: createAtOnce) }
+            .navigationDestination(for: Notebooks.self) { _ in
+                SplitNotebooks(open: $open, finding: query, newNotebook: createAtOnce)
+                    .opened(from: path.first ?? entered, in: cards, grows: grows)
+            }
             // The words are looked for in the pages too: typed text, and the text of PDFs.
             .task(id: query) {
                 guard !query.isEmpty else { return found = [] }
@@ -227,6 +236,7 @@ struct LibraryView: View {
         .onChange(of: path) {
             welcome = nil
             if let open = path.first {
+                entered = open
                 openedLast = Library.dragText(Library.opening(open, after: opened))
             } else {
                 Task { await copies?.run() }
@@ -848,12 +858,12 @@ struct LibraryView: View {
             look(chosen == nil ? nil : isChosen)
         }
         .buttonStyle(PressStyle())
-        .onDrag {
-            NotebookDrag.provider(Library.dragged(notebook.id, chosen: chosen, order: order))
-        } preview: {
-            DragPicture(image: notebook.livePages.first.flatMap { thumbnails.shown(notebook: notebook.id, page: $0.id, width: PageThumbnail.width) },
-                        count: Library.dragged(notebook.id, chosen: chosen, order: order).count)
-        }
+        // Under the menu and the drag, so that the card alone grows into the screen.
+        .opens(notebook.id, in: cards)
+        .contentShape([.dragPreview, .contextMenuPreview],
+                      RoundedRectangle(cornerRadius: layout == .grid ? Radius.surface : Radius.row, style: .continuous))
+        // The menu inside and the drag around it, as on every row that has both: the other way
+        // round, the menu keeps the press to itself and nothing can be dragged.
         .contextMenu {
             if supportsWindows {
                 Button("פתיחה בחלון חדש", systemImage: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebook.id)) }
@@ -871,6 +881,12 @@ struct LibraryView: View {
                 default: Button(action.title, systemImage: action.icon) { act(action, on: notebook) }
                 }
             }
+        }
+        .onDrag {
+            NotebookDrag.provider(Library.dragged(notebook.id, chosen: chosen, order: order))
+        } preview: {
+            DragPicture(image: notebook.livePages.first.flatMap { thumbnails.shown(notebook: notebook.id, page: $0.id, width: PageThumbnail.width) },
+                        count: Library.dragged(notebook.id, chosen: chosen, order: order).count)
         }
         .accessibilityValue([notebook.isPinned ? "במועדפות" : nil, store.hasLock(notebook) ? "נעולה" : nil].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
