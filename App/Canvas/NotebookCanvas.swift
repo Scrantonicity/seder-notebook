@@ -1641,7 +1641,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let way = last.path.map { $0.location.applying(last.transform) }
         guard Scribble.isOne(way, zoom: zoom) else { return false }
         let width = Space.s4 / zoom, box = last.renderBounds.insetBy(dx: -width, dy: -width)
-        let under = strokes.indices.dropLast().filter { strokes[$0].renderBounds.intersects(box) && Scribble.covered(by: way, width: width, places: InkPick.places(of: strokes[$0])) }
+        let under = strokes.indices.dropLast().filter { InkPick.near(strokes[$0], box) && strokes[$0].renderBounds.intersects(box) && Scribble.covered(by: way, width: width, places: InkPick.places(of: strokes[$0])) }
         let gone = InkErase.lines(of: under, in: strokes), figures = things.under(way, width: width)
         guard !gone.isEmpty || !figures.isEmpty else { return false }
         let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: Array(strokes.dropLast()))
@@ -1798,7 +1798,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The ink of a page as walls, on the page. The dashes of one line are one wall.
     private func walls(on page: CGRect) -> [InkFill.Wall] {
         var walls: [InkFill.Wall] = [], before: (date: Date, end: CGPoint)?
-        for stroke in canvas.drawing.strokes where stroke.renderBounds.intersects(page) {
+        for stroke in canvas.drawing.strokes where InkPick.near(stroke, page) && stroke.renderBounds.intersects(page) {
             let way = CGMutablePath()
             let date = stroke.path.creationDate
             var last = before.flatMap { $0.date == date && stroke.mask == nil ? $0.end : nil }

@@ -9,8 +9,9 @@ nonisolated extension PageElement {
     /// The strokes most of which lie on it, by their places. `page` is where its page begins in the canvas.
     func carried(of strokes: [PKStroke], page: CGPoint) -> [Int] {
         guard carriesInk else { return [] }
-        let centre = ElementGeometry.centre(of: frame)
+        let centre = ElementGeometry.centre(of: frame), here = frame.offsetBy(dx: page.x, dy: page.y)
         return strokes.indices.filter { at in
+            guard InkPick.near(strokes[at], here) else { return false }
             var box = strokes[at].renderBounds.offsetBy(dx: -page.x, dy: -page.y)
             guard box.width > 0, box.height > 0 else { return false }
             let away = ElementGeometry.turned(CGPoint(x: box.midX - centre.x, y: box.midY - centre.y), by: -angle)

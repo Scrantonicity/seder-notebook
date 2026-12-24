@@ -23,7 +23,8 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     private struct Pass {
         let all: PKDrawing
         let strokes: [PKStroke]
-        let bounds: [CGRect]
+        /// The strokes the pass may come to, by their places, and the part of the canvas they were looked for around.
+        var near: [Int] = [], part = CGRect.null
         var way: [CGPoint] = []
         var touched: Set<Int> = []
         var pieces: [Int: [PKStroke]] = [:]
@@ -116,7 +117,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     func go(on places: [CGPoint]) {
         if pass == nil {
             let all = canvas.drawing, strokes = all.strokes
-            pass = Pass(all: all, strokes: strokes, bounds: strokes.map(\.renderBounds))
+            pass = Pass(all: all, strokes: strokes)
             whole = all
         }
         guard var pass, let last = places.last else { return }
@@ -130,12 +131,18 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     /// Takes what the eraser touched for the first time off the canvas, and shows what is left of it.
     private func rub(_ pass: inout Pass, _ gone: CGPath) {
         let box = gone.boundingBoxOfPath, only = style.onlyMarker
-        let near = pass.strokes.indices.filter { pass.bounds[$0].intersects(box) && (!only || pass.strokes[$0].ink.inkType == .marker) }
-        pass.pieces = InkErase.pass(gone, over: pass.strokes, at: near, whole: style.eraser == .whole).pieces
+        let strokes = pass.strokes
+        if !pass.part.contains(box) {
+            // With some room, so that a pass that goes on looks again only now and then.
+            let part = box.insetBy(dx: -PageGeometry.size.width, dy: -PageGeometry.size.height / 2)
+            pass.part = part
+            pass.near = strokes.indices.filter { InkPick.near(strokes[$0], part) && (!only || strokes[$0].ink.inkType == .marker) }
+        }
+        let near = pass.near.filter { strokes[$0].renderBounds.intersects(box) }
+        pass.pieces = InkErase.pass(gone, over: strokes, at: near, whole: style.eraser == .whole).pieces
         let touched = Set(pass.pieces.keys)
         if touched != pass.touched {
             pass.touched = touched
-            let strokes = pass.strokes
             canvas.drawing = PKDrawing(strokes: strokes.indices.filter { !touched.contains($0) }.map { strokes[$0] })
         }
         let left = PKDrawing(strokes: pass.pieces.keys.sorted().flatMap { pass.pieces[$0] ?? [] })
@@ -206,7 +213,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
         clear()
         let more = things.leaving(part ? things.rubbed(along: gone, width: width) : [:])
         let strokes = was.strokes, box = swath.boundingBoxOfPath
-        let near = strokes.indices.filter { strokes[$0].renderBounds.intersects(box) }
+        let near = strokes.indices.filter { InkPick.near(strokes[$0], box) && strokes[$0].renderBounds.intersects(box) }
         let (pieces, own) = InkErase.pass(swath, over: strokes, at: near, whole: !part)
         // Its own work is right, or there was no ink: only the things on the page are left to do.
         guard own || held || (more != nil && !pieces.isEmpty) else { return more?() ?? () }
