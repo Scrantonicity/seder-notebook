@@ -124,9 +124,10 @@ extension PKCanvasView {
     /// is past it.
     func exchange(_ old: [PKStroke], for new: [PKStroke], at index: Int, manager: UndoManager) {
         var strokes = drawing.strokes
-        let start = old.isEmpty ? min(index, strokes.count) : index
+        func isHere(_ at: Int) -> Bool { at >= 0 && at + old.count <= strokes.count && Self.same(strokes[at..<(at + old.count)], old) }
+        // Ink that was written in another place where the notebook is open may have moved them along.
+        guard let start = old.isEmpty ? min(index, strokes.count) : isHere(index) ? index : strokes.indices.first(where: isHere) else { return }
         let end = start + old.count
-        guard end <= strokes.count, Self.same(strokes[start..<end], old) else { return }
         // The manager is its own target: a step whose target is the canvas is a dangling
         // pointer once the canvas is gone, and the manager is the window's, which outlives it.
         manager.registerUndo(withTarget: manager) { [weak self] manager in

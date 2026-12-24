@@ -193,11 +193,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The pencil asked for the choices of the tool in hand: the bar opens them, and says
     /// whether it could (in focus there is no bar).
     var onPencilOptions: (() -> Bool)?
-    /// Where strokes are taken back and put back: the canvas' own undo manager, which is its
-    /// window's. A value, so that a test without a window can give one.
+    /// Where strokes are taken back and put back: this canvas' own steps. A value, so that a
+    /// test can give one.
     var history: @MainActor (PKCanvasView) -> UndoManager? = { $0.undoManager }
-    /// The undo manager of the window the canvas was last in: out of it, `history` finds none.
-    private weak var windowHistory: UndoManager?
+    /// Two notebooks may lie side by side in one window, so the window's manager will not do:
+    /// undo in one of them would take back what was written in the other.
+    private let steps = UndoManager()
+    override var undoManager: UndoManager? { steps }
     /// How long the pencil had rested at the end of the stroke it lifted from.
     lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
 
@@ -292,6 +294,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var now: @MainActor () -> ContinuousClock.Instant = { .now }
     /// When the oldest change that has not been handed to the store was made.
     private var unsavedSince: ContinuousClock.Instant?
+    /// Every canvas that is open, in every window.
+    private static let open = NSHashTable<NotebookCanvasView>.weakObjects()
+    /// The ink of pages that another canvas gave the store, and that this one does not show yet.
+    private(set) var waiting: [UUID: PKDrawing] = [:]
 
     init(store: NotebookStore, notebookID: UUID, settings: UserDefaults = .standard) {
         self.store = store
@@ -308,6 +314,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
+        things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
         underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
@@ -378,6 +385,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let last = store.notebook(notebookID)?.opens()
         current = live.first { $0.id == last }?.id ?? live.first?.id
         openAt = current
+        Self.open.add(self)
+        if !others.isEmpty { flush() } // it is open in another place: its last strokes come from the store
         reload()
     }
 
@@ -709,10 +718,18 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if InputSettings.isOn(InputSettings.fourFingerFocus, in: settings) { onFocusTap?() }
     }
 
-    /// Gives the store the pages whose ink changed since it last had them. The store writes
-    /// them; a page it cannot write it keeps, shows as not saved, and tries again every few
-    /// seconds, also after this view is gone.
+    /// Gives the store the pages whose ink changed since it last had them, from every place this
+    /// notebook is open in. The store writes them; a page it cannot write it keeps, shows as not
+    /// saved, and tries again every few seconds, also after this view is gone.
     func flush() {
+        let wrote = [writeInk()] + others.map { $0.writeInk() }
+        // Nothing new, but the student is leaving or asked: one more try for what still waits.
+        if !wrote.contains(true) { store.retryFailedSaves() }
+        store.inkSettled()
+    }
+
+    /// True when something was given to the store.
+    private func writeInk() -> Bool {
         things.flush()
         saveTask?.cancel()
         saveDue = nil
@@ -720,12 +737,51 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let changes = dirty ? ledger.changed(in: canvas.drawing) : []
         dirty = false
         for change in changes {
-            store.save(change.drawing, notebook: notebookID, page: change.page)
+            let ink = waiting[change.page].map { ledger.whole(change, with: $0) } ?? change.drawing
+            if waiting[change.page] != nil { waiting[change.page] = ink }
+            store.save(ink, notebook: notebookID, page: change.page)
             ledger.didSave(change) // the store has it from here, on disk or on its way
+            for other in others { other.take(ink, on: change.page) }
         }
-        // Nothing new, but the student is leaving or asked: one more try for what still waits.
-        if changes.isEmpty { store.retryFailedSaves() }
-        store.inkSettled()
+        return !changes.isEmpty
+    }
+
+    // MARK: The same notebook in two places
+
+    // It may be open in both halves of a window, and in several windows. Each canvas holds all of
+    // its ink, and saves whole pages. So whatever one gives the store it gives the others at once,
+    // and each joins it with what was drawn there meanwhile: no page is ever written without a
+    // stroke that the store has and this canvas has not seen.
+
+    /// The other canvases this notebook is open on.
+    private var others: [NotebookCanvasView] {
+        Self.open.allObjects.filter { $0 !== self && $0.notebookID == notebookID && $0.store === store }
+    }
+
+    private func take(_ ink: PKDrawing, on page: UUID) {
+        // A page that is not on this canvas is read from the store when it comes.
+        guard ledger.layout.frame(of: page) != nil else { return }
+        waiting[page] = ink
+        takeWaiting()
+    }
+
+    /// Shows what the others wrote. Not under a stroke, and not between the pencil's lift and the
+    /// stroke's landing: then a moment later. A stroke that never lands holds nothing up for long.
+    private func takeWaiting() {
+        guard !waiting.isEmpty else { return }
+        guard !writing, !penStroke || lifted && Date().timeIntervalSince(liftedAt) > 0.5 else {
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.takeWaiting()
+            }
+            return
+        }
+        for (page, ink) in waiting {
+            waiting[page] = nil
+            guard let joined = ledger.join(ink, on: page, into: canvas.drawing) else { continue }
+            canvas.drawing = joined.drawing
+            ledger.took(joined, canvas: canvas.drawing)
+        }
     }
 
     private func save(after delay: Duration) {
@@ -798,12 +854,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rememberPage()
     }
 
-    /// The notebook is closed for good. What was drawn in it can no longer be taken back, and
-    /// its undo steps would stay with the window: they go with it, so that undo in the next
-    /// notebook takes back only what was done there.
+    /// The notebook is closed for good. What was drawn in it can no longer be taken back.
     func close() {
         leave()
-        (history(canvas) ?? windowHistory)?.removeAllActions()
+        Self.open.remove(self)
+        history(canvas)?.removeAllActions()
     }
 
     override func didMoveToWindow() {
@@ -812,7 +867,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             toolPicker?.setVisible(false, forFirstResponder: canvas)
             return
         }
-        windowHistory = history(canvas)
         showTools()
     }
 

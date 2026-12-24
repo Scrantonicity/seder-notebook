@@ -37,7 +37,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private struct Typing {
         let view: ElementTextView
         /// What lay on the page before the typing: the step back leads there.
-        let before: [PageElement]
+        var before: [PageElement]
         /// Where the student tapped for a new text: its first letter stands there.
         let from: CGPoint?
         /// A note is never lower than it was.
@@ -67,6 +67,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     let underlay: PageUnderlay
     /// The undo history of the canvas.
     var history: () -> UndoManager? = { nil }
+    /// Told of a page whose things were just written, with what was on it before and what is now.
+    var onWrite: (UUID, [PageElement], [PageElement]) -> Void = { _, _, _ in }
     /// While the writing window is open a tap on the page moves it there, whatever lies under it.
     var windowIsOpen: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
@@ -225,8 +227,22 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func isDark(_ page: UUID) -> Bool { self.page(page)?.paperColor.isDark ?? false }
 
     func write(_ elements: [PageElement], on page: UUID) {
+        let old = self.elements(on: page)
         store.save(elements, notebook: notebookID, page: page)
         kept[page] = (self.page(page)?.elementsRevision, elements)
+        onWrite(page, old, elements)
+    }
+
+    /// The notebook is open in another place too, and the things on this page changed there.
+    /// The text that is typed here goes on, over the page as it is now.
+    func changedElsewhere(on page: UUID, from old: [PageElement], to new: [PageElement]) {
+        guard layout.frame(of: page) != nil else { return }
+        if chosen?.page == page, let typing {
+            self.typing?.before = PageElements.changed(typing.before, from: old, to: new)
+            self.typing?.written = PageElements.changed(typing.written, from: old, to: new)
+        }
+        underlay.refresh()
+        follow(layout, offset: offset, zoom: zoom)
     }
 
     /// What lies on a page becomes `new`: written, drawn, and a step that can be taken back.
@@ -235,24 +251,27 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func set(_ new: [PageElement], on page: UUID, from before: [PageElement]? = nil) {
         let old = before ?? elements(on: page), new = PageElements.followed(new)
         if new != elements(on: page) { write(new, on: page) }
-        if new != old { registerWayBack(to: old, on: page) }
+        if new != old { registerWayBack(to: old, from: new, on: page) }
         underlay.refresh()
     }
 
     /// The store is what the history holds on to: it is there for as long as the app is, and
     /// this view, which the history does not keep, may be gone when the step is taken back.
-    private func registerWayBack(to old: [PageElement], on page: UUID) {
-        history()?.registerUndo(withTarget: store) { [weak self] _ in self?.goBack(to: old, on: page) }
+    private func registerWayBack(to old: [PageElement], from new: [PageElement], on page: UUID) {
+        history()?.registerUndo(withTarget: store) { [weak self] _ in self?.goBack(to: old, from: new, on: page) }
     }
 
-    private func goBack(to old: [PageElement], on page: UUID) {
+    /// Only what the step changed, from `new` to `old`: what came to the page in another place
+    /// since then stays.
+    private func goBack(to old: [PageElement], from new: [PageElement], on page: UUID) {
         guard layout.frame(of: page) != nil else { return }
         flush()
         if doing != .chosen { forget() }
         let now = elements(on: page)
         // A strip is as open as it was a moment ago: showing what is under it is no step.
-        write(PageElements.opened(old, as: now), on: page)
-        registerWayBack(to: now, on: page)
+        let back = PageElements.opened(PageElements.changed(now, from: new, to: old), as: now)
+        write(back, on: page)
+        registerWayBack(to: now, from: back, on: page)
         underlay.refresh()
         follow(layout, offset: offset, zoom: zoom)
         tell()
