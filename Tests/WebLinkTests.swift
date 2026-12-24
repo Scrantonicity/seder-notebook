@@ -18,7 +18,7 @@ struct WebLinkTests {
 
     @Test func aVideoIsKnownByItsAddress() throws {
         let video = { (text: String) in try WebLink.isVideo(#require(WebLink.url(typed: text))) }
-        #expect(try video("youtu.be/abc") && video("www.youtube.com/watch?v=abc") && video("example.com/lesson.mp4"))
-        #expect(try !video("example.com") && !video("notyoutube.com/watch"))
+        for text in ["youtu.be/abc", "www.youtube.com/watch?v=abc", "example.com/lesson.mp4"] { #expect(try video(text), "\(text)") }
+        for text in ["example.com", "notyoutube.com/watch"] { #expect(try !video(text), "\(text)") }
     }
 }
