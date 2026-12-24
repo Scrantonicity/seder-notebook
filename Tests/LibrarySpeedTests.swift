@@ -58,13 +58,18 @@ import UIKit
         settings.set(layout.rawValue, forKey: Library.layoutKey)
         defer { settings.removePersistentDomain(forName: "library.speed") }
         let screen = UIHostingController(rootView: LibraryView().presented(with: store, Thumbnails(store: store)).defaultAppStorage(settings))
-        // In a window: a list out of one is not laid out on every system.
+        // In a window: an iPad lays out no list out of one. The local check on a Mac has no app to
+        // make a window for, and lays it out without.
+        #if !targetEnvironment(macCatalyst)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1180, height: 820))
+        window.rootViewController = screen
         defer { window.isHidden = true }
+        #endif
         let opened = clock.measure {
-            window.rootViewController = screen
+            #if !targetEnvironment(macCatalyst)
             window.isHidden = false
-            screen.view.frame = window.bounds
+            #endif
+            screen.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
             screen.view.layoutIfNeeded()
         } / .milliseconds(1)
         let list = try #require(Self.scrollViews(in: screen.view).max { $0.contentSize.height < $1.contentSize.height })
