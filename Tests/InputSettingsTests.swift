@@ -140,7 +140,7 @@ extension InputSettingsTests {
 
         // Ink that carries the angle of a pencil that is rolled between the fingers.
         if #available(iOS 17.5, *) {
-            #expect(canvas.maximumSupportedContentVersion == .version3)
+            #expect(canvas.maximumSupportedContentVersion == .ours && PKContentVersion.ours.rawValue >= PKContentVersion.version3.rawValue)
         }
     }
 }

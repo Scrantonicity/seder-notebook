@@ -20,7 +20,7 @@ nonisolated enum OfficeFile: CaseIterable, Sendable {
         switch self {
         case .document: "מסמך Word"
         case .slides: "מצגת PowerPoint"
-        case .table: "גיליון Excel"
+        case .table: "גיליון Excel, הגיליון הראשון"
         case .text: "מסמך RTF"
         }
     }

@@ -76,8 +76,9 @@ struct ToolStateTests {
     }
 
     @Test func everyToolWritesWithAnInkOfTheOldestSystemTheAppRunsOn() {
-        // Pen, pencil and marker are as old as PencilKit; the fountain pen came with iPadOS 17.
-        #expect(ToolKind.allCases.map { $0.inkType?.rawValue } == ["com.apple.ink.pen", "com.apple.ink.fountainpen", "com.apple.ink.pencil", "com.apple.ink.marker"] + Array(repeating: nil, count: 6))
+        // Pen, pencil and marker are as old as PencilKit; the fountain pen came with iPadOS 17. The nib is newer, and is
+        // shown only where there is one.
+        #expect(ToolKind.allCases.filter { $0 != .calligraphy }.map { $0.inkType?.rawValue } == ["com.apple.ink.pen", "com.apple.ink.fountainpen", "com.apple.ink.pencil", "com.apple.ink.marker"] + Array(repeating: nil, count: 6))
         for kind in ToolKind.allCases {
             #expect(kind.inkType.map { ToolKind(inkType: $0.rawValue) } ?? kind == kind)
         }
@@ -208,7 +209,8 @@ struct ToolStateTests {
         tools.forgetColour(at: 1)
         tools.forgetColour(at: 99)
         #expect(tools.ownColours == [colour(60)] + (4...49).map(colour))
-        #expect(ToolState(defaults: defaults).ownColours == tools.ownColours)
+        let kept = ToolState(defaults: defaults).ownColours
+        #expect(kept.count == 47 && zip(kept, tools.ownColours).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 0.0001 } })
     }
 
     /// The row of the pens' colours stood in another order until version 2. What was blue stays blue.

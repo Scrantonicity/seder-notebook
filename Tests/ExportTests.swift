@@ -160,7 +160,7 @@ struct ExportTests {
         store.save([text("שיווי משקל", y: 100)], notebook: typed.id, page: pages[1].id)
         store.save(testInk(), notebook: empty.id, page: empty.pages[0].id)
 
-        let made = try await ExportJob([typed, empty], options: ExportOptions(kind: .text), store: store).files()
+        let made = try await ExportJob([try #require(store.notebook(typed.id)), empty], options: ExportOptions(kind: .text), store: store).files()
         #expect(made.urls.map(\.lastPathComponent) == ["מושגים.rtf"] && made.untyped == [empty.id] && made.unread.isEmpty)
         let read = try NSAttributedString(url: made.urls[0], options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
         #expect(read.string.split(whereSeparator: \.isNewline) == ["עודף הצרכן", "גמישות הביקוש", "שיווי משקל"], "\(read.string)")

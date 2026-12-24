@@ -94,6 +94,7 @@ struct ElementTextTests {
         choose("שתיים")
         view.toggle(\.italic)
         view.selectedRange = NSRange(location: 9, length: 0)
+        view.caretMoved() // its delegate says so
         view.pasteAndMatchStyle(nil)
         #expect(view.body.string == "אחת שתייםאחת")
         #expect(view.body.look(in: NSRange(location: 4, length: 8)) == .init(italic: true))

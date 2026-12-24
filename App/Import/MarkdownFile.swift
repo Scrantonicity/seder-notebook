@@ -195,9 +195,12 @@ nonisolated extension MarkdownFile {
         return pages.map(elements)
     }
 
+    /// A line with nothing on it is as high as one with a letter.
+    private static let empty = TextLayout(TextBody(string: "א", size: size), width: room.width).height
+
     private static func height(of row: Row) -> CGFloat {
         switch row {
-        case .line(let text): text.string.isEmpty ? size : TextLayout(text, width: room.width).height
+        case .line(let text): text.string.isEmpty ? empty : TextLayout(text, width: room.width).height
         case .cells: TableLayout(table([row])).size.height
         }
     }

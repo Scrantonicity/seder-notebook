@@ -58,7 +58,7 @@ import UIKit
         let settings = try #require(UserDefaults(suiteName: "library.speed"))
         settings.set(layout.rawValue, forKey: Library.layoutKey)
         defer { settings.removePersistentDomain(forName: "library.speed") }
-        let screen = UIHostingController(rootView: LibraryView().presented(with: store, Thumbnails(store: store)).defaultAppStorage(settings))
+        let screen = UIHostingController(rootView: LibraryView(atHome: false).presented(with: store, Thumbnails(store: store)).defaultAppStorage(settings))
         // In a window: a list out of one is not laid out on every system.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1180, height: 820))
         defer { window.isHidden = true }

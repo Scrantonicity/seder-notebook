@@ -92,7 +92,7 @@ import Testing
         #expect(Set((Array(Shade.all) + Array(Shade.vivid)).map(Shade.title)).count == 79)
         #expect(Shade.vivid.compactMap(Shade.stored).filter(Subject.palette.contains).count == 9)
         #expect(Shade.patches.count == 27 && Set(Shade.patches).count == 27 && Shade.patches.allSatisfy(Shade.has))
-        #expect(!Shade.has(78) && !Shade.has(-1))
+        #expect(!Shade.has(79) && !Shade.has(-1))
         // A new subject is offered a lively one of the colour that comes next.
         for colour in SubjectColour.allCases { #expect(Shade.vivid.contains { Shade.stored($0) == colour.stored }) }
         #expect(Shade.all.compactMap(Shade.stored).allSatisfy(Subject.palette.contains))

@@ -404,7 +404,7 @@ struct ImportTests {
         view.reload()
         #expect(canvas.drawing.strokes.count == 1)
         #expect(canvas.drawing.strokes[0].renderBounds == stroke) // where it was drawn
-        #expect(abs(canvas.contentSize.height / canvas.zoomScale - (12 * 432 + 12 * 24 + PageGeometry.size.height)) < 1) // twelve slides to scroll, and the page that waits after them
+        #expect(abs(canvas.contentSize.height / canvas.zoomScale - (12 * 432 + 11 * 24)) < 1) // twelve slides to scroll; the page that waits comes when the end is near
         view.leave()
         let fresh = NotebookStore(directory: dir)
         #expect(fresh.notebook(job.notebookID)?.pages.map { fresh.drawing(notebook: job.notebookID, page: $0.id).strokes.count }

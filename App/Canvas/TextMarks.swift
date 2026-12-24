@@ -115,10 +115,12 @@ final class TextMarks {
     /// The words between two places, the first and the last whole. Nil when the first is none.
     static func words(from a: CGPoint, to b: CGPoint, on page: PDFPage, _ way: CGAffineTransform) -> PDFSelection? {
         let back = way.inverted()
-        guard let all = word(at: a, on: page, way) else { return nil }
-        if let between = page.selection(from: a.applying(back), to: b.applying(back)) { all.add(between) }
-        if let last = word(at: b, on: page, way) { all.add(last) }
-        return all
+        guard let first = word(at: a, on: page, way) else { return nil }
+        // One run of the page's letters: selections that are added to one another do not always become one.
+        let parts = [first, page.selection(from: a.applying(back), to: b.applying(back)), word(at: b, on: page, way)].compactMap(\.self)
+        let letters = parts.flatMap { part in (0..<part.numberOfTextRanges(on: page)).map { part.range(at: $0, on: page) } }.filter { $0.location != NSNotFound }
+        guard let all = letters.first.map({ letters.reduce($0) { $0.union($1) } }) else { return first }
+        return page.selection(for: all) ?? first
     }
 
     static func lines(of words: PDFSelection, on page: PDFPage, _ way: CGAffineTransform) -> [CGRect] {

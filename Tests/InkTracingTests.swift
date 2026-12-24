@@ -58,7 +58,7 @@ nonisolated struct InkTracingTests {
             $0.setLineWidth(4)
             $0.strokeEllipse(in: CGRect(x: 50, y: 50, width: 120, height: 120))
         }, width: 300, height: 300)
-        #expect(found.count == 2)
+        #expect(found.count == 2, "\(found.map { "\(Int(length($0))) long, \($0.width) wide, \($0.points[0]) to \($0.points[$0.points.count - 1])" })")
         let ring = try #require(found.max { length($0) < length($1) }), dot = try #require(found.min { length($0) < length($1) })
         #expect((330...400).contains(length(ring))) // it closes
         #expect(dot.width > 4 && abs(dot.points[0].x - 250) < 5)

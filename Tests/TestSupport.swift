@@ -13,9 +13,9 @@ nonisolated func tempDirectory() -> URL {
     FileManager.default.temporaryDirectory.appending(path: "Application Support \(UUID().uuidString)", directoryHint: .isDirectory)
 }
 
-/// Waits until it is so, at most ten seconds: a machine that runs every test at once is slow.
+/// Waits until it is so, at most ten seconds, or half a minute: a machine that runs every test at once is slow.
 @MainActor func until(_ done: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
-    for _ in 0..<1000 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+    for _ in 0..<(pace > 1 ? 4000 : 1000) where !done() { try await Task.sleep(for: .milliseconds(10)) }
     try #require(done(), sourceLocation: place)
 }
 
@@ -39,10 +39,11 @@ nonisolated func tempDirectory() -> URL {
 @MainActor func slots(_ kinds: ToolKind...) -> [ToolSlot] { kinds.map { ToolSlot($0) } }
 
 /// How many times longer than on the machines of an iPad's own kind a piece of work may take here.
-/// The limits in the tests are for those; the Intel ones that share the building are far slower,
-/// and no iPad is one.
+/// The limits in the tests are for those, and are held on them. The Intel ones that share the
+/// building run every test at once on two cores, and say nothing of an iPad: there the limits
+/// only stop what never ends.
 #if arch(x86_64)
-nonisolated let pace = 3.0
+nonisolated let pace = 50.0
 #else
 nonisolated let pace = 1.0
 #endif

@@ -53,7 +53,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         switch self {
         case .ballPen: [1.3, 2.7, 5.4]
         case .fountainPen: [2, 4, 8]
-        case .calligraphy: [4, 8, 14]
+        case .calligraphy: [5, 8, 14] // the nib is no thinner
         case .pencil: [2.5, 4, 7]
         case .highlighter: [12, 20, 32]
         case .eraser: [18, 34, 60]

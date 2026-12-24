@@ -237,7 +237,7 @@ struct LassoLayerTests {
         case .colour:
             let red = after[0].ink.color.cgColor.components ?? []
             #expect(red.first.map { $0 > 0.6 } == true && left[0].shape?.colour == [0.8, 0.1, 0.1, 1] && after[0].path.creationDate == before[0].path.creationDate)
-        case .width: #expect(after[0].path[10].size.width > 4.5 && left[0].shape?.width == 4)
+        case .width: #expect(after[0].path[10].size.width > 4.5 && left[0].shape?.width == 4, "\(before[0].path[10].size) \(after[0].path[10].size) \(after[0].path.count) \(String(describing: left[0].shape?.width))")
         case .line: #expect(after.count > 5 && left[0].shape?.line == .dashed && after.last?.path.creationDate == before[2].path.creationDate)
         case .flipAcross: #expect(near(start(after[0]), CGPoint(x: 280, y: 200), 8) && left[0].frame.minX < 110)
         case .flipDown: #expect(near(start(after[0]), CGPoint(x: 100, y: 320), 8) && left[0].frame.minY < 210)

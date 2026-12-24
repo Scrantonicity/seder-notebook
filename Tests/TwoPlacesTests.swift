@@ -13,13 +13,14 @@ struct TwoLedgersTests {
     private func at(_ x: CGFloat, _ y: CGFloat = 1210) -> PKStroke { testInk(at: CGPoint(x: x, y: y)).strokes[0] }
     private func places(_ drawing: PKDrawing) -> [Int] { drawing.strokes.map { Int($0.renderBounds.minX.rounded()) } }
 
+    /// What both read from the disk: the same strokes, and not two that look alike.
+    private let first = testInk(), second = testInk(at: CGPoint(x: 100, y: 100)).appending(testInk(at: CGPoint(x: 300, y: 100)))
+
     /// Two ledgers of a notebook whose second page holds strokes at x 100 and 300.
     private func two() -> (one: InkLedger, ink: PKDrawing) {
-        var page2 = testInk(at: CGPoint(x: 100, y: 100))
-        page2.append(testInk(at: CGPoint(x: 300, y: 100)))
         let layout = NotebookLayout(pages: [page, other])
-        let merged = StrokeSplitter.merge([page.id: testInk(), other.id: page2], layout: layout)
-        return (InkLedger([page.id: testInk(), other.id: page2], layout: layout, canvas: merged), merged)
+        let merged = StrokeSplitter.merge([page.id: first, other.id: second], layout: layout)
+        return (InkLedger([page.id: first, other.id: second], layout: layout, canvas: merged), merged)
     }
 
     @Test func whatEachAddedAndErasedIsInBoth() throws {
@@ -112,7 +113,7 @@ struct TwoPlacesTests {
             view.canvasViewDidBeginUsingTool(canvas)
             canvas.drawing.strokes.append(stroke)
             steps.registerUndo(withTarget: canvas) { canvas in
-                canvas.drawing.strokes.removeAll { abs($0.renderBounds.minX - stroke.renderBounds.minX) < 1 }
+                canvas.drawing.strokes.removeAll { hypot($0.renderBounds.minX - stroke.renderBounds.minX, $0.renderBounds.minY - stroke.renderBounds.minY) < 1 }
             }
             view.canvasViewDrawingDidChange(canvas)
             view.canvasViewDidEndUsingTool(canvas)

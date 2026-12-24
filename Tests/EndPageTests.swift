@@ -51,9 +51,11 @@ import UIKit
 
     @Test func aPageThatIsWrittenOnStaysWithTheEmptyOnesBeforeIt() async throws {
         let (view, canvas) = try open()
-        canvas.contentOffset.y = canvas.contentSize.height
-        view.scrollViewDidScroll(canvas)
-        try await until { pages.count > 2 }
+        try await until {
+            canvas.contentOffset.y = canvas.contentSize.height
+            view.scrollViewDidScroll(canvas)
+            return pages.count > 2
+        }
         let third = pages[2]
         #expect(store.save(testInk(), notebook: notebook, page: third.id))
         #expect(store.notebook(notebook)?.ownPages.map(\.id) == pages.prefix(3).map(\.id))

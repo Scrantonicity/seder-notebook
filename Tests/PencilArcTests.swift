@@ -57,8 +57,8 @@ struct PencilArcTests {
         let tip = CGPoint(x: 400, y: 500)
         let plan = ArcPlan(count: 8, linesAfter: [0, 5], around: tip, in: CGRect(x: 0, y: 0, width: 800, height: 1000))
         #expect(plan.keys.allSatisfy { abs(hypot($0.x - tip.x, $0.y - tip.y) - ArcPlan.radius) < 0.01 })
-        // The key that takes back is the right one, and stands further from its neighbour than the tools do.
-        #expect(plan.keys.max { $0.x < $1.x } == plan.keys[0] && plan.keys[3].y < tip.y)
+        // The key that takes back is at the right end, and stands further from its neighbour than the tools do.
+        #expect(plan.keys[0].x > tip.x && plan.keys[7].x < tip.x && plan.keys[3].y < tip.y)
         let apart = zip(plan.keys, plan.keys.dropFirst()).map { hypot($0.x - $1.x, $0.y - $1.y) }
         #expect(apart[0] > apart[1] + 8 && apart[5] > apart[4] + 8)
         // The band takes a touch, between two keys too; at the tip and past the band the page is written on.

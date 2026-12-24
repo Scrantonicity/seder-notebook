@@ -21,7 +21,7 @@ struct LibraryView: View {
     @Environment(\.supportsMultipleWindows) private var supportsWindows
     @Environment(\.openWindow) private var openWindow
     /// The first screen is shown, and not a shelf of notebooks.
-    @State private var atHome = true
+    @State private var atHome: Bool
     /// The shelf the student chose. What is shown is `shelf`.
     @State private var chosenShelf = Library.Shelf.all
     @State private var inTrash = false
@@ -80,6 +80,9 @@ struct LibraryView: View {
     @State private var sweep = LibrarySweep()
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
     @State private var welcome: UUID?
+
+    /// It opens at home; a test of the long list opens on all the notebooks.
+    init(atHome: Bool = true) { _atHome = State(initialValue: atHome) }
 
     /// The shelf on screen: the chosen one while there still is one, else everything.
     private var shelf: Library.Shelf {

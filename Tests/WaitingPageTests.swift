@@ -79,7 +79,9 @@ struct WaitingPageTests {
         let id = store.create(title: "שקפים").id
         let empty = try #require(store.notebook(id)?.livePages.first?.id)
         store.letWait(empty, in: id)
-        let slide = try #require(store.addPage(to: id))
+        // Asked for again, it is the page itself; one of another size comes before it.
+        let slide = try #require(store.addPage(to: id, size: (.a5, false)))
         #expect(store.notebook(id)?.livePages.map(\.id) == [slide, empty])
+        #expect(store.addPage(to: id) == empty)
     }
 }
