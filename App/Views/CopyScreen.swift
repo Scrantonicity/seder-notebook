@@ -260,7 +260,7 @@ struct CopyRing: View {
                 .frame(width: Size.control, height: Size.control)
                 .animation(Motion.calm, value: share)
                 .accessibilityElement()
-                .accessibilityLabel("המחברות מגובות עכשיו")
+                .accessibilityLabel("מגבים את המחברות")
                 .accessibilityValue(share.formatted(.percent.precision(.fractionLength(0))))
                 .accessibilityIdentifier("library.copying")
                 .transition(.opacity)

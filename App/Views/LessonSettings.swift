@@ -76,7 +76,7 @@ struct LessonSettings: View {
                         Text(link.name).foregroundStyle(Color.text)
                         Group {
                             if desk.silent.contains(link.id) {
-                                Text("האתר לא ענה. מוצגים השיעורים מהפעם האחרונה שענה.").foregroundStyle(Color.caution)
+                                Text("האתר לא ענה. אלה השיעורים מהעדכון האחרון.").foregroundStyle(Color.caution)
                             } else if let read = link.read {
                                 Text("עודכן: \(Words.moment(read))").foregroundStyle(Color.text2)
                             }
@@ -157,11 +157,11 @@ struct LessonSettings: View {
             }
             .accessibilityIdentifier("lessons.remind")
             if desk.isMuted {
-                Text("האייפד לא מציג תזכורות מהאפליקציה. אפשר לאשר זאת בהגדרות האייפד.").foregroundStyle(Color.caution)
+                Text("האייפד לא מציג תזכורות מהאפליקציה. אפשר לאשר אותן בהגדרות האייפד.").foregroundStyle(Color.caution)
                 systemSettings
             }
         } footer: {
-            Text("לשיעור שהוספת אפשר לבחור זמן אחר, או בלי תזכורת.")
+            Text("בשיעור שהוספת אפשר לבחור זמן אחר, או לוותר על התזכורת.")
         }
     }
 }
