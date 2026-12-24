@@ -1147,7 +1147,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The notebook is closed for good. What was drawn in it can no longer be taken back.
     func close() {
-        closed = true
+        (closed, things.isClosed) = (true, true)
         leave()
         ReadingAloud.stop() // nothing is left on the screen to stop it with
         Showing.shared.closed(self)

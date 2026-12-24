@@ -79,14 +79,14 @@ nonisolated enum PictureInk {
 
 extension ElementLayer {
     /// The picture's lines in its place, as ink to go on with: one step to take back. A picture
-    /// with no lines in it stays as it was.
+    /// with no lines in it stays as it was, and so does one whose notebook was closed meanwhile.
     func trace(_ element: PageElement, on page: UUID) {
         guard let media = underlay.media else { return }
         objects?.arriving += 1
         Task {
             defer { objects?.arriving -= 1 }
             let lines = await PictureInk.lines(of: element, media: media)
-            guard elements(on: page).contains(element), let origin = layout.origin(of: page) else { return }
+            guard !isClosed, elements(on: page).contains(element), let origin = layout.origin(of: page) else { return }
             guard !lines.isEmpty else {
                 objects?.trouble = "לא נמצאו קווים בתמונה, ולכן היא נשארה כמו שהייתה."
                 return
@@ -102,6 +102,8 @@ extension ElementLayer {
     /// and each of the others on a new page after it. A board has no pages: there they lie one under
     /// the other, each a step, and the first where the student looks. `flush` gives the store what is
     /// written, as it has to have it before a page is added.
+    /// ponytail: scans on a board that is closed before their lines are found are not kept. It takes
+    /// a second, and the paper is still in the student's hand.
     func trace(_ scans: [UIImage], flush: @escaping () -> Void) {
         guard let first = landing() else { return }
         let onBoard = layout.isBoard
@@ -109,13 +111,14 @@ extension ElementLayer {
         Task {
             var last = first.page, missing = 0
             for (i, scan) in scans.enumerated() {
-                // A board has no end, and a scan is laid on something that has one.
-                let sheet = size(of: last).sheet
+                // Asked of the notebook: the canvas may not have the page that was just added, and a
+                // closed one never will. A board has no end, and a scan is laid on something that has one.
+                let sheet = onBoard ? PageGeometry.size : page(last)?.size ?? .zero
                 let lines = await PictureInk.lines(of: scan, on: sheet)
                 objects?.arriving -= 1
                 if lines.isEmpty {
                     missing += 1
-                } else if i == 0 || onBoard, var origin = layout.origin(of: first.page) {
+                } else if i == 0 || onBoard, !isClosed, var origin = layout.origin(of: first.page) {
                     if onBoard {
                         origin.x += first.at.x - sheet.width / 2
                         origin.y += first.at.y - sheet.height / 2 + CGFloat(i) * sheet.height

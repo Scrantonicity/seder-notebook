@@ -57,6 +57,17 @@ struct MediaLayerTests {
         return element
     }
 
+    /// Its lines are found after the notebook was closed, when no one keeps what comes to the canvas.
+    @Test func aPictureStaysOneWhenItsNotebookIsClosedMeanwhile() async throws {
+        let was = try picture(CGRect(x: 100, y: 200, width: 400, height: 200)) { $0.stroke(CGRect(x: 40, y: 50, width: 300, height: 100), width: 5) }
+        try await turn()
+        objects.perform(.toInk)
+        view.close()
+        try await until { objects.arriving == 0 }
+        view.flush()
+        #expect(onPage() == [was] && store.drawing(notebook: notebook, page: page).strokes.isEmpty)
+    }
+
     @Test func aPictureBecomesInkInItsPlace() async throws {
         try picture(CGRect(x: 100, y: 200, width: 400, height: 200)) {
             $0.setLineWidth(5)
@@ -206,9 +217,10 @@ struct MediaLayerTests {
         #expect(shapes == [false, true])
     }
 
-    /// The first scanned page is ink on the page that is open, the next one on a page after it.
-    @Test func aScanBecomesInk() async throws {
-        let scans = [0, 1].map { i in
+    /// The first scanned page is ink on the page that is open, each of the next on a page after it.
+    /// Once the notebook is closed the first has a page of its own too: no one keeps that canvas.
+    @Test(arguments: [false, true]) func aScanBecomesInk(_ isClosed: Bool) async throws {
+        let scans = [0, 1, 2].map { i in
             photo(600, 800) {
                 $0.setLineWidth(6)
                 $0.move(to: CGPoint(x: 100, y: 200 + 200 * i))
@@ -218,10 +230,12 @@ struct MediaLayerTests {
         }
         let before = store.notebook(notebook)?.livePages.map(\.id) ?? []
         things.trace(scans) { view.flush() }
+        if isClosed { view.close() }
         try await until { objects.arriving == 0 }
+        view.flush()
         let pages = store.notebook(notebook)?.livePages.map(\.id) ?? []
-        #expect(pages.count == before.count + 1 && pages.first == page)
-        for id in pages.prefix(2) { #expect(store.drawing(notebook: notebook, page: id).strokes.count == 1) }
+        #expect(pages.count == before.count + (isClosed ? 3 : 2) && pages.first == page && objects.trouble == nil)
+        #expect(pages.prefix(4).map { store.drawing(notebook: notebook, page: $0).strokes.count } == (isClosed ? [0, 1, 1, 1] : [1, 1, 1]))
     }
 
     /// A board has no pages to add and no edge to fit a scan to: there they lie one under the other,
