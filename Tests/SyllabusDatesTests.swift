@@ -55,7 +55,7 @@ import Testing
         #expect(found.title == "מבחן הסיום" && found.day.name == "2027-01-28" && found.minute == 540 && found.isLikely, "\(found)")
     }
 
-    @Test func theLastDayOfSomethingIsWork() throws { #expect(try only("עד 5/1 ב־Moodle").isLikely) }
+    @Test func theLastDayOfSomethingIsWork() throws { #expect(try only("עד 5/1 באתר הקורס").isLikely) }
 
     @Test func whatHasPassedIsCountedAndNotOffered() {
         let read = SyllabusDates.read("הגשת תרגיל 1: 5.11.2026\nהגשת תרגיל 2: 20.11\nמבחן: 28.1.2027\nמבחן: 28.1.2027", today: today)
