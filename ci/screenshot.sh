@@ -79,3 +79,8 @@ shoot 29-tools-palette 8 tools-palette
 shoot 30-apple-tray 7 tray
 shoot 31-tools-eraser-in-hand 7 hand-eraser turned
 shoot 32-tools-lasso-in-hand 7 hand-lasso turned
+shoot 70-window 8 window
+shoot 71-window-turned 8 window turned
+shoot 72-window-half-width 8 window-half turned
+shoot 73-window-left-to-right 8 window-right
+shoot 74-window-next-line 8 window-on turned

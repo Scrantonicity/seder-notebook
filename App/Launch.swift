@@ -23,6 +23,8 @@ enum Launch {
     /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
     /// "tools-palette" the small palette a squeeze of the pencil asks for;
     /// "tray" shows the page with Apple's tray asked for in the settings.
+    /// The writing window: "window", "window-half" on half an iPad's width, "window-right" for
+    /// writing from left to right, and "window-on" moved on along the second line.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
