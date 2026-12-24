@@ -511,14 +511,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         case .nothing: break
         case .eraser:
             tools.doubleTapForEraser()
-            followTools()
+            tookTool(at: point)
         case .lastTool:
             tools.doubleTapForLastTool()
-            followTools()
+            tookTool(at: point)
         case .options:
             if onPencilOptions?() != true { showPalette(at: point) }
         case .palette: showPalette(at: point)
         }
+    }
+
+    /// The hand feels that the pencil holds another tool: the eyes are on the page and not on the bar.
+    private func tookTool(at point: CGPoint?) {
+        followTools()
+        drawing.feeler.made(at: canvas.convert(point ?? CGPoint(x: bounds.midX, y: bounds.midY), from: self))
     }
 
     private var screen: UIViewController? {

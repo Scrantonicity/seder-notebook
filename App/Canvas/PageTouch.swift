@@ -89,7 +89,7 @@ final class Feeler {
         if #available(iOS 17.5, *), let onPage = onPage as? UICanvasFeedbackGenerator { onPage.alignmentOccurred(at: place) } else { (onPage as? UISelectionFeedbackGenerator)?.selectionChanged() }
     }
 
-    /// A stroke became a figure, or a figure was made.
+    /// A stroke became a figure, a figure was made, or the pencil took another tool.
     func made(at place: CGPoint) {
         guard Feel.isOn(settings) else { return }
         if #available(iOS 17.5, *), let onPage = onPage as? UICanvasFeedbackGenerator { onPage.pathCompleted(at: place) } else { (onPage as? UISelectionFeedbackGenerator)?.selectionChanged() }
