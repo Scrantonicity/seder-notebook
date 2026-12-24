@@ -137,6 +137,20 @@ struct PageTurnTests {
         #expect(view.current == pages[2])
     }
 
+    @Test func aClearedPageStaysOnScreenEmptyAndTheUndoBringsItsInkBack() throws {
+        let (view, canvas) = try open()
+        view.flush()
+        store.clearPages([pages[0]], in: notebook)
+        view.reload()
+        let empty = try #require(store.notebook(notebook)?.livePages.first?.id)
+        #expect(view.current == empty)
+        #expect(canvas.drawing.strokes.isEmpty)
+        store.undoTrash()
+        view.reload()
+        #expect(view.current == pages[0])
+        #expect(canvas.drawing.strokes.count == 1)
+    }
+
     @Test func theZoomOfTheMenuKeepsThePageAndItsLimits() throws {
         let (view, canvas) = try open(onePage: false)
         let fit = canvas.zoomScale

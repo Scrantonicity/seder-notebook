@@ -58,6 +58,25 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
 
     var isBookmarked: Bool { bookmarked ?? false }
 
+    /// A page like this one with an id of its own and nothing on it: the same size, paper and
+    /// slide. The mark to find it again is this page's alone.
+    func copy() -> Page {
+        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background)
+    }
+
+    /// This page a quarter clockwise, with an id of its own, and where a point of it goes. The
+    /// page stays as wide as every other, so what is on it is drawn larger or smaller.
+    func turned() -> (page: Page, transform: CGAffineTransform) {
+        let scale = size.width / size.height
+        let transform = CGAffineTransform(a: 0, b: scale, c: -scale, d: 0, tx: size.width, ty: 0)
+        var page = copy()
+        page.size = CGSize(width: size.width, height: size.width * scale)
+        page.background?.slideRect = background?.slideRect.applying(transform) ?? .zero
+        page.background?.turn = ((background?.turn ?? 0) + 1) % 4
+        page.bookmarked = bookmarked
+        return (page, transform)
+    }
+
     /// Written by hand, here and in `PageBackground`: CGSize and CGRect are Hashable only from
     /// iPadOS 18. A synthesised hash compiles for 17 without a warning and fails there at run time.
     func hash(into hasher: inout Hasher) {

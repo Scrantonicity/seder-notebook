@@ -132,6 +132,14 @@ struct NotebookView: View {
             }
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
             .modifier(WhileOpen())
+            // Over the bar of tools, when it lies at the bottom.
+            .overlay(alignment: .bottom) {
+                if !managing {
+                    UndoToast(before: { canvas.view?.flush() })
+                        .padding(.bottom, Space.s4 + (!focused && !systemTools && dock == .bottom ? barHeight + ToolBarLayout.margin : 0))
+                        .animation(Motion.calm, value: store.lastTrashed)
+                }
+            }
             // Only the page means only the page: what stood open beside it closes too.
             .onChange(of: focused) { _, on in
                 if on { stripOpen = false }

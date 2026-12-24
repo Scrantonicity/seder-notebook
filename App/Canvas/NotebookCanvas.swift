@@ -295,8 +295,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// or sizes changed, the ink is first written with the layout it was drawn in, then laid
     /// out again in the new one.
     func reload() {
+        let was = live
         live = store.notebook(notebookID)?.livePages ?? []
-        let pages = held()
+        let pages = held(was)
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
             flush()
@@ -767,10 +768,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pages the canvas holds: all of them, or only the one on screen. Where that one was
     /// deleted, the page that stands in its place now.
-    private func held() -> [Page] {
+    private func held(_ was: [Page]) -> [Page] {
         guard onePage, !live.isEmpty else { return live }
         if let page = live.first(where: { $0.id == current }) { return [page] }
-        let before = (store.notebook(notebookID)?.pages ?? []).prefix { $0.id != current }.filter { $0.deletedAt == nil }.count
+        let all = store.notebook(notebookID)?.pages ?? [], stood = was.firstIndex { $0.id == current }
+        // As many pages as there were: another page came in its place (it was cleared, or turned).
+        // Else it went, and the page that closed up into its place is shown.
+        let before = if let stood, was.count == live.count || !all.contains(where: { $0.id == current }) {
+            stood
+        } else {
+            all.prefix { $0.id != current }.filter { $0.deletedAt == nil }.count
+        }
         let page = live[min(before, live.count - 1)]
         current = page.id
         tell(page.id)
