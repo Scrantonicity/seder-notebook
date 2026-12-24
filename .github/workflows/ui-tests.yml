@@ -29,8 +29,7 @@ jobs:
       - name: Generate the Xcode project
         run: |
           xcodebuild -version
-          brew install xcodegen
-          xcodegen generate
+          ci/xcodegen.sh
 
       - name: Pick an iPad simulator
         id: sim

@@ -7,7 +7,8 @@ import Testing
 @MainActor
 struct ContentsTests {
     private func slide(_ index: Int, of source: String = "ab12.pdf") -> Page {
-        Page(background: PageBackground(source: source, pageIndex: index, slideRect: CGRect(x: 0, y: 0, width: 768, height: 432)))
+        Page(id: UUID(), paper: .blank, paperColor: .white,
+             background: PageBackground(source: source, pageIndex: index, slideRect: CGRect(x: 0, y: 0, width: 768, height: 432)))
     }
 
     @Test func aTableIsReadStepByStepAndALineThatLeadsNowhereTakesTheFirstUnderIt() async throws {
@@ -44,7 +45,7 @@ struct ContentsTests {
         let entries = [OutlineEntry(title: "א", slide: 0, level: 0), OutlineEntry(title: "ב", slide: 1, level: 1),
                        OutlineEntry(title: "ג", slide: 2, level: 1), OutlineEntry(title: "ד", slide: 3, level: 0)]
         // The third slide was taken out, and the second is there twice.
-        let pages = [Page(), slide(0), slide(1), slide(1), slide(3), slide(0, of: "cd34.pdf")]
+        let pages = [Page(id: UUID(), paper: .lined, paperColor: .white), slide(0), slide(1), slide(1), slide(3), slide(0, of: "cd34.pdf")]
         #expect(Contents.sources(pages) == ["ab12.pdf", "cd34.pdf"])
         let lines = Contents.lines([("ab12.pdf", entries), ("cd34.pdf", [OutlineEntry(title: "ה", slide: 0, level: 0)])], pages: pages)
         #expect(lines.map(\.title) == ["א", "ב", "ד", "ה"])
