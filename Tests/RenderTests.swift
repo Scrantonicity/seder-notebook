@@ -69,6 +69,21 @@ struct RenderTests {
         #expect(thumbnails.image(notebook: notebook, page: page, width: 384) === image) // kept
     }
 
+    /// Whoever shows a page is told when its picture comes, and has the one from before until then.
+    @Test func aViewIsToldOfAPictureAndShowsTheOldOneMeanwhile() async throws {
+        let (store, notebook, page) = notebookWithALine()
+        let thumbnails = Thumbnails(store: store)
+        let before = try await thumbnail(thumbnails, notebook: notebook, page: page, width: 200)
+        store.save(testInk(at: CGPoint(x: 100, y: 600)), notebook: notebook, page: page)
+        let (told, tells) = AsyncStream.makeStream(of: Void.self)
+        let shown = withObservationTracking { thumbnails.shown(notebook: notebook, page: page, width: 200) } onChange: { tells.finish() }
+        #expect(shown === before)
+        for await _ in told {}
+        let after = try await thumbnail(thumbnails, notebook: notebook, page: page, width: 200)
+        #expect(after !== before)
+        #expect(thumbnails.shown(notebook: notebook, page: page, width: 200) === after)
+    }
+
     @Test func aSaveInvalidatesTheThumbnail() async throws {
         let (store, notebook, page) = notebookWithALine()
         let thumbnails = Thumbnails(store: store)
