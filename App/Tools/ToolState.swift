@@ -252,6 +252,7 @@ final class ToolState {
     static let recentColoursKey = "tools.recentColours"
     static let holdKey = "tools.hold"
     static let barKey = "tools.bar"
+    static let arcKey = "tools.arc"
     /// The version written with every value. A build that changes a value's shape raises it
     /// and reads the lower ones.
     static let version = 1
@@ -270,6 +271,8 @@ final class ToolState {
     private(set) var bar: [ToolKind]
     /// The tool last taken from behind the last key: it stands in the bar beside that key.
     private(set) var guest: ToolKind?
+    /// The arc around the pencil's tip.
+    var arc: PencilArc { didSet { if arc != oldValue { Self.write(arc.kept, Self.arcKey, to: defaults) } } }
     /// Whether resting the pencil at the end of a stroke straightens it or makes it a figure.
     var snapsOnHold: Bool { didSet { keepHold() } }
     private(set) var dwell: TimeInterval
@@ -317,6 +320,7 @@ final class ToolState {
         snapsOnHold = hold["on"] as? Bool ?? true
         dwell = Self.fitted(dwell: hold["dwell"] as? Double ?? 0.6)
         bar = Self.keptBar(in: defaults)
+        arc = PencilArc(kept: Self.read(Self.arcKey, from: defaults))
 
         let records = Self.read(Self.notebooksKey, from: defaults) as? [String: Any] ?? [:]
         if let notebook, let record = Self.decode(InHand.self, records[notebook.uuidString]) {
@@ -371,7 +375,7 @@ final class ToolState {
         (tool, before, styles) = (new.tool, new.before, new.styles)
         (recentColours, savedPens, dwell) = (new.recentColours, new.savedPens, new.dwell)
         (bar, guest) = (new.bar, new.guest)
-        snapsOnHold = new.snapsOnHold
+        (snapsOnHold, arc) = (new.snapsOnHold, new.arc)
     }
 
     // MARK: What a view reads

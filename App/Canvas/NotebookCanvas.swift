@@ -160,7 +160,7 @@ final class RestWatcher: UIGestureRecognizer {
 /// keeps its own ink (`StrokeSplitter`, `InkLedger`).
 /// ponytail: opening reads the ink of every page, a file each, on the main thread; if a long
 /// notebook is slow to open, read the pages around `lastPage` first and the rest after.
-final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate, UIPopoverPresentationControllerDelegate {
+final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate {
     /// Called with the page the student is on, each time it changes.
     var onCurrentPageChange: ((UUID) -> Void)?
     /// Called when four fingers tap the page.
@@ -518,6 +518,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             picker.colorUserInterfaceStyle = canvas.overrideUserInterfaceStyle == .dark ? .dark : .light
             toolPicker = picker
             setRuler(false) // the tray has a ruler of its own
+            closeArc()
             handle?.writing.close() // and its tools do not reach the writing window
             removeInteraction(pencil) // and the pencil's gestures are the tray's
             picker.addObserver(canvas) // from here the tray sets the canvas' tool
@@ -549,6 +550,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let phase: Squeezed = switch squeeze.phase { case .began: .began; case .ended: .ended; case .cancelled: .cancelled; default: .goesOn }
         pencilSqueezed(phase, asks: InputSettings.squeezeAsk, at: squeeze.hoverPose?.location)
     }
+
+    /// The tools around the pencil's tip, while they are open.
+    private(set) var arc: ArcLayer?
 
     enum Squeezed { case began, goesOn, ended, cancelled }
 
@@ -614,28 +618,25 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         return over != nil
     }
 
-    /// The small palette at the pencil's tip, or over the bar of tools when the iPad does not
-    /// tell where the pencil is. Asked for while it is open, it closes.
+    /// The arc around the pencil's tip, or over the bar of tools when the iPad does not tell where
+    /// the pencil is. Asked for while it is open, it closes; in the middle of a stroke, nothing.
     private func showPalette(at point: CGPoint?) {
-        guard let tools, let screen else { return }
-        if let open = screen.presentedViewController {
-            if open is UIHostingController<PencilPalette> { open.dismiss(animated: true) }
-            return // a panel of the bar is open: it holds what the palette would
-        }
-        let palette = UIHostingController(rootView: PencilPalette(tools: tools))
-        palette.modalPresentationStyle = .popover
-        palette.sizingOptions = .preferredContentSize
-        let room = ToolBarLayout.room(dock: bar ?? .bottom, height: barHeight, safeBottom: safeAreaInsets.bottom)
-        let overBar = CGPoint(x: bounds.midX, y: bar == .top ? room.top : bounds.maxY - room.bottom)
-        palette.popoverPresentationController?.sourceView = self
-        palette.popoverPresentationController?.sourceRect = CGRect(origin: point ?? overBar, size: .zero)
-        palette.popoverPresentationController?.delegate = self
-        screen.present(palette, animated: true)
+        guard let tools, !writing else { return }
+        guard arc == nil else { return closeArc() }
+        guard screen?.presentedViewController == nil else { return } // a panel of the bar is open: it holds what the arc would
+        let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
+        let free = bounds.inset(by: UIEdgeInsets(top: room.top, left: 0, bottom: room.bottom, right: 0))
+        let overBar = CGPoint(x: bounds.midX, y: bar == .top ? free.minY : free.maxY)
+        let layer = ArcLayer(tools: tools, canvas: handle, around: point ?? overBar, in: free) { [weak self] in self?.closeArc() }
+        layer.frame = bounds
+        addSubview(layer)
+        arc = layer
+        UIAccessibility.post(notification: .screenChanged, argument: layer)
     }
 
-    /// The palette is a popover in a narrow window too.
-    func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
-        .none
+    func closeArc() {
+        arc?.removeFromSuperview()
+        arc = nil
     }
 
     /// The canvas draws with the tool in hand, and goes on doing so through every change to
@@ -900,6 +901,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.frame = bounds
         things.frame = bounds
         drawing.frame = bounds
+        if arc.map({ $0.frame.size != bounds.size }) == true { closeArc() } // its places are of the room there was
         lasso.frame = bounds
         ruler.frame = bounds
         eraser.frame = bounds

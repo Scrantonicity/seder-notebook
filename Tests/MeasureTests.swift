@@ -72,10 +72,11 @@ struct MeasureTests {
         let data = try PageElements.encode([box])
         #expect(PageElements.decode(data) == [box])
         let words = try #require(String(data: data, encoding: .utf8))
+        #expect(words.contains("\"unit\" : \"m\"") && words.contains("\"metres\" : 0.02"))
         // A unit of a later build is told in metres; a scale that is none leaves a plain figure.
-        let later = try #require(PageElements.decode(Data(words.replacingOccurrences(of: "\"unit\":\"m\"", with: "\"unit\":\"parsec\"").utf8))?.first)
+        let later = try #require(PageElements.decode(Data(words.replacingOccurrences(of: "\"unit\" : \"m\"", with: "\"unit\" : \"parsec\"").utf8))?.first)
         #expect(later.letters?.string == "6 מ״ר")
-        let broken = try #require(PageElements.decode(Data(words.replacingOccurrences(of: "\"metres\":0.02", with: "\"metres\":0").utf8))?.first)
+        let broken = try #require(PageElements.decode(Data(words.replacingOccurrences(of: "\"metres\" : 0.02", with: "\"metres\" : 0").utf8))?.first)
         #expect(broken.shape != nil && broken.shape?.measure == nil)
     }
 

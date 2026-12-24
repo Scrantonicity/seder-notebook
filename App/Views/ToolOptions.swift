@@ -251,30 +251,6 @@ private struct WidthLine: View {
     }
 }
 
-/// The small palette the pencil asks for at its tip: the tools of the bar, and the three widths and
-/// the colours of the one in hand.
-struct PencilPalette: View {
-    let tools: ToolState
-
-    var body: some View {
-        let kind = tools.tool
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(tools.shown(most: 9), id: \.self) { kind in
-                    ToolKey(kind: kind, inHand: tools.tool == kind,
-                            colour: kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) { tools.tap(kind) }
-                }
-            }
-            if !kind.widths.isEmpty { WidthDots(tools: tools) }
-            if !kind.colours.isEmpty { HStack(spacing: 0) { ColourKeys(tools: tools) } }
-            if kind == .shapes { HStack(spacing: 0) { FigureKeys(tools: tools) } }
-        }
-        .padding(Space.s2)
-        .environment(\.layoutDirection, .rightToLeft)
-        .accessibilityIdentifier("tools.palette")
-    }
-}
-
 private struct Heading: View {
     let title: String
 

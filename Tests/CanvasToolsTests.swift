@@ -463,9 +463,14 @@ struct CanvasToolsTests {
         // The choices of the tool in hand are the bar's to open.
         view.pencilAsked(.options)
         #expect(asked == 1 && tools.tool == .highlighter)
-        // The palette needs a screen to open on; without one nothing happens.
-        view.pencilAsked(.palette, at: CGPoint(x: 300, y: 300))
+        // The arc opens around the pencil; only its keys take a touch, and asked for again it closes.
+        view.frame = CGRect(x: 0, y: 0, width: 820, height: 1000)
+        view.pencilAsked(.palette, at: CGPoint(x: 400, y: 500))
+        let arc = try #require(view.arc)
         #expect(tools.tool == .highlighter)
+        #expect(arc.point(inside: arc.plan.keys[1], with: nil) && !arc.point(inside: CGPoint(x: 400, y: 500), with: nil))
+        view.pencilAsked(.palette, at: CGPoint(x: 200, y: 500))
+        #expect(view.arc == nil)
 
         // With Apple's tray the pencil's gestures are the tray's.
         defaults.set(true, forKey: InputSettings.systemTools)

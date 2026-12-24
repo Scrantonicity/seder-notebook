@@ -138,6 +138,8 @@ struct SettingsSheet: View {
         Section("Apple Pencil") {
             SettingRow(icon: "pencil", title: "הקשה כפולה על העט", text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
             SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)", text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
+            NavigationLink { ArcSettings(tools: tools) } label: { SettingRow(icon: "circle.dashed", title: ArcWords.title, text: ArcWords.text) }
+                .accessibilityIdentifier("settings.arc")
             toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
                 ? "מרגישים כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
         }
