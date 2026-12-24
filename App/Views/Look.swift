@@ -249,6 +249,8 @@ extension View {
             .environment(\.layoutDirection, .rightToLeft)
             .environment(\.locale, Locale(identifier: "he"))
             .presentationCornerRadius(Radius.sheet)
+            // The system's glass lets the ink behind a popover show through its words.
+            .presentationBackground(Color.box)
     }
 
     /// A field to type in on a white sheet: a line around it, blue while it is typed in.

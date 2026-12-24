@@ -9,6 +9,8 @@ struct SettingsSheet: View {
     @Bindable var tools: ToolState
     /// Shows the trash in the library. Nil in a notebook: there it opens inside the settings.
     var openTrash: (() -> Void)?
+    /// Asks for files to bring in, once the settings are gone. Nil in a notebook: files come into the library.
+    var bringFiles: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InputSettings.fingerDraws) private var fingerDraws = false
@@ -57,12 +59,11 @@ struct SettingsSheet: View {
         NavigationStack { list.toolbar(.hidden, for: .navigationBar) }
             .tint(switchTint)
             .modifier(WearsLook()) // the sheet changes with what is chosen in it
-            .frame(idealWidth: Space.steps(145))
+            // High enough for the whole list: what is under the edge is taken for missing.
+            .frame(idealWidth: Space.steps(145), idealHeight: Space.steps(215))
             .onChange(of: fresh) { fresh.save() }
             .sheet(isPresented: $arranging) { ToolOrderSheet(tools: tools).environment(\.layoutDirection, .rightToLeft) }
-            // In a narrow window the sheet may stand at half height; the list scrolls.
-            .presentationDetents([.medium, .large])
-            .fittedSheet(vertical: false)
+            .fittedSheet()
     }
 
     private var list: some View {
@@ -72,19 +73,44 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.done")
             } trailing: { EmptyView() }
             Form {
+                // What a newcomer looks for first, each with how it stands now.
+                Section {
+                    if let copies {
+                        NavigationLink { CopyScreen(desk: copies) } label: { SettingRow(icon: "externaldrive", title: "גיבוי", value: copies.brief) }
+                            .accessibilityIdentifier("settings.copies")
+                    }
+                    if let lessons {
+                        NavigationLink { LessonSettings(desk: lessons) } label: {
+                            SettingRow(icon: "calendar", title: LessonSettings.title, value: lessons.isInUse ? "פועל" : "כבוי")
+                        }
+                        .accessibilityIdentifier("settings.lessons")
+                    }
+                    if let bringFiles {
+                        NavigationLink {
+                            MoveInScreen {
+                                dismiss()
+                                bringFiles()
+                            }
+                        } label: { SettingRow(icon: "square.and.arrow.down", title: MoveInScreen.title) }
+                            .accessibilityIdentifier("settings.moveIn")
+                    }
+                }
                 Section {
                     group("כתיבה", "pencil.tip", "writing") { writing }
+                    if !systemTools {
+                        NavigationLink { TypingSettings() } label: { SettingRow(icon: "textformat", title: "הקלדה") }
+                            .accessibilityIdentifier("settings.typing")
+                    }
                     group("Apple Pencil", "pencil", "pencil") { pencil }
                     group("מחוות", "hand.draw", "gestures") { gestures }
                     group("תצוגה", "circle.lefthalf.filled", "view") { view; night }
                     group("מחברת חדשה", "plus.square", "newNotebook") { newNotebook }
                 }
                 Section {
-                    if copies != nil { group("גיבוי, נעילה ומקום", "externaldrive", "safety") { safety } }
-                    if let lessons {
-                        NavigationLink { LessonSettings(desk: lessons) } label: { SettingRow(icon: "calendar", title: "שיעורי היום") }
-                            .accessibilityIdentifier("settings.lessons")
-                    }
+                    NavigationLink { LockSettings() } label: { SettingRow(icon: "lock", title: "נעילת מחברות", value: store.locks.hasPassword ? "פועל" : "כבוי") }
+                        .accessibilityIdentifier("settings.locks")
+                    NavigationLink { StorageScreen() } label: { SettingRow(icon: "internaldrive", title: "מקום באייפד") }
+                        .accessibilityIdentifier("settings.storage")
                     let trash = SettingRow(icon: "trash", title: "סל מחזור", value: store.trashItems.isEmpty ? nil : "\(store.trashItems.count)")
                     if let openTrash {
                         Button {
@@ -99,17 +125,23 @@ struct SettingsSheet: View {
                             .accessibilityIdentifier("settings.trash")
                     }
                 }
-                Section { group("עזרה ואיפוס", "questionmark.circle", "help") { help } }
+                Section {
+                    group("טיפים ואיפוס", "lightbulb", "help") { help }
+                    NavigationLink { AboutScreen() } label: { SettingRow(icon: "info.circle", title: "על האפליקציה", value: "גרסה \(AboutScreen.version)") }
+                        .accessibilityIdentifier("settings.version")
+                }
             }
             .formStyle(.grouped)
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "lessons-settings", "settings-writing"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in"].contains(Launch.sample) { behind = Launch.sample } }
             .navigationDestination(item: $behind) { screen in
                 if screen == "copies", let copies { CopyScreen(desk: copies) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
                 if screen == "settings-writing" { page("כתיבה") { writing } }
+                if screen == "settings-typing" { TypingSettings() }
+                if screen == "move-in" { MoveInScreen {} }
             }
         }
         .background(Color.ground)
@@ -140,10 +172,6 @@ struct SettingsSheet: View {
             }
             .disabled(!told) // they are already on their way
             .accessibilityIdentifier("settings.showTips")
-            NavigationLink { AboutScreen() } label: {
-                SettingRow(icon: "info.circle", title: "על האפליקציה", text: "גרסה \(AboutScreen.version)")
-            }
-            .accessibilityIdentifier("settings.version")
         }
         Section {
             Button("איפוס ההגדרות", role: .destructive) { startingOver = true }
@@ -175,22 +203,17 @@ struct SettingsSheet: View {
 
     // MARK: Sections
 
-    private var writing: some View {
-        Section {
+    @ViewBuilder private var writing: some View {
+        Section("מה כותב") {
             toggle($fingerDraws, "fingerDraws", "hand.raised", "כתיבה באצבע", fingerDraws
                 ? "גם האצבע כותבת. גוללים ומגדילים בשתי אצבעות." : "רק העט כותב, והאצבע גוללת.")
-            toggle($systemTools, "systemTools", "pencil.and.outline", "סרגל הכלים של Apple", systemTools
-                ? "הכלים של Apple מופיעים במקום סרגל הכלים של המחברת." : "כותבים עם סרגל הכלים של המחברת.")
             if !systemTools {
-                Button { arranging = true } label: {
-                    SettingRow(icon: "slider.horizontal.3", title: ToolWords.arrange, text: "אילו כלים מופיעים בסרגל, ובאיזה סדר.")
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settings.toolOrder")
-                Picker(selection: $rulerUnits) {
-                    ForEach(RulerUnits.allCases, id: \.self) { Text(RulerWords.name(of: $0)).tag($0) }
-                } label: { SettingRow(icon: "ruler", title: RulerWords.unitsTitle, text: RulerWords.unitsText) }
-                    .accessibilityIdentifier("settings.rulerUnits")
+                toggle($pencilTypes, "pencilTypes", "textformat", "כתב יד הופך לטקסט", pencilTypes
+                    ? "כשכלי הטקסט נבחר, האותיות שכותבים בעט הופכות למוקלדות. ה-iPad לא קורא כתב יד בעברית." : "כשכלי הטקסט נבחר, העט רק מציב תיבות.")
+            }
+        }
+        if !systemTools {
+            Section("קווים וצורות") {
                 Picker(selection: Binding(get: { steadying }, set: { level in
                     if tools.hasOwnSteadying { asksSteadying = level } else { steady(level, resets: false) }
                 })) {
@@ -203,12 +226,6 @@ struct SettingsSheet: View {
                         Button("להשאיר אותם") { steady(level, resets: false) }
                         Button("ביטול", role: .cancel) {}
                     }
-                toggle($inkFills, "inkFills", "paintbrush.pointed", "מילוי בהחזקה", inkFills
-                    ? "מחזיקים את העט בתוך צורה סגורה, והיא מתמלאת בצבע." : "החזקה בתוך צורה סגורה לא צובעת אותה.")
-                toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases
-                    ? "מקשקשים עם העט על מה שכתוב, והוא נמחק." : "קשקוש נשאר על הדף כמו כל קו.")
-                toggle($pencilTypes, "pencilTypes", "textformat", "כתב יד הופך לטקסט", pencilTypes
-                    ? "כשכלי הטקסט נבחר, האותיות שכותבים בעט הופכות למוקלדות. ה-iPad לא קורא כתב יד בעברית." : "כשכלי הטקסט נבחר, העט רק מציב תיבות.")
                 toggle($tools.snapsOnHold, "snapsOnHold", "line.diagonal", "קו ישר וצורות בהחזקה", tools.snapsOnHold
                     ? "מציירים, מחזיקים את העט במקום, והציור מתיישר." : "הציור נשאר כמו שצויר.")
                 if tools.snapsOnHold {
@@ -220,7 +237,26 @@ struct SettingsSheet: View {
                             .accessibilityIdentifier("settings.dwell")
                     }
                 }
+                toggle($inkFills, "inkFills", "paintbrush.pointed", "מילוי בהחזקה", inkFills
+                    ? "מחזיקים את העט בתוך צורה סגורה, והיא מתמלאת בצבע." : "החזקה בתוך צורה סגורה לא צובעת אותה.")
+                toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases
+                    ? "מקשקשים עם העט על מה שכתוב, והוא נמחק." : "קשקוש נשאר על הדף כמו כל קו.")
             }
+        }
+        Section("סרגל הכלים") {
+            if !systemTools {
+                Button { arranging = true } label: {
+                    SettingRow(icon: "slider.horizontal.3", title: ToolWords.arrange, text: "אילו כלים מופיעים בסרגל, ובאיזה סדר.")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settings.toolOrder")
+                Picker(selection: $rulerUnits) {
+                    ForEach(RulerUnits.allCases, id: \.self) { Text(RulerWords.name(of: $0)).tag($0) }
+                } label: { SettingRow(icon: "ruler", title: RulerWords.unitsTitle, text: RulerWords.unitsText) }
+                    .accessibilityIdentifier("settings.rulerUnits")
+            }
+            toggle($systemTools, "systemTools", "pencil.and.outline", "סרגל הכלים של Apple", systemTools
+                ? "הכלים של Apple מופיעים במקום סרגל הכלים של המחברת." : "כותבים עם סרגל הכלים של המחברת.")
         }
     }
 
@@ -259,27 +295,6 @@ struct SettingsSheet: View {
                 ? "כפתור קטן בפינה מראה מה עושות האצבעות." : "אין כפתור עזרה בפינה.")
             toggle($switcher, "switcher", "rectangle.righthalf.inset.filled.arrow.right", "החלקה מהקצה: רשימת המחברות", switcher
                 ? "אצבע שנכנסת מהקצה הימני פותחת את המחברות האחרונות." : "אצבע שנכנסת מהקצה הימני חוזרת לספרייה.")
-        }
-    }
-
-    /// What keeps the notebooks safe.
-    @ViewBuilder private var safety: some View {
-        if let copies {
-            Section {
-                NavigationLink { CopyScreen(desk: copies) } label: {
-                    SettingRow(icon: "externaldrive", title: "גיבוי ועותקים", text: copies.standing)
-                }
-                .accessibilityIdentifier("settings.copies")
-                NavigationLink { LockSettings() } label: {
-                    SettingRow(icon: "lock", title: "נעילת מחברות", text: store.locks.hasPassword
-                        ? "מחברות ונושאים שננעלו נפתחים בסיסמה." : "אפשר לקבוע סיסמה ולנעול מחברת או נושא.")
-                }
-                .accessibilityIdentifier("settings.locks")
-                NavigationLink { StorageScreen() } label: {
-                    SettingRow(icon: "internaldrive", title: "מקום באייפד", text: "כמה תופסות המחברות, וכמה נשאר.")
-                }
-                .accessibilityIdentifier("settings.storage")
-            }
         }
     }
 

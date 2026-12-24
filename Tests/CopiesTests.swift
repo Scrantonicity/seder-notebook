@@ -220,7 +220,7 @@ struct CopiesTests {
         let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
         let notebook = try full(store)
         await desk.run()
-        #expect(desk.last == nil && desk.place == nil)
+        #expect(desk.last == nil && desk.place == nil && desk.brief == "כבוי")
 
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         await desk.keep(in: place)
@@ -231,6 +231,7 @@ struct CopiesTests {
         let next = CopyDesk(store: store, defaults: defaults)
         await next.run()
         #expect(next.place == place.lastPathComponent && next.failure != nil && next.last == desk.last)
+        #expect(next.brief == "לא הושלם")
     }
 
     @Test func theCircleOfACopyFillsOnceAlsoWithPDFs() {
