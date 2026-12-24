@@ -172,7 +172,7 @@ private struct ArcToolMenu: View {
     let index: Int
 
     var body: some View {
-        ForEach(ToolKind.allCases, id: \.self) { kind in
+        ForEach(ToolKind.allCases.filter(\.isHere), id: \.self) { kind in
             Button(kind.name, systemImage: kind.icon) { tools.arc.put(kind, at: index) }
         }
         Button(ArcWords.empty, systemImage: "circle.dashed") { tools.arc.put(nil, at: index) }

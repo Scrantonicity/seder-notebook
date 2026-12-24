@@ -98,7 +98,7 @@ final class AudienceView: UIView {
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
-        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .version3 }
+        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .ours }
         sheet.clipsToBounds = true
         for view in [underlay, canvas, tapes] { sheet.addSubview(view) }
         sheet.layer.addSublayer(light)

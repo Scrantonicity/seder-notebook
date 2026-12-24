@@ -503,5 +503,27 @@ struct LassoLayerTests {
         try await take(.ballPen)
         #expect(!view.wordMarks.goesOn)
     }
+
+    /// A finger rests on a word of the file, goes along the line, and what it chose is marked as
+    /// the highlighter is set, whatever tool is in the hand.
+    @Test func wordsAFingerRestsOnAreCopiedOrMarkedInOneStep() async throws {
+        write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        let page = try TextMarksTests.page()
+        try await take(.ballPen)
+        let words = view.words
+        words.slide = { _ in (page, TextMarksTests.way) }
+        #expect(!words.begin(at: CGPoint(x: 500, y: 700)))
+        #expect(!words.isOn)
+        #expect(words.begin(at: CGPoint(x: 60, y: 110)))
+        #expect(words.string == "alpha")
+        words.go(to: CGPoint(x: 110, y: 112))
+        #expect(words.string == "alpha beta" && words.lines.count == 1)
+        #expect(saved().count == 1)
+        words.mark()
+        #expect(!words.isOn && words.lines.isEmpty)
+        #expect(saved().map(\.ink.inkType) == [.pen, .marker])
+        manager.undo()
+        #expect(saved().map(\.ink.inkType) == [.pen])
+    }
 }
 #endif

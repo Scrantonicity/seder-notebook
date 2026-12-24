@@ -101,7 +101,7 @@ final class TextMarks {
 
     // MARK: Words
 
-    private static func word(at place: CGPoint, on page: PDFPage, _ way: CGAffineTransform) -> PDFSelection? {
+    static func word(at place: CGPoint, on page: PDFPage, _ way: CGAffineTransform) -> PDFSelection? {
         guard let word = page.selectionForWord(at: place.applying(way.inverted())), !(word.string ?? "").allSatisfy(\.isWhitespace),
               word.bounds(for: page).applying(way).insetBy(dx: -slack, dy: -slack).contains(place) else { return nil }
         return word
@@ -109,11 +109,20 @@ final class TextMarks {
 
     /// The lines between two places, each from its first word to its last.
     static func lines(from a: CGPoint, to b: CGPoint, on page: PDFPage, _ way: CGAffineTransform) -> [CGRect] {
+        words(from: a, to: b, on: page, way).map { lines(of: $0, on: page, way) } ?? []
+    }
+
+    /// The words between two places, the first and the last whole. Nil when the first is none.
+    static func words(from a: CGPoint, to b: CGPoint, on page: PDFPage, _ way: CGAffineTransform) -> PDFSelection? {
         let back = way.inverted()
-        guard let all = word(at: a, on: page, way) else { return [] }
+        guard let all = word(at: a, on: page, way) else { return nil }
         if let between = page.selection(from: a.applying(back), to: b.applying(back)) { all.add(between) }
         if let last = word(at: b, on: page, way) { all.add(last) }
-        return joined(all.selectionsByLine().map { $0.bounds(for: page).applying(way) }, upright: abs(way.a) >= abs(way.b))
+        return all
+    }
+
+    static func lines(of words: PDFSelection, on page: PDFPage, _ way: CGAffineTransform) -> [CGRect] {
+        joined(words.selectionsByLine().map { $0.bounds(for: page).applying(way) }, upright: abs(way.a) >= abs(way.b))
     }
 
     /// Parts of one line are one mark; the columns of a page are not.
