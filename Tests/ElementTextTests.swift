@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import AVFAudio
 import PencilKit
 import Testing
 import UIKit
