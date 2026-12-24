@@ -166,7 +166,7 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "sound-half", "window-half", "words-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -467,6 +467,9 @@ struct NotebookView: View {
             things.choose(element, on: page)
             if screen == "things-text" { things.perform(.edit) }
             if screen == "things-crop" { things.perform(.crop) }
+        case _ where screen.hasPrefix("figures-lasso") || screen.hasPrefix("lasso-"):
+            guard let view = canvas.view, let page = currentPage ?? pages.first?.id else { return }
+            showChoice(screen, view, view.lasso.origin(of: page), page)
         case "strip":
             stripOpen = true
             // As after a tap on the first page in the strip: a way back to the page left.
@@ -514,6 +517,37 @@ struct NotebookView: View {
             }
             // "hand-eraser": that tool in hand, and nothing open.
             if screen.hasPrefix("hand-"), let kind = ToolKind(rawValue: String(screen.dropFirst(5))) { tools.tap(kind) }
+        }
+    }
+
+    /// Taking hold of what is on the page, as a picture of it needs: places are on the page, at `origin`.
+    private func showChoice(_ screen: String, _ view: NotebookCanvasView, _ origin: CGPoint, _ page: UUID) {
+        func on(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x + origin.x, y: y + origin.y) }
+        func content(_ place: CGPoint) -> CGPoint { CGPoint(x: place.x * view.things.zoom, y: place.y * view.things.zoom) }
+        func round(_ box: CGRect) -> [CGPoint] {
+            stride(from: 0.2, to: 6.2, by: 0.1).map { CGPoint(x: box.midX + cos($0) * box.width / 2, y: box.midY + sin($0) * box.height / 2) }
+        }
+        switch screen {
+        case "lasso-fill":
+            tools.tap(.highlighter)
+            _ = view.fill(at: on(700, 460))
+        case "lasso-eraser":
+            tools.tap(.eraser)
+            tools.style.eraser = .part
+            view.eraser.follow(content(on(600, 400)))
+        case "figures-lasso-points":
+            guard let figure = view.things.elements(on: page).first(where: { $0.shape?.form == .star }) else { return }
+            view.things.choose(figure, on: page)
+            view.things.perform(.points)
+        case "figures-lasso-loop":
+            tools.tap(.lasso)
+            let way = round(CGRect(x: 60, y: 60, width: 420, height: 300)).map { content(on($0.x, $0.y)) }
+            view.lasso.start([way[0]])
+            view.lasso.go(on: way)
+        default:
+            tools.tap(.lasso)
+            // Everything around the lower figures and the writing; on the lecture, two lines of ink.
+            view.lasso.take(round(screen == "lasso-ink" ? CGRect(x: 380, y: 280, width: 370, height: 130) : CGRect(x: 40, y: 360, width: 700, height: 330)), on: page)
         }
     }
 

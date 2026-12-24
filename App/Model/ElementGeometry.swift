@@ -11,6 +11,8 @@ nonisolated enum ElementGeometry {
         case edge(x: CGFloat, y: CGFloat)
         /// An end of a line, its start or its other end, where it stands in the line's frame.
         case end(first: Bool, x: CGFloat, y: CGFloat)
+        /// A corner of a figure that is changed by its points, where it stands in the figure's frame.
+        case point(Int, x: CGFloat, y: CGFloat)
     }
 
     /// The lines an element lies on while it is moved: shown until the finger lifts.
@@ -138,7 +140,7 @@ nonisolated enum ElementGeometry {
         switch grip {
         case .body: centre(of: box)
         case .turn: CGPoint(x: box.midX, y: box.maxY + stem)
-        case .edge(let x, let y), .end(_, let x, let y): CGPoint(x: box.midX + x * box.width / 2, y: box.midY + y * box.height / 2)
+        case .edge(let x, let y), .end(_, let x, let y), .point(_, let x, let y): CGPoint(x: box.midX + x * box.width / 2, y: box.midY + y * box.height / 2)
         }
     }
 
@@ -161,8 +163,10 @@ nonisolated enum ElementGeometry {
 
     /// The element moved by `by`. Within `reach` of the page's middle or its edges, or of the
     /// middle or an edge of another thing (`others`, their boxes), it goes the rest of the way,
-    /// and says on which line it lies. Its middle never leaves the page.
-    static func moved(_ element: PageElement, by: CGPoint, page: CGSize, reach: CGFloat, others: [CGRect] = []) -> (element: PageElement, guides: Guides) {
+    /// and says on which line it lies. Its middle never leaves the page. Where nothing else is near,
+    /// its left side and its foot go to a line of the paper (`ruling`), from half as far.
+    static func moved(_ element: PageElement, by: CGPoint, page: CGSize, reach: CGFloat, others: [CGRect] = [],
+                      ruling: (x: [CGFloat], y: [CGFloat]) = ([], [])) -> (element: PageElement, guides: Guides) {
         var element = element, guides = Guides()
         element.frame.origin.x += by.x
         element.frame.origin.y += by.y
@@ -176,13 +180,18 @@ nonisolated enum ElementGeometry {
             }
             return ways.filter { abs($0.by) <= reach }.min { abs($0.by) < abs($1.by) }
         }
+        func near(_ side: CGFloat, _ lines: [CGFloat]) -> CGFloat? { lines.min { abs($0 - side) < abs($1 - side) }.flatMap { abs($0 - side) <= reach / 2 ? $0 : nil } }
         if let x = snap(box.minX, box.maxX, page.width, others.flatMap { [$0.midX, $0.minX, $0.maxX] }) {
             element.frame.origin.x += x.by
             guides.x = x.line
+        } else if let line = near(box.minX, ruling.x) {
+            element.frame.origin.x += line - box.minX
         }
         if let y = snap(box.minY, box.maxY, page.height, others.flatMap { [$0.midY, $0.minY, $0.maxY] }) {
             element.frame.origin.y += y.by
             guides.y = y.line
+        } else if let line = near(box.maxY, ruling.y) {
+            element.frame.origin.y += line - box.maxY
         }
         element.frame.origin.x = min(max(element.frame.midX, 0), page.width) - element.frame.width / 2
         element.frame.origin.y = min(max(element.frame.midY, 0), page.height) - element.frame.height / 2
@@ -278,13 +287,21 @@ nonisolated extension PageElements {
 
     /// The elements with `id` one step higher in the pile, or lower: past the next one it
     /// touches, since past one that lies elsewhere nothing would be seen. Nil when there is none.
-    static func moved(_ id: UUID, up: Bool, in elements: [PageElement]) -> [PageElement]? {
-        var pile = pile(elements)
-        guard let from = pile.firstIndex(where: { $0.id == id }) else { return nil }
-        let box = ElementGeometry.bounds(of: pile[from])
-        let touches = { (i: Int) in ElementGeometry.bounds(of: pile[i]).intersects(box) }
-        guard let to = up ? pile.indices.first(where: { $0 > from && touches($0) }) : pile.indices.last(where: { $0 < from && touches($0) }) else { return nil }
-        pile.insert(pile.remove(at: from), at: to)
+    static func moved(_ id: UUID, up: Bool, in elements: [PageElement]) -> [PageElement]? { moved([id], up: up, in: elements) }
+
+    /// Several at once: each goes past what it touches, and none past another of them.
+    static func moved(_ ids: Set<UUID>, up: Bool, in elements: [PageElement]) -> [PageElement]? {
+        var pile = pile(elements), changed = false
+        let order = pile.map(\.id).filter(ids.contains)
+        for id in up ? order.reversed() : order {
+            guard let from = pile.firstIndex(where: { $0.id == id }) else { continue }
+            let boxes = pile.map(ElementGeometry.bounds)
+            let next = up ? pile.indices.first { $0 > from && boxes[$0].intersects(boxes[from]) } : pile.indices.last { $0 < from && boxes[$0].intersects(boxes[from]) }
+            guard let next, !ids.contains(pile[next].id) else { continue }
+            pile.insert(pile.remove(at: from), at: next)
+            changed = true
+        }
+        guard changed else { return nil }
         for i in pile.indices { pile[i].z = i }
         return pile
     }

@@ -1,0 +1,479 @@
+#if canImport(UIKit)
+import PencilKit
+import Testing
+import UIKit
+@testable import SederNotebook
+
+/// The lasso on the real canvas: what a loop holds, what the hand and the keys do with it, one
+/// undo for each, and that no ink is lost on the way.
+@MainActor
+struct LassoLayerTests {
+    let store = NotebookStore(directory: tempDirectory())
+    let notebook: UUID
+    let page: UUID
+    let tools: ToolState
+    let manager = UndoManager()
+    let view: NotebookCanvasView
+    let canvas: PKCanvasView
+
+    var things: ElementLayer { view.things }
+    var lasso: LassoLayer { view.lasso }
+
+    init() async throws {
+        let made = store.create(title: "אלגברה")
+        (notebook, page) = (made.id, made.pages[0].id)
+        store.addPage(to: made.id)
+        let name = "lasso-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        tools = ToolState(defaults: defaults, notebook: notebook)
+        view = NotebookCanvasView(store: store, notebookID: notebook, settings: defaults)
+        canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        view.history = { [manager] _ in manager }
+        view.tools = tools
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        view.things.pasteboard = UIPasteboard.withUniqueName()
+        try await take(.lasso)
+    }
+
+    /// The canvas follows the tool in hand a turn later.
+    private func take(_ tool: ToolKind) async throws {
+        tools.tap(tool)
+        try await Task.sleep(for: .milliseconds(30))
+    }
+
+    private func elements() -> [PageElement] { store.elements(notebook: notebook, page: page) }
+    /// The page's ink as its file has it, after a save.
+    private func saved() -> [PKStroke] { view.flush(); return store.drawing(notebook: notebook, page: page).strokes }
+    private func content(_ point: CGPoint) -> CGPoint { canvas.convert(things.onScreen(point, of: page), from: things) }
+
+    private func write(_ lines: (CGPoint, CGPoint)..., ink: PKInk = PKInk(.pen, color: .black)) {
+        let strokes = lines.enumerated().map { i, line in
+            let points = (0...20).map { step in
+                PKStrokePoint(location: CGPoint(x: line.0.x + (line.1.x - line.0.x) * CGFloat(step) / 20, y: line.0.y + (line.1.y - line.0.y) * CGFloat(step) / 20),
+                              timeOffset: Double(step) / 60, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            }
+            return PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceReferenceDate: Double(1000 + canvas.drawing.strokes.count + i))))
+        }
+        canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + strokes)
+        view.flush()
+    }
+
+    private func put(_ new: PageElement...) { things.set(elements() + new, on: page); manager.removeAllActions() }
+
+    private func drag(_ places: CGPoint..., lifts: Bool = true) {
+        lasso.start([content(places[0])])
+        for place in places.dropFirst() { lasso.go(on: [content(place)]) }
+        if lifts { lasso.end(at: [content(places[places.count - 1])]) }
+    }
+
+    private func around(_ box: CGRect) {
+        drag(CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY), CGPoint(x: box.minX, y: box.minY))
+    }
+
+    private func start(_ stroke: PKStroke) -> CGPoint { stroke.path[0].location.applying(stroke.transform) }
+    private func near(_ a: CGPoint, _ b: CGPoint, _ slack: CGFloat = 1.5) -> Bool { hypot(a.x - b.x, a.y - b.y) < slack }
+
+    private let figure = PageElement(frame: CGRect(x: 200, y: 260, width: 80, height: 60), kind: .shape(ShapeBody(form: .rectangle)))
+
+    // MARK: The hand
+
+    @Test func aLoopHoldsInkAndThingsAndMovesThemInOneStep() throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 230), CGPoint(x: 160, y: 230)), (CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        put(figure)
+        around(CGRect(x: 80, y: 180, width: 260, height: 160))
+        let chosen = try #require(lasso.selection)
+        #expect(chosen.ink == [0, 1] && chosen.things == [figure.id])
+        // In the hand the canvas shows the rest alone; the file still gets it all.
+        drag(CGPoint(x: 180, y: 240), CGPoint(x: 200, y: 280), CGPoint(x: 230, y: 340), lifts: false)
+        #expect(canvas.drawing.strokes.count == 1 && things.shown(on: page).isEmpty)
+        #expect(saved().count == 3 && elements() == [figure])
+        lasso.end(at: [content(CGPoint(x: 230, y: 340))])
+        let ink = saved()
+        #expect(ink.count == 3 && near(start(ink[0]), CGPoint(x: 150, y: 300), 6) && near(start(ink[2]), CGPoint(x: 100, y: 600)))
+        #expect(near(elements()[0].frame.origin, CGPoint(x: 250, y: 360), 6) && lasso.selection?.ink == [0, 1])
+        // Its moment in a recording is what it was.
+        #expect(ink[0].path.creationDate == Date(timeIntervalSinceReferenceDate: 1000))
+        manager.undo()
+        #expect(near(start(saved()[0]), CGPoint(x: 100, y: 200)) && elements() == [figure])
+        manager.redo()
+        #expect(near(start(saved()[0]), CGPoint(x: 150, y: 300), 6) && saved().count == 3)
+    }
+
+    @Test func whatTheHandLosesIsBackWhereItWas() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 230), CGPoint(x: 160, y: 230)))
+        put(figure)
+        for way in 0..<5 {
+            around(CGRect(x: 80, y: 180, width: 260, height: 160))
+            drag(CGPoint(x: 180, y: 240), CGPoint(x: 240, y: 440), lifts: false)
+            #expect(canvas.drawing.strokes.isEmpty)
+            switch way {
+            case 0: lasso.stop()
+            case 1: view.lend(true); view.lend(false)
+            case 2: try await take(.ballPen); try await take(.lasso)
+            case 3: manager.undo()
+            default: view.reload()
+            }
+            lasso.stop()
+            #expect(canvas.drawing.strokes.count == 2 && near(start(canvas.drawing.strokes[0]), CGPoint(x: 100, y: 200)))
+            #expect(things.shown(on: page) == [figure] && lasso.whole == nil && saved().count == 2)
+            lasso.letGo()
+        }
+    }
+
+    @Test func itNeverLeavesItsPage() throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 230), CGPoint(x: 160, y: 230)))
+        around(CGRect(x: 80, y: 180, width: 100, height: 80))
+        drag(CGPoint(x: 130, y: 215), CGPoint(x: 130, y: 1400), CGPoint(x: -900, y: 4000))
+        let ink = saved(), size = things.size(of: page)
+        #expect(ink.count == 2 && store.drawing(notebook: notebook, page: things.layout.ids[1]).strokes.isEmpty)
+        for stroke in ink { #expect(CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1).contains(stroke.renderBounds)) }
+    }
+
+    @Test func aCornerSizesAndTwoFingersTurn() throws {
+        write((CGPoint(x: 200, y: 200), CGPoint(x: 300, y: 200)), (CGPoint(x: 200, y: 300), CGPoint(x: 300, y: 300)))
+        around(CGRect(x: 180, y: 180, width: 140, height: 140))
+        let box = try #require(lasso.selection).box.frame
+        drag(CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.maxX + box.width, y: box.maxY + box.height))
+        #expect(near(start(saved()[1]), CGPoint(x: 200, y: 400), 6))
+        manager.undo()
+        // Two fingers beside each other, a quarter of a turn around their middle.
+        let (a, b, c, d) = (CGPoint(x: 220, y: 250), CGPoint(x: 280, y: 250), CGPoint(x: 250, y: 220), CGPoint(x: 250, y: 280))
+        lasso.start([content(a)], pair: (content(a), content(b)))
+        lasso.go(on: [content(c)], pair: (content(c), content(d)))
+        lasso.end(at: [])
+        #expect(near(start(saved()[0]), CGPoint(x: 300, y: 200), 6))
+        #expect(abs(abs(lasso.selection?.box.angle ?? 0) - 90) < 0.5)
+    }
+
+    @Test func aConnectorFollowsWhatTheLassoMoves() throws {
+        let other = PageElement(frame: CGRect(x: 500, y: 260, width: 80, height: 60), kind: .shape(ShapeBody(form: .ellipse)))
+        var line = ShapeBody(form: .connector)
+        (line.start.hold, line.end.hold) = (.init(id: figure.id, side: .right, way: .right), .init(id: other.id, side: .left, way: .left))
+        write((CGPoint(x: 210, y: 290), CGPoint(x: 260, y: 290)))
+        put(figure, other, PageElement(frame: CGRect(x: 280, y: 290, width: 220, height: 1), kind: .shape(line)))
+        around(CGRect(x: 180, y: 240, width: 120, height: 100))
+        drag(CGPoint(x: 240, y: 275), CGPoint(x: 240, y: 475))
+        let bounds = try ElementGeometry.bounds(of: #require(elements().last))
+        #expect(bounds.minY < 300 && bounds.maxY > 470)
+    }
+
+    // MARK: Choosing
+
+    @Test func aTapTakesOneThingAndABoxTakesWhatItsCornersHold() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 230), CGPoint(x: 160, y: 230)))
+        put(figure)
+        lasso.tap(at: content(CGPoint(x: 130, y: 231)))
+        #expect(lasso.selection?.ink == [1] && things.chosen == nil)
+        lasso.tap(at: content(CGPoint(x: 240, y: 290)))
+        #expect(lasso.selection == nil && things.chosen?.element.id == figure.id)
+        lasso.tap(at: content(CGPoint(x: 500, y: 800)))
+        #expect(lasso.selection == nil && things.chosen == nil)
+        tools.style.boxed = true
+        drag(CGPoint(x: 80, y: 180), CGPoint(x: 90, y: 300), CGPoint(x: 220, y: 270))
+        #expect(lasso.selection?.ink == [0, 1] && lasso.selection?.things == [figure.id])
+    }
+
+    @Test func aRestAtTheEndOfALoopMakesItABox() {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 200, y: 320), CGPoint(x: 260, y: 320)))
+        // Half of a round: a loop that closes across holds the first line alone.
+        drag(CGPoint(x: 80, y: 180), CGPoint(x: 80, y: 340), CGPoint(x: 280, y: 340), lifts: false)
+        lasso.rested()
+        lasso.end(at: [content(CGPoint(x: 280, y: 340))])
+        #expect(lasso.selection?.ink == [0, 1])
+    }
+
+    // MARK: The keys
+
+    private func chooseAll() {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 230), CGPoint(x: 160, y: 230)), (CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        put(figure)
+        around(CGRect(x: 80, y: 180, width: 260, height: 160))
+    }
+
+    @Test(arguments: [LassoAction.duplicate, .cut, .group, .front, .back, .flipAcross, .flipDown, .lock, .delete, .colour([0.8, 0.1, 0.1, 1]), .width(2), .line(.dashed)])
+    func eachKeyIsOneStepBackAndLosesNothing(_ action: LassoAction) throws {
+        chooseAll()
+        let before = saved()
+        lasso.perform(action)
+        #expect(manager.canUndo)
+        let after = saved(), left = elements()
+        switch action {
+        case .duplicate:
+            #expect(after.count == 5 && left.count == 2 && lasso.selection?.ink == [3, 4] && Set(after.map(\.path.creationDate)).count == 5)
+            #expect(near(start(after[3]), CGPoint(x: 124, y: 224)) && left[0].id != left[1].id)
+        case .cut, .delete: #expect(after.count == 1 && left.isEmpty && lasso.selection == nil)
+        case .group: #expect(after.count == 3 && left.count == 2 && lasso.menu.isGroup)
+        case .front: #expect(after.map(\.path.creationDate) == [before[2], before[0], before[1]].map(\.path.creationDate) && lasso.selection?.ink == [1, 2])
+        case .colour:
+            let red = after[0].ink.color.cgColor.components ?? []
+            #expect(red.first.map { $0 > 0.6 } == true && left[0].shape?.colour == [0.8, 0.1, 0.1, 1] && after[0].path.creationDate == before[0].path.creationDate)
+        case .width: #expect(after[0].path[10].size.width > 4.5 && left[0].shape?.width == 6)
+        case .line: #expect(after.count > 5 && left[0].shape?.line == .dashed && after.last?.path.creationDate == before[2].path.creationDate)
+        case .flipAcross: #expect(near(start(after[0]), CGPoint(x: 280, y: 200), 8) && left[0].frame.minX < 110)
+        case .flipDown: #expect(near(start(after[0]), CGPoint(x: 100, y: 320), 8) && left[0].frame.minY < 210)
+        case .lock: #expect(left[0].locked && lasso.selection == nil)
+        default: break
+        }
+        // Behind everything already: the pile of the page is what it was.
+        guard action != .back else { return #expect(after.map(\.path.creationDate) == before.map(\.path.creationDate)) }
+        manager.undo()
+        #expect(saved().map(\.path.creationDate) == before.map(\.path.creationDate) && elements() == [figure])
+        #expect(zip(saved(), before).allSatisfy { near(start($0), start($1), 0.2) })
+        #expect(!manager.canUndo) // it was one step
+        manager.redo()
+        #expect(saved().count == after.count && elements().count == left.count)
+    }
+
+    @Test func aGroupIsTakenWholeUntilItIsUndone() {
+        chooseAll()
+        lasso.perform(.group)
+        lasso.tap(at: content(CGPoint(x: 130, y: 201)))
+        #expect(lasso.selection?.ink == [0, 1] && lasso.selection?.things == [figure.id] && lasso.menu.isGroup)
+        lasso.perform(.ungroup)
+        lasso.tap(at: content(CGPoint(x: 130, y: 201)))
+        #expect(lasso.selection?.ink == [0] && elements() == [figure])
+    }
+
+    @Test func aCopyIsPastedOnTheOtherPageAsItLooked() throws {
+        chooseAll()
+        lasso.perform(.colour([0.1, 0.5, 0.2, 1]))
+        #expect(lasso.copy())
+        #expect(things.pasteboard.hasImages) // another app gets a picture of it
+        let other = things.layout.ids[1], spot = ElementLayer.Spot(page: other, at: CGPoint(x: 300, y: 400))
+        things.paste(at: spot)
+        view.flush()
+        let ink = store.drawing(notebook: notebook, page: other).strokes, there = store.elements(notebook: notebook, page: other)
+        #expect(ink.count == 2 && there.count == 1 && there[0].id != figure.id && there[0].shape?.colour == [0.1, 0.5, 0.2, 1])
+        let box = try #require(lasso.selection?.box.frame)
+        #expect(near(CGPoint(x: box.midX, y: box.midY), spot.at, 2) && lasso.selection?.page == other)
+        #expect(canvas.drawing.strokes.count == 5 && saved().count == 3)
+        manager.undo()
+        #expect(canvas.drawing.strokes.count == 3 && store.elements(notebook: notebook, page: other).isEmpty)
+    }
+
+    @Test func aCutOfAPictureThatIsNotThereDeletesNothing() {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)))
+        put(PageElement(frame: CGRect(x: 100, y: 220, width: 80, height: 60), kind: .picture(PictureBody(file: "gone.jpg"))))
+        around(CGRect(x: 60, y: 180, width: 200, height: 160))
+        lasso.perform(.cut)
+        #expect(saved().count == 1 && elements().count == 1 && !manager.canUndo)
+    }
+
+    @Test func aCutLineOfDashesIsOneLineAgain() throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 400, y: 200)), (CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        lasso.tap(at: content(CGPoint(x: 130, y: 201)))
+        lasso.perform(.line(.dashed))
+        let dashes = saved().count
+        #expect(dashes > 4 && lasso.selection?.ink.count == dashes - 1)
+        lasso.perform(.line(.solid))
+        let ink = saved()
+        #expect(ink.count == 2 && near(start(ink[0]), CGPoint(x: 100, y: 200)) && abs(ink[0].renderBounds.maxX - 400) < 6)
+    }
+
+    // MARK: A full page
+
+    /// Twelve thousand strokes in the notebook, four thousand of them moved.
+    @Test func aPageFullOfWritingIsChosenAndMovedWithoutAHitch() throws {
+        var strokes: [PKStroke] = []
+        for i in 0..<4000 {
+            let at = CGPoint(x: 60 + CGFloat(i % 50) * 13, y: 60 + CGFloat(i / 50) * 11)
+            let points = (0..<12).map { step in
+                PKStrokePoint(location: CGPoint(x: at.x + CGFloat(step) * 0.8, y: at.y + CGFloat(step % 4)), timeOffset: Double(step) / 120, size: CGSize(width: 2, height: 2),
+                              opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+            }
+            strokes.append(PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceReferenceDate: Double(i)))))
+        }
+        canvas.drawing = PKDrawing(strokes: strokes)
+        view.flush()
+        func measured(_ body: () -> Void) -> Double { let time = ContinuousClock().measure(body); return Double(time.components.attoseconds) / 1e15 + Double(time.components.seconds) * 1000 }
+        let loop = (0..<120).map { i in
+            let angle = CGFloat(i) / 120 * 2 * .pi
+            return CGPoint(x: 384 + 380 * cos(angle), y: 500 + 490 * sin(angle))
+        }
+        let choosing = measured { lasso.take(loop, on: page) }
+        let taken = try #require(lasso.selection).ink.count
+        let taking = measured { lasso.start([content(CGPoint(x: 384, y: 500))]) }
+        var step = 0.0
+        for i in 1...20 { step = max(step, measured { lasso.go(on: [content(CGPoint(x: 384 + CGFloat(i), y: 500 + CGFloat(i)))]) }) }
+        let dropping = measured { lasso.end(at: []) }
+        let undoing = measured { manager.undo() }
+        print("MEASURE lasso: \(taken) of 4000 strokes; choosing \(Int(choosing)) ms, taking up \(Int(taking)) ms, slowest step \(String(format: "%.1f", step)) ms, letting go \(Int(dropping)) ms, undo \(Int(undoing)) ms")
+        #expect(taken > 3000 && saved().count == 4000)
+        #expect(step < 16) // a step of the hand is within one frame
+    }
+
+    // MARK: The eraser
+
+    private func rub(_ places: CGPoint..., lifts: Bool = true) {
+        for place in places { view.eraser.go(on: [content(place)]) }
+        if lifts { view.eraser.end() }
+    }
+
+    @Test func aMarkerIsErasedBeforeTheInkUnderItAndTheFileHasBothMeanwhile() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        write((CGPoint(x: 100, y: 202), CGPoint(x: 300, y: 202)), ink: PKInk(.marker, color: .yellow))
+        write((CGPoint(x: 100, y: 400), CGPoint(x: 300, y: 400)))
+        try await take(.eraser)
+        tools.style.eraser = .whole
+        #expect(view.eraser.holds(at: content(CGPoint(x: 200, y: 201))) && !view.eraser.holds(at: content(CGPoint(x: 200, y: 400))))
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220), lifts: false)
+        #expect(canvas.drawing.strokes.count == 2 && saved().count == 3)
+        view.eraser.end()
+        #expect(saved().map(\.ink.inkType) == [.pen, .pen])
+        manager.undo()
+        #expect(saved().map(\.ink.inkType) == [.pen, .marker, .pen])
+        // Given up in the middle: nothing is gone.
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220), lifts: false)
+        view.eraser.stop()
+        #expect(saved().count == 3 && canvas.drawing.strokes.count == 3)
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220), lifts: false)
+        manager.redo()
+        #expect(view.eraser.whole == nil && saved().count == 2)
+    }
+
+    @Test func theMarkerAloneIsErasedAndOnlyWhereTheEraserPassed() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)), ink: PKInk(.marker, color: .yellow))
+        write((CGPoint(x: 100, y: 230), CGPoint(x: 300, y: 230)))
+        put(figure)
+        try await take(.eraser)
+        (tools.style.eraser, tools.style.onlyMarker) = (.part, true)
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 300))
+        #expect(saved().map(\.ink.inkType) == [.marker, .marker, .pen] && elements() == [figure])
+        manager.undo()
+        #expect(saved().count == 2)
+    }
+
+    @Test func aFigureLosesThePartTheEraserWentOverInTheSameStep() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        put(figure)
+        try await take(.eraser)
+        tools.style.eraser = .part
+        rub(CGPoint(x: 240, y: 180), CGPoint(x: 240, y: 270))
+        #expect(saved().count == 2 && elements().first?.shape?.cuts?.count == 1)
+        manager.undo()
+        #expect(saved().count == 1 && elements() == [figure] && !manager.canUndo)
+    }
+
+    /// The canvas' own eraser did more than was asked: its step gives way to the right one.
+    @Test func whatTheCanvasEraserTookTooMuchIsPutBackInOneStep() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        write((CGPoint(x: 100, y: 202), CGPoint(x: 300, y: 202)), ink: PKInk(.marker, color: .yellow))
+        write((CGPoint(x: 100, y: 400), CGPoint(x: 300, y: 400)))
+        try await take(.eraser)
+        tools.style.eraser = .whole
+        view.eraser.canvasBegan()
+        let all = canvas.drawing.strokes
+        canvas.change(InkChange.recut([0: [], 1: []], of: all), undoManager: manager)
+        view.eraser.canvasLifted([CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220)]) { false }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(saved().map(\.ink.inkType) == [.pen, .pen])
+        manager.undo()
+        #expect(saved().count == 3 && !manager.canUndo)
+    }
+
+    @Test func aScribbleTakesWhatItWentOverAndItselfInOneStep() throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 500), CGPoint(x: 160, y: 500)))
+        let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x - 10, y: $0.y + 80) }, at: 5000)
+        canvas.change(InkChange(put: [(2, scribble)]), undoManager: manager)
+        #expect(view.scribble(out: try #require(canvas.drawing.strokes.last)))
+        #expect(saved().map { start($0).y.rounded() } == [500])
+        manager.undo()
+        #expect(saved().count == 2)
+        // Over nothing it is ink like any other.
+        let other = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x + 300, y: $0.y + 80) }, at: 6000)
+        canvas.change(InkChange(put: [(2, other)]), undoManager: manager)
+        #expect(!view.scribble(out: try #require(canvas.drawing.strokes.last)) && saved().count == 3)
+    }
+
+    // MARK: The highlighter along words
+
+    // MARK: Filling
+
+    /// Four lines of ink around `box`, each a stroke.
+    private func fence(_ box: CGRect, open: Bool = false) {
+        let corners = [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY)]
+        write((corners[0], corners[1]), (corners[1], corners[2]), (corners[2], corners[3]))
+        if !open { write((corners[3], corners[0])) }
+    }
+    private func fill(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        let origin = lasso.origin(of: page)
+        return view.fill(at: CGPoint(x: x + origin.x, y: y + origin.y))
+    }
+
+    @Test func aPlaceClosedInInkIsFilledInOneStepAndTakesAnotherColour() async throws {
+        fence(CGRect(x: 100, y: 100, width: 200, height: 120))
+        try await take(.ballPen)
+        #expect(fill(200, 160))
+        let made = try #require(elements().first?.shape)
+        #expect(elements().count == 1 && !made.outlined && made.fill == tools.style.ink(of: .ballPen) && saved().count == 4)
+        #expect(abs(elements()[0].frame.width - 200) < 6 && abs(elements()[0].frame.height - 120) < 6)
+        try await take(.highlighter)
+        #expect(fill(200, 160))
+        #expect(elements().count == 1 && elements()[0].shape?.fill == tools.style.ink(of: .highlighter))
+        manager.undo()
+        #expect(elements().count == 1 && elements()[0].shape?.fill == tools.style.ink(of: .ballPen))
+        manager.undo()
+        #expect(elements().isEmpty && saved().count == 4)
+    }
+
+    @Test func aFillLiesOverTheNoteItWasDrawnOnAndUnderWhatIsInIt() async throws {
+        let note = PageElement(frame: CGRect(x: 60, y: 60, width: 300, height: 300), kind: .text(TextBody(string: "", note: .yellow)), z: 4)
+        let inside = PageElement(frame: CGRect(x: 150, y: 140, width: 60, height: 40), kind: .shape(ShapeBody(form: .rectangle, width: 3)), z: 7)
+        put(note, inside)
+        fence(CGRect(x: 100, y: 100, width: 200, height: 120))
+        try await take(.ballPen)
+        #expect(fill(280, 200))
+        let pile = PageElements.pile(elements())
+        #expect(pile.count == 3 && pile.first?.id == note.id && pile.last?.id == inside.id && pile[1].shape?.outlined == false)
+    }
+
+    @Test func anOpenPlaceOrTheInkItselfIsNotFilled() async throws {
+        fence(CGRect(x: 100, y: 100, width: 200, height: 120), open: true)
+        try await take(.ballPen)
+        #expect(!fill(200, 160) && !fill(200, 100) && elements().isEmpty && !manager.canUndo)
+        try await take(.eraser)
+        #expect(!fill(200, 160))
+    }
+
+    @Test func aFigureOnThePageIsFilledItself() async throws {
+        put(PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 120), kind: .shape(ShapeBody(form: .ellipse, width: 3))))
+        try await take(.pencil)
+        #expect(fill(200, 160) && elements().count == 1 && elements()[0].shape?.fill == tools.style.ink(of: .pencil) && elements()[0].shape?.outlined == true)
+    }
+
+    @Test func aFigureShowsItsPointsWithAPenAndItsBoxOtherwise() async throws {
+        let figure = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 120), kind: .shape(ShapeBody(form: .rectangle, width: 3)))
+        put(figure)
+        try await take(.ballPen)
+        things.choose(figure, on: page)
+        #expect(things.pointing)
+        things.perform(.box)
+        #expect(!things.pointing)
+        things.letGo()
+        try await take(.lasso)
+        things.choose(figure, on: page)
+        #expect(!things.pointing)
+        things.perform(.points)
+        #expect(things.pointing && elements() == [figure])
+    }
+
+    @Test func marksAlongWordsAreInkInOneStepAndTheNextGoOnAtOnce() async throws {
+        write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        let page = try TextMarksTests.page()
+        try await take(.highlighter)
+        view.wordMarks.slide = { _ in (page, TextMarksTests.way) }
+        #expect(!view.wordMarks.begin(at: CGPoint(x: 500, y: 700)) && !view.wordMarks.isOn)
+        #expect(view.wordMarks.begin(at: CGPoint(x: 60, y: 110)) && view.wordMarks.goesOn)
+        view.wordMarks.go(to: CGPoint(x: 80, y: 160))
+        #expect(canvas.drawing.strokes.count == 1)
+        view.wordMarks.finish()
+        #expect(saved().map(\.ink.inkType) == [.pen, .marker, .marker] && canvas.drawingGestureRecognizer.isEnabled)
+        manager.undo()
+        #expect(saved().count == 1 && view.wordMarks.goesOn)
+        try await take(.ballPen)
+        #expect(!view.wordMarks.goesOn)
+    }
+}
+#endif

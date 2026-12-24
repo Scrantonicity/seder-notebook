@@ -161,13 +161,14 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         switch kind {
         case .shape(var shape):
             shape.width *= part
+            shape.cuts = shape.cuts?.map { ShapeBody.Cut(way: $0.way, width: $0.width * part) }
             element.kind = .shape(shape)
         case .tape(var tape):
             tape.width *= part
             element.kind = .tape(tape)
         case .text, .picture, .unknown: break
         }
-        element.letters = element.letters?.smaller(by: part)
+        element.letters = element.letters?.scaled(by: part)
         return element
     }
 
@@ -315,12 +316,15 @@ nonisolated struct PictureBody: Codable, Hashable, Sendable {
     /// The part of the picture that is shown, in parts of its width and height from its top
     /// left. The file keeps the whole picture, so what was cut off can be brought back. Nil: all.
     var crop: CGRect?
+    /// Seen as in a mirror, from side to side. Nil: as it is.
+    var mirrored: Bool?
 
     init(file: String, crop: CGRect? = nil) { (self.file, self.crop) = (file, crop) }
 
     /// By hand, as an element's is.
     func hash(into hasher: inout Hasher) {
         hasher.combine(file)
+        hasher.combine(mirrored)
         for value in crop.map({ [$0.minX, $0.minY, $0.width, $0.height] }) ?? [] { hasher.combine(value) }
     }
 }

@@ -33,7 +33,7 @@ struct ElementBar: View {
 
     var body: some View {
         if let element = objects.chosen {
-            let keys = ElementAction.keys(for: element, cropping: objects.doing == .cropping)
+            let keys = ElementAction.keys(for: element, cropping: objects.doing == .cropping, pointing: objects.pointing)
             GeometryReader { bar in
                 let words = !typeSize.isAccessibilitySize && bar.size.width >= Self.wide(keys)
                 ScrollView(.horizontal) {
@@ -76,6 +76,8 @@ extension ElementAction {
         case .crop: "חיתוך"
         case .style: "עיצוב"
         case .write: "טקסט"
+        case .points: "נקודות"
+        case .box: "גודל"
         case .copy: "העתקה"
         case .duplicate: "שכפול"
         case .cut: "גזירה"
@@ -94,6 +96,8 @@ extension ElementAction {
         case .edit, .write: "character.cursor.ibeam"
         case .crop: "crop"
         case .style: "paintbrush"
+        case .points: "point.topleft.down.to.point.bottomright.curvepath"
+        case .box: "arrow.up.left.and.arrow.down.right"
         case .copy: "doc.on.doc"
         case .duplicate: "plus.square.on.square"
         case .cut: "scissors"

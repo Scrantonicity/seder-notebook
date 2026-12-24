@@ -33,6 +33,9 @@
 # Last, typed text: a page of its styles and formulas, the same while it is typed, on the full width
 # and on half of it; a table, code and a graph; a cell and code while they are typed; and the
 # screens that make a graph, a formula and a table, and that read English handwriting.
+# After it, taking hold of things: a loop around figures and writing, held at its end and once it
+# chose, also half an iPad wide; ink alone chosen; a figure's points; a box drawn in ink and
+# filled; and the ring of the eraser.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -159,3 +162,10 @@ shoot 106-words-graph-changed 9 words-graph
 shoot 107-words-formula 9 words-formula
 shoot 108-words-table 9 words-table
 shoot 109-words-handwriting 10 words-hand
+shoot 130-lasso-loop 8 figures-lasso-loop
+shoot 131-lasso-chosen 8 figures-lasso
+shoot 132-lasso-half-width 8 figures-lasso-half
+shoot 133-lasso-ink 8 lasso-ink
+shoot 134-figure-points 8 figures-lasso-points
+shoot 135-ink-filled 8 lasso-fill
+shoot 136-eraser-ring 8 lasso-eraser

@@ -78,6 +78,25 @@ struct HeldFigureTests {
     }
 
     private var strokes: [PKStroke] { view.paper.drawing.strokes }
+    private var things: [PageElement] { view.things.elements(on: notebook.pages[0].id) }
+    private var saved: [PageElement] { store.elements(notebook: notebook.id, page: notebook.pages[0].id) }
+
+    /// A stroke as PencilKit puts one in: in the drawing, and a step of its own.
+    private func write(_ stroke: PKStroke) {
+        let at = strokes.count, byEvent = manager.groupsByEvent
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        view.paper.exchange([], for: [stroke], at: at, manager: manager)
+        manager.endUndoGrouping()
+        manager.groupsByEvent = byEvent
+        view.canvasViewDrawingDidChange(view.paper)
+    }
+
+    private func stroke(at place: CGPoint) -> PKStroke {
+        let points = (0..<6).map { PKStrokePoint(location: CGPoint(x: place.x + CGFloat($0), y: place.y + 2 * CGFloat($0)), timeOffset: Double($0) / 120,
+                                                 size: CGSize(width: 2, height: 2), opacity: 1, force: 1, azimuth: 0, altitude: 1) }
+        return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: Date()))
+    }
     private var pages: [CGRect] { view.layout.slots.map(\.frame) }
 
     @Test func aHeldLineIsCarriedOnAndTheDrawnOneIsOneStepBack() throws {
@@ -90,18 +109,83 @@ struct HeldFigureTests {
         view.held.go(to: CGPoint(x: last.x + 100, y: last.y + 80))
         view.held.finish()
         #expect(!view.held.isOn && view.paper.drawingGestureRecognizer.isEnabled)
-        let line = try #require(strokes.first)
-        let end = try #require(line.path.last?.location)
-        #expect(strokes.count == 1 && hypot(end.x - last.x - 100, end.y - last.y - 80) < 1)
+        // It is a thing on the page and no ink, and it is chosen.
+        let line = try #require(things.first)
+        let ends = try #require(line.shape).ends(in: line.frame)
+        #expect(strokes.isEmpty && things.count == 1 && view.things.chosen?.element.id == line.id)
+        #expect(hypot(ends.end.x + pages[0].minX - last.x - 100, ends.end.y + pages[0].minY - last.y - 80) < 1)
         view.undo()
-        #expect(strokes.count == 1 && (strokes.first?.path.count ?? 0) > 20) // as it was drawn
+        #expect(things.isEmpty && strokes.count == 1 && (strokes.first?.path.count ?? 0) > 20) // as it was drawn
         view.undo()
-        #expect(strokes.isEmpty)
+        #expect(things.isEmpty && strokes.isEmpty)
         view.redo()
+        #expect(things.isEmpty && strokes.count == 1)
         view.redo()
-        #expect(strokes.count == 1 && strokes.first?.path.count == line.path.count)
+        #expect(strokes.isEmpty && things == [line])
         view.flush()
-        #expect(store.drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes.count == 1)
+        #expect(store.drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes.isEmpty && saved == [line])
+    }
+
+    /// The student writes on the moment the figure is made: every stroke stays, through every
+    /// step back and forward, and the figure's handles do not take the pencil.
+    @Test func whatIsWrittenRightAfterAFigureStays() throws {
+        for kept in [false, true] {
+            let before = strokes.count, made = things.count
+            view.canvasViewDidBeginUsingTool(view.paper)
+            let drawn = steps(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 360)]), by: 2))
+            #expect(view.held.make(drawn, pages: pages))
+            if kept { // PencilKit kept the stroke all the same
+                let tool = try #require(view.paper.tool as? PKInkingTool)
+                write(try #require(HeldFigure.stroke(drawn, tool: tool)))
+            }
+            view.held.finish()
+            #expect(things.count == made + 1 && strokes.count == before && view.things.chosen != nil)
+            let handle = try #require(things.last.map { CGPoint(x: $0.frame.minX + pages[0].minX, y: $0.frame.minY + pages[0].minY) })
+            let shown = CGPoint(x: handle.x * view.paper.zoomScale - view.paper.contentOffset.x, y: handle.y * view.paper.zoomScale - view.paper.contentOffset.y)
+            #expect(!view.things.pencilMayHold(at: shown))
+            // The next strokes, with no time between.
+            for i in 0..<5 {
+                view.canvasViewDidBeginUsingTool(view.paper)
+                #expect(view.things.chosen == nil)
+                write(stroke(at: CGPoint(x: 120 + 12 * CGFloat(i), y: 420)))
+                view.canvasViewDidEndUsingTool(view.paper)
+            }
+            #expect(strokes.count == before + 5 && things.count == made + 1)
+            view.flush()
+            #expect(store.drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes.count == before + 5 && saved.count == made + 1)
+            for _ in 0..<5 { view.undo() }
+            #expect(strokes.count == before && things.count == made + 1)
+            view.undo()
+            #expect(strokes.count == before + 1 && things.count == made)
+            view.undo()
+            #expect(strokes.count == before && things.count == made)
+            for _ in 0..<7 { view.redo() }
+            #expect(strokes.count == before + 5 && things.count == made + 1)
+        }
+    }
+
+    /// Only once the pencil lifts is it known that it rested: the stroke is in the drawing by then.
+    @Test func aStrokeHeldUntilItLiftsBecomesTheSameThing() throws {
+        let circle = Hand.ellipse(CGPoint(x: 200, y: 300), 60, 60)
+        let tool = try #require(view.paper.tool as? PKInkingTool), drawn = try #require(HeldFigure.stroke(steps(circle), tool: tool))
+        write(drawn)
+        let element = try #require(ShapeRecognizer.recognize(drawn, zoom: 1)?.element(style: tools.style, of: tools.tool))
+        view.paper.swapStroke(at: 0, for: [], undoManager: manager) { [view, notebook] in view.things.put([element], on: notebook.pages[0].id) }
+        #expect(strokes.isEmpty && things.count == 1 && things.first?.shape?.form == .ellipse)
+        view.undo()
+        #expect(strokes.count == 1 && things.isEmpty)
+        view.undo()
+        #expect(strokes.isEmpty && things.isEmpty)
+    }
+
+    /// Ink that lies under the writing stays ink.
+    @Test func aHighlighterHeldStaysInk() throws {
+        tools.tap(.highlighter)
+        (view.tools, view.tools) = (nil, tools)
+        let drawn = steps(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 304)]))
+        #expect(view.held.make(drawn, pages: pages))
+        view.held.finish()
+        #expect(things.isEmpty && strokes.count == 1)
     }
 
     @Test func aFigureNeverLeavesItsPage() throws {
@@ -109,8 +193,8 @@ struct HeldFigureTests {
         #expect(view.held.make(steps(circle), pages: pages))
         view.held.go(to: CGPoint(x: 700, y: 300))
         view.held.finish()
-        let drawn = try #require(strokes.first)
-        #expect(pages[0].contains(drawn.renderBounds.insetBy(dx: 4, dy: 4)))
+        let made = try #require(things.first)
+        #expect(CGRect(origin: .zero, size: pages[0].size).contains(made.frame.insetBy(dx: 4, dy: 4)))
     }
 
     @Test func writingIsLeftToTheCanvas() {
@@ -131,7 +215,7 @@ struct HeldFigureTests {
         try await Task.sleep(for: .milliseconds(400))
         #expect(view.held.isOn)
         view.held.finish()
-        #expect(strokes.count == 1)
+        #expect(things.count == 1)
     }
 }
 #endif

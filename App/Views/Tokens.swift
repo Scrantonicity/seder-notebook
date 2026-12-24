@@ -352,6 +352,8 @@ nonisolated enum Thing {
     static let barKeyWide: CGFloat = 96
     /// The line around a locked one.
     static let dash: [NSNumber] = [4, 4]
+    /// The time in which its dashes go on by one, around what the lasso chose.
+    static let march: TimeInterval = 0.5
     /// How dark the rest of a picture is while it is cropped.
     static let cropShade: CGFloat = 0.45
 }

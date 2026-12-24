@@ -26,7 +26,7 @@ extension ElementLayer {
         tapes.place(zoom: zoom) { onScreen($0, of: $1) }
     }
 
-    private func showTapes(on pages: [PageSeen]) {
+    func showTapes(on pages: [PageSeen]) {
         tapesSeen = pages
         tapes.show(pages.flatMap { seen in
             let paper = page(seen.page)?.paperColor ?? .white

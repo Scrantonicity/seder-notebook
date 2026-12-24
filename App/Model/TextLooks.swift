@@ -149,16 +149,16 @@ nonisolated extension TextBody {
         return body
     }
 
-    /// The text on a page whose things were all made smaller.
-    func smaller(by part: CGFloat) -> TextBody {
+    /// The text with all its letters made larger or smaller.
+    func scaled(by part: CGFloat) -> TextBody {
         var body = self
-        body.size *= part
+        body.size = max(1, size * part)
         body.looks = looks.map { run in
             var run = run
             run.look.size = run.look.size.map { $0 * part }
             return run
         }
-        if let table { body.set(.table(table.smaller(by: part))) }
+        if let table { body.set(.table(table.scaled(by: part))) }
         return body
     }
 
