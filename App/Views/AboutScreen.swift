@@ -26,15 +26,17 @@ struct AboutScreen: View {
             }
             if let licence = Self.licence {
                 Section("רישיונות") {
-                    NavigationLink("הגופן Rubik") {
+                    NavigationLink("הגופן Assistant") {
                         ScrollView {
                             Text(licence).font(.app(.note)).textSelection(.enabled).padding(Space.s5)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .environment(\.layoutDirection, .leftToRight) // the licence is in English
-                        .navigationTitle("הגופן Rubik")
+                        .navigationTitle("הגופן Assistant")
                         .navigationBarTitleDisplayMode(.inline)
                     }
+                    // The name its licence asks for.
+                    Text("האייקונים: Solar, של 480 Design, ברישיון CC BY 4.0")
                 }
             }
         }

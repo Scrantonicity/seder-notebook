@@ -95,7 +95,7 @@ targets:
         NSUserActivityTypes: [study.seder.notebook.open]
         UIBackgroundModes: [audio] # a recording goes on behind another app and with the screen locked
         UILaunchScreen: {}
-        UIAppFonts: [Rubik-Regular.ttf, Rubik-Medium.ttf, Rubik-SemiBold.ttf]
+        UIAppFonts: [Assistant-Regular.ttf, Assistant-SemiBold.ttf, Assistant-Bold.ttf]
         UIApplicationSupportsIndirectInputEvents: true
         # Several windows, and what an outside screen shows (App/Views/Showing.swift).
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: true }

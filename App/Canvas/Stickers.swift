@@ -187,7 +187,7 @@ nonisolated enum StickerArt {
         }
     }
 
-    private static func letters(_ size: CGFloat) -> UIFont { UIFont(name: "Rubik-Medium", size: size) ?? .systemFont(ofSize: size, weight: .medium) }
+    private static func letters(_ size: CGFloat) -> UIFont { UIFont(name: "Assistant-SemiBold", size: size) ?? .systemFont(ofSize: size, weight: .medium) }
 
     /// By turn, colours white letters are read on.
     private static func colour(_ i: Int) -> UIColor { .stickers[i % UIColor.stickers.count] }
