@@ -953,9 +953,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// saved, and tries again every few seconds, also after this view is gone.
     /// `later`: nobody waits for the file, so the store may take its time over a great deal of ink.
     func flush(later: Bool = false) {
-        let wrote = [writeInk(later: later)] + others.map { $0.writeInk(later: later) }
-        // Nothing new, but the student is leaving or asked: one more try for what still waits.
-        if !later, !wrote.contains(true) { store.retryFailedSaves() }
+        for canvas in [self] + others { canvas.writeInk(later: later) }
+        // The student is leaving or asked: also what still waits, for whatever reason, is written now.
+        if !later { store.retryFailedSaves() }
         store.inkSettled()
         if handle?.board.isAway == true { lookForContent() } // something may be written here now
     }
@@ -963,8 +963,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// All the ink while a tool has some of it in its hand, off the canvas; nil when the canvas has it all.
     private var inHand: PKDrawing? { lasso.whole ?? eraser.whole ?? things.wholeInk }
 
-    /// True when something was given to the store.
-    private func writeInk(later: Bool) -> Bool {
+    private func writeInk(later: Bool) {
         things.flush()
         saveTask?.cancel() // also one that compares: `dirty` still says what it was to save
         comparing = false
@@ -973,7 +972,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let changes = dirty ? ledger.changed(in: inHand ?? canvas.drawing) : []
         dirty = false
         give(changes, later: later)
-        return !changes.isEmpty
     }
 
     private func give(_ changes: [InkLedger.Change], later: Bool) {
@@ -1000,7 +998,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         ledger.take(found)
         dirty = inkChanges != before
         give(found.changes, later: true)
-        for other in others { _ = other.writeInk(later: true) }
+        for other in others { other.writeInk(later: true) }
         if let unsavedSince {
             store.inkChanged() // what went to disk now is not the last of it
             save(after: SaveTiming.wait(alreadyWaited: now() - unsavedSince))
@@ -1139,8 +1137,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The student is going away (another app, the home screen, back to the library):
     /// everything is written now, with the page to open on next time.
     @objc func leave() {
-        flush()
         rememberPage()
+        flush()
     }
 
     /// The notebook is closed for good. What was drawn in it can no longer be taken back.

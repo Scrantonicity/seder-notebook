@@ -300,7 +300,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func write(_ elements: [PageElement], on page: UUID) {
         let old = stored(on: page)
         if loose?.page == page { loose = nil }
-        store.save(elements, notebook: notebookID, page: page)
+        store.save(elements, notebook: notebookID, page: page, later: true)
         kept[page] = (self.page(page)?.elementsRevision, elements)
         onWrite(page, old, elements)
     }

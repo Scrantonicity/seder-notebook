@@ -216,6 +216,12 @@ final class NotebookStore {
     /// True while the index on disk is older than what is here, because it could not be written.
     /// It is tried again with the ink that waits, and until it is written nothing reads as saved.
     @ObservationIgnored private var indexWaits = false
+    /// Changes of the index that may wait a second (`persistIndexSoon`), counted, and how many of
+    /// them are on disk.
+    @ObservationIgnored private var indexChanges = 0
+    @ObservationIgnored private var indexOnDisk = 0
+    /// Runs for the second after such a change was written.
+    @ObservationIgnored private var indexSoon: Task<Void, Never>?
     /// How often ink that waits, and an index that waits, is tried again.
     private let retryEvery: Duration
     /// Page files known to hold what this build can read (or to be absent). Any other file is
@@ -919,10 +925,9 @@ final class NotebookStore {
     }
 
     /// Remembers where the student is. Not a change to the notebook, so `modified` stays.
-    /// ponytail: one index write per page change; debounce in the caller if scrolling shows it.
     func setLastPage(_ page: UUID, in id: UUID) {
         guard notebook(id)?.lastPage != page else { return }
-        mutate(id, touch: false) { $0.lastPage = page }
+        mutate(id, touch: false, soon: true) { $0.lastPage = page }
     }
 
     /// One page at a time or one scroll, for this notebook alone. Not a change to the notebook.
@@ -1552,7 +1557,7 @@ final class NotebookStore {
     @discardableResult
     func save(_ drawing: PKDrawing, notebook: UUID, page: UUID, later: Bool = false) -> Bool {
         let item = Unsaved(notebook: notebook, page: page, content: .ink(drawing))
-        guard later, drawing.strokes.count > Self.many else { return take(item) }
+        guard later, drawing.strokes.count > Self.many else { return take(item, later: later) }
         let changes = inkChanges
         encoding[item.id] = Task { [weak self] in
             let data = await Self.bytes(of: drawing)
@@ -1563,7 +1568,7 @@ final class NotebookStore {
             // What was written since is on the canvas and not in what was saved now.
             if inkChanges != changes { inkChanged() }
         }
-        return take(item)
+        return take(item, later: true)
     }
 
     /// The most strokes that are put into bytes between two frames.
@@ -1572,8 +1577,8 @@ final class NotebookStore {
     @concurrent private nonisolated static func bytes(of drawing: PKDrawing) async -> Data { drawing.dataRepresentation() }
 
     /// Puts something at the end of the line and writes what can be written. False when it
-    /// still waits.
-    private func take(_ item: Unsaved) -> Bool {
+    /// still waits. Where the save is not `later`, the index is written with it.
+    private func take(_ item: Unsaved, later: Bool) -> Bool {
         // A file saved again takes the place of its older save: nothing of it was to be written
         // in between. Only while no other page of the notebook was saved after it, in the same
         // kind of file. The order of those is what keeps a stroke on disk as it moves from page
@@ -1586,6 +1591,7 @@ final class NotebookStore {
         }
         unsaved.append(item)
         writeUnsaved()
+        if !later { persistOldIndex() }
         return !unsaved.contains { $0.page == item.page && $0.part == item.part }
     }
 
@@ -1644,7 +1650,10 @@ final class NotebookStore {
         }
         readable.insert(part)
         lastSaved = now()
-        mutate(item.notebook) { notebook in
+        // The first ink on a page, and its first text, are what says that there is any: at once.
+        let before = notebook(item.notebook)?.pages.first { $0.id == item.page }
+        let again = item.part == .ink ? before?.revision != 0 : before?.elementsRevision != nil
+        mutate(item.notebook, soon: again) { notebook in
             guard let i = notebook.pages.firstIndex(where: { $0.id == item.page }) else { return }
             notebook.pages[i].revision += 1
             notebook.pages[i].waiting = nil // something is on it: a page like any other
@@ -1697,8 +1706,10 @@ final class NotebookStore {
     /// A list that can never be written (`PageElements.canBeStored`) is refused: it is not
     /// kept, the page stays as it was, and the save state says so. Waiting, it would never
     /// leave the line, and all that the notebook saves after it would wait behind it.
+    ///
+    /// `later`: a save in the middle of the work, as of ink. Here only the index may wait.
     @discardableResult
-    func save(_ elements: [PageElement], notebook: UUID, page: UUID) -> Bool {
+    func save(_ elements: [PageElement], notebook: UUID, page: UUID, later: Bool = false) -> Bool {
         guard PageElements.canBeStored(elements) else {
             lastError = Self.notKept
             saveState = .failed(Self.notKept)
@@ -1710,7 +1721,7 @@ final class NotebookStore {
             let was = Set(self.elements(notebook: notebook, page: page).map(\.id))
             tie(elements.map(\.id).filter { !was.contains($0) })
         }
-        let written = take(Unsaved(notebook: notebook, page: page, content: .elements(elements)))
+        let written = take(Unsaved(notebook: notebook, page: page, content: .elements(elements)), later: later)
         if inkOnItsWay, case .saved = saveState { saveState = .saving }
         if !written, let n = notebooks.firstIndex(where: { $0.id == notebook }),
            let i = notebooks[n].pages.firstIndex(where: { $0.id == page }) {
@@ -1762,11 +1773,13 @@ final class NotebookStore {
     }
 
     /// Tries now, instead of in a few seconds, to write the ink that did not reach disk.
-    /// Ink whose bytes are being made elsewhere is written here and now, too.
+    /// Ink whose bytes are being made elsewhere is written here and now, too, and so is an index
+    /// that waits for its second to pass.
     func retryFailedSaves() {
         for task in encoding.values { task.cancel() }
         encoding = [:]
         writeUnsaved()
+        persistOldIndex()
     }
 
     /// True while ink of this notebook waits to be written.
@@ -1789,14 +1802,15 @@ final class NotebookStore {
 
     /// Every change to a notebook's record goes through here: the record in memory, then the
     /// index on disk. `touch` marks it as changed now, which is what the library sorts by.
-    private func mutate(_ id: UUID, touch: Bool = true, _ change: (inout Notebook) -> Void) {
+    /// `soon`: the index may follow within a second (`persistIndexSoon`).
+    private func mutate(_ id: UUID, touch: Bool = true, soon: Bool = false, _ change: (inout Notebook) -> Void) {
         guard let i = notebooks.firstIndex(where: { $0.id == id }) else { return }
         var notebook = notebooks[i]
         change(&notebook)
         if touch { notebook.modified = now() }
         let moved = notebook.subject != notebooks[i].subject
         notebooks[i] = notebook
-        persistIndex()
+        if soon { persistIndexSoon() } else { persistIndex() }
         if moved { persistSubjects() }
     }
 
@@ -1861,14 +1875,11 @@ final class NotebookStore {
     /// Writes the index, whole and atomically. When it cannot be written that is said once, the
     /// save state goes on saying it, and it is tried again until it is (`writeUnsaved`). What is
     /// on the pages is written meanwhile: a page the index does not name yet is found by its file.
-    private func persistIndex() {
-        // Without the subjects, which have their own file; with them, as they were read from
-        // the index, for as long as that file does not hold them.
-        let index = subjectsInIndex
-            ? Index(notebooks: notebooks, subjects: subjects.isEmpty ? nil : subjects)
-            : Index(notebooks: notebooks.map { var notebook = $0; notebook.subject = nil; return notebook })
+    /// `made`: its bytes, when they were made before.
+    private func persistIndex(_ made: Data? = nil) {
+        indexOnDisk = indexChanges // or `indexWaits` says that it is not, and sees to it
         do {
-            try Self.encoder.encode(index).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try (made ?? Self.encoder.encode(index)).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             guard indexWaits else { return }
             indexWaits = false
             if unsaved.isEmpty { saveState = .saved(lastSaved) }
@@ -1878,6 +1889,52 @@ final class NotebookStore {
             saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
             keepTrying()
         }
+    }
+
+    /// Without the subjects, which have their own file; with them, as they were read from the
+    /// index, for as long as that file does not hold them.
+    private var index: Index {
+        subjectsInIndex
+            ? Index(notebooks: notebooks, subjects: subjects.isEmpty ? nil : subjects)
+            : Index(notebooks: notebooks.map { var notebook = $0; notebook.subject = nil; return notebook })
+    }
+
+    @concurrent private nonisolated static func bytes(of index: Index) async -> Data? { try? encoder.encode(index) }
+
+    /// For what the pen, the keys and the scroll change all the time: that a page was written on
+    /// again, and where the student is. The index holds every page of every notebook, so it is
+    /// written now and then once a second at the most, and a long one is put into bytes off the
+    /// main actor. Whatever else writes the index, and `retryFailedSaves`, takes this with it.
+    /// The app stopped within that second: the files of the pages are all there, and the index
+    /// has the numbers that these had before.
+    private func persistIndexSoon() {
+        indexChanges += 1
+        guard indexSoon == nil else { return }
+        let isLong = notebooks.reduce(0) { $0 + $1.pages.count } > Self.manyPages
+        if !isLong { persistIndex() }
+        indexSoon = Task { [weak self] in
+            if isLong { await self?.persistIndexAside() }
+            try? await Task.sleep(for: .seconds(1))
+            guard let self else { return }
+            indexSoon = nil
+            if indexOnDisk != indexChanges { persistIndexSoon() }
+        }
+    }
+
+    /// The most pages, of all the notebooks, whose index is put into bytes between two frames.
+    private static let manyPages = 300
+
+    private func persistIndexAside() async {
+        let changes = indexChanges
+        // Bytes that cannot be made are tried again where that is said.
+        let made = await Self.bytes(of: index)
+        guard indexOnDisk < changes else { return } // a newer one was written meanwhile
+        persistIndex(made)
+        if made != nil { indexOnDisk = changes }
+    }
+
+    private func persistOldIndex() {
+        if indexOnDisk != indexChanges { persistIndex() }
     }
 
     /// What `subjects.json` holds, or nil when there is none or it cannot be read: damaged, or
@@ -1920,7 +1977,7 @@ final class NotebookStore {
         }
     }
 
-    private static let encoder: JSONEncoder = {
+    private nonisolated static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1970,7 +2027,7 @@ private struct PagePart: Hashable {
 }
 
 /// The index file. A bare array instead of this wrapper is build 0.1's index.
-private struct Index: Codable {
+private nonisolated struct Index: Codable {
     static let current = 2
     var schemaVersion = Index.current
     var notebooks: [Notebook]
