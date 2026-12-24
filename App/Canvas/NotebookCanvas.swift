@@ -1,3 +1,4 @@
+import PDFKit
 import PencilKit
 import SwiftUI
 
@@ -237,6 +238,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     let held: HeldFigure
     let lasso: LassoLayer
     let eraser: EraserLayer
+    let marks: TextMarks
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -302,9 +304,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         lasso = LassoLayer(things: things, canvas: canvas, underlay: underlay, media: store.mediaFolder(notebookID), feeler: drawing.feeler)
         eraser = EraserLayer(things: things, canvas: canvas, feeler: drawing.feeler)
+        marks = TextMarks(canvas: canvas, over: drawing, feeler: drawing.feeler)
         super.init(frame: .zero)
         things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
         things.pasteFirst = { [weak lasso] in lasso?.paste() ?? false }
+        marks.onBegan = { [weak self] in self?.held.stopWatching() }
+        marks.slide = { [weak self] in self?.slide(at: $0) }
+        marks.onMade = { [weak self] in self?.mark($0) }
         eraser.lifted = { [weak self] in self?.backToPen() }
         held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
@@ -352,8 +358,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             erase(with: $0, $1)
             if rubbing { eraser.canvasWent(to: $0.preciseLocation(in: canvas)) { [weak self] in self?.rest.steps.map(\.place) ?? [] } }
             if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
+            if marks.isOn, let last = rest.steps.last { marks.go(to: last.place) }
         }
-        rest.onLift = { [weak self] in self?.held.finish() }
+        rest.onLift = { [weak self] in
+            self?.held.finish()
+            self?.marks.finish()
+        }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)
         }
@@ -640,6 +650,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         lasso.tools = kind == nil ? nil : tools
         lasso.toolChanged()
         eraser.tools = kind == nil ? nil : tools
+        if kind != .highlighter { marks.toolChanged() }
     }
 
     /// With the hand every touch scrolls, one finger's and the pencil's.
@@ -898,6 +909,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
         held.show()
+        marks.show()
         lasso.follow()
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
@@ -1180,6 +1192,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         strokeSince = Date().addingTimeInterval(-Self.early)
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
+        if tools.tool == .highlighter, tools.style.followsText { marks.watch { [weak self] in self?.rest.steps ?? [] } }
         if let hold = tools.hold {
             held.watch(hold: hold, rested: { [weak self] in self?.restedAtLift() ?? 0 }, steps: { [weak self] in self?.rest.steps ?? [] },
                        pages: ledger.layout.slots.map(\.frame))
@@ -1189,6 +1202,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         penDown = false
         held.stopWatching()
+        marks.stopWatching()
         things.penLifted()
         erasing = false
         if rubbing { eraser.canvasLifted(rest.steps.map(\.place)) { [weak self] in self?.writing ?? true } }
@@ -1277,6 +1291,30 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
     }
 
+    /// The file's page that lies under a place of the canvas.
+    private func slide(at place: CGPoint) -> (page: PDFPage, way: CGAffineTransform)? {
+        guard let slot = ledger.layout.slots.first(where: { $0.frame.contains(place) }), let background = live.first(where: { $0.id == slot.id })?.background,
+              let page = store.sourceDocument(notebook: notebookID, source: background.source)?.page(at: background.pageIndex),
+              let way = background.placing(of: page) else { return nil }
+        return (page, page.transform(for: .cropBox).concatenating(way).concatenating(CGAffineTransform(translationX: slot.frame.minX, y: slot.frame.minY)))
+    }
+
+    /// The highlighter lifted from the words it went along: its marks are on the page, in one step.
+    private func mark(_ marks: [PKStroke]) {
+        penStroke = false
+        if penDown {
+            penDown = false
+            things.penLifted()
+        }
+        things.gate()
+        let strokes = canvas.drawing.strokes, new = marks.flatMap { StrokeProcessor.dashed($0, line: strokeStyle.line) ?? [$0] }
+        // PencilKit was told to let go of the stroke. When it kept it all the same, the marks take its place.
+        let kept = strokes.last.map { $0.path.creationDate > strokeSince } ?? false
+        let at = strokes.count - (kept ? 1 : 0)
+        let change = InkChange(out: kept ? [(at, strokes[at])] : [], put: new.enumerated().map { (at + $0, $1) })
+        if !change.isEmpty { canvas.change(change, undoManager: history(canvas)) }
+    }
+
     /// Puts the figure a stroke was meant as on its page, as the thing it is, and chooses it.
     /// Nil when it stays ink.
     private func thing(_ shape: RecognizedShape, like stroke: PKStroke) -> (@MainActor () -> Void)? {
@@ -1289,7 +1327,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
-    private var writing: Bool { penDown || rest.pencilDown || held.isOn }
+    private var writing: Bool { penDown || rest.pencilDown || held.isOn || marks.isOn }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()

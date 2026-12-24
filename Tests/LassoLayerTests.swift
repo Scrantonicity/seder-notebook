@@ -386,5 +386,24 @@ struct LassoLayerTests {
         canvas.change(InkChange(put: [(2, other)]), undoManager: manager)
         #expect(!view.scribble(out: try #require(canvas.drawing.strokes.last)) && saved().count == 3)
     }
+
+    // MARK: The highlighter along words
+
+    @Test func marksAlongWordsAreInkInOneStepAndTheNextGoOnAtOnce() async throws {
+        write((CGPoint(x: 100, y: 600), CGPoint(x: 160, y: 600)))
+        let page = try TextMarksTests.page()
+        try await take(.highlighter)
+        view.marks.slide = { _ in (page, TextMarksTests.way) }
+        #expect(!view.marks.begin(at: CGPoint(x: 500, y: 700)) && !view.marks.isOn)
+        #expect(view.marks.begin(at: CGPoint(x: 60, y: 110)) && view.marks.goesOn)
+        view.marks.go(to: CGPoint(x: 80, y: 160))
+        #expect(canvas.drawing.strokes.count == 1)
+        view.marks.finish()
+        #expect(saved().map(\.ink.inkType) == [.pen, .marker, .marker] && canvas.drawingGestureRecognizer.isEnabled)
+        manager.undo()
+        #expect(saved().count == 1 && view.marks.goesOn)
+        try await take(.ballPen)
+        #expect(!view.marks.goesOn)
+    }
 }
 #endif

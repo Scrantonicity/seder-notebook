@@ -179,7 +179,7 @@ struct ToolBarTests {
         #expect(ToolKind.ballPen.options == [.width, .colour, .line, .smoothing, .save])
         #expect(ToolKind.fountainPen.options == ToolKind.ballPen.options)
         #expect(ToolKind.pencil.options == [.width, .colour])
-        #expect(ToolKind.highlighter.options == [.width, .colour, .opacity, .alwaysStraight])
+        #expect(ToolKind.highlighter.options == [.width, .colour, .opacity, .line, .alwaysStraight, .followsText])
         #expect(ToolKind.eraser.options == [.eraserMode, .width, .onlyMarker, .backToPen])
         #expect(ToolKind.lasso.options == [.loop] && ToolKind.hand.options.isEmpty)
         // A choice that has nothing to choose for the figure in hand is not shown.

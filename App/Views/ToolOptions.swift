@@ -45,6 +45,7 @@ struct ToolOptions: View {
                             .accessibilityLabel(ToolWords.opacity)
                     }
                 case .alwaysStraight: toggle(ToolWords.alwaysStraight, $tools.style.alwaysStraight)
+                case .followsText: toggle(ToolWords.followsText, $tools.style.followsText)
                 case .onlyMarker: toggle(ToolWords.onlyMarker, $tools.style.onlyMarker)
                 case .backToPen: toggle(ToolWords.backToPen, $tools.style.backToPen)
                 case .save: save

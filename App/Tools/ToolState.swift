@@ -164,6 +164,8 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     /// The eraser takes the marker alone. Without it the marker goes first, and the ink under it
     /// with another pass.
     var onlyMarker = false
+    /// A highlighter that rests on a word of the page's file marks along the words from there.
+    var followsText = true
     /// Every highlighter stroke becomes the straight line between its ends; and every strip of tape.
     var alwaysStraight = false
     /// The row of colours as the student made it; nil while it is the tool's own.
