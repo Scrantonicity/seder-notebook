@@ -2,14 +2,13 @@ import XCTest
 
 /// A notebook's page: its bar, and the focus that puts the bar and the pen tools away.
 /// The app starts on a new, empty folder (`-uiTestDir`).
-@MainActor
 final class PageViewTests: XCTestCase {
-    private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
+    @MainActor private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
 
     /// A new notebook, open on its first page.
-    private func openNotebook() -> XCUIApplication {
+    @MainActor private func openNotebook() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-uiTestDir"]
@@ -21,7 +20,7 @@ final class PageViewTests: XCTestCase {
         return app
     }
 
-    func testFocusModeHidesAndRestoresChrome() {
+    @MainActor func testFocusModeHidesAndRestoresChrome() {
         let app = openNotebook()
         // The bar: the way home, the notebook's name, the keys and the save state.
         for key in ["notebook.home", "notebook.title", "notebook.pages", "notebook.addPage", "notebook.paper", "notebook.share"] {
@@ -42,7 +41,7 @@ final class PageViewTests: XCTestCase {
         XCTAssertFalse(element("notebook.focusChip", in: app).exists)
     }
 
-    func testTheWayHomeLeadsBackToTheLibrary() {
+    @MainActor func testTheWayHomeLeadsBackToTheLibrary() {
         let app = openNotebook()
         element("notebook.home", in: app).tap()
         XCTAssertTrue(element("library.notebook", in: app).waitForExistence(timeout: 5))

@@ -80,3 +80,28 @@ jobs:
       - name: Remove the key
         if: always()
         run: rm -f "$RUNNER_TEMP/asc.p8"
+
+  # The upload can succeed and the build still be refused in Apple's processing.
+  installable:
+    name: Wait until testers can install it
+    needs: upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ask App Store Connect
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc.p8
+        run: |
+          umask 077
+          trap 'rm -f "$ASC_KEY_PATH"' EXIT
+          printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          code=0
+          ci/build-state.py study.seder.notebook "${{ github.run_number }}" | tee state.txt || code=$?
+          tail -1 state.txt >> "$GITHUB_STEP_SUMMARY"
+          # 1: refused. 2: still processing when the time was up, which is not a failure.
+          [ "$code" -ne 1 ]
