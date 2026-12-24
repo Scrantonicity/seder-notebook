@@ -31,7 +31,7 @@ struct TypingSettings: View {
                     ForEach(families, id: \.self) { Text($0).tag(String?.some($0)) }
                 }
                 .accessibilityIdentifier("typing.font")
-                Stepper(value: Binding(get: { place }, set: { style.size = TextBody.sizes[$0] }), in: TextBody.sizes.indices) {
+                Stepper(value: Binding(get: { place }, set: { style.size = TextBody.sizes[$0] }), in: 0...(TextBody.sizes.count - 1)) {
                     LabeledContent("גודל", value: "\(Int(style.size))").monospacedDigit()
                 }
                 .accessibilityValue("\(Int(style.size))")
