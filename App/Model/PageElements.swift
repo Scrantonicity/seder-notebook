@@ -153,7 +153,8 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     /// Whether a line can hold on to it.
     var canBeHeld: Bool {
         switch kind {
-        case .text, .picture: true
+        case .text(let text): text.flow == nil
+        case .picture: true
         case .shape(let shape): !shape.isLine
         case .tape, .unknown: false
         }
@@ -249,6 +250,13 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     var block: Block?
     /// Where pictures lie that its lines go round (`TextFlow`). Nil: nowhere.
     var around: [Gap]?
+    /// The page's own text, typed straight on it (`TextStream`). A build that does not know the
+    /// mark shows a text like any other, and nothing of it is missing there.
+    struct Flow: Codable, Hashable, Sendable {
+        /// The text on the page before that this one goes on from. Nil: it starts here.
+        var after: UUID?
+    }
+    var flow: Flow?
 
     /// The sizes the student goes through.
     static let sizes: [CGFloat] = [4, 8, 10, 12, 14, 16, 18, 22, 24, 26, 32, 36, 40, 48, 52, 64, 72, 96, 144]
@@ -266,7 +274,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Between the box's edge and the letters.
     var padding: CGFloat { note == nil && ground == nil ? 0 : Self.notePadding }
 
-    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, tone, looks, lines, font, ground, block, formulas, around }
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, tone, looks, lines, font, ground, block, formulas, around, flow }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -287,6 +295,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         if let block = try? values.decodeIfPresent(Block.self, forKey: .block) { set(block) }
         if let formulas = try? values.decodeIfPresent([Span].self, forKey: .formulas) { read(formulas: formulas) }
         around = try? values.decodeIfPresent([Gap].self, forKey: .around)
+        flow = try? values.decodeIfPresent(Flow.self, forKey: .flow)
     }
 
     /// What a text does not have is not written.
@@ -310,6 +319,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         try values.encodeIfPresent(ground, forKey: .ground)
         try values.encodeIfPresent(block, forKey: .block)
         try values.encodeIfPresent(around, forKey: .around)
+        try values.encodeIfPresent(flow, forKey: .flow)
     }
 
     /// The next size up or down; nil at the end of the row.

@@ -288,6 +288,21 @@ nonisolated struct TextLayout {
         return manager.usedRect(for: container).height.rounded(.up)
     }
 
+    /// The letter that starts the first line which ends below `height`; the text's length when that
+    /// is the empty line after its last end. Nil: all of it ends above. One line always stays.
+    func cut(at height: CGFloat) -> Int? {
+        manager.ensureLayout(for: container)
+        var cut: Int?, lines = 0
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { [manager] _, used, _, glyphs, stop in
+            lines += 1
+            guard lines > 1, used.maxY > height + 0.5 else { return }
+            cut = manager.characterIndexForGlyph(at: glyphs.location)
+            stop.pointee = true
+        }
+        guard cut == nil, lines > 0, manager.extraLineFragmentRect.height > 0, manager.extraLineFragmentRect.maxY > height + 0.5 else { return cut }
+        return storage.length
+    }
+
     /// Where the characters in `range` (of the text as UTF-16) lie, in the box's own space.
     /// As a selection of them would be marked; over several lines, the rectangle around all of it.
     func rect(of range: NSRange) -> CGRect {

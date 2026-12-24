@@ -169,7 +169,7 @@ struct TextBar: View {
                 }
             }
 
-            if objects.cell == nil {
+            if objects.cell == nil, text.flow == nil {
                 Button("להפוך לבלוק של קוד", systemImage: "chevron.left.forwardslash.chevron.right") { objects.write { $0.setCode(.last) } }
             }
             Menu("גופן: \(font.map { $0.isEmpty ? Fonts.system : $0 } ?? Fonts.system)") {
@@ -300,7 +300,10 @@ struct TextBar: View {
     /// What the text lies on, how many words it has, and whether the pencil types in it.
     private func box(_ text: TextBody) -> some View {
         Menu {
-            if text.note == nil {
+            // The text of the page itself lies on the paper.
+            if text.flow != nil {
+                EmptyView()
+            } else if text.note == nil {
                 Section("רקע לתיבה") {
                     chosen("בלי רקע", nil, on: text.ground == nil) { objects.write { $0.change { $0.ground = nil } } }
                     ForEach(TextLook.grounds, id: \.name) { ground in
@@ -318,13 +321,15 @@ struct TextBar: View {
                     }
                 }
             }
-            Section("קווים ברקע") {
-                ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { pattern in
-                    chosen(pattern.title, pattern.icon, on: text.ground?.pattern == pattern) {
-                        objects.write { $0.change { body in
-                            let ground = TextBody.Ground(colour: body.ground?.colour, pattern: body.ground?.pattern == pattern ? nil : pattern)
-                            body.ground = ground == TextBody.Ground() ? nil : ground
-                        } }
+            if text.flow == nil {
+                Section("קווים ברקע") {
+                    ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { pattern in
+                        chosen(pattern.title, pattern.icon, on: text.ground?.pattern == pattern) {
+                            objects.write { $0.change { body in
+                                let ground = TextBody.Ground(colour: body.ground?.colour, pattern: body.ground?.pattern == pattern ? nil : pattern)
+                                body.ground = ground == TextBody.Ground() ? nil : ground
+                            } }
+                        }
                     }
                 }
             }

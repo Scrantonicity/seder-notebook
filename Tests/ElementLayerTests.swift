@@ -404,7 +404,7 @@ struct ElementLayerTests {
         #expect(onPage() == [element] && objects.doing == .nothing && things.shown(on: page) == [element])
 
         // What was typed stays when the pencil comes down in the middle of it.
-        objects.mode = .text
+        objects.insert(.text)
         tap(500, 600)
         try type("רגע")
         write()

@@ -23,6 +23,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     var onChange: () -> Void = {}
     /// In a cell of a table: goes to the next one, or (-1) to the one before.
     var leave: ((Int) -> Void)?
+    /// At the start of a page's own text the key that deletes goes back to the page before; false where there is none.
+    var stepBack: () -> Bool = { false }
     /// Asks for a formula to be written again: this is what was typed for it.
     var onFormula: (String) -> Void = { _ in }
     /// The formula that is asked about, until the screen that asks is closed.
@@ -30,7 +32,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     init(_ body: TextBody, width: CGFloat, dark: Bool) {
         (self.body, self.dark) = (body, dark)
-        sideFollows = body.code == nil && TextBody.startsRightToLeft(body.string) == nil
+        // On the page each line has the side of its own first letter, and an empty one that of the page.
+        sideFollows = body.code == nil && body.flow == nil && TextBody.startsRightToLeft(body.string) == nil
         lineCount = TextList.lines(of: body.string).count
         // The older of the two ways a text view lays its text out: it is the one that draws it.
         let storage = NSTextStorage(), manager = TextGroundManager()
@@ -326,7 +329,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
             return false
         case " " where range.length == 0:
             let before = (line.text as NSString).substring(to: range.location - line.start)
-            if before == body.string, before.hasPrefix("```"), leave == nil,
+            if before == body.string, before.hasPrefix("```"), leave == nil, body.flow == nil,
                let language = before == "```" ? .last : CodeLanguage(written: String(before.dropFirst(3))) {
                 make([TextList.Edit(range: NSRange(location: 0, length: before.utf16.count), text: "")])
                 setCode(language)
@@ -362,12 +365,51 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         }
     }
 
-    /// At the start of a line that stands in, or is of a kind, the key takes that off first.
+    /// At the start of a line that stands in, or is of a kind, the key takes that off first; at the
+    /// start of a page's text it goes back to the page before.
     override func deleteBackward() {
         let at = selectedRange
-        guard at.length == 0, markedTextRange == nil, line.indent > 0 || line.style != nil,
+        guard at.length == 0, markedTextRange == nil,
               TextList.lines(of: body.string)[place].start == at.location else { return super.deleteBackward() }
-        stepOut()
+        if line.indent > 0 || line.style != nil { return stepOut() }
+        if at.location > 0 || !stepBack() { super.deleteBackward() }
+    }
+
+    /// What stays on the page of a text that went over its end, or came back to it: letters that
+    /// nobody typed here, so the caret stays where it is and the keyboard is told.
+    func pour(_ new: TextBody) {
+        let (old, string, at) = (textStorage.string as NSString, new.string as NSString, selectedRange)
+        var same = zip(new.string.utf16, textStorage.string.utf16).prefix { $0 == $1 }.count
+        if same < string.length { same = string.rangeOfComposedCharacterSequence(at: same).location }
+        if same < old.length { same = min(same, old.rangeOfComposedCharacterSequence(at: same).location) }
+        isEditing = true
+        inputDelegate?.textWillChange(self)
+        let styled = TextLayout.styled(new, dark: dark)
+        textStorage.replaceCharacters(in: NSRange(location: same, length: old.length - same),
+                                      with: styled.attributedSubstring(from: NSRange(location: same, length: styled.length - same)))
+        body = new
+        lineCount = TextList.lines(of: new.string).count
+        restyle()
+        selectedRange = NSRange(location: min(at.location, styled.length), length: 0)
+        inputDelegate?.textDidChange(self)
+        isEditing = false
+        setTyping(lookByCaret)
+    }
+
+    /// On the page a line in another language turns by itself, as in a document. One that was turned
+    /// by hand stays as it is until it starts otherwise.
+    private func turnLines(from old: String) {
+        guard body.flow != nil else { return }
+        let (was, now) = (old.components(separatedBy: "\n"), body.string.components(separatedBy: "\n"))
+        let same = zip(was, now).prefix { $0 == $1 }.count
+        let after = zip(was.dropFirst(same).reversed(), now.dropFirst(same).reversed()).prefix { $0 == $1 }.count
+        for place in same..<now.count - after {
+            guard let right = TextBody.startsRightToLeft(now[place]),
+                  place >= was.count - after || right != TextBody.startsRightToLeft(was[place]) else { continue }
+            var line = body.lines[place] ?? TextBody.Line()
+            line.rightToLeft = right == body.rightToLeft ? nil : right
+            body.lines[place] = line == TextBody.Line() ? nil : line
+        }
     }
 
     /// The letters changed. While a letter is still being composed nothing is touched.
@@ -375,6 +417,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     func typed(after: TextBody.Line? = nil) {
         guard !isEditing, markedTextRange == nil else { return }
         asked = nil
+        let old = body.string
         body.string = textStorage.string
         // The letter just typed has its look, and the end of a line has what its line had.
         let look = lookByCaret, end = textStorage.length - 1
@@ -382,6 +425,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         let count = TextList.lines(of: body.string).count
         body.lines = TextLayout.lines(of: textStorage, last: after ?? (count > lineCount ? line : body.lines[count - 1]) ?? TextBody.Line())
         lineCount = count
+        turnLines(from: old)
         renumber()
         if sideFollows, body.code == nil, let right = TextBody.startsRightToLeft(body.string) { body.rightToLeft = right }
         readBack()

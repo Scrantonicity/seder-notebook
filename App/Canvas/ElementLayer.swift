@@ -52,6 +52,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         var cell: TableBody.Place?
         /// The student drew the box, so it stays as wide as it was drawn.
         var drawn = false
+        /// In a page's own text: what the other pages this typing came to had on them before it.
+        var others: [UUID: [PageElement]] = [:]
+        /// It is the page's own text, and what passes the page's end goes on in the next one's.
+        var flows: Bool { view.body.flow != nil }
     }
 
     private struct Crop {
@@ -73,6 +77,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var history: () -> UndoManager? = { nil }
     /// Told of a page whose things were just written, with what was on it before and what is now.
     var onWrite: (UUID, [PageElement], [PageElement]) -> Void = { _, _, _ in }
+    /// Text goes on over the end of a page that none comes after: puts one there.
+    var addPage: () -> Void = {}
+    /// The caret goes to another page: where one page is shown at a time, that one is.
+    var turnTo: (UUID) -> Void = { _ in }
     /// While the writing window is open a tap on the page moves it there, whatever lies under it.
     var windowIsOpen: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
@@ -163,6 +171,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var hiddenIDs: Set<UUID> = []
     /// The mode came with one text to put: after it the pen is back in hand.
     private var onlyOne = false
+    /// The next tap puts a box for a text, and does not type on the page itself.
+    private var asksBox = false
 
     private let stage = UIView()
     private var lifted: LiftedElement?
@@ -281,6 +291,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The notebook is open in another place too, and the things on this page changed there.
     /// The text that is typed here goes on, over the page as it is now.
     func changedElsewhere(on page: UUID, from old: [PageElement], to new: [PageElement]) {
+        if let before = typing?.others[page] { typing?.others[page] = PageElements.changed(before, from: old, to: new) }
         guard layout.frame(of: page) != nil else { return }
         if chosen?.page == page, let typing {
             self.typing?.before = PageElements.changed(typing.before, from: old, to: new)
@@ -310,7 +321,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// Only what the step changed, from `new` to `old`: what came to the page in another place
     /// since then stays.
     private func goBack(to old: [PageElement], from new: [PageElement], on page: UUID) {
-        guard layout.frame(of: page) != nil else { return }
+        // Text that went on over a page's end goes back whole, also where that page is not in sight.
+        let isThere = store.notebook(notebookID)?.livePages.contains { $0.id == page } ?? false
+        guard layout.frame(of: page) != nil || isThere && TextStream.text(in: old) != TextStream.text(in: new) else { return }
         flush()
         if doing != .chosen { forget() }
         let now = elements(on: page)
@@ -413,6 +426,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         onlyOne = false
         letGo()
         gate()
+        if mode != .text { asksBox = false } else if !asksBox { startOnPage() }
     }
 
     /// With the objects in hand the pencil chooses and moves them, and nothing writes; nor does
@@ -421,9 +435,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         canvas.drawingGestureRecognizer.isEnabled = !isLent && mode != .objects && toolWrites
     }
 
-    /// The next tap on the page puts a text there.
+    /// The next tap on the page puts a box for a text there.
     func askForText() {
         letGo()
+        asksBox = true
         guard mode != .text else { return }
         objects?.mode = .text
         onlyOne = true
@@ -599,6 +614,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// Taps, for the tests too: `point` is in this view.
     func tap(at point: CGPoint) {
+        if typing?.flows == true {
+            // On the same page the caret goes where the finger is, and the keyboard stays.
+            if let spot = spot(point), spot.page == chosen?.page, element(at: spot) == nil { return reach(spot.at) }
+            letGo()
+        }
         if let typing, let chosen {
             // Beside the letters but on the note or the figure: the student goes on typing.
             let at = self.point(point, on: chosen.page)
@@ -611,9 +631,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let spot = spot(point) else { return letGo() }
         if toggleTape(at: spot) || isHand || addJoined(at: spot) { return }
         let hit = element(at: spot)
-        if let hit, tick(hit, at: spot) || follow(hit, at: spot) { return }
+        if let touched = hit ?? ownText(at: spot), tick(touched, at: spot) || follow(touched, at: spot) { return }
         if mode == .text {
-            guard let hit, hit.letters != nil, !hit.locked else { return addText(at: spot) }
+            let box = asksBox || layout.isBoard
+            asksBox = false
+            guard let hit, hit.letters != nil, !hit.locked else { return box ? addText(at: spot) : typeOnPage(spot.page, at: spot.at) }
             choose(hit, on: spot.page)
             return type(at: point)
         }
@@ -652,9 +674,16 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return true
     }
 
+    /// The text typed straight on the page is no thing on it: it is not chosen, moved or sized.
     func element(at spot: Spot) -> PageElement? {
-        ElementGeometry.element(at: spot.at, in: elements(on: spot.page), slack: Thing.handle / 2 / zoom)
+        let own = ownText(on: spot.page)?.id
+        return ElementGeometry.element(at: spot.at, in: elements(on: spot.page).filter { $0.id != own }, slack: Thing.handle / 2 / zoom)
     }
+
+    /// The text typed straight on `page`. A board has none.
+    private func ownText(on page: UUID) -> PageElement? { layout.isBoard ? nil : TextStream.text(in: elements(on: page)) }
+
+    private func ownText(at spot: Spot) -> PageElement? { ownText(on: spot.page).flatMap { $0.frame.contains(spot.at) ? $0 : nil } }
 
     /// The box of a list's line under the finger is ticked, or its tick taken off.
     private func tick(_ element: PageElement, at spot: Spot) -> Bool {
@@ -705,7 +734,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func take(at point: CGPoint, draws: Bool = false) -> Bool {
         held = grip(at: point).map { ($0, point) }
         boxing = nil
-        if held == nil, draws, mode == .text, typing == nil, let spot = spot(point) {
+        if held == nil, draws, mode == .text, typing?.flows ?? true, let spot = spot(point) {
             boxing = (spot, .zero)
             return true
         }
@@ -827,8 +856,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// Only the text being typed and the bar take a touch; any other goes on to the canvas.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        let hit = super.hitTest(point, with: event)
-        return hit === self ? nil : hit
+        guard let hit = super.hitTest(point, with: event), hit !== self else { return nil }
+        // What lies over the page's own text is touched there, and not the letters under it.
+        if let typing, typing.flows, hit.isDescendant(of: typing.view), let spot = spot(point), element(at: spot) != nil { return nil }
+        return hit
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -875,7 +906,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func wantsTap(at point: CGPoint) -> Bool {
         if mode != .ink || doing != .nothing || spot(point).flatMap(tape) != nil { return true }
         guard !isHand, canvas.drawingPolicy != .anyInput, let spot = spot(point) else { return false }
-        return element(at: spot) != nil
+        return (element(at: spot) ?? ownText(at: spot)) != nil
     }
 
     /// A pencil that writes takes hold of a handle only, never of the thing itself, and not at
@@ -990,6 +1021,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func textChanged() {
         guard let typing, var element = chosen?.element, let page = chosen?.page, let old = element.letters else { return }
         let new = typing.view.body
+        if typing.flows { return flow(new) }
         guard typing.cell == nil else {
             fill(new)
             return changed(new)
@@ -1140,6 +1172,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// What the page has with the text as it is typed now: an empty one is not on it, and a figure
     /// with nothing in it is there without letters, as large as it was.
     private func typed(_ typing: Typing, _ element: PageElement) -> [PageElement] {
+        if typing.flows, let page = chosen?.page {
+            let isGone = Self.isBlank(element.text?.string ?? "") && goesOn(from: element.id, on: page) == nil
+            return TextStream.put(isGone ? nil : element, in: typing.before)
+        }
         if element.text?.staysEmpty != true, let letters = element.letters, Self.isBlank(letters.string) {
             guard element.shape != nil, var bare = typing.before.first(where: { $0.id == element.id }) else { return typing.before.filter { $0.id != element.id } }
             bare.letters = nil
@@ -1168,6 +1204,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     private func endTyping() {
+        if typing?.flows == true { return endFlow() }
         guard let typing, var chosen else { return }
         saving?.cancel()
         saving = nil
@@ -1207,6 +1244,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         typing.view.delegate = nil // it is told of nothing more: the end of typing ends once
         typing.view.onChange = {}
         typing.view.removeFromSuperview()
+        if typing.flows { scrollThrough(false) }
     }
 
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -1236,8 +1274,289 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     private func step(_ can: KeyPath<UndoManager, Bool>, _ take: (UndoManager) -> Void) -> Bool {
         guard let typing else { return false }
-        if let steps = typing.view.undoManager, steps[keyPath: can] { take(steps) } else { letGo() }
+        if let steps = typing.view.undoManager, steps[keyPath: can] {
+            take(steps)
+            return true
+        }
+        // The caret on the page came with the tool: the step the student means is the one before it,
+        // or the typing that went on from page to page.
+        let flows = typing.flows
+        letGo()
+        return !flows
+    }
+
+    // MARK: Typing straight on the page
+
+    /// With the text in hand the student types at once: where the page's text ends, or at the first
+    /// line in sight.
+    private func startOnPage() {
+        guard !isHand, !penDown, !layout.isBoard, let spot = landing() else { return }
+        guard ownText(on: spot.page) == nil else { return typeOnPage(spot.page, caret: .max) }
+        let top = point(CGPoint(x: 0, y: canvas.contentInset.top), on: spot.page).y
+        typeOnPage(spot.page, at: CGPoint(x: spot.at.x, y: top > 0 ? top + 2 * TextBody.size : 0))
+    }
+
+    /// Opens the page's own text: with the caret at the height of `point`, in the page's space, or
+    /// at the letter `caret`. `others` is what the pages this typing came from had before it.
+    /// `after`: the text on the page before that this one goes on from.
+    private func typeOnPage(_ page: UUID, at point: CGPoint? = nil, caret: Int? = nil, others: [UUID: [PageElement]] = [:], after: UUID? = nil) {
+        letGo()
+        guard !layout.isBoard, layout.frame(of: page) != nil, let size = self.page(page)?.size else { return }
+        let now = elements(on: page), room = TextStream.room(on: size)
+        var element = TextStream.text(in: now) ?? newOwnText()
+        guard var text = element.text else { return }
+        if let after, text.flow?.after != after {
+            var empty = text
+            (empty.string, empty.bold, empty.underlined, empty.looks, empty.lines) = ("", [], [], [], [:])
+            text = TextStream.inFront(empty, of: text)
+            text.flow = TextBody.Flow(after: after)
+        }
+        element.kind = .text(text)
+        element = laid(element, among: now, on: size)
+        if let point, let text = element.text, goesOn(from: element.id, on: page) == nil {
+            element.kind = .text(TextStream.reaching(point.y - room.minY, text, in: room.size))
+        }
+        guard let text = element.text else { return }
+        if lifted?.element.id == element.id { putDown() }
+        let view = ElementTextView(text, width: room.width, dark: isDark(page))
+        view.delegate = self
+        view.board = pasteboard
+        view.onChange = { [weak self] in self?.textChanged() }
+        view.stepBack = { [weak self] in self?.goToPageBefore() ?? false }
+        var others = others
+        let before = others.removeValue(forKey: page) ?? now
+        chosen = Chosen(page: page, element: element)
+        typing = Typing(view: view, before: before, from: nil, least: 0, written: now, drawn: true, others: others)
+        addSubview(view)
+        fitText()
+        hide()
+        scrollThrough(true)
+        arrange()
+        if let caret { view.selectedRange = NSRange(location: min(caret, view.textStorage.length), length: 0) }
+        start(view, at: point.map { onScreen($0, of: page) })
+        showCaret()
+    }
+
+    private func newOwnText() -> PageElement {
+        let style = TextStyle(settings)
+        var text = TextBody(string: "", size: style.size, colour: style.colour)
+        text.font = style.font
+        text.flow = TextBody.Flow()
+        return PageElement(frame: .zero, kind: .text(text))
+    }
+
+    /// `element` where a page's own text lies: inside the margins, from the top, as high as its
+    /// lines, and round the pictures that are there.
+    private func laid(_ element: PageElement, among others: [PageElement], on size: CGSize) -> PageElement {
+        var element = element
+        element.frame = TextStream.room(on: size)
+        element = element.flowing(round: others)
+        guard let text = element.text else { return element }
+        element.frame.size.height = max(TextLayout.font(text).lineHeight.rounded(.up), TextLayout(text, width: element.frame.width).height)
+        return element
+    }
+
+    /// The caret goes to the height of `at` in the text that is open, with empty lines down to there.
+    private func reach(_ at: CGPoint) {
+        guard let typing, var element = chosen?.element, let page = chosen?.page, let size = self.page(page)?.size else { return }
+        let room = TextStream.room(on: size), view = typing.view, old = view.body
+        let text = goesOn(from: element.id, on: page) == nil ? TextStream.reaching(at.y - room.minY, old, in: room.size) : old
+        if text != old {
+            view.pour(text)
+            element.kind = .text(text)
+            chosen?.element = element
+            fitText()
+            arrange()
+        }
+        view.selectedTextRange = view.closestPosition(to: convert(onScreen(at, of: page), to: view)).flatMap { view.textRange(from: $0, to: $0) }
+        view.becomeFirstResponder()
+        showCaret()
+    }
+
+    /// The live page `step` pages on from `page`.
+    private func pageID(_ step: Int, from page: UUID) -> UUID? {
+        guard let live = store.notebook(notebookID)?.livePages, let at = live.firstIndex(where: { $0.id == page }),
+              live.indices.contains(at + step) else { return nil }
+        return live[at + step].id
+    }
+
+    private func pageAfter(_ page: UUID) -> UUID? {
+        if let next = pageID(1, from: page) { return next }
+        addPage()
+        return pageID(1, from: page)
+    }
+
+    /// The text of the page after `page`, when it goes on from the text `id` of this one.
+    private func goesOn(from id: UUID, on page: UUID) -> TextBody? {
+        guard let next = pageID(1, from: page), let text = TextStream.text(in: elements(on: next))?.text, text.flow?.after == id else { return nil }
+        return text
+    }
+
+    /// The letters of the page's own text changed. What passes the page's end goes on at the top of
+    /// the next page, the caret with it, and what has room again comes back.
+    private func flow(_ new: TextBody) {
+        guard let view = typing?.view, var element = chosen?.element, let page = chosen?.page, let size = self.page(page)?.size else { return }
+        let room = TextStream.room(on: size).size, id = element.id
+        let caret = view.selectedRange.location, length = new.string.utf16.count
+        guard let poured = TextStream.pour(new, next: goesOn(from: id, on: page), in: room), let next = pageAfter(page) else {
+            element.kind = .text(new)
+            chosen?.element = element
+            fitText()
+            if caret == length, new.string.hasSuffix("\n"), TextStream.cut(new, in: room) == length, let next = pageAfter(page) {
+                return goOn(to: next, caret: 0, after: id) // the line that begins has no room here
+            }
+            return changed(new)
+        }
+        if typedMuch { closeStep() }
+        element.kind = .text(poured.here)
+        chosen?.element = element
+        view.pour(poured.here)
+        // Its own steps speak of letters that are on another page now.
+        if view.undoManager !== history() { view.undoManager?.removeAllActions() }
+        fitText()
+        let stays = poured.here.string.utf16.count
+        // The page that gets the letters is written first: at no moment are they on none.
+        if stays < length {
+            hand(poured.rest, to: next, after: id)
+            flush()
+        } else {
+            flush()
+            hand(poured.rest, to: next, after: id)
+        }
+        underlay.refresh()
+        guard stays < length, caret >= stays else { return changed(poured.here) }
+        var (target, at) = (next, caret - stays)
+        while let text = TextStream.text(in: elements(on: target)), let long = text.text?.string.utf16.count, at > long,
+              goesOn(from: text.id, on: target) != nil, let further = pageID(1, from: target) {
+            (target, at) = (further, at - long)
+        }
+        goOn(to: target, caret: at)
+    }
+
+    /// `rest` becomes the text of `page`, which goes on from the text `id`; what has no room there
+    /// goes on from it in turn. A text the page had by itself stays, under what came.
+    private func hand(_ rest: TextBody, to page: UUID, after id: UUID) {
+        guard let size = self.page(page)?.size else { return }
+        let now = elements(on: page), old = TextStream.text(in: now), room = TextStream.room(on: size).size
+        var element = old ?? newOwnText(), text = rest
+        if let own = old?.text, own.flow?.after != id { text = TextStream.inFront(rest, of: own) }
+        text.flow = TextBody.Flow(after: id)
+        element.kind = .text(text)
+        element = laid(element, among: now, on: size)
+        let follows = goesOn(from: element.id, on: page)
+        var further: (text: TextBody, page: UUID)?
+        if let all = element.text, let poured = TextStream.pour(all, next: follows, in: room), let next = pageAfter(page) {
+            further = (poured.rest, next)
+            element.kind = .text(poured.here)
+            element = laid(element, among: now, on: size)
+        }
+        let new = TextStream.put(element.text?.string.isEmpty == false ? element : nil, in: now)
+        let grows = further.map { $0.text.string.utf16.count > follows?.string.utf16.count ?? 0 } ?? false
+        if grows, let further { hand(further.text, to: further.page, after: element.id) }
+        if new != now {
+            if typing?.others[page] == nil { typing?.others[page] = now }
+            write(new, on: page)
+        }
+        if !grows, let further { hand(further.text, to: further.page, after: element.id) }
+    }
+
+    /// The typing goes on at the letter `caret` of another page's text. It is one typing: its step
+    /// takes back all of it.
+    private func goOn(to page: UUID, caret: Int, after: UUID? = nil) {
+        if typedMuch { closeStep() }
+        flush()
+        guard let typing, let old = chosen?.page else { return }
+        var others = typing.others
+        others[old] = typing.before
+        typing.view.delegate = nil
+        typing.view.onChange = {}
+        self.typing = nil
+        lift() // until the page's picture has the letters
+        chosen = nil
+        settleDown()
+        turnTo(page)
+        if let liftedPage, layout.frame(of: liftedPage) == nil { putDown() }
+        typeOnPage(page, caret: caret, others: others, after: after)
+        // The page is not here yet. Nothing is lost: what went on is on it.
+        if self.typing == nil { typeOnPage(old, caret: .max, others: others) }
+        typing.view.removeFromSuperview() // after the new one took the keyboard, so it stays up
+        guard self.typing == nil else { return }
+        scrollThrough(false)
+        registerSteps(others)
+        arrange()
+        tell()
+    }
+
+    /// Before the first letter the key that deletes takes the last one of the page before.
+    private func goToPageBefore() -> Bool {
+        guard let after = chosen?.element.text?.flow?.after, let page = chosen?.page, let before = pageID(-1, from: page),
+              TextStream.text(in: elements(on: before))?.id == after else { return false }
+        goOn(to: before, caret: .max)
+        typing?.view.deleteBackward()
         return true
+    }
+
+    /// So many letters are typed in one go before the page's end parts them into two steps: who
+    /// takes a step back after an hour of writing does not lose the hour.
+    private static let much = 200
+
+    private var typedMuch: Bool {
+        guard let typing, let chosen else { return false }
+        func letters(_ elements: [PageElement]) -> Int { TextStream.text(in: elements)?.text?.string.utf16.count ?? 0 }
+        let others = typing.others.reduce(0) { $0 + letters(elements(on: $1.key)) - letters($1.value) }
+        return abs(others + (chosen.element.text?.string.utf16.count ?? 0) - letters(typing.before)) > Self.much
+    }
+
+    /// What was typed so far is a step of its own, and another one begins.
+    private func closeStep() {
+        flush()
+        guard let typing, let page = chosen?.page else { return }
+        registerSteps(typing.others.merging([page: typing.before]) { $1 })
+        self.typing?.before = elements(on: page)
+        self.typing?.others = [:]
+    }
+
+    /// One step back for all the pages a typing changed; `before` is what they had.
+    private func registerSteps(_ before: [UUID: [PageElement]]) {
+        for (page, old) in before where old != elements(on: page) { registerWayBack(to: old, from: elements(on: page), on: page) }
+    }
+
+    private func endFlow() {
+        guard let typing, var chosen else { return }
+        guard let size = page(chosen.page)?.size else { return forget() }
+        saving?.cancel()
+        saving = nil
+        chosen.element = linked(chosen.element, typing)
+        if let text = chosen.element.text, goesOn(from: chosen.element.id, on: chosen.page) == nil {
+            chosen.element.kind = .text(TextStream.trimmed(text))
+            chosen.element = laid(chosen.element, among: elements(on: chosen.page), on: size)
+        }
+        var new = typed(typing, chosen.element)
+        // Opened and closed, a page is as it was.
+        if let old = TextStream.text(in: typing.before), let was = old.text, var now = chosen.element.text {
+            (now.flow, now.around) = (was.flow, was.around)
+            if now == was || now == TextStream.trimmed(was) { new = typing.before }
+        }
+        close(typing)
+        self.typing = nil
+        self.chosen = chosen
+        if new != elements(on: chosen.page) { write(new, on: chosen.page) }
+        registerSteps(typing.others.merging([chosen.page: typing.before]) { $1 })
+        if TextStream.text(in: new) != nil { lift() }
+        self.chosen = nil
+        settleDown()
+        arrange()
+        tell()
+        if window != nil { canvas.becomeFirstResponder() }
+    }
+
+    /// The page's own text may be as large as the page, and lies over the canvas while it is typed:
+    /// a finger that starts on it still scrolls and zooms.
+    private func scrollThrough(_ on: Bool) {
+        guard let view = on ? superview : canvas else { return }
+        for gesture in [canvas.panGestureRecognizer, canvas.pinchGestureRecognizer] as [UIGestureRecognizer?] {
+            if let gesture, gesture.view !== view { view.addGestureRecognizer(gesture) }
+        }
     }
 
     // MARK: The keyboard
@@ -1266,10 +1585,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// Scrolls by as much as brings the line being typed out from under the keyboard, and only then.
     private func showCaret() {
-        guard covered > 0, let view = typing?.view, let end = view.selectedTextRange?.end else { return }
+        // With keys that are not on the screen a page's own text still runs on under its end.
+        guard let typing, covered > 0 || typing.flows, let end = typing.view.selectedTextRange?.end else { return }
+        let view = typing.view, below = covered > 0 ? covered : canvas.contentInset.bottom
         let caret = view.convert(view.caretRect(for: end), to: self)
         guard caret.minY.isFinite, caret.maxY.isFinite else { return }
-        let (top, bottom) = (canvas.contentInset.top + Space.s2, bounds.height - covered - Space.s4)
+        let (top, bottom) = (canvas.contentInset.top + Space.s2, bounds.height - below - Space.s4)
         let by = caret.maxY > bottom ? caret.maxY - bottom : min(0, caret.minY - top)
         if by != 0 { canvas.setContentOffset(CGPoint(x: canvas.contentOffset.x, y: canvas.contentOffset.y + by), animated: true) }
     }
@@ -1337,7 +1658,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     private func settle(_ page: UUID) {
-        if outOfPage == nil, liftedPage == page, underlay.isCurrent(page) { putDown() }
+        guard liftedPage == page, let id = lifted?.element.id, underlay.isCurrent(page) else { return }
+        if outOfPage?.page != page || !hiddenIDs.contains(id) { putDown() }
     }
 
     private func putDown() {
@@ -1395,7 +1717,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         func own(_ box: CGRect) -> CGRect {
             CGRect(x: (box.minX - middle.x) * zoom, y: (box.minY - middle.y) * zoom, width: box.width * zoom, height: box.height * zoom)
         }
-        around.isHidden = false
+        around.isHidden = typing?.flows == true // what is typed on the page itself has no box
         around.center = centre
         around.transform = turn
         let grips: [ElementGeometry.Grip] = typing != nil || shown.locked ? []
@@ -1498,7 +1820,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                     spoken.accessibilityLabel = Self.words(element)
                     spoken.accessibilityTraits = chosen?.element.id == element.id ? [.button, .selected] : .button
                     spoken.accessibilityFrameInContainerSpace = onScreen(ElementGeometry.bounds(of: element), of: slot.id)
-                    spoken.onActivate = { [weak self] in element.tape == nil ? self?.choose(element, on: slot.id) : self?.setTapes(open: element.tape?.open == false, only: element.id, on: slot.id) }
+                    let isOwn = element.id == ownText(on: slot.id)?.id
+                    spoken.onActivate = { [weak self] in
+                        if isOwn { return self?.typeOnPage(slot.id, caret: .max) ?? () }
+                        element.tape == nil ? self?.choose(element, on: slot.id) : self?.setTapes(open: element.tape?.open == false, only: element.id, on: slot.id)
+                    }
                     read.append(spoken)
                 }
             }
