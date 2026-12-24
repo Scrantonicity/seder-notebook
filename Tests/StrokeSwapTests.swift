@@ -304,16 +304,18 @@ struct StrokeSwapTests {
     }
 
     /// A page of writing with a steadied pen is hundreds of steps, in a notebook of thousands
-    /// of strokes. A step holds the strokes it exchanges and not the notebook.
+    /// of strokes. A step holds the strokes it exchanges and not the notebook. What the steps
+    /// hold is what is given back when they go: PencilKit keeps memory of its own for each
+    /// change of a drawing, with undo steps or without.
     @Test func aStepHoldsTheStrokesItExchangesAndNotTheDrawing() throws {
-        let page: [PKStroke] = (0..<3000).map { i in
+        let page: [PKStroke] = (0..<1500).map { i in
             let start = CGPoint(x: CGFloat(60 + (i % 50) * 12), y: CGFloat(40 + (i / 50) * 16))
             let end = CGPoint(x: start.x + 10, y: start.y + 8)
             return Hand.stroke(Hand.path([start, end]))
         }
         canvas.drawing = PKDrawing(strokes: page)
         let clean = try #require(StrokeProcessor.snapped(drawn, zoom: 1, pages: pages))
-        let (before, steps) = (Memory.used, 60)
+        let steps = 20
         for _ in 0..<steps {
             autoreleasepool {
                 pencilDraws(drawn)
@@ -322,9 +324,11 @@ struct StrokeSwapTests {
                 closeStep()
             }
         }
-        let held = Double(Memory.used - before) / Double(steps) / 1024
-        #expect(canvas.drawing.strokes.count == 3000 + steps)
-        #expect(held < 200, "a step holds \(held) KB") // two whole drawings of this size are 2,000
+        #expect(canvas.drawing.strokes.count == 1500 + steps && manager.canUndo)
+        let before = Memory.used
+        autoreleasepool { manager.removeAllActions() }
+        let held = Double(before - Memory.used) / Double(steps) / 1024
+        #expect(held < 100, "a step holds \(held) KB") // a whole drawing of this size is 500
     }
 
     /// A step that finds the page other than it left it (a stroke that came with no step of
