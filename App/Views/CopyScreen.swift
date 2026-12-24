@@ -60,6 +60,13 @@ struct CopyScreen: View {
             } footer: {
                 Text("בוחרים את תיקיית הגיבוי, תיקייה של עותק או תיקייה של מחברת אחת. מה שכבר נמצא כאן לא משתנה.")
             }
+            if store.locks.hasPassword {
+                Section {
+                    Toggle("גם מחברות נעולות", isOn: Binding(get: { desk.takesLocked }, set: { desk.takesLocked = $0 }))
+                } footer: {
+                    Text(desk.takesLocked ? "בתיקייה שבחרת הן לא נעולות." : "נשארות בחוץ: \(Words.notebooks(desk.leftOut)). בתיקייה שמחוץ לאפליקציה אין להן נעילה.")
+                }
+            }
             if let progress = desk.progress {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.of, 1))) {
                     Text("מועתקות מחברות: \(progress.done) מתוך \(progress.of)")

@@ -124,6 +124,11 @@ struct SettingsSheet: View {
                     SettingRow(icon: "externaldrive", title: "גיבוי ועותקים", text: copies.standing)
                 }
                 .accessibilityIdentifier("settings.copies")
+                NavigationLink { LockSettings() } label: {
+                    SettingRow(icon: "lock", title: "נעילת מחברות", text: store.locks.hasPassword
+                        ? "מחברות ונושאים שננעלו נפתחים בסיסמה." : "אפשר לקבוע סיסמה ולנעול מחברת או נושא.")
+                }
+                .accessibilityIdentifier("settings.locks")
             }
         }
     }

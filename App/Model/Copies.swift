@@ -269,6 +269,8 @@ final class CopyDesk {
     private(set) var failure: String?
     /// How far the copy that is running has come.
     private(set) var progress: Progress?
+    /// Locked notebooks go to the copies too, where nothing hides them.
+    var takesLocked: Bool { didSet { defaults.set(takesLocked, forKey: "copy.locked") } }
 
     struct Progress: Equatable { var done: Int, of: Int }
 
@@ -286,10 +288,13 @@ final class CopyDesk {
         place = defaults.string(forKey: "copy.place")
         last = defaults.object(forKey: "copy.last") as? Date
         failure = defaults.string(forKey: "copy.failure")
+        takesLocked = defaults.bool(forKey: "copy.locked")
     }
 
     /// The notebooks that go to a copy.
-    private var going: [Notebook] { store.liveNotebooks }
+    private var going: [Notebook] { takesLocked ? store.liveNotebooks : store.liveNotebooks.filter { !store.hasLock($0) } }
+    /// How many stay out because they are locked.
+    var leftOut: Int { store.liveNotebooks.count - going.count }
 
     // MARK: One copy, now
 

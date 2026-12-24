@@ -35,7 +35,7 @@ final class Thumbnails {
 
     /// The picture of the page as it is now, `width` points wide, or nil while it is being drawn.
     func image(notebook: UUID, page id: UUID, width: CGFloat) -> UIImage? {
-        guard let page = store.notebook(notebook)?.pages.first(where: { $0.id == id }) else { return nil }
+        guard let page = store.notebook(notebook)?.pages.first(where: { $0.id == id }), !store.isLocked(notebook) else { return nil }
         let key = Key(page: id, revision: page.revision, width: width)
         if let image = images[key] { return image }
         guard asked.insert(key).inserted else { return nil }
@@ -53,10 +53,14 @@ final class Thumbnails {
         return nil
     }
 
+    /// A notebook that is locked shows no picture of any of its pages.
+    func isLocked(_ notebook: UUID) -> Bool { store.isLocked(notebook) }
+
     /// The newest picture there is of the page: the current one, or until that is drawn the
     /// one from before the last change. For a view that would otherwise blink at every stroke.
     func shown(notebook: UUID, page id: UUID, width: CGFloat) -> UIImage? {
-        image(notebook: notebook, page: id, width: width)
+        guard !isLocked(notebook) else { return nil }
+        return image(notebook: notebook, page: id, width: width)
             ?? images.first { $0.key.page == id && $0.key.width == width }?.value
     }
 }
@@ -74,7 +78,9 @@ struct PageThumbnail: View {
             if let image = thumbnails.shown(notebook: notebook, page: page.id, width: Self.width) {
                 Image(uiImage: image).resizable()
             } else {
-                Color(page.paperColor.fill)
+                Color(page.paperColor.fill).overlay {
+                    if thumbnails.isLocked(notebook) { Image(systemName: "lock.fill").font(.iconRow).foregroundStyle(Color(.darkGray)) }
+                }
             }
         }
         .aspectRatio(page.size.width / page.size.height, contentMode: .fit)

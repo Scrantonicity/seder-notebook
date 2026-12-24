@@ -287,6 +287,7 @@ extension NotebookStore {
         }
         add(Notebook(id: copy, title: "\(version.title), \(Words.day(version.date)) \(SaveState.time(version.date))", created: version.date, modified: Date.now,
                      pages: pages.map(\.new), subject: original.subject, onePage: original.onePage), after: id)
+        locks.carry(from: id, to: copy)
         lastTrashed = .made(copy, "הגרסה נפתחה כמחברת נפרדת")
         return copy
     }

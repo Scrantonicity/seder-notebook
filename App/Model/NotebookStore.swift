@@ -111,6 +111,7 @@ struct PageClipboard: Equatable {
 
 /// Local-first storage. Everything lives on the device:
 ///
+///     <directory>/locks.json                what asks for a password (`Locks`)
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
 ///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}
@@ -196,6 +197,8 @@ final class NotebookStore {
     nonisolated static let notKept = "השינוי האחרון בטקסט או בתמונה לא נשמר."
 
     let directory: URL
+    /// Which notebooks and subjects ask for a password, in a file of its own.
+    let locks: Locks
     /// The clock, injected so tests can move it.
     private let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
@@ -214,6 +217,7 @@ final class NotebookStore {
     init(directory: URL, now: @escaping () -> Date = Date.init, retryEvery: Duration = .seconds(5)) {
         self.directory = directory
         self.now = now
+        locks = Locks(directory: directory, now: now)
         self.retryEvery = retryEvery
         let opened = now()
         lastSaved = opened
@@ -257,6 +261,7 @@ final class NotebookStore {
         } else if subjectsInIndex {
             persistSubjects()
         }
+        if let trouble = locks.trouble { lastError = trouble }
         purge() // a store is made once, at launch
         removeUnusedPictures()
     }
@@ -399,6 +404,7 @@ final class NotebookStore {
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
+        locks.carry(from: id, to: copy)
         return copy
     }
 

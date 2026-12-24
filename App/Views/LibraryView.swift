@@ -41,6 +41,10 @@ struct LibraryView: View {
     @State private var landing = false
     @State private var scanning = false
     @State private var export: ExportRequest?
+    /// What waits for the password of something that is locked.
+    @State private var asking: UnlockAsk?
+    /// What will be locked once there is a password.
+    @State private var locking: LockTarget?
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
     @State private var welcome: UUID?
 
@@ -55,7 +59,7 @@ struct LibraryView: View {
 
     /// The notebooks as the search sees them.
     private var searched: [FindNotebook] {
-        store.liveNotebooks.map { FindNotebook($0, in: store.folder($0.id)) }
+        store.liveNotebooks.filter { !store.isLocked($0) }.map { FindNotebook($0, in: store.folder($0.id)) }
     }
 
     var body: some View {
@@ -80,7 +84,9 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0, finding: query, newNotebook: createAtOnce) { path = [$0] } }
+            .navigationDestination(for: UUID.self) { id in
+                LockGate(notebook: id) { NotebookView(notebookID: id, finding: query, newNotebook: createAtOnce) { path = [$0] } }
+            }
             // The words are looked for in the pages too: typed text, and the text of PDFs.
             .task(id: query) {
                 guard !query.isEmpty else { return found = [] }
@@ -115,6 +121,10 @@ struct LibraryView: View {
                 SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
             }
             .modifier(RenameAlert(renaming: $renaming))
+            .modifier(AsksToUnlock(asked: $asking))
+            .sheet(item: $locking) { lock in
+                PasswordSheet { putLock(on: lock) }.presented(with: store, thumbnails)
+            }
             .alert(naming.subject == nil ? "נושא חדש" : "שם הנושא", isPresented: $naming.open) {
                 TextField("שם", text: $naming.name)
                 Button("שמירה") { saveSubject() }
@@ -202,7 +212,34 @@ struct LibraryView: View {
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
         !path.isEmpty || creating || settingsOpen || pickingFile || scanning || naming.open
-            || picked != nil || export != nil || renaming.notebook != nil
+            || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil
+    }
+
+    // MARK: Locks
+
+    /// Does `act`, after the password when any of these is locked and was not opened.
+    private func unlocked(_ notebooks: [UUID], subjects: [UUID] = [], _ act: @escaping () -> Void) {
+        let locks = store.closed(notebooks: notebooks, subjects: subjects)
+        guard !locks.isEmpty else { return act() }
+        asking = UnlockAsk(title: subjects.isEmpty ? "המחברת נעולה" : "הנושא נעול", locks: locks, then: act)
+    }
+
+    /// Locks it, or first asks for a password when there is none yet.
+    private func lock(_ target: LockTarget) {
+        if store.locks.hasPassword { putLock(on: target) } else { locking = target }
+    }
+
+    private func putLock(on target: LockTarget) {
+        do {
+            switch target {
+            case .notebook(let id): try store.locks.lock(notebooks: [id])
+            case .subject(let id): try store.locks.lock(subjects: [id])
+            }
+        } catch { store.lastError = "הנעילה לא נשמרה: \(error.localizedDescription)" }
+    }
+
+    private func removeLock(_ id: UUID) {
+        do { try store.locks.unlock(id) } catch { store.lastError = "השינוי לא נשמר: \(error.localizedDescription)" }
     }
 
     // MARK: The side bar
@@ -230,9 +267,12 @@ struct LibraryView: View {
             store.renameSubject(subject, to: naming.name)
         } else {
             let made = store.createSubject(name: naming.name, colour: Library.nextColour(after: store.subjects))
-            if !naming.moving.isEmpty {
-                store.setSubject(made.id, notebooks: naming.moving)
-                chosen = nil
+            let moving = naming.moving
+            if !moving.isEmpty {
+                unlocked(moving) {
+                    store.setSubject(made.id, notebooks: moving)
+                    chosen = nil
+                }
             }
         }
     }
@@ -514,12 +554,14 @@ struct LibraryView: View {
             ActionLabel(title: action.title, icon: action.icon, tint: tint, wordless: wordless)
         }
         return HStack(spacing: Space.s1) {
-            Menu { MoveMenu(store: store, ids: ids, naming: $naming) { chosen = nil } } label: { label(.move) }
+            Menu { MoveMenu(store: store, ids: ids, naming: $naming, unlocked: { unlocked($0, $1) }) { chosen = nil } } label: { label(.move) }
                 .accessibilityIdentifier("library.moveChosen")
             Button {
                 // Stops at the first that cannot be copied; the store says why.
-                for id in ids { guard store.duplicateNotebook(id) != nil else { break } }
-                chosen = nil
+                unlocked(ids) {
+                    for id in ids { guard store.duplicateNotebook(id) != nil else { break } }
+                    chosen = nil
+                }
             } label: { label(.duplicate) }
                 .accessibilityIdentifier("library.duplicateChosen")
             Button {
@@ -528,11 +570,13 @@ struct LibraryView: View {
             } label: { label(pin) }
                 .accessibilityIdentifier("library.pinChosen")
             // The choice stays: what went out may go somewhere else as well.
-            Button { export = ExportRequest(notebooks: ids) } label: { label(.export) }
+            Button { unlocked(ids) { export = ExportRequest(notebooks: ids) } } label: { label(.export) }
                 .accessibilityIdentifier("library.exportChosen")
             Button {
-                store.trashNotebooks(ids)
-                chosen = nil
+                unlocked(ids) {
+                    store.trashNotebooks(ids)
+                    chosen = nil
+                }
             } label: { label(.trash, tint: .caution) }
                 .accessibilityIdentifier("library.trashChosen")
         }
@@ -563,21 +607,21 @@ struct LibraryView: View {
                         count: Library.dragged(notebook.id, chosen: chosen, order: order).count)
         }
         .contextMenu {
-            ForEach(Library.cardMenu(for: notebook), id: \.self) { action in
+            ForEach(Library.cardMenu(for: notebook, locked: store.locks.isOn(notebook.id)), id: \.self) { action in
                 switch action {
                 case .move:
                     Menu {
-                        MoveMenu(store: store, ids: [notebook.id], naming: $naming)
+                        MoveMenu(store: store, ids: [notebook.id], naming: $naming, unlocked: { unlocked($0, $1) })
                     } label: {
                         Label(action.title, systemImage: action.icon)
                     }
                 // No question first: it goes to the trash, and a line offers the way back.
-                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { store.trashNotebook(notebook.id) }
+                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { unlocked([notebook.id]) { store.trashNotebook(notebook.id) } }
                 default: Button(action.title, systemImage: action.icon) { act(action, on: notebook) }
                 }
             }
         }
-        .accessibilityValue(notebook.isPinned ? "מוצמדת" : "")
+        .accessibilityValue([notebook.isPinned ? "מוצמדת" : nil, store.hasLock(notebook) ? "נעולה" : nil].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityIdentifier("library.notebook")
     }
@@ -586,10 +630,12 @@ struct LibraryView: View {
         switch action {
         case .rename: renaming = Renaming(notebook)
         // When no copy could be made the store says why, and the library shows it.
-        case .duplicate: store.duplicateNotebook(notebook.id)
+        case .duplicate: unlocked([notebook.id]) { store.duplicateNotebook(notebook.id) }
         case .pin: store.setPinned(true, notebook: notebook.id)
         case .unpin: store.setPinned(false, notebook: notebook.id)
-        case .export: export = ExportRequest(notebooks: [notebook.id])
+        case .export: unlocked([notebook.id]) { export = ExportRequest(notebooks: [notebook.id]) }
+        case .lock: lock(.notebook(notebook.id))
+        case .unlock: unlocked([notebook.id]) { removeLock(notebook.id) }
         case .move, .trash: break // a menu and a key of their own
         }
     }

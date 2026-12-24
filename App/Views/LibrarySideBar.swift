@@ -147,14 +147,18 @@ struct MoveMenu: View {
     let store: NotebookStore
     let ids: [UUID]
     @Binding var naming: SubjectNaming
+    /// Does something to notebooks after the password, when any of them is locked.
+    let unlocked: ([UUID], @escaping () -> Void) -> Void
     /// Called once they were moved.
     var done: () -> Void = {}
 
     var body: some View {
         ForEach(Library.targets(for: store.notebooks.filter { ids.contains($0.id) }, subjects: store.subjects)) { target in
             Toggle(isOn: Binding(get: { target.on }, set: { _ in
-                store.setSubject(target.subject, notebooks: ids)
-                done()
+                unlocked(ids) {
+                    store.setSubject(target.subject, notebooks: ids)
+                    done()
+                }
             })) {
                 Label { Text(target.title) } icon: {
                     if target.subject == nil { Image(systemName: "tray") } else { ColourDot.image(target.colour) }

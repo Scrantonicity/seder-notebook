@@ -69,7 +69,7 @@ extension Library {
 
     /// What a long press on a notebook offers.
     nonisolated enum CardAction: Hashable, Sendable {
-        case rename, duplicate, pin, unpin, move, export, trash
+        case rename, duplicate, pin, unpin, move, export, lock, unlock, trash
 
         var title: String {
             switch self {
@@ -79,6 +79,8 @@ extension Library {
             case .unpin: "ביטול הצמדה"
             case .move: "העברה לנושא"
             case .export: "ייצוא"
+            case .lock: "נעילה"
+            case .unlock: "הסרת הנעילה"
             case .trash: "העברה לסל"
             }
         }
@@ -92,14 +94,17 @@ extension Library {
             case .unpin: "pin.slash"
             case .move: "folder"
             case .export: "square.and.arrow.up"
+            case .lock: "lock"
+            case .unlock: "lock.open"
             case .trash: "trash"
             }
         }
     }
 
     /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
-    static func cardMenu(for notebook: Notebook) -> [CardAction] {
-        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .export, .trash]
+    /// `locked`: it has a lock of its own.
+    static func cardMenu(for notebook: Notebook, locked: Bool = false) -> [CardAction] {
+        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .export, locked ? .unlock : .lock, .trash]
     }
 
     /// What the pin does to several notebooks at once: lets go only when all of them are pinned.
@@ -144,6 +149,15 @@ extension Library {
 }
 
 extension Words {
+    /// "אין מחברות", "מחברת אחת", "4 מחברות"
+    nonisolated static func notebooks(_ count: Int) -> String {
+        switch count {
+        case 0: "אין מחברות"
+        case 1: "מחברת אחת"
+        default: "\(count) מחברות"
+        }
+    }
+
     /// What is asked before something goes: the question, and what will happen.
     nonisolated struct Question: Equatable, Sendable {
         let title: String
