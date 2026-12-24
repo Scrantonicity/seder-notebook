@@ -79,6 +79,8 @@ final class CanvasHandle {
     @ObservationIgnored let objects = PageObjects()
     /// The strip at the bottom that shows part of the page enlarged, to write in.
     let writing = WritingWindow()
+    /// Measuring to scale.
+    let measures = Measures()
 }
 
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
@@ -188,6 +190,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     weak var handle: CanvasHandle? {
         didSet {
             things.objects = handle?.objects
+            handle?.measures.follow(things, drawing)
             reportHistory()
         }
     }
@@ -644,6 +647,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard !systemTools, let tools else { return nil }
             canvas.tool = tools.canvasTool
             _ = tools.style // a figure that was just drawn follows it
+            _ = tools.measuring
             return tools.tool
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
@@ -717,6 +721,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func followRuler() {
         things.isTaken = { [weak ruler] in ruler?.has($0) ?? false }
         ruler.onClose = { [weak self] in self?.handle?.rulerOn = false }
+        ruler.moreChoices = { [weak self] in
+            [UIAction(title: MeasureWords.title, image: UIImage(systemName: "ruler.fill")) { [weak self] _ in
+                guard let self, let tools else { return }
+                handle?.measures.begin(with: tools)
+            }]
+        }
         ruler.onBegan = { [weak self] in
             self?.held.stopWatching()
             self?.wordMarks.stopWatching()

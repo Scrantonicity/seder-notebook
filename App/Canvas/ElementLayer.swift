@@ -1405,7 +1405,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         get {
             var read: [Any] = [typing?.view, bar?.isHidden == false ? bar : nil].compactMap(\.self)
             for slot in layout.slots where onScreen(CGRect(origin: .zero, size: slot.frame.size), of: slot.id).intersects(bounds) {
-                for element in elements(on: slot.id) where element.isKnown && (typing == nil || element.id != chosen?.element.id) {
+                for element in elements(on: slot.id) where element.isKnown && !element.isHidden && (typing == nil || element.id != chosen?.element.id) {
                     let spoken = SpokenElement(accessibilityContainer: self)
                     spoken.accessibilityLabel = Self.words(element)
                     spoken.accessibilityTraits = chosen?.element.id == element.id ? [.button, .selected] : .button
@@ -1423,7 +1423,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let name = switch element.kind {
         case .picture: "תמונה"
         case .text(let text): (text.table != nil ? "טבלה" : text.code != nil ? "קוד" : text.graph != nil ? "גרף" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.plain)")
-        case .shape(let shape): shape.words + (shape.text.map { ": \($0.plain)" } ?? "")
+        case .shape(let shape): shape.words + (element.letters.map { ": \($0.plain)" } ?? "")
         case .tape(let tape): tape.open ? "סרט פתוח" : "סרט שמכסה"
         case .unknown: "פריט מגרסה חדשה יותר"
         }

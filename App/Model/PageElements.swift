@@ -100,13 +100,15 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
 
     var isNote: Bool { text?.note != nil }
 
-    /// The letters on it: a text's own, or those inside a figure.
+    /// The letters on it: a text's own, or those inside a figure. A measurement tells its number,
+    /// which is nobody's to write.
     var letters: TextBody? {
-        get { text ?? shape?.text }
+        get { text ?? shape.flatMap { $0.told(in: frame) ?? $0.text } }
         set {
             switch kind {
             case .text: if let newValue { kind = .text(newValue) }
             case .shape(var shape):
+                guard shape.measure == nil else { return }
                 shape.text = newValue
                 kind = .shape(shape)
             case .picture, .tape, .unknown: break
@@ -115,7 +117,10 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Whether letters can be typed on it.
-    var takesLetters: Bool { text != nil || shape != nil }
+    var takesLetters: Bool { text != nil || shape != nil && shape?.measure == nil }
+
+    /// A measurement that was hidden with the others: not drawn, and not found by a hand.
+    var isHidden: Bool { shape?.measure?.hidden == true }
 
     /// Whether something of it lies under its letters: a note's paper, the ground of a box, a figure.
     var hasGround: Bool { (text?.padding ?? 0) > 0 || shape != nil }
@@ -132,7 +137,7 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     func height(ofLines lines: CGFloat, least: CGFloat) -> CGFloat {
         if let text { return max(text.note == nil ? 0 : least, lines + 2 * text.padding) }
         // A line is where its ends are, however much is written on it.
-        return shape?.isLine == true ? frame.height : max(least, lines * frame.height / room.height)
+        return shape?.isLine == true || shape?.measure != nil ? frame.height : max(least, lines * frame.height / room.height)
     }
 
     /// The figure or the line, when the element is one.
@@ -161,6 +166,7 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         switch kind {
         case .shape(var shape):
             shape.width *= part
+            shape.measure?.metres /= Double(part) // as long in truth as it was
             shape.cuts = shape.cuts?.map { ShapeBody.Cut(way: $0.way, width: $0.width * part) }
             element.kind = .shape(shape)
         case .tape(var tape):

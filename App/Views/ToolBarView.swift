@@ -370,6 +370,11 @@ private struct MorePanel: View {
             }
             row(ToolWords.ruler, "ruler", on: canvas.rulerOn) { canvas.view?.toggleRuler() }
                 .accessibilityIdentifier("tools.ruler")
+            row(MeasureWords.title, "ruler.fill", on: tools.measuring != nil) {
+                open.close()
+                if tools.measuring == nil { canvas.measures.begin(with: tools) } else { tools.stopMeasuring() }
+            }
+            .accessibilityIdentifier("tools.measure")
             row(WindowWords.title, "rectangle.and.pencil.and.ellipsis", on: canvas.writing.isOpen) {
                 open.close()
                 withAnimation(Motion.calm) {

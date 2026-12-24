@@ -22,3 +22,22 @@ enum RulerWords {
     static let done = "אישור"
     static let cancel = "ביטול"
 }
+
+/// The words of measuring to scale.
+enum MeasureWords {
+    static let title = "מדידה לפי קנה מידה"
+    static let setScale = "קביעת קנה מידה"
+    static let drawKnown = "מותחים קו לאורך משהו שהאורך שלו ידוע. לפיו יימדד כל השאר במחברת."
+    static let howLong = "מה האורך של מה שסימנת?"
+    static let length = "אורך"
+    static let back = "חזרה"
+    static let go = "המשך"
+    static let drawLine = "מותחים קו כדי לדעת את האורך."
+    static let drawBox = "מותחים מלבן כדי לדעת את השטח."
+    static let copy = "העתקת המספר"
+    static let newScale = "קנה מידה חדש"
+    static let hide = "הסתרת כל המדידות"
+    static let show = "הצגת כל המדידות"
+    static let close = "סיום המדידה"
+    static func name(of what: Measuring) -> String { what == .area ? "שטח" : "אורך" }
+}

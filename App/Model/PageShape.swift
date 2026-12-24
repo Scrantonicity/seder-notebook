@@ -68,6 +68,9 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     var bend: CGPoint?
     /// Where an eraser of parts went over it. The figure stays one thing, with these places open.
     var cuts: [Cut]?
+    /// A line that tells its true length, or a figure that tells its true area. The number stands
+    /// in place of `text`.
+    var measure: Measure?
 
     /// The way of an eraser as parts of the frame, and its width as a part of the longer side.
     struct Cut: Codable, Hashable, Sendable {
@@ -84,7 +87,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         (self.line, self.outlined, self.fill) = (line, outlined, fill)
     }
 
-    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route, text, points, bend, cuts }
+    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route, text, points, bend, cuts, measure }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -106,6 +109,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         if let kept = try? values.decodeIfPresent([Cut].self, forKey: .cuts), kept.allSatisfy({ cut in
             cut.width.isFinite && cut.width > 0 && cut.way.allSatisfy { $0.x.isFinite && $0.y.isFinite }
         }) { cuts = kept }
+        if let kept = try? values.decodeIfPresent(Measure.self, forKey: .measure), kept.isGood { measure = kept }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -119,6 +123,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         try values.encodeIfPresent(fill, forKey: .fill)
         try values.encodeIfPresent(text, forKey: .text)
         try values.encodeIfPresent(cuts, forKey: .cuts)
+        try values.encodeIfPresent(measure, forKey: .measure)
         if !isLine { try values.encodeIfPresent(points, forKey: .points) }
         guard isLine else { return }
         try values.encodeIfPresent(bend, forKey: .bend)
@@ -181,8 +186,9 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     /// Where its letters are set: an upright box in its middle that its outline does not cross,
     /// or around the middle of a line.
     func room(in frame: CGRect) -> CGRect {
-        if isLine {
-            let at = middle(in: frame)
+        if isLine || measure != nil {
+            // A number may be wider than what it measures.
+            let at = isLine ? middle(in: frame) : CGPoint(x: frame.midX, y: frame.midY)
             return CGRect(x: at.x, y: at.y, width: 0, height: 0).insetBy(dx: -Self.labelSize.width / 2, dy: -Self.labelSize.height / 2)
         }
         let part: CGRect = points != nil ? CGRect(x: 0.2, y: 0.25, width: 0.6, height: 0.5) : switch form {

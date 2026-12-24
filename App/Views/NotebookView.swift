@@ -138,6 +138,7 @@ struct NotebookView: View {
                             .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                             .transition(.opacity)
                         }
+                        MeasurePanel(tools: tools, canvas: canvas, top: barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0)
                         if writing, !focused, !canvas.writing.isOpen, pages.indices.contains(index) {
                             EmptyPageRow(notebookID: notebook.id, page: pages[index], canvas: canvas)
                                 .padding(.bottom, Space.s4 + (barShown && dock == .bottom ? barHeight + ToolBarLayout.margin : 0))

@@ -41,6 +41,20 @@ nonisolated enum MeasureUnit: String, Codable, CaseIterable {
         }
     }
 
+    /// As it is written after an area.
+    var square: String {
+        switch self {
+        case .millimetre: "ממ״ר"
+        case .centimetre: "סמ״ר"
+        case .metre: "מ״ר"
+        case .kilometre: "קמ״ר"
+        case .inch: "אינץ׳ רבוע"
+        case .foot: "רגל רבועה"
+        case .yard: "יארד רבוע"
+        case .mile: "מייל רבוע"
+        }
+    }
+
     /// Two digits after the point, three when the number is small, and none that say nothing.
     static func number(_ value: Double) -> String {
         guard value.isFinite else { return "0" }

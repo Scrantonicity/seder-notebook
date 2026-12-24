@@ -29,7 +29,7 @@ nonisolated struct PageSelection {
     /// the whole loop, as a picture under writing does, stays where it is.
     static func things(in loop: [CGPoint], of elements: [PageElement]) -> [PageElement] {
         elements.filter { element in
-            guard element.isKnown, !element.locked else { return false }
+            guard element.isKnown, !element.locked, !element.isHidden else { return false }
             return outline(of: element).contains { Track.contains($0, in: loop) }
         }
     }

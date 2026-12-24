@@ -65,6 +65,7 @@ nonisolated enum ElementGeometry {
     /// Whether a place on the page touches what an element shows. `inside`: the empty middle of
     /// a figure counts as well.
     static func touches(_ point: CGPoint, _ element: PageElement, slack: CGFloat, inside: Bool = false) -> Bool {
+        guard !element.isHidden else { return false }
         let place = local(point, in: element)
         return switch element.kind {
         case .text, .picture: element.frame.insetBy(dx: -slack, dy: -slack).contains(place)

@@ -143,6 +143,21 @@ nonisolated enum Figure: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// What a line or a box drawn with the shapes tool is for, while the student measures: the line
+/// whose true length is known, a length, an area.
+nonisolated enum Measuring: Sendable {
+    case scale, length, area
+
+    /// The tool's look, as this is drawn: in its colour and width, whatever figure it was on.
+    func style(over style: ToolStyle) -> ToolStyle {
+        var own = style
+        (own.figure, own.line, own.outlined, own.fill) = (self == .area ? .rectangle : .line, .solid, true, nil)
+        if self == .area { own.fill = Array(style.ink(of: .shapes).prefix(3)) + [Measure.ground] }
+        if self == .scale { (own.line, own.customColour, own.opacity) = (.dashed, Measure.blue, 1) }
+        return own
+    }
+}
+
 /// What the student chose for one tool. A tool reads the choices that are its own: the eraser
 /// its size (`width`), its mode and `backToPen`; the highlighter `alwaysStraight`; the lasso none.
 nonisolated struct ToolStyle: Codable, Equatable, Sendable {
@@ -258,6 +273,10 @@ final class ToolState {
     /// Whether resting the pencil at the end of a stroke straightens it or makes it a figure.
     var snapsOnHold: Bool { didSet { keepHold() } }
     private(set) var dwell: TimeInterval
+    /// What the shapes tool measures, while it does. Not kept: a notebook opens to be written in.
+    private(set) var measuring: Measuring?
+    /// The tool that comes back when the measuring is over.
+    @ObservationIgnored private var beforeMeasuring: ToolKind?
     /// The page is dark: PencilKit draws each ink in the colour that reads there (`shown`). The
     /// canvas tells; it is not kept.
     var darkPaper = false
@@ -386,11 +405,31 @@ final class ToolState {
     /// the bar opens its options.
     @discardableResult
     func tap(_ kind: ToolKind) -> Bool {
+        if measuring != nil {
+            // The shapes tool, tapped while it measures, draws figures again.
+            (measuring, beforeMeasuring) = (nil, nil)
+            if kind == tool { return false }
+        }
         guard kind != tool else { return kind.hasOptions }
         (before, tool) = (tool, kind)
         if !bar.contains(kind) { guest = kind }
         keepHand()
         return false
+    }
+
+    /// The shapes tool comes to hand to measure with.
+    func measure(_ what: Measuring) {
+        let was = measuring == nil && tool != .shapes ? tool : beforeMeasuring
+        if tool != .shapes { tap(.shapes) }
+        (measuring, beforeMeasuring) = (what, was)
+    }
+
+    /// The measuring is over, and the tool that was in hand before it is again.
+    func stopMeasuring() {
+        guard measuring != nil else { return }
+        let was = beforeMeasuring
+        (measuring, beforeMeasuring) = (nil, nil)
+        if let was { tap(was) }
     }
 
     /// One of the three widths of the tool in hand (or sizes, for the eraser).
