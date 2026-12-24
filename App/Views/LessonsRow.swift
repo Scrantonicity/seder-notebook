@@ -1,15 +1,22 @@
 import SwiftUI
 
-/// Today's lessons over the notebooks: a tap opens a lesson's notebook, or makes one with its name.
+/// Today's lessons over the notebooks: a tap opens a lesson's notebook, or makes one with its name,
+/// and the microphone on it does that and records in it.
 struct LessonsRow: View {
     @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
     let desk: LessonDesk
     /// The page a notebook made here begins with.
     let style: PageStyle
+    /// Something is being recorded already, and one recording is made at a time.
+    let isRecording: Bool
     let open: (UUID) -> Void
+    let record: (UUID) -> Void
+    /// The lesson by hand whose sheet is open.
+    @State private var changing: OwnLesson?
 
     var body: some View {
-        if desk.isOn, !desk.today.isEmpty {
+        if !desk.today.isEmpty {
             // Drawn again each minute, for what is about to begin.
             TimelineView(.everyMinute) { time in
                 VStack(alignment: .leading, spacing: Space.s3) {
@@ -24,11 +31,14 @@ struct LessonsRow: View {
                 }
             }
             .padding(.bottom, Space.s6)
+            .sheet(item: $changing) { OwnLessonSheet(desk: desk, lesson: $0).presented(with: store, thumbnails) }
         }
     }
 
     private func card(_ lesson: Lesson, now: Date) -> some View {
         let notebook = desk.notebook(of: lesson), isOver = lesson.standing(at: now) == .over
+        // Not on a lesson that ended, nor on something to hand in.
+        let canRecord = !isOver && !lesson.isMoment
         return Button { open(desk.open(lesson, style: style)) } label: {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(spacing: Space.s2) {
@@ -44,6 +54,7 @@ struct LessonsRow: View {
                     .font(.app(.label, .medium))
                     .foregroundStyle(Color.link)
                     .padding(.top, Space.s1)
+                    .padding(.trailing, canRecord ? Size.control : 0)
             }
             .padding(Space.s4)
             .frame(width: Space.steps(52), alignment: .leading)
@@ -53,6 +64,9 @@ struct LessonsRow: View {
         }
         .buttonStyle(PressStyle())
         .contextMenu {
+            if let own = desk.own.first(where: { $0.id == lesson.own }) {
+                Button("עריכת השיעור", systemImage: "pencil") { changing = own }
+            }
             Menu("מחברת אחרת לשיעור הזה", systemImage: "book.closed") {
                 ForEach(Library.shown(store.notebooks, subjects: store.subjects).prefix(30)) { other in
                     Button(other.title) { desk.link(lesson, to: other.id) }
@@ -61,48 +75,13 @@ struct LessonsRow: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("library.lesson")
-    }
-}
-
-/// Turns today's lessons on and off, and chooses the calendars they come from.
-struct LessonSettings: View {
-    let desk: LessonDesk
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        Form {
-            Section {
-                Toggle("השיעורים של היום בספרייה", isOn: Binding(get: { desk.isOn }, set: { on in
-                    if on { Task { await desk.turnOn() } } else { desk.turnOff() }
-                }))
-                .accessibilityIdentifier("lessons.on")
-            } footer: {
-                Text("לחיצה על שיעור פותחת את המחברת שלו, או מחברת חדשה בשם שלו. האפליקציה רק קוראת את היומן של האייפד, לא משנה בו כלום ולא שולחת ממנו כלום.")
-            }
-            if desk.isRefused {
-                Section {
-                    Text("האייפד לא נותן לאפליקציה לקרוא את היומן. אפשר לאשר זאת בהגדרות האייפד.")
-                    Button("הגדרות האייפד") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-                }
-            }
-            let calendars = desk.calendars
-            if !calendars.isEmpty {
-                Section {
-                    ForEach(calendars) { calendar in
-                        Toggle(isOn: Binding(get: { !desk.hidden.contains(calendar.id) }, set: { desk.show($0, calendar: calendar.id) })) {
-                            Text(calendar.title)
-                            if !calendar.account.isEmpty { Text(calendar.account) }
-                        }
-                    }
-                } header: {
-                    Text("יומנים")
-                } footer: {
-                    Text("יומן של הלימודים שיש לו קישור מוסיפים באפליקציית היומן של האייפד, והוא מופיע גם כאן.")
-                }
+        .overlay(alignment: .bottomTrailing) {
+            if canRecord {
+                RoundKey("הקלטת השיעור \(lesson.title)", "mic", raised: true) { record(desk.open(lesson, style: style)) }
+                    .disabled(isRecording)
+                    .padding(Space.s2)
+                    .accessibilityIdentifier("library.lesson.record")
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("שיעורי היום")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

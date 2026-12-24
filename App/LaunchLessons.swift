@@ -17,4 +17,20 @@ extension Launch {
         words.lines = said.enumerated().map { .init(from: Double($0) * 6, to: Double($0) * 6 + 5, text: $1) }
         try? JSONEncoder().encode(words).write(to: desk.transcriber.file(sound, in: notebook))
     }
+
+    /// A lesson as it is written in by hand, half done.
+    static var ownLesson: OwnLesson { OwnLesson(title: "תרגול במיקרו כלכלה", days: [2, 4], start: 14 * 60, length: 90) }
+
+    /// Before the desk reads it: two lessons by hand, and a timetable that was connected.
+    static func seedTimetable() {
+        struct Kept: Encodable {
+            let version = 1
+            let own: [OwnLesson], links: [TimetableLink]
+        }
+        guard let url = URL(string: "https://example.org/timetable.ics") else { return }
+        let own = [OwnLesson(title: "סטטיסטיקה א", days: [1, 3], start: 10 * 60, length: 90, remind: 10), OwnLesson(title: "אנגלית", days: [5], start: 12 * 60, length: 120)]
+        let kept = Kept(own: own, links: [TimetableLink(url: url, name: "מערכת שעות, סמסטר א", read: .now)])
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(kept).write(to: directory.appending(path: "timetable.json"))
+    }
 }

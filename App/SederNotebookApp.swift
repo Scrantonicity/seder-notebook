@@ -21,7 +21,10 @@ struct SederNotebookApp: App {
         _sound = State(initialValue: sound)
         _doorway = State(initialValue: doorway)
         _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults))
-        _lessons = State(initialValue: LessonDesk(store: store, source: Launch.lessonSource(), settings: Launch.toolDefaults))
+        let lessons = LessonDesk(store: store, source: Launch.lessonSource(), bell: Launch.isOrdinary ? .ofDevice() : .silent, settings: Launch.toolDefaults)
+        _lessons = State(initialValue: lessons)
+        // A tap on a reminder opens the lesson's notebook, or the library when it has none yet.
+        if Launch.isOrdinary { ReminderTap.shared.follow { doorway.asked = lessons.notebook(named: $0)?.id } }
         // What Shortcuts and Siri ask is done by the same store the screens show.
         AppDependencyManager.shared.add { store }
         AppDependencyManager.shared.add { sound }

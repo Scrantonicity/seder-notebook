@@ -51,7 +51,7 @@ struct StorageTests {
         let name = "start-over-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let kept = ["copy.bookmark", "copy.last", "copy.locked", "lessons.on", "lessons.hidden",
+        let kept = ["copy.bookmark", "copy.last", "copy.locked", "lessons.on", "lessons.hidden", "lessons.remind",
                     Library.lastKey, "library.closedSubjects", "welcome.done"]
         let cleared = [InputSettings.fingerDraws, InputSettings.showTips, ToolState.stylesKey, Favourites.key,
                        Library.sortKey, Library.layoutKey, "export.kind", "text.size", "playRate"]

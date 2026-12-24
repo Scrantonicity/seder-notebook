@@ -233,3 +233,5 @@ shoot 169-board-in-library 8 board-library
 shoot 200-sound-without-words 8 sound-wordless
 shoot 201-find-kinds 9 find-kinds
 shoot 202-find-heard 10 find-heard
+shoot 203-lesson-new 7 lesson-new
+shoot 204-lessons-link 8 lessons-link

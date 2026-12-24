@@ -2,13 +2,20 @@
 import Foundation
 import Observation
 
-/// A lesson of today, as the iPad's calendar has it.
+/// A lesson of today: from the iPad's calendar, from a timetable's link, or added by hand.
 nonisolated struct Lesson: Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let start: Date
     let end: Date
     var place: String?
+    /// How many minutes before it a reminder comes, when that was chosen for it alone.
+    var remind: Int?
+    /// The lesson by hand that it is one time of (`OwnLesson`).
+    var own: UUID?
+
+    /// Something to hand in has an hour and no length.
+    var isMoment: Bool { end <= start }
 
     /// Where it stands at a moment.
     enum Standing: Equatable { case later, soon, now, over }
@@ -35,6 +42,8 @@ struct LessonSource {
     var calendars: () -> [LessonCalendar]
     /// What is in the calendars between two moments, but for those whose ids are given.
     var lessons: (DateInterval, Set<String>) -> [Lesson]
+    /// What is at the address of a timetable.
+    var fetch: (URL) async throws -> Data = { _ in throw Timetable.Trouble.noAnswer }
 
     /// The iPad's own calendar, with every account the student has in it. Nothing is asked and
     /// nothing is read before `ask`.
@@ -58,13 +67,17 @@ struct LessonSource {
                         Lesson(id: "\(event.calendarItemIdentifier) \(event.startDate.timeIntervalSince1970)",
                                title: event.title ?? "", start: event.startDate, end: event.endDate, place: event.location)
                     }
-            })
+            },
+            fetch: { try await Timetable.fetch($0) })
     }
 }
 
-/// Today's lessons in the library, and the notebook each one has. Off until the student turns it on.
+/// Today's lessons in the library, and the notebook each one has. They come from the iPad's
+/// calendar once the student turns it on, from the links of timetables, and from what the student
+/// wrote in by hand.
 @Observable
 final class LessonDesk {
+    /// The iPad's calendar is read.
     private(set) var isOn: Bool
     /// The student said no to the iPad's question, now or in its settings.
     private(set) var isRefused = false
@@ -72,27 +85,61 @@ final class LessonDesk {
     /// The calendars the student does not want here.
     private(set) var hidden: Set<String>
 
+    /// The lessons that were added by hand.
+    private(set) var own: [OwnLesson] = []
+    /// The timetables that were connected by their links.
+    private(set) var timetables: [TimetableLink] = []
+    /// Those whose sites did not answer the last time. What they gave before is still shown.
+    private(set) var silent: Set<UUID> = []
+
+    /// How many minutes before a lesson a reminder comes. 0: none do.
+    private(set) var before: Int
+    /// Reminders were chosen, and the iPad does not show them for this app.
+    private(set) var isMuted = false
+
     private let store: NotebookStore
     private let source: LessonSource
+    private let bell: Bell
     private let settings: UserDefaults
     private let now: () -> Date
     /// The notebook of a lesson, by the lesson's name (`lessons.json`, beside the index).
     private var links: [String: UUID]
     private let url: URL
-    @ObservationIgnored private var changes: [any NSObjectProtocol] = []
+    @ObservationIgnored private var read: [UUID: Timetable] = [:]
+    @ObservationIgnored private var asking: Set<UUID> = []
 
-    init(store: NotebookStore, source: LessonSource, settings: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
+    /// `timetable.json`, beside the index.
+    private nonisolated struct Kept: Codable {
+        var version = 1
+        var own: [OwnLesson]
+        var links: [TimetableLink]
+    }
+
+    init(store: NotebookStore, source: LessonSource, bell: Bell = .silent, settings: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.store = store
         self.source = source
+        self.bell = bell
         self.settings = settings
         self.now = now
         url = store.directory.appending(path: "lessons.json")
         isOn = settings.bool(forKey: "lessons.on")
         hidden = Set(settings.stringArray(forKey: "lessons.hidden") ?? [])
+        before = settings.integer(forKey: "lessons.remind")
         // Only a convenience: one that does not read is begun again, and notebooks are found by name.
         links = (try? JSONDecoder().decode([String: UUID].self, from: Data(contentsOf: url))) ?? [:]
-        guard isOn else { return }
-        follow()
+        if let data = try? Data(contentsOf: keptURL) {
+            if let kept = try? JSONDecoder().decode(Kept.self, from: data) {
+                (own, timetables) = (kept.own, kept.links)
+            } else {
+                // What the student wrote in is set aside, not written over.
+                try? FileManager.default.moveItem(at: keptURL, to: keptURL.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+            }
+        }
+        for name in [Notification.Name.EKEventStoreChanged, .NSCalendarDayChanged] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
         refresh()
     }
 
@@ -105,17 +152,13 @@ final class LessonDesk {
         }
         isOn = true
         settings.set(true, forKey: "lessons.on")
-        follow()
         refresh()
     }
 
     func turnOff() {
         isOn = false
-        isRefused = false
-        today = []
         settings.set(false, forKey: "lessons.on")
-        for change in changes { NotificationCenter.default.removeObserver(change) }
-        changes = []
+        refresh()
     }
 
     /// The iPad's calendars, for choosing among them.
@@ -129,30 +172,167 @@ final class LessonDesk {
 
     /// Reads today again: when the calendar changed, the day did, or the app came back.
     func refresh() {
-        guard isOn else { return }
-        isRefused = !source.isAllowed()
-        guard !isRefused, let day = Calendar.current.dateInterval(of: .day, for: now()) else {
-            today = []
-            return
+        isRefused = isOn && !source.isAllowed()
+        arrange()
+        guard !timetables.isEmpty || wantsBell else { return }
+        Task {
+            await readTimetables()
+            await listenForBell()
         }
-        today = source.lessons(day, hidden).filter { $0.start < day.end && $0.end > day.start }
+    }
+
+    /// Today, and the reminders of the days after it, from what is known now.
+    private func arrange() {
+        today = Calendar.current.dateInterval(of: .day, for: now()).map { lessons(in: $0) } ?? []
+        plan()
+    }
+
+    /// Every lesson between two moments, by its hour. One that is in two places is there once.
+    private func lessons(in span: DateInterval) -> [Lesson] {
+        var all = own.flatMap { $0.lessons(in: span) }
+        if isOn, !isRefused { all += source.lessons(span, hidden) }
+        for link in timetables { all += read[link.id]?.lessons(in: span) ?? [] }
+        var seen: Set<String> = []
+        return all.filter { $0.start < span.end && ($0.end > span.start || $0.start >= span.start) }
+            .filter { seen.insert("\(Library.folded($0.title)) \($0.start.timeIntervalSince1970)").inserted }
             .sorted { ($0.start, $0.title, $0.id) < ($1.start, $1.title, $1.id) }
     }
 
-    private func follow() {
-        guard changes.isEmpty else { return }
-        changes = [Notification.Name.EKEventStoreChanged, .NSCalendarDayChanged].map { name in
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+    // MARK: By hand
+
+    /// Adds it, or changes the one that has its id. The iPad is asked about reminders only when it has one.
+    func keep(_ lesson: OwnLesson) async {
+        if let i = own.firstIndex(where: { $0.id == lesson.id }) { own[i] = lesson } else { own.append(lesson) }
+        save()
+        arrange()
+        if (lesson.remind ?? 0) > 0 { await askBell() }
+    }
+
+    func remove(_ lesson: UUID) {
+        own.removeAll { $0.id == lesson }
+        save()
+        arrange()
+    }
+
+    private var keptURL: URL { store.directory.appending(path: "timetable.json") }
+
+    private func save() {
+        do {
+            try JSONEncoder().encode(Kept(own: own, links: timetables)).write(to: keptURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            store.lastError = error.localizedDescription
+        }
+    }
+
+    // MARK: The link of a timetable
+
+    /// Reads the timetable at an address and keeps it. Returns what was wrong, or nil when it is connected.
+    func connect(_ typed: String) async -> Timetable.Trouble? {
+        guard let address = Timetable.address(typed: typed) else { return .noAddress }
+        guard !timetables.contains(where: { $0.url == address }) else { return nil }
+        do {
+            let data = try await source.fetch(address)
+            guard let made = await Timetable.reading(data) else { return .noTimetable }
+            let link = TimetableLink(url: address, name: made.name ?? address.host() ?? "", read: now())
+            read[link.id] = made
+            keep(data, of: link.id)
+            timetables.append(link)
+            save()
+            arrange()
+            return nil
+        } catch {
+            return error as? Timetable.Trouble ?? .noAnswer
+        }
+    }
+
+    func disconnect(_ link: UUID) {
+        timetables.removeAll { $0.id == link }
+        read[link] = nil
+        silent.remove(link)
+        try? FileManager.default.removeItem(at: copy(of: link))
+        save()
+        arrange()
+    }
+
+    /// Reads each timetable again, but for one that its site gave within the hour. When a site does
+    /// not answer, what it gave before stays.
+    func readTimetables() async {
+        for link in timetables where read[link.id] == nil {
+            guard let data = try? Data(contentsOf: copy(of: link.id)), let made = await Timetable.reading(data) else { continue }
+            if read[link.id] == nil { read[link.id] = made }
+        }
+        arrange()
+        for link in timetables where !asking.contains(link.id) && now().timeIntervalSince(link.read ?? .distantPast) > 3600 {
+            asking.insert(link.id)
+            defer { asking.remove(link.id) }
+            do {
+                let data = try await source.fetch(link.url)
+                guard let made = await Timetable.reading(data) else { throw Timetable.Trouble.noTimetable }
+                // It may have been taken out while its site was answering.
+                guard let i = timetables.firstIndex(where: { $0.id == link.id }) else { continue }
+                timetables[i].read = now()
+                read[link.id] = made
+                keep(data, of: link.id)
+                silent.remove(link.id)
+                save()
+                arrange()
+            } catch {
+                silent.insert(link.id)
             }
         }
+    }
+
+    /// The last file a site gave: a cache, for a day with no network.
+    private func copy(of link: UUID) -> URL { store.directory.appending(path: "timetables/\(link.uuidString).ics") }
+
+    private func keep(_ data: Data, of link: UUID) {
+        let file = copy(of: link)
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    // MARK: A reminder before a lesson
+
+    /// Before every lesson that has no choice of its own. The iPad is asked only when it is turned on.
+    func remind(_ minutes: Int) async {
+        before = minutes
+        settings.set(minutes, forKey: "lessons.remind")
+        plan()
+        if minutes > 0 { await askBell() } else { await listenForBell() }
+    }
+
+    private var wantsBell: Bool { before > 0 || own.contains { ($0.remind ?? 0) > 0 } }
+
+    private func askBell() async {
+        isMuted = !(await bell.ask())
+        plan() // the iPad does not take a reminder before it was allowed
+    }
+
+    /// Whether the iPad shows the reminders that were chosen: that may change in its settings.
+    private func listenForBell() async {
+        guard wantsBell else { return isMuted = false }
+        isMuted = !(await bell.isAllowed())
+    }
+
+    // ponytail: two weeks ahead, planned again each time the app opens; the iPad holds 64 for an app.
+    private func plan() {
+        guard wantsBell else { return bell.set([]) }
+        let from = now()
+        let all = lessons(in: DateInterval(start: from, duration: 14 * 86_400)).compactMap { lesson -> Reminder? in
+            let minutes = lesson.remind ?? before, at = lesson.start.addingTimeInterval(TimeInterval(-60 * minutes))
+            guard minutes > 0, at > from else { return nil }
+            return Reminder(at: at, title: lesson.title.isEmpty ? "שיעור" : lesson.title, body: Words.reminder(lesson))
+        }
+        bell.set(Array(all.sorted { $0.at < $1.at }.prefix(60)))
     }
 
     // MARK: The notebook of a lesson
 
     /// The one the student opened from it before, else one with its name. Nil: there is none yet.
-    func notebook(of lesson: Lesson) -> Notebook? {
-        let name = Library.folded(lesson.title)
+    func notebook(of lesson: Lesson) -> Notebook? { notebook(named: lesson.title) }
+
+    func notebook(named title: String) -> Notebook? {
+        let name = Library.folded(title)
         if let linked = links[name].flatMap({ store.notebook($0) }), linked.deletedAt == nil { return linked }
         guard !name.isEmpty else { return nil }
         return store.liveNotebooks.filter { Library.folded($0.title) == name }.max { $0.modified < $1.modified }
@@ -176,8 +356,45 @@ final class LessonDesk {
 }
 
 extension Words {
-    /// "10:00–11:30"
-    static func hours(_ lesson: Lesson) -> String { "\(SaveState.time(lesson.start))–\(SaveState.time(lesson.end))" }
+    /// "10:00–11:30", and one hour for something to hand in.
+    static func hours(_ lesson: Lesson) -> String {
+        lesson.isMoment ? SaveState.time(lesson.start) : "\(SaveState.time(lesson.start))–\(SaveState.time(lesson.end))"
+    }
+
+    /// "מתחיל ב־10:15, אולם 101"
+    static func reminder(_ lesson: Lesson) -> String {
+        let hour = SaveState.time(lesson.start)
+        return [lesson.isMoment ? "בשעה \(hour)" : "מתחיל ב־\(hour)", lesson.place ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    static func trouble(_ trouble: Timetable.Trouble) -> String {
+        switch trouble {
+        case .noAddress: "זו לא נראית כמו כתובת. מעתיקים את כל הקישור מהאתר של הלימודים ומדביקים כאן."
+        case .noAnswer: "האתר לא ענה. כדאי לבדוק את החיבור לרשת ולנסות שוב."
+        case .noTimetable: "בקישור הזה אין מערכת שעות. מחפשים באתר קישור לייצוא היומן, ולא את הכתובת של העמוד."
+        }
+    }
+
+    /// "ימים א׳, ג׳, 10:00–11:30"
+    static func times(_ lesson: OwnLesson) -> String {
+        let days = lesson.days.sorted().map { "\(Day.weekdayLetters[$0 - 1])׳" }.joined(separator: ", ")
+        let start = AppLook.date(at: lesson.start), end = start.addingTimeInterval(TimeInterval(lesson.length * 60))
+        return "\(lesson.days.count == 1 ? "יום" : "ימים") \(days), \(SaveState.time(start))–\(SaveState.time(end))"
+    }
+
+    /// "שעה וחצי", "2:15 שעות"
+    static func length(_ minutes: Int) -> String {
+        switch minutes {
+        case ..<60: "\(minutes) דקות"
+        case 60: "שעה"
+        case 90: "שעה וחצי"
+        case 120: "שעתיים"
+        default: "\(minutes / 60):\(minutes % 60 < 10 ? "0" : "")\(minutes % 60) שעות"
+        }
+    }
+
+    /// "10 דקות לפני"
+    static func before(_ minutes: Int) -> String { minutes == 0 ? "ללא" : minutes == 60 ? "שעה לפני" : "\(minutes) דקות לפני" }
 
     static func standing(_ lesson: Lesson, now: Date) -> String? {
         switch lesson.standing(at: now) {

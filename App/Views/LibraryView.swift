@@ -46,6 +46,7 @@ struct LibraryView: View {
     @State private var newDiary = false
     @State private var settingsOpen = false
     @State private var storageOpen = false
+    @State private var lessonsOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedFiles?
     /// Files another app handed over, on their way to the import sheet.
@@ -186,6 +187,18 @@ struct LibraryView: View {
                 .background(Color.ground)
                 .presented(with: store, thumbnails)
             }
+            .sheet(isPresented: $lessonsOpen) {
+                if let lessons {
+                    VStack(spacing: 0) {
+                        SheetBar(title: "שיעורי היום") {
+                            RoundKey("סגירה", "xmark", raised: true) { lessonsOpen = false }
+                        } trailing: { EmptyView() }
+                        LessonSettings(desk: lessons)
+                    }
+                    .background(Color.ground)
+                    .presented(with: store, thumbnails)
+                }
+            }
             .sheet(item: $detailed) { notebook in
                 NotebookDetails(notebookID: notebook.id) { detailed = nil } export: {
                     detailed = nil
@@ -307,6 +320,9 @@ struct LibraryView: View {
                 _ = Launch.seedSubjects(store)
                 try? await Task.sleep(for: .seconds(1))
                 detailed = store.notebook(lecture)
+            case "lesson-new", "lessons-link":
+                try? await Task.sleep(for: .seconds(1))
+                lessonsOpen = true
             case "settings", "order", "copies", "lessons-settings", "settings-writing":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
@@ -603,7 +619,7 @@ struct LibraryView: View {
     /// Today's lessons, over all the notebooks.
     @ViewBuilder private var lessonsRow: some View {
         if let lessons, shelf == .all, query.isEmpty, !isChoosing {
-            LessonsRow(desk: lessons, style: firstPage) { path = [$0] }
+            LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { path = [$0] } record: { record(in: $0) }
         }
     }
 
@@ -792,6 +808,11 @@ struct LibraryView: View {
                         .accessibilityIdentifier("library.record")
                 }
                 otherKinds
+            }
+            if lessons != nil {
+                Section {
+                    Button("שיעורי היום", systemImage: "clock") { lessonsOpen = true }.accessibilityIdentifier("library.lessons")
+                }
             }
         } label: {
             GlyphView(glyph: .more)
@@ -985,6 +1006,15 @@ struct LibraryView: View {
         let made = store.createForToday().id
         land(made)
         Task { await sound.record(in: made) }
+    }
+
+    /// The same for a lesson's notebook. A locked one asks for the password first.
+    private func record(in notebook: UUID) {
+        guard let sound, !sound.recorder.isOn else { return }
+        unlocked([notebook]) {
+            path = [notebook]
+            Task { await sound.record(in: notebook) }
+        }
     }
 
     /// The page chosen in the settings for a new notebook, or that of the notebook made last.
