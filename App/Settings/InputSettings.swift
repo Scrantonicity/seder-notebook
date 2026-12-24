@@ -7,6 +7,8 @@ enum InputSettings {
     static let fingerDraws = "input.fingerDraws"
     /// Going back and forth over what is written with a pen takes it off the page.
     static let scribbleErases = "input.scribbleErases"
+    /// A pen that rests in a closed place fills it.
+    static let inkFills = "input.inkFills"
     /// A tap with two fingers takes back the last stroke.
     static let twoFingerUndo = "input.twoFingerUndo"
     /// A tap with three fingers puts back what was taken back.

@@ -255,6 +255,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// `strokeSince`: one that says it is older is another stroke.
     private var strokeStyle = ToolStyle()
     private var strokeSince = Date.distantPast
+    /// Waits for a pen that rests where it came down; and whether it filled a place, until it lifts.
+    private var filling: Task<Void, Never>?
+    private var filled = false
     /// The pencil lifted from it, and when; and the drawing changed since it began.
     private var lifted = false
     private var liftedAt = Date.distantPast
@@ -363,6 +366,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rest.onLift = { [weak self] in
             self?.held.finish()
             self?.wordMarks.finish()
+            if self?.filled == true { self?.putInPlace([]) }
         }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)
@@ -1193,6 +1197,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
         if tools.tool == .highlighter, tools.style.followsText { wordMarks.watch { [weak self] in self?.rest.steps ?? [] } }
+        watchForFill()
         if let hold = tools.hold {
             held.watch(hold: hold, rested: { [weak self] in self?.restedAtLift() ?? 0 }, steps: { [weak self] in self?.rest.steps ?? [] },
                        pages: ledger.layout.slots.map(\.frame))
@@ -1203,6 +1208,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         penDown = false
         held.stopWatching()
         wordMarks.stopWatching()
+        filling?.cancel()
         things.penLifted()
         erasing = false
         if rubbing { eraser.canvasLifted(rest.steps.map(\.place)) { [weak self] in self?.writing ?? true } }
@@ -1300,19 +1306,90 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// The highlighter lifted from the words it went along: its marks are on the page, in one step.
-    private func mark(_ marks: [PKStroke]) {
+    private func mark(_ marks: [PKStroke]) { putInPlace(marks.flatMap { StrokeProcessor.dashed($0, line: strokeStyle.line) ?? [$0] }) }
+
+    /// The pencil that PencilKit was told to let go of lifted: `new` takes the place of its stroke,
+    /// and the pen writes again.
+    private func putInPlace(_ new: [PKStroke]) {
+        filled = false
         penStroke = false
         if penDown {
             penDown = false
             things.penLifted()
         }
         things.gate()
-        let strokes = canvas.drawing.strokes, new = marks.flatMap { StrokeProcessor.dashed($0, line: strokeStyle.line) ?? [$0] }
-        // PencilKit was told to let go of the stroke. When it kept it all the same, the marks take its place.
+        let strokes = canvas.drawing.strokes
+        // When it kept the stroke all the same, that goes.
         let kept = strokes.last.map { $0.path.creationDate > strokeSince } ?? false
         let at = strokes.count - (kept ? 1 : 0)
         let change = InkChange(out: kept ? [(at, strokes[at])] : [], put: new.enumerated().map { (at + $0, $1) })
         if !change.isEmpty { canvas.change(change, undoManager: history(canvas)) }
+    }
+
+    // MARK: Filling a closed place
+
+    /// How long a pen rests where it came down before it fills the place around it.
+    private static let fillAfter: Duration = .milliseconds(600)
+
+    private func watchForFill() {
+        filling?.cancel()
+        guard InputSettings.isOn(InputSettings.inkFills, in: settings) else { return }
+        filling = Task { [weak self] in
+            try? await Task.sleep(for: Self.fillAfter)
+            guard !Task.isCancelled, let self, penDown, !held.isOn, !wordMarks.isOn, let first = rest.steps.first?.place,
+                  rest.steps.allSatisfy({ hypot($0.place.x - first.x, $0.place.y - first.y) * canvas.zoomScale <= 2 * Rest.slack }), fill(at: first) else { return }
+            filled = true
+            held.stopWatching()
+            // PencilKit lets go of the dot, and takes no other stroke until the pencil has lifted.
+            canvas.drawingGestureRecognizer.isEnabled = false
+        }
+    }
+
+    /// The closed place around `place` takes the colour in the hand, in one step: the figure or the
+    /// fill that is there already, or a new fill under the ink. False where nothing is closed.
+    func fill(at place: CGPoint) -> Bool {
+        guard let tools, tools.tool.inkType != nil, let slot = ledger.layout.slots.first(where: { $0.frame.contains(place) }) else { return false }
+        let at = CGPoint(x: place.x - slot.frame.minX, y: place.y - slot.frame.minY), colour = tools.style.ink(of: tools.tool)
+        var all = things.elements(on: slot.id)
+        let around = InkFill.outline(around: at, on: slot.frame.size, walls: walls(on: slot.frame) + all.flatMap(InkFill.walls(of:)))
+        let new = around.flatMap { InkFill.element($0, colour: colour) }
+        // One that is there: what fills all of the place, or, where the ink around it is open, what is already filled.
+        let there = all.lastIndex { thing in
+            guard let shape = thing.shape, !shape.isLine, !thing.locked, ElementGeometry.touches(at, thing, slack: 0, inside: true) else { return false }
+            return new.map { InkFill.isSame(ElementGeometry.bounds(of: thing), $0.frame, width: shape.width) } ?? (shape.fill != nil)
+        }
+        if let there, var shape = all[there].shape {
+            shape.fill = colour
+            all[there].kind = .shape(shape)
+        } else if let new {
+            // Over the pictures and the notes it was drawn on, and under all that stands in it.
+            let below = all.lastIndex { $0.text?.note != nil || $0.pictureFile != nil ? ElementGeometry.touches(at, $0, slack: 0, inside: true) : false }
+            all.insert(new, at: below.map { $0 + 1 } ?? 0)
+        } else { return false }
+        things.set(all, on: slot.id)
+        drawing.feeler.made(at: CGPoint(x: place.x * canvas.zoomScale, y: place.y * canvas.zoomScale))
+        return true
+    }
+
+    /// The ink of a page as walls, on the page. The dashes of one line are one wall.
+    private func walls(on page: CGRect) -> [InkFill.Wall] {
+        var walls: [InkFill.Wall] = [], before: (date: Date, end: CGPoint)?
+        for stroke in canvas.drawing.strokes where stroke.renderBounds.intersects(page) {
+            let way = CGMutablePath()
+            let date = stroke.path.creationDate
+            var last = before.flatMap { $0.date == date && stroke.mask == nil ? $0.end : nil }
+            if let last { way.move(to: last) }
+            _ = InkPick.seen(of: stroke) { spot in
+                let place = CGPoint(x: spot.x - page.minX, y: spot.y - page.minY)
+                // What an eraser took is a gap.
+                if let last, stroke.mask == nil || hypot(place.x - last.x, place.y - last.y) <= 2 * InkPick.spacing { way.addLine(to: place) } else { way.move(to: place); way.addLine(to: place) }
+                last = place
+                return false
+            }
+            before = last.map { (date, $0) }
+            walls.append(InkFill.Wall(way: way, width: InkPick.width(of: stroke)))
+        }
+        return walls
     }
 
     /// Puts the figure a stroke was meant as on its page, as the thing it is, and chooses it.
@@ -1327,7 +1404,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
-    private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn }
+    private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn || filled }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()

@@ -169,6 +169,15 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         return inset > 0 ? frame.insetBy(dx: inset, dy: inset) : frame
     }
 
+    /// Its corners on the page, before it is turned.
+    func placed(in frame: CGRect) -> [CGPoint] {
+        let box = box(in: frame)
+        return corners.map { CGPoint(x: box.minX + $0.x * box.width, y: box.minY + $0.y * box.height) }
+    }
+
+    /// Between its frame and the way its outline runs.
+    func edge(in frame: CGRect) -> CGFloat { box(in: frame).minX - frame.minX }
+
     /// Where its letters are set: an upright box in its middle that its outline does not cross,
     /// or around the middle of a line.
     func room(in frame: CGRect) -> CGRect {
@@ -227,7 +236,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         if form == .ellipse {
             path.addEllipse(in: box)
         } else {
-            path.addLines(between: corners.map { CGPoint(x: box.minX + $0.x * box.width, y: box.minY + $0.y * box.height) })
+            path.addLines(between: placed(in: frame))
             path.closeSubpath()
         }
         return path

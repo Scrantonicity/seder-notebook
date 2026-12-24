@@ -399,9 +399,9 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
             switch carry.base == carry.start ? carry.grip : .body {
             case .edge(let x, let y): box = ElementGeometry.sized(box, edge: x, y, by: by, proportional: x != 0 && y != 0)
             case .turn: box = ElementGeometry.turned(box, from: carry.from, to: at)
-            case .body, .end:
+            case .body, .end, .point:
                 let others = things.elements(on: id).filter { !selection.things.contains($0.id) && $0.canBeHeld }.map(ElementGeometry.bounds)
-                (box, lines) = ElementGeometry.moved(box, by: by, page: page, reach: Space.s1 / things.zoom, others: others)
+                (box, lines) = ElementGeometry.moved(box, by: by, page: page, reach: Space.s1 / things.zoom, others: others, ruling: things.page(id)?.ruling ?? ([], []))
             }
         }
         box = PageSelection.kept(box, was: carry.start, page: page)
