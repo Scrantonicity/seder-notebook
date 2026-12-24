@@ -14,7 +14,8 @@ struct TemplateTests {
     private func pdf(_ size: CGSize, pages: Int = 1, words: String = "א") throws -> PDFDocument {
         let data = NSMutableData()
         var box = CGRect(origin: .zero, size: size)
-        let context = try #require(CGContext(consumer: try #require(CGDataConsumer(data: data)), mediaBox: &box, nil))
+        let consumer = try #require(CGDataConsumer(data: data))
+        let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
         for i in 0..<pages {
             context.beginPDFPage(nil)
             context.fill(CGRect(x: 10, y: 10, width: 20 + i * 10 + words.count, height: 20))
