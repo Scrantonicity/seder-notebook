@@ -21,6 +21,12 @@ extension Finder {
             case .text(let id):
                 guard let element = elements.first(where: { $0.id == id }), case .text(let body) = element.kind,
                       let range = Self.whole(hit.range, in: body.string) else { return [] }
+                if let table = body.table {
+                    guard let (place, range) = table.cell(of: range) else { return [] }
+                    let inside = TableLayout(table).inside(place)
+                    let rect = TextLayout(table[place], width: inside.width).rect(of: range)
+                    return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX + inside.minX, dy: element.frame.minY + inside.minY)]
+                }
                 let rect = TextLayout(body, width: element.frame.width - 2 * body.padding).rect(of: range)
                 return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX + body.padding, dy: element.frame.minY + body.padding)]
             }

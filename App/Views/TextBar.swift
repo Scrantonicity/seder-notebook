@@ -67,6 +67,7 @@ struct TextBar: View {
     private var caret: PageObjects.Caret { objects.caret }
 
     @ViewBuilder private func looks(_ text: TextBody) -> some View {
+        if let cell = objects.cell, let table = objects.table { self.table(table, cell.place) }
         styles(text)
         BarKey("להקטין את הטקסט", "minus") { resize(-1) }
             .disabled(TextBody.size(caret.size, -1) == nil)
@@ -110,6 +111,26 @@ struct TextBar: View {
     }
 
     // MARK: The menus
+
+    /// The rows and the columns around the cell that is typed in.
+    private func table(_ table: TableBody, _ place: TableBody.Place) -> some View {
+        func row(_ action: TableAction) -> some View {
+            Button(action.title, systemImage: action.icon, role: action == .deleteRow || action == .deleteColumn ? .destructive : nil) { objects.perform(action) }
+                .disabled(!table.allows(action, at: place))
+        }
+        return Menu {
+            Section("שורה") { ForEach([TableAction.rowAbove, .rowBelow, .rowUp, .rowDown, .deleteRow], id: \.self, content: row) }
+            Section("עמודה") { ForEach([TableAction.columnBefore, .columnAfter, .columnBack, .columnOn, .deleteColumn], id: \.self, content: row) }
+            Section {
+                chosen(TableAction.header.title, TableAction.header.icon, on: table.header) { objects.perform(.header) }
+                chosen(TableAction.side.title, TableAction.side.icon, on: table.rightToLeft) { objects.perform(.side) }
+            }
+        } label: {
+            Image(systemName: "tablecells").modifier(BarKeyLook())
+        }
+        .accessibilityLabel("הטבלה: שורות ועמודות")
+        .accessibilityIdentifier("text.table")
+    }
 
     /// The kind of the line, the letters it is set in, and the looks the student saved.
     private func styles(_ text: TextBody) -> some View {
@@ -351,6 +372,41 @@ private struct FontPicker: UIViewControllerRepresentable {
     }
 }
 
+extension TableAction {
+    var title: String {
+        switch self {
+        case .rowAbove: "שורה מעל"
+        case .rowBelow: "שורה מתחת"
+        case .columnBefore: "עמודה לפני"
+        case .columnAfter: "עמודה אחרי"
+        case .rowUp: "להזיז למעלה"
+        case .rowDown: "להזיז למטה"
+        case .columnBack: "להזיז לפני הקודמת"
+        case .columnOn: "להזיז אחרי הבאה"
+        case .deleteRow: "למחוק את השורה"
+        case .deleteColumn: "למחוק את העמודה"
+        case .header: "שורת כותרת"
+        case .side: "מימין לשמאל"
+        }
+    }
+
+    fileprivate var icon: String {
+        switch self {
+        case .rowAbove: "rectangle.tophalf.inset.filled"
+        case .rowBelow: "rectangle.bottomhalf.inset.filled"
+        case .columnBefore: "rectangle.righthalf.inset.filled"
+        case .columnAfter: "rectangle.lefthalf.inset.filled"
+        case .rowUp: "arrow.up"
+        case .rowDown: "arrow.down"
+        case .columnBack: "arrow.uturn.backward"
+        case .columnOn: "arrow.uturn.forward"
+        case .deleteRow, .deleteColumn: "trash"
+        case .header: "tablecells.badge.ellipsis"
+        case .side: "arrow.left"
+        }
+    }
+}
+
 extension TextBody.Line.Style {
     var title: String {
         switch self {
@@ -360,6 +416,7 @@ extension TextBody.Line.Style {
         case .caption: "הערה קטנה"
         case .quote: "ציטוט"
         case .code: "קוד"
+        case .header: "כותרת של טבלה"
         }
     }
 }

@@ -21,6 +21,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
     var board: UIPasteboard = .general
     /// Called when the text or how it looks changed.
     var onChange: () -> Void = {}
+    /// In a cell of a table: goes to the next one, or (-1) to the one before.
+    var leave: ((Int) -> Void)?
 
     init(_ body: TextBody, width: CGFloat, dark: Bool) {
         (self.body, self.dark) = (body, dark)
@@ -165,7 +167,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
 
     func setSize(_ size: CGFloat) {
         // A heading is larger than its text: there the size is said of the letters themselves.
-        guard body.lines.values.allSatisfy({ $0.style == nil }) || textStorage.length == 0 && line.style == nil else { return dress { $0.size = size } }
+        guard body.lines.values.allSatisfy({ $0.style?.scale ?? 1 == 1 }) || textStorage.length == 0 && line.style == nil else { return dress { $0.size = size } }
         set({ $0.size = size }, freeing: { $0.size = nil }) { $0.size = size }
     }
 
@@ -301,7 +303,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
             typed(after: plain)
             return false
         case "\t":
-            if own.style == .code { insertText("    ") } else { indent(by: 1) }
+            if let leave { leave(1) } else if own.style == .code { insertText("    ") } else { indent(by: 1) }
             return false
         case " " where range.length == 0:
             let before = (line.text as NSString).substring(to: range.location - line.start)
@@ -398,7 +400,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
         return [out, soft] + (super.keyCommands ?? [])
     }
 
-    @objc private func outdent() { indent(by: -1) }
+    @objc private func outdent() { if let leave { leave(-1) } else { indent(by: -1) } }
 
     /// A new line of the same kind: in words that are quoted, and in a heading of two rows.
     @objc private func newRow() {

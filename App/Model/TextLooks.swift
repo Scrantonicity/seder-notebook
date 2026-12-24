@@ -42,7 +42,12 @@ nonisolated extension TextBody {
 
     /// What a line (a paragraph) has that the rest of the text has not.
     struct Line: Hashable, Sendable {
-        enum Style: String, Codable, CaseIterable, Sendable { case title, heading, subheading, caption, quote, code }
+        enum Style: String, Codable, CaseIterable, Sendable {
+            case title, heading, subheading, caption, quote, code
+            /// In the first row of a table; not one that a student gives a line.
+            case header
+            static let allCases: [Style] = [.title, .heading, .subheading, .caption, .quote, .code]
+        }
 
         var style: Style?
         /// How many steps it stands in from the side it starts at.
@@ -224,15 +229,15 @@ nonisolated extension TextBody.Line.Style {
         case .heading: 1.4
         case .subheading: 1.2
         case .caption: 0.75
-        case .quote: 1
+        case .quote, .header: 1
         case .code: 0.9
         }
     }
 
-    var isBold: Bool { self == .title || self == .heading || self == .subheading }
+    var isBold: Bool { [.title, .heading, .subheading, .header].contains(self) }
 
     /// Whether the line after it is one of the same: a heading is one line.
-    var goesOn: Bool { self == .code }
+    var goesOn: Bool { self == .code || self == .header }
 }
 
 // MARK: - In the file: what is not there is not written

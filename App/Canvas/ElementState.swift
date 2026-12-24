@@ -9,6 +9,14 @@ enum PageMode { case ink, text, objects }
 /// Everything that can be put on a page.
 enum Insertion: Hashable {
     case text, note(TextBody.Note), photos, camera, file, paste
+    case table(rows: Int, columns: Int, header: Bool)
+}
+
+/// A screen over the page that makes a block of a text, or changes one.
+enum BlockSheet: Hashable, Identifiable {
+    case table
+
+    var id: Self { self }
 }
 
 /// What can be done with the chosen element.
@@ -62,11 +70,19 @@ final class PageObjects {
     var sinks = false
     /// A screen over the page asks something about the text being typed, which stays open meanwhile.
     var asksOfText = false
+    /// The screen that makes a block, or changes one, while it is open (`BlockSheets`).
+    var sheet: BlockSheet?
     /// What went wrong, in the words the student is shown.
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?
 
-    var text: TextBody? { chosen?.text }
+    /// The cell being typed in, and what it holds.
+    var cell: Cell?
+    struct Cell: Equatable { var place: TableBody.Place, text: TextBody }
+
+    /// The text the bar speaks of: that of the cell, in a table.
+    var text: TextBody? { cell?.text ?? chosen?.text }
+    var table: TableBody? { chosen?.text?.table }
 
     /// The one way to put something on the page. A text waits for a tap that says where; a picture
     /// that a screen has to ask for comes through the layer's `bring`; the rest lands where the
@@ -79,6 +95,7 @@ final class PageObjects {
         case .photos: ask(.photos)
         case .camera: ask(.camera)
         case .file: ask(.file)
+        case .table(let rows, let columns, let header): layer?.addTable(rows: rows, columns: columns, header: header)
         }
     }
 
@@ -87,7 +104,15 @@ final class PageObjects {
         asking = source
     }
 
+    /// The text being typed stays open under the screen.
+    func ask(_ sheet: BlockSheet) {
+        if doing == .typing { asksOfText = true } else { layer?.letGo() }
+        self.sheet = sheet
+    }
+
     func perform(_ action: ElementAction) { layer?.perform(action) }
+
+    func perform(_ action: TableAction) { layer?.perform(action) }
 
     /// Changes the text being typed.
     func write(_ change: (ElementTextView) -> Void) { layer?.write(change) }

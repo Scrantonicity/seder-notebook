@@ -383,6 +383,8 @@ nonisolated enum TextLook {
     /// Under a whole box: paler, for a lot of letters lie on it.
     static let grounds: [(name: String, parts: [CGFloat])] = [("צהוב", [0.984, 0.949, 0.796, 1]), ("ירוק", [0.882, 0.941, 0.867, 1]), ("כחול", [0.875, 0.922, 0.969, 1]),
                                                               ("ורוד", [0.976, 0.894, 0.902, 1]), ("אפור", [0.925, 0.925, 0.925, 1])]
+    /// The lines of a table.
+    static let rule: CGFloat = 0.75
     /// Between the lines under a text, as on ruled paper.
     static let groundStep: CGFloat = 24
 

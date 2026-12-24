@@ -92,9 +92,7 @@ nonisolated enum PageImage {
             } else {
                 text.ground?.draw(in: frame, dark: paper.isDark, on: ctx)
             }
-            // The box's height is not a bound: a text is never cut where its box ends.
-            TextLayout(text, width: frame.width - 2 * text.padding, dark: paper.isDark)
-                .draw(at: CGPoint(x: frame.minX + text.padding, y: frame.minY + text.padding))
+            text.draw(in: frame, dark: paper.isDark, on: ctx)
         case .picture(let picture):
             let whole = ElementGeometry.whole(frame, crop: picture.crop)
             if let image = media.flatMap({ Self.picture(named: picture.file, in: $0) }) {

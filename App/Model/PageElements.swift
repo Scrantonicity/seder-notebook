@@ -128,6 +128,8 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     var lines: [Int: Line] = [:]
     var font: String?
     var ground: Ground?
+    /// Nil: lines of letters. Else what they say is drawn as a table and the like (`TextBlocks`).
+    var block: Block?
 
     /// The sizes the student goes through.
     static let sizes: [CGFloat] = [4, 8, 10, 12, 14, 16, 18, 22, 24, 26, 32, 36, 40, 48, 52, 64, 72, 96, 144]
@@ -145,7 +147,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Between the box's edge and the letters.
     var padding: CGFloat { note == nil && ground == nil ? 0 : Self.notePadding }
 
-    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, looks, lines, font, ground }
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, looks, lines, font, ground, block }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -162,6 +164,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         lines = (try? values.decodeIfPresent([Int: Line].self, forKey: .lines)) ?? [:]
         font = try? values.decodeIfPresent(String.self, forKey: .font)
         ground = try? values.decodeIfPresent(Ground.self, forKey: .ground)
+        block = try? values.decodeIfPresent(Block.self, forKey: .block)
     }
 
     /// What a text does not have is not written.
@@ -180,6 +183,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         if !lines.isEmpty { try values.encode(lines, forKey: .lines) }
         try values.encodeIfPresent(font, forKey: .font)
         try values.encodeIfPresent(ground, forKey: .ground)
+        try values.encodeIfPresent(block, forKey: .block)
     }
 
     /// The next size up or down; nil at the end of the row.

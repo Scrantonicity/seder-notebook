@@ -19,6 +19,9 @@ struct InsertKey: View {
                 }
             }
             Section {
+                Button("טבלה…", systemImage: "tablecells") { objects.ask(.table) }
+            }
+            Section {
                 Button("תמונות", systemImage: "photo.on.rectangle") { objects.insert(.photos) }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button("צילום", systemImage: "camera") { objects.insert(.camera) }
