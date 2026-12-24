@@ -27,6 +27,7 @@ extension Finder {
                     let rect = TextLayout(table[place], width: inside.width).rect(of: range)
                     return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX + inside.minX, dy: element.frame.minY + inside.minY)]
                 }
+                if body.graph != nil { return [element.frame] } // its letters are nowhere, its lines are all over
                 let rect = TextLayout(body, width: element.frame.width - 2 * body.padding).rect(of: range)
                 return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX + body.padding, dy: element.frame.minY + body.padding)]
             }

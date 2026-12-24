@@ -8,11 +8,20 @@ extension ElementLayer {
         type()
     }
 
+    /// The chosen graph as it was changed, or a new one, three parts as high as it is wide.
+    func putGraph(_ graph: GraphBody) {
+        guard var text = chosen?.element.text, let before = text.graph else { return addBlock(TextBody(.graph(graph)), shape: 0.75) }
+        guard graph != before else { return }
+        text.set(.graph(graph))
+        chosen?.element.kind = .text(text)
+        keepChosen()
+    }
+
     /// `text` in a box three quarters as wide as the page, clear of what lies there.
-    func addBlock(_ text: TextBody, height: CGFloat = 0) {
+    func addBlock(_ text: TextBody, shape: CGFloat = 0) {
         guard let spot = landing() else { return }
         let page = size(of: spot.page), width = (page.width * 0.75).rounded()
-        let size = CGSize(width: width, height: text.height(in: width, now: height)), centre = free(spot.at, among: elements(on: spot.page))
+        let size = CGSize(width: width, height: text.height(in: width, now: (width * shape).rounded())), centre = free(spot.at, among: elements(on: spot.page))
         let frame = CGRect(x: centre.x - size.width / 2, y: centre.y - size.height / 2, width: size.width, height: size.height)
         put([PageElement(frame: ElementGeometry.onPage(frame, page: page), kind: .text(text))], on: spot.page)
     }

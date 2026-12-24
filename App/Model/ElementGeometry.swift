@@ -108,7 +108,7 @@ nonisolated enum ElementGeometry {
     /// The handles of a chosen element. A text's height is that of its lines, so it is only
     /// made wider or narrower.
     static func grips(of element: PageElement) -> [Grip] {
-        (element.text != nil && !element.isNote ? [.edge(x: -1, y: 0), .edge(x: 1, y: 0)] : corners) + [.turn]
+        (element.text?.isFree == false ? [.edge(x: -1, y: 0), .edge(x: 1, y: 0)] : corners) + [.turn]
     }
 
     /// Where a handle of `box` stands before the box is turned; the one that turns it, `stem` under it.

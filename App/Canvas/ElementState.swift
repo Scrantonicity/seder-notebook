@@ -13,6 +13,8 @@ enum Insertion: Hashable {
     case code
     /// In the text being typed, and else in one of its own.
     case formula(String)
+    /// In place of the chosen graph, and else a new one.
+    case graph(GraphBody)
 }
 
 /// A screen over the page that makes a block of a text, or changes one.
@@ -20,6 +22,8 @@ enum BlockSheet: Hashable, Identifiable {
     case table
     /// What was typed for the formula; empty for a new one.
     case formula(String)
+    /// As it is now; one with nothing in it is new.
+    case graph(GraphBody)
 
     var id: Self { self }
 }
@@ -102,6 +106,7 @@ final class PageObjects {
         case .file: ask(.file)
         case .table(let rows, let columns, let header): layer?.addTable(rows: rows, columns: columns, header: header)
         case .code: layer?.addCode()
+        case .graph(let graph): layer?.putGraph(graph)
         case .formula(let latex): doing == .typing ? write { $0.putFormula(latex) } : layer?.addFormula(latex)
         }
     }

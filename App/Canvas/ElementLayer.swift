@@ -88,7 +88,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var offset: CGPoint = .zero
     private var zoom: CGFloat = 1
 
-    private(set) var chosen: Chosen?
+    var chosen: Chosen?
     private var drag: Drag?
     private var typing: Typing?
     private var crop: Crop?
@@ -368,7 +368,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     /// The chosen element as it is shown now becomes what the page has.
-    private func keepChosen() {
+    func keepChosen() {
         guard let chosen else { return }
         set(elements(on: chosen.page).map { $0.id == chosen.element.id ? chosen.element : $0 }, on: chosen.page)
         refreshChosen()
@@ -572,7 +572,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                         size.width = table.width
                     }
                     size.height = text.height(in: size.width, now: size.height)
-                    chosen.element = ElementGeometry.resized(chosen.element, to: size, holding: -x, text.note == nil ? -1 : -y)
+                    chosen.element = ElementGeometry.resized(chosen.element, to: size, holding: -x, text.isFree ? -y : -1)
                 }
             }
             self.chosen = chosen
@@ -677,6 +677,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     func type(at point: CGPoint? = nil, from: CGPoint? = nil) {
         guard let chosen, typing == nil, chosen.element.text != nil, !chosen.element.locked else { return }
+        if let graph = chosen.element.text?.graph {
+            objects?.sheet = .graph(graph) // it is changed on a screen of its own
+            return
+        }
         if chosen.element.text?.table != nil { return type(in: point.map(cell) ?? TableBody.Place(row: 0, column: 0), at: point) }
         let before = elements(on: chosen.page)
         let element = from == nil ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
@@ -1207,7 +1211,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     static func words(_ element: PageElement) -> String {
         let name = switch element.kind {
         case .picture: "תמונה"
-        case .text(let text): (text.table != nil ? "טבלה" : text.code != nil ? "קוד" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.plain)")
+        case .text(let text): (text.table != nil ? "טבלה" : text.code != nil ? "קוד" : text.graph != nil ? "גרף" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.plain)")
         }
         return element.locked ? name + ", נעול במקום" : name
     }

@@ -21,6 +21,7 @@ struct InsertKey: View {
             Section {
                 Button("טבלה…", systemImage: "tablecells") { objects.ask(.table) }
                 Button("נוסחה…", systemImage: "function") { objects.ask(.formula("")) }
+                Button("גרף…", systemImage: "chart.xyaxis.line") { objects.ask(.graph(GraphBody())) }
                 Button("קוד", systemImage: "chevron.left.forwardslash.chevron.right") { objects.insert(.code) }
             }
             Section {

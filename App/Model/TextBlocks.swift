@@ -9,6 +9,7 @@ nonisolated extension TextBody {
         case table(TableBody)
         /// Typed as any text is; the name of its language is kept also when this build does not know it.
         case code(String)
+        case graph(GraphBody)
     }
 
     init(_ block: Block, size: CGFloat = TextBody.size, colour: [CGFloat] = TextBody.black) {
@@ -21,21 +22,27 @@ nonisolated extension TextBody {
         switch new {
         case .table(let table): (string, rightToLeft) = (table.string, table.rightToLeft)
         case .code: rightToLeft = false
+        case .graph(let graph): (string, rightToLeft) = (graph.string, false)
         }
     }
 
     var table: TableBody? { if case .table(let table) = block { table } else { nil } }
+    var graph: GraphBody? { if case .graph(let graph) = block { graph } else { nil } }
 
     /// It is something also while it has no letters.
-    var staysEmpty: Bool { note != nil || table != nil }
+    var staysEmpty: Bool { note != nil || table != nil || graph != nil }
+    /// As high as the student makes it, whatever is in it.
+    var isFree: Bool { note != nil || graph != nil }
 }
 
 nonisolated extension TextBody.Block: Codable {
-    private enum CodingKeys: String, CodingKey { case table, code }
+    private enum CodingKeys: String, CodingKey { case table, code, graph }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        self = if let table = try values.decodeIfPresent(TableBody.self, forKey: .table) { .table(table) } else { .code(try values.decode(String.self, forKey: .code)) }
+        self = if let table = try values.decodeIfPresent(TableBody.self, forKey: .table) { .table(table) }
+            else if let graph = try values.decodeIfPresent(GraphBody.self, forKey: .graph) { .graph(graph) }
+            else { .code(try values.decode(String.self, forKey: .code)) }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -43,6 +50,7 @@ nonisolated extension TextBody.Block: Codable {
         switch self {
         case .table(let table): try values.encode(table, forKey: .table)
         case .code(let language): try values.encode(language, forKey: .code)
+        case .graph(let graph): try values.encode(graph, forKey: .graph)
         }
     }
 }

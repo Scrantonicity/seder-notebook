@@ -103,6 +103,7 @@ enum Size {
     static let source: CGFloat = 16
     /// The place of a preview, and of the field under it.
     static let formulaPreview: CGFloat = 96
+    static let graphPreview: CGFloat = 280
 }
 
 /// What was not yet written at the second that is heard, under the page's own paper.
@@ -410,6 +411,11 @@ nonisolated enum TextLook {
                                                               ("ורוד", [0.976, 0.894, 0.902, 1]), ("אפור", [0.925, 0.925, 0.925, 1])]
     /// The lines of a table.
     static let rule: CGFloat = 0.75
+    /// The axes of a graph, the lines of its functions, and a point on it.
+    static let graphAxis: CGFloat = 1
+    static let graphLine: CGFloat = 2
+    static let graphDot: CGFloat = 3.5
+    static func graphPaper(dark: Bool) -> UIColor { UIColor(white: dark ? 0.12 : 1, alpha: 1) }
     /// Between the lines under a text, as on ruled paper.
     static let groundStep: CGFloat = 24
 
