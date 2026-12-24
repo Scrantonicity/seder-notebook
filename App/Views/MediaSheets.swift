@@ -34,9 +34,13 @@ struct MediaSheets: ViewModifier {
                 if let url = objects.watching { WatchPanel(url: url) { objects.watching = nil } }
             }
             .overlay(alignment: .bottomLeading) {
-                if let place = objects.stickers, let layer = objects.layer {
-                    StickerPanel(shelf: layer.store.stickers, objects: objects, place: Binding(get: { place }, set: { objects.stickers = $0 })).padding(Space.s4)
+                ZStack {
+                    if let place = objects.stickers, let layer = objects.layer {
+                        StickerPanel(shelf: layer.store.stickers, objects: objects, place: Binding(get: { place }, set: { objects.stickers = $0 })).padding(Space.s4)
+                            .transition(Motion.opens(from: .bottomTrailing))
+                    }
                 }
+                .animation(Motion.move, value: objects.stickers == nil)
             }
             .onChange(of: objects.media) { _, now in
                 if now == nil { canvas.view?.showTools() }

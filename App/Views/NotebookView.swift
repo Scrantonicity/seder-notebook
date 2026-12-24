@@ -84,7 +84,7 @@ struct NotebookView: View {
                             Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                         }
                         .background(Color.side.ignoresSafeArea())
-                        .transition(.move(edge: .leading))
+                        .transition(.move(edge: .leading).lettingGo)
                     }
                     GeometryReader { area in
                         pageArea(notebook, pages: pages, index: index, page: page, area: area.size)
@@ -126,6 +126,8 @@ struct NotebookView: View {
             .background {
                 if place.isActive {
                     Color.clear.focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID, side: place.side) { answer($0) })
+                        // A recording began or ended, by whatever key: felt once, where the hand is.
+                        .felt(.success, sound?.recorder.isOn) { $0 != nil && $1 != nil }
                     // The key that records is a menu too, and a menu takes no shortcut of its own.
                     if let sound, !covered {
                         Button("") { Task { await sound.record(in: notebookID) } }.keyboardShortcut("r").opacity(0).accessibilityHidden(true)
@@ -273,7 +275,7 @@ struct NotebookView: View {
                     // One at the bottom stands on the writing window.
                     .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock.alignment)
-                    .transition(.opacity)
+                    .transition(.opacity.lettingGo)
             }
             VStack(spacing: Space.s2) {
                 if !focused {
@@ -287,12 +289,12 @@ struct NotebookView: View {
             if typing {
                 TextBar(objects: canvas.objects)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.move(edge: .bottom).combined(with: .opacity).lettingGo)
             } else if canvas.objects.mode == .objects {
                 ModeBar(objects: canvas.objects)
                     .padding(.bottom, boxShown && dock == .bottom ? ToolBarLayout.top : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(.opacity)
+                    .transition(.opacity.lettingGo)
             }
             MeasurePanel(tools: tools, canvas: canvas, top: focused ? 0 : ToolBarLayout.top)
             if countsPages, !notebook.isBoard, !typing, !focused, !canvas.writing.isOpen, !textOnly, page != nil {
@@ -309,7 +311,7 @@ struct NotebookView: View {
             if canvas.writing.isOpen {
                 WritingWindowView(writing: canvas.writing, rulerOn: canvas.rulerOn)
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .transition(.move(edge: .bottom))
+                    .transition(.move(edge: .bottom).lettingGo)
             }
         }
         .animation(Motion.calm, value: typing)
@@ -376,6 +378,9 @@ struct NotebookView: View {
             .buttonStyle(PressStyle(isKey: true))
             .accessibilityLabel(ToolWords.more)
             .accessibilityIdentifier("notebook.more")
+            // What it opens points at it. One view has one popover.
+            .background { Color.clear.popover(isPresented: $contentsOpen) { contents(notebook) } }
+            .background { Color.clear.popover(isPresented: $paperOpen) { if let page { paper(notebook, page: page) } } }
             if whole, !notebook.isBoard {
                 GlyphKey("דפים", .pages, on: stripOpen) { toggleStrip() }
                     .accessibilityIdentifier("notebook.pages")
@@ -384,29 +389,26 @@ struct NotebookView: View {
         .padding(.horizontal, ToolBarLayout.padding)
         .modifier(FloatBox(corner: ToolBarLayout.height / 2))
         .fixedSize()
-        .popover(isPresented: $contentsOpen) {
-            ContentsList(notebookID: notebook.id, canvas: canvas) { page in
-                contentsOpen = false
-                jump.jump(from: currentPage, to: page)
-                canvas.view?.scroll(to: page, animated: true)
-            }
+    }
+
+    private func contents(_ notebook: Notebook) -> some View {
+        ContentsList(notebookID: notebook.id, canvas: canvas) { page in
+            contentsOpen = false
+            jump.jump(from: currentPage, to: page)
+            canvas.view?.scroll(to: page, animated: true)
+        }
+        .presented(with: store, thumbnails)
+    }
+
+    private func paper(_ notebook: Notebook, page: Page) -> some View {
+        PaperPopover(notebookID: notebook.id, pages: [page.id], onNewPage: { size, sideways in
+            paperOpen = false
+            addPage(to: notebook, after: page.id, size: (size, sideways))
+        }, onTemplate: { style in
+            paperOpen = false
+            addPage(to: notebook, after: page.id, style: style)
+        }, before: { canvas.view?.flush() })
             .presented(with: store, thumbnails)
-        }
-        .background {
-            // One view has one popover.
-            Color.clear.popover(isPresented: $paperOpen) {
-                if let page {
-                    PaperPopover(notebookID: notebook.id, pages: [page.id], onNewPage: { size, sideways in
-                        paperOpen = false
-                        addPage(to: notebook, after: page.id, size: (size, sideways))
-                    }, onTemplate: { style in
-                        paperOpen = false
-                        addPage(to: notebook, after: page.id, style: style)
-                    }, before: { canvas.view?.flush() })
-                        .presented(with: store, thumbnails)
-                }
-            }
-        }
     }
 
     /// What is asked for less, under the notebook's own name: the page, the way through the notebook,
@@ -485,20 +487,25 @@ struct NotebookView: View {
         VStack(spacing: Space.s2) {
             if !focused { SaveChip().fixedSize() }
             if let sound {
-                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.wordsByHand).transition(.move(edge: .top).combined(with: .opacity)) }
+                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.wordsByHand).transition(.move(edge: .top).combined(with: .opacity).lettingGo) }
                 RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard)
             }
-            if find.isOpen && !focused { FindBar(find: find) { closeFind() } }
+            // Out of the key it is asked for from, over its left end.
+            if find.isOpen && !focused { FindBar(find: find) { closeFind() }.transition(Motion.opens(from: .topLeading)) }
             // Slides are added in the middle of the notebook only after the ink is written.
             ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
                 .animation(Motion.calm, value: store.imports[notebook.id]?.state)
-            if canvas.objects.arriving > 0 { arriving }
+            if canvas.objects.arriving > 0 { arriving.transition(Motion.opens(from: .top)) }
             if notebook.isBoard { BoardChips(canvas: canvas) }
             if !focused { ShowingKey(canvas: canvas) }
             PassingWords(words: $passing)
             wayBack(pages)
         }
         .animation(Motion.move, value: sound?.recorder.isOn)
+        .animation(Motion.move, value: find.isOpen)
+        .animation(Motion.move, value: canvas.objects.arriving > 0)
+        .animation(Motion.move, value: passing)
+        .animation(Motion.move, value: jump.origin)
     }
 
     private func toggleStrip() { withAnimation(Motion.move) { stripOpen.toggle() } }
@@ -750,6 +757,7 @@ struct NotebookView: View {
             }
             .buttonStyle(PressStyle())
             .accessibilityIdentifier("notebook.wayBack")
+            .transition(Motion.opens(from: .top))
         }
     }
 }

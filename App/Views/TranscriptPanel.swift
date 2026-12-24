@@ -51,7 +51,7 @@ struct TranscriptPanel: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
+        .background(Color.box.ignoresSafeArea(edges: .bottom))
         .onChange(of: desk.player.recording, initial: true) { _, id in
             query = ""
             words.problem = nil

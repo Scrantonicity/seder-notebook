@@ -31,11 +31,11 @@ struct MeasurePanel: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("measure.panel")
                 .padding(.top, top + Space.s2)
-                .transition(.opacity)
+                .transition(Motion.opens(from: .topLeading)) // towards the key that has it
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(Motion.calm, value: tools.measuring)
+        .animation(Motion.move, value: tools.measuring)
         // A measurement that is tapped opens the panel, and brings the tool that measures.
         .onChange(of: chosen?.id) { _, id in
             measures.look()
@@ -77,7 +77,7 @@ struct MeasurePanel: View {
                     .onSubmit(go)
                     .padding(.horizontal, Space.s3)
                     .frame(height: Size.control)
-                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.surface))
+                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
                     .accessibilityIdentifier("measure.length")
                 units($unit)
             }

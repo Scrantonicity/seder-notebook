@@ -50,11 +50,13 @@ struct RecordingRows: View {
             }
             if desk.player.notebook == notebookID {
                 PlayerBar(desk: desk, list: { open.list = true }, wordsOpen: $open.wordsByHand, hasWords: hasWords)
+                    .transition(Motion.opens(from: .top))
             }
         }
         .frame(maxWidth: Size.player)
         .animation(Motion.calm, value: desk.recorder.notice)
         .animation(Motion.calm, value: desk.wordless)
+        .animation(Motion.move, value: desk.player.notebook)
     }
 
     private func line(_ words: String, _ icon: String, key: String?, act: @escaping () -> Void, close: @escaping () -> Void) -> some View {
@@ -76,6 +78,7 @@ struct RecordingRows: View {
         .padding(.horizontal, Space.s4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recording.notice")
+        .transition(.opacity.lettingGo)
     }
 }
 

@@ -91,10 +91,8 @@ struct StickerPanel: View {
         }
         .frame(width: Size.stickers.width)
         .frame(maxHeight: Size.stickers.height)
-        .background(Color(.systemBackground))
         .clipShape(.rect(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-        .modifier(Lifted())
+        .modifier(FloatBox())
         .environment(\.layoutDirection, .rightToLeft)
         .photosPicker(isPresented: $asking, selection: $photo, matching: .images)
         .onChange(of: photo) { _, chosen in
@@ -161,11 +159,11 @@ struct StickerPanel: View {
         } label: {
             Text(title).font(.app(.label, isOn ? .medium : .regular)).lineLimit(1)
                 .padding(.horizontal, Space.s3).frame(minHeight: Size.iconBox)
-                .background(isOn ? Color.marker : Color.desk, in: Capsule())
+                .background(Color.field.opacity(isOn ? 1 : 0), in: RoundedRectangle(cornerRadius: Radius.key))
                 .frame(minHeight: Size.control).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .foregroundStyle(Color.text)
+        .foregroundStyle(isOn ? Color.text : Color.text2)
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
@@ -202,7 +200,7 @@ struct StickerPanel: View {
             }
             .padding(Space.s1)
             .frame(maxWidth: .infinity)
-            .background(isTicked ? Color.marker : .clear, in: RoundedRectangle(cornerRadius: Radius.key))
+            .background(isTicked ? Color.field : .clear, in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay(alignment: .topLeading) {
                 if sticker.isStarred { Image(icon: "star.fill").font(.iconTiny).foregroundStyle(Color.text2).padding(Space.nudge) }
             }

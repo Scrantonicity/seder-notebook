@@ -97,9 +97,9 @@ struct FocusTools: View {
         .environment(\.layoutDirection, .rightToLeft)
         .offset(pull)
         .highPriorityGesture(DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.area))
-            .onChanged { pull = $0.translation }
+            .onChanged { drag in withAnimation(Motion.held) { pull = drag.translation } }
             .onEnded { drag in
-                withAnimation(Motion.quick) { (corner, pull) = (FocusCorner(nearest: drag.location, in: size), .zero) }
+                withAnimation(Motion.land) { (corner, pull) = (FocusCorner(nearest: drag.location, in: size), .zero) }
             })
         .accessibilityLabel("להחזיר את הכלים")
         .accessibilityValue(name)
@@ -222,6 +222,7 @@ struct PassingWords: View {
                 .modifier(FloatBox())
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("notebook.passing")
+                .transition(Motion.opens(from: .top))
                 .task(id: words) {
                     AccessibilityNotification.Announcement(words).post()
                     try? await Task.sleep(for: .seconds(3))

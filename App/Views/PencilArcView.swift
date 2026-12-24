@@ -19,6 +19,8 @@ enum ArcLook: CaseIterable {
 /// The arc a squeeze of the pencil opens around its tip, one white band: undo, set apart by a line;
 /// the five tools of the student's choice; and the width, with the colour, and the kind of line of the
 /// one in hand. A tool, a width or a line that was chosen closes it; undo leaves it open for the next one.
+/// A tip that passes over the keys, in the air or along the band, feels each, and where it lifts is chosen;
+/// lifted off the band, the arc goes back into the tip.
 struct PencilArcView: View {
     @Bindable var tools: ToolState
     let canvas: CanvasHandle?
@@ -27,9 +29,14 @@ struct PencilArcView: View {
     let shown: ArcLayer.Shown
     let close: () -> Void
     @State private var isOpen = false
+    /// The key the tip is over, when it does something.
+    @State private var under: Int?
+
+    private static let place = "arc"
+    private var slots: [ToolKind?] { tools.arc.shown(bar: tools.kinds) }
 
     var body: some View {
-        let slots = tools.arc.shown(bar: tools.kinds)
+        let slots = slots
         GeometryReader { room in
             ZStack(alignment: .topLeading) {
                 Color.clear
@@ -39,9 +46,18 @@ struct PencilArcView: View {
                         .modifier(FloatBox())
                         .environment(\.layoutDirection, .rightToLeft)
                         .position(x: panel.midX, y: panel.midY)
-                        .transition(.scale(scale: Motion.isStill ? 1 : 0.9).combined(with: .opacity))
+                        .transition(Motion.opens(from: unit(plan.keys[slots.count + (look == .width ? 1 : 2)], in: room.size)))
                 } else {
                     band
+                    if let under {
+                        Circle().fill(Color.field)
+                            .frame(width: Size.control, height: Size.control)
+                            .position(plan.keys[under])
+                            // It slides from key to key; with less motion it fades from one to the other.
+                            .id(Motion.isStill ? under : 0)
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
+                    }
                     ForEach(plan.lines.indices, id: \.self) { index in
                         Color.divide
                             .frame(width: Space.s6, height: Size.hair)
@@ -49,36 +65,81 @@ struct PencilArcView: View {
                             .position(plan.lines[index].at)
                             .accessibilityHidden(true)
                     }
-                    GlyphKey(ToolWords.undo, .undo) { canvas?.view?.undo() }
-                        .disabled(canvas?.canUndo != true)
+                    GlyphKey(ToolWords.undo, .undo) { choose(0) }
+                        .disabled(!isLive(0))
                         .accessibilityIdentifier("arc.undo")
+                        .modifier(UnderTip(on: under == 0))
                         .position(plan.keys[0])
                     ForEach(slots.indices, id: \.self) { index in
                         slot(slots[index], at: index)
+                            .modifier(UnderTip(on: under == index + 1))
                             .position(plan.keys[index + 1])
                     }
                     ForEach(ArcLook.allCases, id: \.self) { look in
-                        let on = look.isOf(tools.tool)
-                        Button { shown.look = look } label: { mark(look).modifier(ArcPlace()) }
+                        let index = slots.count + (look == .width ? 1 : 2), on = isLive(index)
+                        Button { choose(index) } label: { mark(look).modifier(ArcPlace()) }
                             .buttonStyle(PressStyle(isKey: true))
                             .disabled(!on)
                             .opacity(on ? 1 : 0.38)
                             .accessibilityLabel(look == .width ? ArcWords.look : ToolWords.line)
                             .accessibilityIdentifier(look == .width ? "arc.width" : "arc.line")
-                            .position(plan.keys[slots.count + (look == .width ? 1 : 2)])
+                            .modifier(UnderTip(on: under == index))
+                            .position(plan.keys[index])
                     }
                 }
             }
+            .coordinateSpace(.named(Self.place))
+            .onContinuousHover(coordinateSpace: .named(Self.place)) { hover in
+                if case .active(let at) = hover { follow(at) } else { follow(nil) }
+            }
+            // From the touch itself, beside the tap of the key it came down on.
+            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.place))
+                .onChanged { follow($0.location) }
+                .onEnded { _ in follow(nil) }, including: shown.look == nil ? .all : .subviews)
+            // One that moves on along the band is no tap on the key it started from.
+            .highPriorityGesture(DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.place)).onEnded { drag in
+                if let key = plan.key(at: drag.location) { choose(key) } else { close() }
+            }, including: shown.look == nil ? .all : .subviews)
             // Out of the pencil's tip.
-            .scaleEffect(isOpen ? 1 : Motion.seed, anchor: UnitPoint(x: plan.centre.x / max(room.size.width, 1), y: plan.centre.y / max(room.size.height, 1)))
+            .scaleEffect(isOpen ? 1 : Motion.seed, anchor: unit(plan.centre, in: room.size))
             .opacity(isOpen ? 1 : 0)
         }
         // The places are the screen's: from the left, whatever the language.
         .environment(\.layoutDirection, .leftToRight)
         .animation(Motion.move, value: shown.look)
+        .animation(Motion.give, value: under)
+        .felt(.selection, under) { $1 != nil }
         .onAppear { withAnimation(Motion.open) { isOpen = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.palette")
+    }
+
+    private func unit(_ point: CGPoint, in size: CGSize) -> UnitPoint { UnitPoint(x: point.x / max(size.width, 1), y: point.y / max(size.height, 1)) }
+
+    // MARK: The keys, by their order along the band
+
+    private func follow(_ tip: CGPoint?) {
+        let key = shown.look == nil ? tip.flatMap { plan.key(at: $0) } : nil
+        under = key.flatMap { isLive($0) ? $0 : nil }
+    }
+
+    /// The key has something to do now.
+    private func isLive(_ key: Int) -> Bool {
+        if key == 0 { return canvas?.canUndo == true }
+        if key <= slots.count { return slots[key - 1] != nil }
+        return ArcLook.allCases[key - slots.count - 1].isOf(tools.tool)
+    }
+
+    private func choose(_ key: Int) {
+        guard isLive(key) else { return }
+        if key == 0 { canvas?.view?.undo() } else if key <= slots.count {
+            guard let kind = slots[key - 1] else { return }
+            tools.tap(kind)
+            close()
+        } else {
+            under = nil
+            shown.look = ArcLook.allCases[key - slots.count - 1]
+        }
     }
 
     /// What the keys stand on: round at its ends, half a key past the first and the last.
@@ -96,10 +157,7 @@ struct PencilArcView: View {
         if let kind {
             let inHand = tools.tool == kind
             let ink = kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: ToolSlot(kind)).ink(of: kind)))
-            Button {
-                tools.tap(kind)
-                close()
-            } label: { GlyphView(glyph: kind.glyph, on: inHand, ink: ink).modifier(ArcPlace()) }
+            Button { choose(index + 1) } label: { GlyphView(glyph: kind.glyph, on: inHand, ink: ink).modifier(ArcPlace()) }
                 .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel(kind.name)
                 .accessibilityAddTraits(inHand ? .isSelected : [])
@@ -148,6 +206,13 @@ struct PencilArcView: View {
         .padding(.horizontal, Space.s2)
         .onChange(of: tools.style) { if $1 != before { close() } }
     }
+}
+
+/// A key grows a little while the tip is over it.
+private struct UnderTip: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View { content.scaleEffect(on ? Motion.underTip : 1) }
 }
 
 /// A key on the band.

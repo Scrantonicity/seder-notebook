@@ -169,7 +169,7 @@ struct PaperColors: View {
                 .overlay { Circle().strokeBorder(Color.edge) }
                 .frame(width: Size.control, height: Size.control)
                 .padding(Space.s1)
-                .overlay { if chosen { Circle().strokeBorder(Color.keyFill, lineWidth: Size.ring) } }
+                .overlay { if chosen { Circle().strokeBorder(Color.accent, lineWidth: Size.ring) } }
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())

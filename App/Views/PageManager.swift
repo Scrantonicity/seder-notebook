@@ -17,6 +17,8 @@ struct PageManager: View {
     /// The page a drag started on, and the page it is over.
     @State private var dragged: UUID?
     @State private var target: UUID?
+    /// How many times pages were let go in a new place.
+    @State private var landed = 0
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
     @State private var paperBefore: [Page] = []
@@ -42,6 +44,7 @@ struct PageManager: View {
             }
         }
         .background(Color.side.ignoresSafeArea())
+        .felt(.impact(weight: .light), landed)
         .overlay(alignment: .bottom) {
             VStack(spacing: Space.s3) {
                 UndoToast()
@@ -76,8 +79,8 @@ struct PageManager: View {
                         .font(.iconBar)
                         .foregroundStyle(Color.text2)
                         .frame(width: Size.field, height: Size.control)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+                        .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
+                        .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
                         .opacity(undo.isEmpty ? 0.4 : 1)
                 }
                 .buttonStyle(PressStyle())
@@ -126,8 +129,11 @@ struct PageManager: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 230), spacing: Space.s8, alignment: .top)], spacing: Space.s10) {
             ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                 cell(page, number: index + 1)
+                    .transition(Motion.grown.lettingGo)
             }
         }
+        // Pages that were carried, added or taken away: the others make room.
+        .animation(Motion.move, value: pages.map(\.id))
     }
 
     private func cell(_ page: Page, number: Int) -> some View {
@@ -136,23 +142,29 @@ struct PageManager: View {
         let drop = target == page.id ? PageLayout.drop(moving, on: page.id, in: pages.map(\.id)) : nil
         // Read here, where the pictures are at hand: a drag's picture is drawn outside this screen.
         let picture = thumbnails.shown(notebook: notebookID, page: page.id, width: PageThumbnail.width)
-        return VStack(spacing: Space.s2) {
-            PageThumbnail(notebook: notebookID, page: page)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.key))
-                .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
-                // The frame of a chosen page lies around the paper with a sliver of the ground
-                // between them, so it shows on any paper.
-                .overlay { if isChosen { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
-                // The mark hangs on the corner where the page starts.
-                .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: Space.s2, y: -Space.s2) }
-                // An upright page is kept as low as a slide is wide, so the rows stay even.
-                .frame(maxHeight: 240)
-            Text("\(number)")
-                .font(.app(.note, isChosen ? .medium : .regular))
-                .foregroundStyle(isChosen ? Color.text : Color.text3)
-                .monospacedDigit()
+        return Button {
+            if isChosen { chosen.remove(page.id) } else { chosen.insert(page.id) }
+        } label: {
+            VStack(spacing: Space.s2) {
+                PageThumbnail(notebook: notebookID, page: page)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.key))
+                    .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
+                    // The frame of a chosen page lies around the paper with a sliver of the ground
+                    // between them, so it shows on any paper.
+                    .overlay { if isChosen { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
+                    // The mark hangs on the corner where the page starts.
+                    .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: Space.s2, y: -Space.s2) }
+                    // An upright page is kept as low as a slide is wide, so the rows stay even.
+                    .frame(maxHeight: 240)
+                Text("\(number)")
+                    .font(.app(.note, isChosen ? .medium : .regular))
+                    .foregroundStyle(isChosen ? Color.text : Color.text3)
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
+        .buttonStyle(PressStyle())
         // Where the dragged pages will land: a bar on that side of the page.
         .overlay(alignment: drop?.after == true ? .trailing : .leading) {
             if drop != nil {
@@ -164,10 +176,6 @@ struct PageManager: View {
                     .offset(x: drop?.after == true ? -Space.s4 : Space.s4)
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if isChosen { chosen.remove(page.id) } else { chosen.insert(page.id) }
-        }
         // No menu on a long press: a page that is held is dragged, and what can be done to pages is in the bar below.
         .onDrag {
             dragged = page.id
@@ -177,11 +185,11 @@ struct PageManager: View {
         }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
             store.bringPages($0, from: $1, after: page.id, in: notebookID)
+            landed += 1
         })
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("עמוד \(number)")
         .accessibilityValue(page.style.title) // a page read aloud is told apart by its paper
-        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityIdentifier("manager.page.\(number)")
     }
 
@@ -279,6 +287,7 @@ struct PageManager: View {
         canvas.view?.flush()
         store.lastTrashed = nil
         store.movePages(Array(moving), in: notebookID, toLiveIndex: drop.index)
+        landed += 1
         remember()
     }
 

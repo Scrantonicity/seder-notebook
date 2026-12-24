@@ -99,7 +99,7 @@ struct BoardChips: View {
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("board.back")
-                .transition(.opacity)
+                .transition(.opacity.lettingGo)
             }
         }
         .animation(Motion.quick, value: canvas.board.isAway)
@@ -118,8 +118,6 @@ private struct ChipLook: ViewModifier {
             .foregroundStyle(Color.text)
             .padding(.horizontal, Space.s4)
             .frame(minHeight: Size.control)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
     }
 }

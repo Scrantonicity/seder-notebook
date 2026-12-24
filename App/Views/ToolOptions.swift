@@ -208,6 +208,8 @@ struct WidthDots: View {
 /// goes from step to step.
 struct WidthSetter: View {
     let tools: ToolState
+    /// Felt only under the finger that drags it: a width also changes with the tool.
+    @State private var drags = false
 
     var body: some View {
         let kind = tools.tool, steps = kind.allWidths, width = tools.style.width(of: kind)
@@ -215,7 +217,7 @@ struct WidthSetter: View {
         HStack(spacing: Space.s3) {
             WidthLine(width: width, colour: Color(ink: tools.shown(kind.colours.isEmpty ? [0, 0, 0, 1] : tools.style.ink(of: kind))))
             Slider(value: Binding(get: { Double(place) }, set: { tools.setWidth(steps[min(max(Int($0.rounded()), 0), steps.count - 1)]) }),
-                   in: 0...Double(max(steps.count - 1, 1)), step: 1)
+                   in: 0...Double(max(steps.count - 1, 1)), step: 1) { drags = $0 }
                 .tint(.accent)
                 .accessibilityLabel(ToolWords.width)
                 .accessibilityValue(name(width))
@@ -227,7 +229,7 @@ struct WidthSetter: View {
                 .accessibilityHidden(true)
         }
         .frame(minHeight: Size.control)
-        .sensoryFeedback(.selection, trigger: place)
+        .felt(.selection, place) { _, _ in drags }
     }
 
     private func name(_ width: CGFloat) -> String { Double(width).formatted(.number.precision(.fractionLength(0...1))) }
@@ -332,7 +334,7 @@ struct Choice<Value: Hashable>: View {
                             .frame(maxWidth: .infinity, minHeight: Size.control)
                             .background {
                                 if chosen {
-                                    RoundedRectangle(cornerRadius: Radius.small).fill(Color(.systemBackground))
+                                    RoundedRectangle(cornerRadius: Radius.small).fill(Color.box)
                                         .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.edge) }
                                         .padding(Space.s1)
                                 }
@@ -343,7 +345,7 @@ struct Choice<Value: Hashable>: View {
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
-            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.surface))
+            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
         }
     }
 }

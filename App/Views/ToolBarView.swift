@@ -43,7 +43,7 @@ struct ToolBar: View {
         .environment(\.layoutDirection, .rightToLeft)
         .offset(dragged)
         // Let go, it springs to its place.
-        .animation(dragged == .zero ? Motion.move : nil, value: dragged)
+        .animation(dragged == .zero ? Motion.move : Motion.held, value: dragged)
         // Before the keys': a drag that starts on a key moves the box and is no tap on the key.
         .highPriorityGesture(drag)
         // The finger's way to the right is to the right.
@@ -158,7 +158,19 @@ struct ToolBar: View {
             if first { Color.divide.frame(width: upright ? Size.hair : nil, height: upright ? nil : Size.hair) }
         }
         .frame(width: upright ? nil : length, height: upright ? length : nil)
-        .transition(.opacity)
+        .transition(Motion.opens(from: handKey(length)))
+    }
+
+    /// Where in its choices the key of the tool in hand touches them: from the left, and from the top.
+    private func handKey(_ length: CGFloat) -> UnitPoint {
+        let before = layout.pages(of: tools, adding: adding)[0].firstIndex(of: .tool(tools.hand)) ?? 0
+        let along = min((ToolBarLayout.padding + (CGFloat(before) + 0.5) * ToolBarLayout.key) / max(length, 1), 1)
+        return switch dock {
+        case .top: UnitPoint(x: 1 - along, y: 0)
+        case .bottom: UnitPoint(x: 1 - along, y: 1)
+        case .right: UnitPoint(x: 1, y: along)
+        case .left: UnitPoint(x: 0, y: along)
+        }
     }
 
     /// The box follows the finger, and docks at the side of the page area it is let go nearest
@@ -213,14 +225,22 @@ struct GlyphKey: View {
     let upright: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var direction
 
     init(_ title: String, _ glyph: Glyph, on: Bool = false, ink: Color? = nil, line: Namespace.ID? = nil, upright: Bool = false, action: @escaping () -> Void) {
         (self.title, self.glyph, self.on, self.ink, self.line, self.upright, self.action) = (title, glyph, on, ink, line, upright, action)
     }
 
     var body: some View {
+        // Away from the line under it, which in an upright box is at its right.
+        let drawn = on && line != nil ? -Motion.drawn : 0
         Button(action: action) {
             GlyphView(glyph: glyph, on: on, ink: ink)
+                .environment(\.layoutDirection, direction)
+                .offset(x: upright ? drawn : 0, y: upright ? 0 : drawn)
+                // To the left in every language.
+                .environment(\.layoutDirection, .leftToRight)
+                .animation(Motion.move, value: on)
                 .modifier(BarPlace(upright: upright))
                 .opacity(isEnabled ? 1 : 0.38)
         }
@@ -387,8 +407,7 @@ struct ToolStrip: View {
             .foregroundStyle(chosen ? Color.iconOn : Color.icon)
             .padding(.horizontal, upright ? 0 : Space.s3)
             .frame(minWidth: Size.pill, minHeight: Size.pill)
-            .background(Color.field, in: Capsule())
-            .overlay { Capsule().strokeBorder(Color.accent, lineWidth: Size.thinRing).opacity(chosen ? 1 : 0) }
+            .background(Color.field.opacity(chosen ? 1 : 0), in: RoundedRectangle(cornerRadius: Radius.key))
             .animation(Motion.quick, value: chosen)
             .padding(.horizontal, upright ? 0 : Space.s1)
             .frame(minWidth: Size.control, minHeight: Size.control)

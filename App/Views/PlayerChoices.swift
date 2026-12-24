@@ -38,7 +38,7 @@ struct RecordingStarKey: View {
             guard desk.star() else { return }
             count += 1
         }
-        .sensoryFeedback(.success, trigger: count)
+        .felt(.success, count)
         .task(id: count) {
             guard count > 0 else { return }
             isFresh = true

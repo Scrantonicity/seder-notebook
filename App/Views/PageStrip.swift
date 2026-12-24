@@ -28,6 +28,8 @@ struct PageStrip: View {
     /// The page being dragged to another place, and the page it is over.
     @State private var dragged: UUID?
     @State private var target: UUID?
+    /// How many times a page was let go in a new place.
+    @State private var landed = 0
     /// What a page's menu asked of the templates.
     @State private var template: TemplateAsk?
 
@@ -62,6 +64,7 @@ struct PageStrip: View {
                     ForEach(shown) { item in
                         let (page, number) = (item.page, item.number)
                         cell(page, number: number)
+                            .transition(Motion.grown.lettingGo)
                         // Among marked pages alone there is no saying where a new page would go.
                         if page.id == current && !filtered {
                             HStack(spacing: 0) {
@@ -94,12 +97,15 @@ struct PageStrip: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, Space.s4)
+                // A page that was added or carried: the others make room for it.
+                .animation(Motion.move, value: pages.map(\.id))
             }
             .onChange(of: current, initial: true) { _, page in
                 if let page { withAnimation(Motion.calm) { proxy.scrollTo(page, anchor: .center) } }
             }
         }
         .background(Color.side.ignoresSafeArea(edges: .bottom))
+        .felt(.impact(weight: .light), landed)
         // The pictures are drawn from the pages' files.
         .onAppear { canvas.view?.flush() }
         .onChange(of: shows) { findWritten() }
@@ -124,7 +130,7 @@ struct PageStrip: View {
             .font(.iconSmall)
             .foregroundStyle(Color.text3)
             .frame(width: Space.s6, height: Space.s6)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.outline) }
             .frame(maxWidth: .infinity, minHeight: Size.control)
             .contentShape(Rectangle())
@@ -172,9 +178,9 @@ struct PageStrip: View {
                 .font(.iconRow)
                 .foregroundStyle(shows != .all ? Color.text : Color.text2)
                 .frame(width: Size.control, height: Size.control)
-                // On: a step of the surface behind the picture, as a key of the bar that is on.
+                // On: ink on a soft patch, as everything here that is chosen.
                 .background {
-                    if shows != .all { RoundedRectangle(cornerRadius: Radius.small).fill(Color(.systemBackground)).padding(Space.s1) }
+                    if shows != .all { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(Space.nudge) }
                 }
                 .contentShape(Rectangle())
         }
@@ -247,6 +253,7 @@ struct PageStrip: View {
         }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
             store.bringPages($0, from: $1, after: page.id, in: notebookID)
+            landed += 1
         })
         .id(page.id)
         .accessibilityLabel("עמוד \(number)")
@@ -259,6 +266,7 @@ struct PageStrip: View {
         guard let dragged, let drop = PageLayout.drop([dragged], on: page, in: pages.map(\.id)) else { return }
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
         store.movePages([dragged], in: notebookID, toLiveIndex: drop.index)
+        landed += 1
     }
 
     private func open(_ page: UUID) {
@@ -282,7 +290,7 @@ struct Ribbon: View {
     var body: some View {
         Tail()
             .fill(Color.keyFill)
-            .background { Tail().stroke(Color(.systemBackground), style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
+            .background { Tail().stroke(Color.box, style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
             .frame(width: Space.s3, height: Space.s5)
             .accessibilityHidden(true)
     }

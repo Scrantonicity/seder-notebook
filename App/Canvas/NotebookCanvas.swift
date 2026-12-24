@@ -731,7 +731,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard let tools, !writing else { return }
         guard arc == nil else { return closeArc() }
         guard screen?.presentedViewController == nil else { return } // a panel of the bar is open: it holds what the arc would
-        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeAreaInsets.top, safeAreaInsets.bottom))
+        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeTop, safeAreaInsets.bottom))
         let free = bounds.inset(by: UIEdgeInsets(top: room.top, left: 0, bottom: room.bottom, right: 0))
         let overBar = CGPoint(x: bounds.midX, y: bar == .top ? free.minY : free.maxY)
         let layer = ArcLayer(tools: tools, canvas: handle, around: point ?? overBar, in: free) { [weak self] in self?.closeArc() }
@@ -1113,7 +1113,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let isBoard = layout.isBoard
         let scale = isBoard ? Board.full : bounds.width / layout.contentSize.width
         // And room for what floats, over the first page and under the last.
-        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeAreaInsets.top, safeAreaInsets.bottom))
+        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeTop, safeAreaInsets.bottom))
         let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
         let inset = UIEdgeInsets(top: room.top, left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
         if canvas.contentInset != inset { canvas.contentInset = inset }
@@ -1158,6 +1158,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         syncUnderlay()
         updateCurrentPage()
     }
+
+    /// What the screen keeps for itself at the top, as the bars over the page count it.
+    private var safeTop: CGFloat { WhileOpen.isTopFree(on: window?.windowScene) ? 0 : safeAreaInsets.top }
 
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
@@ -1449,7 +1452,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         unsavedSince = since
         save(after: SaveTiming.wait(alreadyWaited: now - since))
         veil?.refresh()
-        if penStroke { added = true }
+        if penStroke {
+            added = true
+            if let step = rest.steps.last, let page = ledger.layout.nearestPage(to: step.place.y) { underlay.fill(page) }
+        }
         finishStroke()
         reportHistory()
         handle?.writing.inkChanged()

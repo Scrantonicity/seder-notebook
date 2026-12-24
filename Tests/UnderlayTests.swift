@@ -173,6 +173,22 @@ struct UnderlayTests {
         #expect(layers(underlay).isEmpty)
     }
 
+    /// The page that waits at the end is pale, and is as the others once a stroke landed on it.
+    @Test func thePageThatWaitsIsPaleUntilItIsWrittenOn() async throws {
+        let notebook = store.create(title: "סטטיסטיקה א")
+        store.addWaitingPage(to: notebook.id)
+        let pages = try #require(store.notebook(notebook.id)).livePages
+        let underlay = show(pages, height: 2400)
+        try await settle(underlay)
+        #expect(layers(underlay).map(\.opacity) == [1, Float(Motion.waitingPage)])
+
+        underlay.fill(pages[1].id)
+        #expect(layers(underlay).map(\.opacity) == [1, 1])
+        // It does not go pale again before the notebook has it as a page like the others.
+        underlay.show(pages, layout: NotebookLayout(pages: pages))
+        #expect(layers(underlay).map(\.opacity) == [1, 1])
+    }
+
     /// A mark on a page is drawn by the strip, not on the page: the page's picture stays.
     @Test func aBookmarkLeavesThePagesPictureAsItIs() async throws {
         let notebook = store.create(title: "סטטיסטיקה א")
