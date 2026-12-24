@@ -55,6 +55,16 @@ struct ElementScreensTests {
         }
     }
 
+    /// Every key of the bar is on the screen of the smallest iPad held upright, with none to scroll to.
+    @Test func theKeysOfTheTextBarFitAnIPadHeldUpright() {
+        let objects = PageObjects(), text = TextBody(string: "ממוצע", size: 22)
+        let bar = TextBar(objects: objects), much = CGSize(width: 10_000, height: 200)
+        let short = UIHostingController(rootView: bar.keys(text, short: true)).sizeThatFits(in: much).width
+        #expect(short <= 744 - 2 * TextBar.margin)
+        // And lying down there is room for all of them.
+        #expect(UIHostingController(rootView: bar.keys(text)).sizeThatFits(in: much).width <= 1024 - 2 * TextBar.margin)
+    }
+
     @Test func theKeysOfAChosenThing() async throws {
         let objects = PageObjects()
         objects.doing = .chosen
