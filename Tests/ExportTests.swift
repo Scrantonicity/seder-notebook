@@ -35,27 +35,61 @@ struct ExportTests {
     let dir = tempDirectory()
 
     /// Three pages: ink and typed text on the first, ink on the others, a photo's weight in it.
-    private func lecture(_ store: NotebookStore, title: String = "הסתברות") throws -> Notebook {
+    /// Three pages with ink, and on the first a text and a picture: a photo, or `drawn` in flat colours.
+    private func lecture(_ store: NotebookStore, title: String = "הסתברות", drawn: Bool = false) throws -> Notebook {
         let notebook = store.create(title: title, paper: .lined)
         for _ in 0..<2 { store.addPage(to: notebook.id) }
         let made = try #require(store.notebook(notebook.id))
         for page in made.pages { store.save(testInk(), notebook: made.id, page: page.id) }
-        let photo = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { context in
-            // Noise, as in a photo: what a plain colour packs to says nothing about weight.
-            var seed: UInt32 = 7
-            for x in stride(from: 0, to: 900, by: 6) {
-                for y in stride(from: 0, to: 600, by: 6) {
-                    seed = seed &* 1_664_525 &+ 1_013_904_223
-                    UIColor(hue: CGFloat(seed >> 24) / 255, saturation: 0.5, brightness: 0.8, alpha: 1).setFill()
-                    context.fill(CGRect(x: x, y: y, width: 6, height: 6))
-                }
-            }
-        }
-        let file = try store.addPicture(try #require(photo.pngData()), notebook: made.id)
+        let file = try store.addPicture(drawn ? Self.blocks() : Self.photo(), notebook: made.id)
         store.save([PageElement(frame: CGRect(x: 100, y: 500, width: 400, height: 40), kind: .text(TextBody(string: "Central limit theorem"))),
                     PageElement(frame: CGRect(x: 100, y: 600, width: 450, height: 300), kind: .picture(PictureBody(file: file)))],
                    notebook: made.id, page: made.pages[0].id)
         return made
+    }
+
+    /// Light that changes slowly, with a little noise in every pixel, as a camera sees it.
+    private static func photo(_ width: Int = 900, _ height: Int = 600) throws -> Data {
+        var seed: UInt32 = 7
+        var pixels = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                let noise = Int(seed >> 28)
+                let at = (y * width + x) * 4
+                pixels[at] = UInt8(60 + x * 120 / width + noise)
+                pixels[at + 1] = UInt8(80 + y * 100 / height + noise)
+                pixels[at + 2] = UInt8(150 - x * 60 / width + noise)
+            }
+        }
+        let provider = try #require(CGDataProvider(data: Data(pixels) as CFData))
+        let image = try #require(CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                                         provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent))
+        return try #require(UIImage(cgImage: image).pngData())
+    }
+
+    /// Flat colours with sharp edges, as in a screenshot or a chart: heavier as a JPEG.
+    private static func blocks() throws -> Data {
+        try #require(UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).image { context in
+            for x in stride(from: 0, to: 900, by: 60) {
+                for y in stride(from: 0, to: 600, by: 60) {
+                    UIColor(hue: CGFloat((x * 7 + y * 3) % 256) / 255, saturation: 0.5, brightness: 0.8, alpha: 1).setFill()
+                    context.fill(CGRect(x: x, y: y, width: 60, height: 60))
+                }
+            }
+        }.pngData())
+    }
+
+    /// Asked to be lighter, a file is never heavier.
+    @Test func aPictureOfFlatColoursIsNotPackedIntoAHeavierOne() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = try lecture(store, drawn: true)
+        var sizes: [Int] = []
+        for weight in [ExportOptions.Weight.full, .medium, .small] {
+            sizes.append(try bytes(try await ExportJob([notebook], options: ExportOptions(weight: weight), store: store).files().urls[0]))
+        }
+        #expect(sizes[1] <= sizes[0] && sizes[2] <= sizes[0], "\(sizes)")
     }
 
     private func bytes(_ url: URL) throws -> Int { try #require(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize) }
