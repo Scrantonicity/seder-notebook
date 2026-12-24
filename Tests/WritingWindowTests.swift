@@ -140,8 +140,8 @@ struct WritingWindowTests {
         desk.up() // cancelled: nothing is told of
         desk.window.newLine()
         let before = try #require(desk.window.frame)
-        await desk.pause()
-        #expect(desk.window.frame?.origin.y != before.origin.y) // what waited happened
+        // What waited happens. The pause may begin anew on its way, so it is the end that is waited for.
+        try await until { desk.window.frame?.origin.y != before.origin.y }
         desk.write(desk.stroke(0.9, 0.7))
         #expect(desk.page.count == 1 && desk.agree)
     }
