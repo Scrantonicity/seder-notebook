@@ -129,6 +129,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The picture another one was asked for in the place of.
     var replacing: (page: UUID, id: UUID)?
     private var drag: Drag?
+    var riding: Riding?
     private var typing: Typing?
     private var crop: Crop?
     /// The one that is not drawn with its page now, because a view shows it.
@@ -156,7 +157,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var rule: TableBody.Rule?
     /// The box the pencil draws for a new text: where it came down, and the box so far.
     private var boxing: (from: Spot, box: CGRect)?
-    private var penDown = false
+    private(set) var penDown = false
     /// The pencil came down on a strip that covers the page.
     private var opensTape = false
     /// The pencil that writes came down on a handle of the chosen thing.
@@ -354,6 +355,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if let typing { close(typing) }
         (chosen, drag, typing, crop, outOfPage, hiddenIDs, held) = (nil, nil, nil, nil, nil, [], nil)
         putDown()
+        putInkBack()
         if page != nil { underlay.refresh() }
         arrange()
         tell()
@@ -395,8 +397,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         var (rises, sinks) = (false, false)
         if let chosen, doing == .chosen {
             let all = elements(on: chosen.page)
-            rises = PageElements.moved(chosen.element.id, up: true, in: all) != nil
-            sinks = PageElements.moved(chosen.element.id, up: false, in: all) != nil
+            rises = PageElements.ordered(chosen.element.id, up: true, far: false, in: all) != nil
+            sinks = PageElements.moved(chosen.element.id, up: false, in: all) != nil || leavesInk(chosen)
         }
         if objects.rises != rises { objects.rises = rises }
         if objects.sinks != sinks { objects.sinks = sinks }
@@ -429,7 +431,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             let new = PageElement(frame: chosen.element.frame, kind: chosen.element.kind, angle: chosen.element.angle)
             put([ElementGeometry.moved(new, by: CGPoint(x: Self.aside, y: Self.aside), page: size(of: chosen.page), reach: 0).element], on: chosen.page)
         case .forwards, .backwards:
-            guard let piled = PageElements.moved(id, up: action == .forwards, in: all) else { return }
+            guard let piled = PageElements.ordered(id, up: action == .forwards, far: false, in: all) else { return }
             set(piled, on: chosen.page)
             refreshChosen()
         case .lock, .unlock:
@@ -652,6 +654,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if drag == nil {
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
+            if crop == nil { takeInk(held.grip) }
         }
         let two = pair.map { (self.point($0, on: chosen.page), self.point($1, on: chosen.page)) }
         if let now = drag, (now.pair == nil) != (two == nil) {
@@ -731,7 +734,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             return arrange()
         }
         if !keeps { chosen?.element = drag.before ?? drag.element }
-        keepChosen()
+        if !landInk() { keepChosen() }
         settleDown()
     }
 
@@ -1278,6 +1281,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// Everything here where the page now is. A step of a scroll costs this and no more.
     private func arrange() {
         arrangeTapes()
+        showInk()
         if let lifted, let liftedPage, let frame = layout.frame(of: liftedPage) {
             stage.frame = onScreen(CGRect(origin: .zero, size: frame.size), of: liftedPage)
             if chosen?.element.id == lifted.element.id, let element = chosen?.element { lifted.show(crop?.whole ?? ground(element)) }

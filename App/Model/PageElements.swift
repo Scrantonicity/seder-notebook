@@ -334,6 +334,8 @@ nonisolated struct PictureBody: Codable, Hashable, Sendable {
     var look: PictureLook?
     /// Where it leads: the site it shows, or the video it stands for.
     var link: String?
+    /// Moved without the ink that lies on it: it was sent back under it.
+    var alone: Bool?
 
     init(file: String, crop: CGRect? = nil, look: PictureLook? = nil, link: String? = nil) {
         (self.file, self.crop, self.look, self.link) = (file, crop, look, link)

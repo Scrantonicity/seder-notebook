@@ -44,11 +44,13 @@ extension ElementLayer {
     func performMedia(_ action: ElementAction, on chosen: Chosen) {
         let element = chosen.element, page = chosen.page
         switch action {
-        case .fit: change(element.fitted(to: size(of: page)), on: page)
+        case .fit:
+            let new = element.fitted(to: size(of: page))
+            if !withInk(element, to: new, on: page) { change(new, on: page) }
         case .mirror: change(element.dressed { $0.mirrored.toggle() }, on: page)
         case .flip: change(element.dressed { $0.flipped.toggle() }, on: page)
         case .front, .back:
-            guard let piled = PageElements.sent(element.id, toFront: action == .front, in: elements(on: page)) else { return }
+            guard let piled = PageElements.ordered(element.id, up: action == .front, far: true, in: elements(on: page)) else { return }
             set(piled, on: page)
             refreshChosen()
         case .replace:
