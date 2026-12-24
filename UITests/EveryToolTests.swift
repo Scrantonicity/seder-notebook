@@ -121,4 +121,30 @@ final class EveryToolTests: XCTestCase {
             answers("the page that came back")
         }
     }
+
+    /// Kept to be looked at: how wide a way the eraser of parts leaves, on a page as it is and on one shown larger.
+    @MainActor func testHowWideTheEraserIs() {
+        for scale in [1.0, 3.0] {
+            open(pages: 1)
+            element("notebook.pages").tap()
+            if scale > 1 { element("canvas").pinch(withScale: scale, velocity: 2) }
+            for line in 0..<8 { draw(0.4 + Double(line) * 0.02, dx: 0.4) }
+            XCTAssertTrue(take("eraser"))
+            let part = app.buttons["חלקי"].firstMatch
+            if !part.waitForExistence(timeout: 2) { element("tools.eraser").tap() }
+            if part.waitForExistence(timeout: 2) { part.tap() }
+            keep("before \(scale)")
+            let canvas = element("canvas")
+            canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36))
+                .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)), withVelocity: .slow, thenHoldForDuration: 0)
+            sleep(2)
+            keep("after \(scale)")
+        }
+    }
+
+    @MainActor private func keep(_ name: String) {
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = (name, .keepAlways)
+        add(picture)
+    }
 }
