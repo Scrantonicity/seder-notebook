@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// All the choices of the tool in hand, in the panel the last key of its row opens: what
-/// `ToolKind.options` names, from the top down. The key after its colours opens those alone. Every choice is kept by the tools themselves as it is made.
+/// The choices of the tool in hand that its row has no room for, in the panel the last key of the row
+/// opens: what `ToolKind.panel` names, from the top down. A colour, a width and a fill open alone, each
+/// from its own key. Every choice is kept by the tools themselves as it is made.
 struct ToolOptions: View {
     /// As wide as a row of eight colours; narrower where the window is, and the row then runs on to
     /// a second one.
@@ -10,8 +11,10 @@ struct ToolOptions: View {
     @Bindable var tools: ToolState
     /// The pages, for what is done to all the tape on them.
     var canvas: CanvasHandle?
-    /// Its colours alone, or the chosen one of its widths alone.
+    /// Its colours alone, the chosen one of its widths alone, or the fill alone.
     var only: ToolOption?
+    /// The pages of colours are open under a row of colours that stands among other choices.
+    @State private var picks = false
 
     var body: some View {
         let kind = tools.tool
@@ -26,7 +29,7 @@ struct ToolOptions: View {
 
     private func choices(_ kind: ToolKind) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(kind.options.filter { only == nil ? tools.style.shows($0) : $0 == only }, id: \.self) { option in
+            ForEach(only.map { [$0] } ?? kind.panel.filter { tools.style.shows($0) }, id: \.self) { option in
                 switch option {
                 case .width: widths(kind)
                 case .colour: colours(kind)
@@ -98,19 +101,25 @@ struct ToolOptions: View {
     /// The tool's row of colours with a key for one more, and under it the pages of colours: a tap
     /// there puts a colour in the place of the chosen one.
     private func colours(_ kind: ToolKind) -> some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
+        let open = only == .colour || picks
+        return VStack(alignment: .leading, spacing: Space.s3) {
             LazyVGrid(columns: ColourGrid.columns, alignment: .leading, spacing: 0) {
-                ColourKeys(tools: tools)
+                ColourKeys(tools: tools, onAgain: only == .colour ? nil : { withAnimation(Motion.move) { picks.toggle() } })
                 if tools.style.colours(of: kind).count < ToolKind.mostColours {
-                    Button { tools.addColour() } label: { PlusMark() }
+                    Button {
+                        tools.addColour()
+                        withAnimation(Motion.move) { picks = true }
+                    } label: { PlusMark() }
                         .buttonStyle(PressStyle(isKey: true))
                         .accessibilityLabel(ToolWords.addColour)
                         .accessibilityIdentifier("tools.colour.add")
                 }
             }
-            Color.divide.frame(height: Size.hair)
-            ColourGrid(tools: tools)
-            if tools.style.row != nil {
+            if open {
+                Color.divide.frame(height: Size.hair)
+                ColourGrid(tools: tools)
+            }
+            if open, tools.style.row != nil {
                 Button(ToolWords.ownColours) { tools.resetColours() }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("tools.colour.reset")
@@ -256,6 +265,8 @@ struct ColourKeys: View {
     /// Whether the pages of colours stand open from the chosen one: a second tap on it. Nil where
     /// that does nothing.
     var changes: Binding<Bool>?
+    /// In place of that, what a second tap does in a panel.
+    var onAgain: (() -> Void)?
     /// The colour of the row that is being changed for another.
     @State private var changing: Int?
 
@@ -263,7 +274,9 @@ struct ColourKeys: View {
         let style = tools.style, colours = style.colours(of: tools.tool)
         ForEach(colours.indices.prefix(first ?? colours.count), id: \.self) { index in
             let chosen = style.customColour == nil && style.colour == index
-            Button { if chosen { changes?.wrappedValue = true } else { tools.chooseColour(index) } } label: {
+            Button {
+                if !chosen { tools.chooseColour(index) } else if let onAgain { onAgain() } else { changes?.wrappedValue = true }
+            } label: {
                 Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen)
             }
                 .buttonStyle(PressStyle(isKey: true))

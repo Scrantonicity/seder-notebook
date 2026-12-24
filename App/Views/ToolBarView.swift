@@ -358,8 +358,19 @@ struct ToolStrip: View {
             case .hand:
                 EmptyView()
             }
-            if kind != .lasso, kind != .hand {
+            if kind == .shapes {
                 divide
+                Button { open.panel = .fill } label: { fill(style) }
+                    .buttonStyle(PressStyle(isKey: true))
+                    .accessibilityLabel(ToolWords.fill)
+                    .accessibilityIdentifier("tools.strip.fill")
+                    // A line and an arrow have nothing to fill; the key keeps its place.
+                    .disabled(!style.shows(.fill))
+                    .opacity(style.shows(.fill) ? 1 : 0.35)
+                    .modifier(StripPanel(panel: .fill, tools: tools, canvas: canvas, open: $open))
+            }
+            if kind != .lasso, kind != .hand {
+                if kind != .shapes { divide }
                 Button { open.panel = .all } label: { look(kind, style) }
                     .buttonStyle(PressStyle(isKey: true))
                     .accessibilityLabel(ToolWords.otherWidths)
@@ -384,6 +395,17 @@ struct ToolStrip: View {
         Color.divide.frame(width: upright ? ToolBarLayout.stripHeight : Size.hair, height: upright ? Size.hair : ToolBarLayout.stripHeight)
     }
 
+    /// What fills the figures: its colour, or the sign for none.
+    @ViewBuilder private func fill(_ style: ToolStyle) -> some View {
+        if let fill = style.fill {
+            Swatch(colour: Color(ink: tools.shown(fill)))
+        } else {
+            Image(icon: "circle.slash").font(.iconRow).foregroundStyle(Color.icon)
+                .frame(width: Size.control, height: Size.control)
+                .contentShape(Rectangle())
+        }
+    }
+
     /// The line the tool draws, or for the others what stands for all their choices.
     private func look(_ kind: ToolKind, _ style: ToolStyle) -> some View {
         Group {
@@ -393,7 +415,7 @@ struct ToolStrip: View {
             default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
-        .frame(minWidth: Size.field, maxWidth: upright ? nil : .infinity, minHeight: Size.control)
+        .frame(minWidth: kind == .shapes ? Size.control : Size.field, maxWidth: upright ? nil : .infinity, minHeight: Size.control)
         .contentShape(Rectangle())
     }
 
@@ -428,7 +450,7 @@ private struct StripPanel: ViewModifier {
 
     func body(content: Content) -> some View {
         content.popover(isPresented: Binding(get: { open.panel == panel }, set: { if !$0, open.panel == panel { open.panel = nil } })) {
-            ToolOptions(tools: tools, canvas: canvas, only: panel == .colours ? .colour : nil)
+            ToolOptions(tools: tools, canvas: canvas, only: panel == .colours ? .colour : panel == .fill ? .fill : nil)
                 .presentationCompactAdaptation(.popover)
                 .environment(\.layoutDirection, .rightToLeft)
         }

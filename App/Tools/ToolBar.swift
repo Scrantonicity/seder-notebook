@@ -148,9 +148,9 @@ extension ToolStyle {
 /// What stands open in the box of tools: the choices of the tool in hand, a panel over them, and which
 /// of the box's pages is shown.
 struct ToolBarOpen: Equatable {
-    /// All that a tool has to choose; its colours, from the key after them or from the one in hand;
-    /// and how wide the chosen one of its widths is.
-    enum Panel { case all, colours, colour, width }
+    /// What a tool has to choose and its row does not show; its colours, from the key after them or
+    /// from the one in hand; how wide the chosen one of its widths is; and what fills a figure.
+    enum Panel { case all, colours, colour, width, fill }
 
     /// The tool whose choices are open, in a row of the box.
     var options: ToolSlot?
@@ -217,7 +217,22 @@ extension ToolState {
 }
 
 extension ToolKind {
-    /// What the tool's panel of choices holds, from its top down. The hand has no panel.
+    /// What has keys of its own in the tool's row, and opens from them: the panel behind the last key
+    /// does not show it a second time.
+    var inRow: [ToolOption] {
+        switch self {
+        case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser: [.width, .colour]
+        case .eraser: [.eraserMode, .width]
+        case .shapes: [.figure, .fill]
+        case .lasso: [.loop]
+        case .hand: []
+        }
+    }
+
+    /// What the panel behind the last key of the row holds, from its top down.
+    var panel: [ToolOption] { options.filter { !inRow.contains($0) } }
+
+    /// All that the tool has to choose, from the top down. The hand has nothing.
     var options: [ToolOption] {
         switch self {
         case .ballPen, .fountainPen: [.width, .colour, .line, .smoothing, .save]

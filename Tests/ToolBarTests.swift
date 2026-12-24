@@ -181,6 +181,14 @@ struct ToolBarTests {
         #expect(open.options == nil)
     }
 
+    @Test func whatHasAKeyInTheRowIsNotInThePanelAgain() {
+        #expect(ToolKind.ballPen.panel == [.line, .smoothing, .save])
+        #expect(ToolKind.pencil.panel == [.smoothing])
+        #expect(ToolKind.eraser.panel == [.onlyMarker, .backToPen])
+        #expect(ToolKind.shapes.panel == [.sides, .route, .heads, .width, .colour, .line])
+        for kind in ToolKind.allCases { #expect(Set(kind.panel.map { "\($0)" }).isDisjoint(with: kind.inRow.map { "\($0)" })) }
+    }
+
     @Test func eachToolsPanelHoldsItsOwnChoices() {
         #expect(ToolKind.ballPen.options == [.width, .colour, .line, .smoothing, .save])
         #expect(ToolKind.fountainPen.options == ToolKind.ballPen.options)
