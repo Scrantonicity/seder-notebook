@@ -13,6 +13,10 @@ on:
       only:
         description: One test or class alone, such as LibraryFlowTests/testReorderInPageManager. Empty runs them all.
         default: ""
+      stacks:
+        description: Record every ten seconds what the app is doing. It holds the app each time, and on a slow machine a test may fail of it.
+        type: boolean
+        default: false
 
 concurrency:
   group: ui-tests-${{ github.ref }}
@@ -45,6 +49,7 @@ jobs:
       - name: UI tests
         env:
           ONLY: ${{ inputs.only }}
+          STACKS: ${{ inputs.stacks }}
         run: |
           set -o pipefail
           run() {
@@ -56,10 +61,12 @@ jobs:
           run build-for-testing -quiet
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
           test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
-          # What the app is doing, every ten seconds: a test that finds it stuck comes with where it was.
-          mkdir -p stacks
-          (while sleep 10; do sample "$(pgrep -x SederNotebook | tail -1)" 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1 || true; done) &
-          trap "kill $! 2>/dev/null || true" EXIT
+          # What the app is doing: a test that finds it stuck comes with where it was.
+          if [[ $STACKS == true ]]; then
+            mkdir -p stacks
+            (while sleep 10; do sample "$(pgrep -x SederNotebook | tail -1)" 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1 || true; done) &
+            trap "kill $! 2>/dev/null || true" EXIT
+          fi
           # Once more only where no test began: the machine was not ready. A test that failed is not run again.
           test || { grep -q 'failed to initialize for UI testing' test.log && test; }
 
