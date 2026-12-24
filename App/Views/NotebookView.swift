@@ -84,7 +84,7 @@ struct NotebookView: View {
                             Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                         }
                         .background(Color.side.ignoresSafeArea())
-                        .transition(.move(edge: .leading))
+                        .transition(.move(edge: .leading).lettingGo)
                     }
                     GeometryReader { area in
                         pageArea(notebook, pages: pages, index: index, page: page, area: area.size)
@@ -275,7 +275,7 @@ struct NotebookView: View {
                     // One at the bottom stands on the writing window.
                     .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock.alignment)
-                    .transition(.opacity)
+                    .transition(.opacity.lettingGo)
             }
             VStack(spacing: Space.s2) {
                 if !focused {
@@ -289,12 +289,12 @@ struct NotebookView: View {
             if typing {
                 TextBar(objects: canvas.objects)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.move(edge: .bottom).combined(with: .opacity).lettingGo)
             } else if canvas.objects.mode == .objects {
                 ModeBar(objects: canvas.objects)
                     .padding(.bottom, boxShown && dock == .bottom ? ToolBarLayout.top : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(.opacity)
+                    .transition(.opacity.lettingGo)
             }
             MeasurePanel(tools: tools, canvas: canvas, top: focused ? 0 : ToolBarLayout.top)
             if countsPages, !notebook.isBoard, !typing, !focused, !canvas.writing.isOpen, !textOnly, page != nil {
@@ -311,7 +311,7 @@ struct NotebookView: View {
             if canvas.writing.isOpen {
                 WritingWindowView(writing: canvas.writing, rulerOn: canvas.rulerOn)
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .transition(.move(edge: .bottom))
+                    .transition(.move(edge: .bottom).lettingGo)
             }
         }
         .animation(Motion.calm, value: typing)
@@ -487,7 +487,7 @@ struct NotebookView: View {
         VStack(spacing: Space.s2) {
             if !focused { SaveChip().fixedSize() }
             if let sound {
-                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.wordsByHand).transition(.move(edge: .top).combined(with: .opacity)) }
+                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.wordsByHand).transition(.move(edge: .top).combined(with: .opacity).lettingGo) }
                 RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard)
             }
             // Out of the key it is asked for from, over its left end.

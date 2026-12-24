@@ -25,31 +25,36 @@ struct NotebookSwitcher: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            Color.scrim.ignoresSafeArea()
-                .onTapGesture { isOpen = false }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("סגירת הרשימה")
-                .transition(.opacity)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("מחברות")
-                    .font(.appTitle(.title))
-                    .foregroundStyle(Color.text)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, Space.s4)
-                    .frame(height: Size.head)
-                ScrollView {
-                    LazyVStack(spacing: Space.s1) { ForEach(notebooks) { row($0) } }
-                        .padding(.horizontal, Space.s2)
-                        .padding(.bottom, Space.s6)
+            // Each by itself: the page is dimmed where it is, and the list slides in from its edge.
+            if isOpen {
+                Color.scrim.ignoresSafeArea()
+                    .onTapGesture { isOpen = false }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel("סגירת הרשימה")
+                    .transition(.opacity.lettingGo)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("מחברות")
+                        .font(.appTitle(.title))
+                        .foregroundStyle(Color.text)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, Space.s4)
+                        .frame(height: Size.head)
+                    ScrollView {
+                        LazyVStack(spacing: Space.s1) { ForEach(notebooks) { row($0) } }
+                            .padding(.horizontal, Space.s2)
+                            .padding(.bottom, Space.s6)
+                    }
                 }
+                .frame(width: min(Size.transcript, max(0, size.width - Size.control)), alignment: .leading)
+                .frame(maxHeight: .infinity)
+                .background(Color.side.ignoresSafeArea())
+                .overlay(alignment: .trailing) { Color.hair.frame(width: Size.hair).ignoresSafeArea() }
+                .accessibilityAction(.escape) { isOpen = false }
+                .transition(.move(edge: .leading).lettingGo)
             }
-            .frame(width: min(Size.transcript, max(0, size.width - Size.control)), alignment: .leading)
-            .frame(maxHeight: .infinity)
-            .background(Color.side.ignoresSafeArea())
-            .overlay(alignment: .trailing) { Color.hair.frame(width: Size.hair).ignoresSafeArea() }
-            .transition(.move(edge: .leading))
         }
-        .accessibilityAction(.escape) { isOpen = false }
+        // The list alone: a notebook chosen in it is there at once, and does not move into place.
+        .animation(Motion.move, value: isOpen)
     }
 
     private func row(_ notebook: Notebook) -> some View {

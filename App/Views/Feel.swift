@@ -36,7 +36,21 @@ private struct Opening: ViewModifier {
             .scaleEffect(isOpen || Motion.isStill ? 1 : 0.96, anchor: key)
             .environment(\.layoutDirection, .leftToRight)
             .opacity(isOpen ? 1 : 0)
+            .modifier(Leaving(isGone: !isOpen))
     }
+}
+
+/// From the moment a thing starts to leave it is not there any more: the pencil writes on the page
+/// under it, a second tap finds the key that opened it, and VoiceOver goes on from there.
+private struct Leaving: ViewModifier {
+    let isGone: Bool
+
+    func body(content: Content) -> some View { content.allowsHitTesting(!isGone).accessibilityHidden(isGone) }
+}
+
+extension AnyTransition {
+    /// The same, for a thing that fades or slides away over the page.
+    var lettingGo: AnyTransition { combined(with: .modifier(active: Leaving(isGone: true), identity: Leaving(isGone: false))) }
 }
 
 extension View {

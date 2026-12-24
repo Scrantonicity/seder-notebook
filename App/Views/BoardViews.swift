@@ -99,7 +99,7 @@ struct BoardChips: View {
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("board.back")
-                .transition(.opacity)
+                .transition(.opacity.lettingGo)
             }
         }
         .animation(Motion.quick, value: canvas.board.isAway)

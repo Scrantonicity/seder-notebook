@@ -64,7 +64,7 @@ struct PageStrip: View {
                     ForEach(shown) { item in
                         let (page, number) = (item.page, item.number)
                         cell(page, number: number)
-                            .transition(Motion.grown)
+                            .transition(Motion.grown.lettingGo)
                         // Among marked pages alone there is no saying where a new page would go.
                         if page.id == current && !filtered {
                             HStack(spacing: 0) {

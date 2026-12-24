@@ -78,6 +78,7 @@ struct RecordingRows: View {
         .padding(.horizontal, Space.s4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recording.notice")
+        .transition(.opacity.lettingGo)
     }
 }
 

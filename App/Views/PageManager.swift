@@ -129,7 +129,7 @@ struct PageManager: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 230), spacing: Space.s8, alignment: .top)], spacing: Space.s10) {
             ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                 cell(page, number: index + 1)
-                    .transition(Motion.grown)
+                    .transition(Motion.grown.lettingGo)
             }
         }
         // Pages that were carried, added or taken away: the others make room.
