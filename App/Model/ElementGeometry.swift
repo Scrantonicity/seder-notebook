@@ -53,7 +53,7 @@ nonisolated enum ElementGeometry {
 
     /// The highest element under `point`. `slack` reaches a little past a small one's edge.
     static func element(at point: CGPoint, in elements: [PageElement], slack: CGFloat = 0) -> PageElement? {
-        PageElements.pile(elements).last { $0.frame.insetBy(dx: -slack, dy: -slack).contains(local(point, in: $0)) }
+        PageElements.pile(elements).last { $0.isKnown && $0.frame.insetBy(dx: -slack, dy: -slack).contains(local(point, in: $0)) }
     }
 
     // MARK: A new one

@@ -103,6 +103,7 @@ nonisolated enum PageImage {
                 paper.rule.setFill()
                 UIRectFill(frame)
             }
+        case .unknown: break
         }
     }
 

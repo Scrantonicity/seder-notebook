@@ -903,6 +903,8 @@ final class NotebookStore {
                 case .elements:
                     guard let elements = (try? Data(contentsOf: folder(notebook.id).appending(path: name))).flatMap(PageElements.decode)
                     else { continue each }
+                    // What a later build put there may name a picture in a way of its own.
+                    guard elements.allSatisfy(\.isKnown) else { continue each }
                     named.formUnion(elements.compactMap(\.pictureFile))
                 case .ink:
                     break
