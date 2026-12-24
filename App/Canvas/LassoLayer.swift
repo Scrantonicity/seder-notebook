@@ -70,6 +70,12 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     private let tapping = UITapGestureRecognizer()
     private(set) lazy var pasting = UIEditMenuInteraction(delegate: self)
     var pastesAt: ElementLayer.Spot?
+    /// The words of the file under the page, for the finger that rests on one.
+    var words: WordPick?
+    /// Where on the screen the finger is that chooses words; nil when it lifted.
+    var wordsWent: (CGPoint?) -> Void = { _ in }
+    /// Asked for the writing window, at the place the finger rests on.
+    var onWindow: (ElementLayer.Spot) -> Void = { _ in }
 
     static let grips: [ElementGeometry.Grip] = ElementGeometry.corners + ElementGeometry.sides + [.turn]
     /// A loop that rests this long before it lifts becomes a box.
@@ -153,10 +159,6 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         isOn && things.isWriting && !things.holdsChosen(at: touch.location(in: things))
     }
 
-    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        gesture === press ? canPaste : true
-    }
-
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         gesture === touch && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
     }
@@ -180,8 +182,22 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     @objc private func tapped() { tap(at: tapping.location(in: canvas)) }
 
     @objc private func pressed() {
-        guard press.state == .began else { return }
-        offerPaste(at: press.location(in: canvas))
+        let place = press.location(in: canvas), zoom = canvas.zoomScale
+        switch press.state {
+        case .began:
+            if words?.begin(at: CGPoint(x: place.x / zoom, y: place.y / zoom)) != true { offer(at: place) }
+        case .changed:
+            guard let words, words.isOn else { return }
+            words.go(to: CGPoint(x: place.x / zoom, y: place.y / zoom))
+            wordsWent(press.location(in: self))
+        case .ended:
+            wordsWent(nil)
+            guard let words, words.isOn, let first = words.lines.first else { return }
+            pasting.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: first.midX * zoom, y: first.minY * zoom)))
+        default:
+            wordsWent(nil)
+            words?.letGo()
+        }
     }
 
     /// From the canvas's content to this view's own space.

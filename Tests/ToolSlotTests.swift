@@ -45,14 +45,14 @@ struct ToolSlotTests {
         #expect(styles["eraser"] != nil && styles[second.rawValue] == nil)
         #expect(ToolSlot(rawValue: "eraser.1") == second && ToolKind(rawValue: "eraser.1") == nil)
         // Names that are no tool's.
-        for name in ["eraser.0", "eraser.9", "eraser.", "eraser.1.1", "lasso.1", "", "pen"] { #expect(ToolSlot(rawValue: name) == nil, "\(name)") }
+        for name in ["eraser.0", "eraser.9", "eraser.", "eraser.1.1", "shapes.1", "", "pen"] { #expect(ToolSlot(rawValue: name) == nil, "\(name)") }
     }
 
     @Test func thereAreUpToFiveOfOneKindAndTheFirstAlwaysStays() throws {
         let defaults = try defaults()
         let tools = ToolState(defaults: defaults)
         let first = ToolSlot(.pencil)
-        #expect(tools.copy(ToolSlot(.lasso)) == nil && !tools.canCopy(ToolSlot(.lasso)))
+        #expect(tools.copy(ToolSlot(.shapes)) == nil && !tools.canCopy(ToolSlot(.shapes)) && tools.canCopy(ToolSlot(.lasso)))
         for _ in 0..<ToolSlot.mostCopies { #expect(tools.canCopy(first) && tools.copy(first) != nil) }
         #expect(!tools.canCopy(first) && tools.copy(first) == nil)
         #expect(tools.kinds.filter { $0 == .pencil }.count == 1)

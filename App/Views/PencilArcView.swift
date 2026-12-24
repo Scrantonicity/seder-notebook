@@ -114,7 +114,7 @@ struct PencilArcView: View {
     /// The width as a dot of the ink on a soft patch, and the line as the tool draws it.
     @ViewBuilder private func mark(_ look: ArcLook) -> some View {
         let (kind, style) = (tools.tool, tools.style)
-        if look == .line { LineMark(line: style.line).scaleEffect(0.55).frame(width: Space.s7) } else {
+        if look == .line { LineMark(line: style.line, even: style.even || !kind.thickens).scaleEffect(0.55).frame(width: Space.s7) } else {
             Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(style.ink(of: kind))))
                 .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
                 .frame(width: dot(style), height: dot(style))
@@ -124,7 +124,7 @@ struct PencilArcView: View {
     }
 
     private func dot(_ style: ToolStyle) -> CGFloat {
-        style.customWidth.map { min(max($0, Size.dot), Size.swatch - Space.s1) } ?? Size.widthDots[min(max(style.width, 0), Size.widthDots.count - 1)]
+        WidthDots.dot(style.width(of: tools.tool), of: tools.tool)
     }
 
     /// A choice closes the arc: the pencil goes on with it.
@@ -132,7 +132,7 @@ struct PencilArcView: View {
         let before = tools.style
         VStack(spacing: 0) {
             if look == .line {
-                Choice(title: ToolWords.line, values: LineStyle.allCases, name: \.name, selection: $tools.style.line)
+                LineChoice(tools: tools)
             } else {
                 if !tools.tool.colours.isEmpty { HStack(spacing: 0) { ColourKeys(tools: tools, first: 8) } }
                 if !tools.tool.widths.isEmpty { WidthDots(tools: tools) }
@@ -172,7 +172,7 @@ private struct ArcToolMenu: View {
     let index: Int
 
     var body: some View {
-        ForEach(ToolKind.allCases, id: \.self) { kind in
+        ForEach(ToolKind.allCases.filter(\.isHere), id: \.self) { kind in
             Button(kind.name, systemImage: kind.icon) { tools.arc.put(kind, at: index) }
         }
         Button(ArcWords.empty, systemImage: "circle.dashed") { tools.arc.put(nil, at: index) }

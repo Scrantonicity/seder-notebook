@@ -83,7 +83,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
-        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .version3 }
+        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .ours }
         canvas.addGestureRecognizer(rest)
         for (fingers, action) in [(2, #selector(twoFingerTap)), (3, #selector(threeFingerTap))] {
             let tap = UITapGestureRecognizer(target: self, action: action)

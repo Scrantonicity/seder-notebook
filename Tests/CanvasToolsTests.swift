@@ -374,6 +374,7 @@ struct CanvasToolsTests {
         let (view, canvas, _) = try open()
         tools.style.line = .dashed
         tools.tap(.eraser)
+        tools.style.backToPen = false
         try await turn()
         // A change while the eraser is down is the eraser's: nothing is made of it.
         pencilDraws(drawn, on: view, canvas)

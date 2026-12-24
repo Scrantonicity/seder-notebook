@@ -3,15 +3,15 @@ import SwiftUI
 /// All the choices of the tool in hand, in the panel the last key of its row opens: what
 /// `ToolKind.options` names, from the top down. The key after its colours opens those alone. Every choice is kept by the tools themselves as it is made.
 struct ToolOptions: View {
-    /// As wide as the row of eight colours and the key for another colour; narrower where the
-    /// window is, and the row then runs on to a second one.
-    static let width = 9 * Size.control + 2 * Space.s4
+    /// As wide as a row of eight colours; narrower where the window is, and the row then runs on to
+    /// a second one.
+    static let width = 8 * Size.control + 2 * Space.s4
 
     @Bindable var tools: ToolState
     /// The pages, for what is done to all the tape on them.
     var canvas: CanvasHandle?
-    var coloursOnly = false
-    @State private var picking = false
+    /// Its colours alone, or the chosen one of its widths alone.
+    var only: ToolOption?
 
     var body: some View {
         let kind = tools.tool
@@ -21,20 +21,16 @@ struct ToolOptions: View {
         }
         .frame(minWidth: 6 * Size.control + 2 * Space.s4, idealWidth: Self.width, maxWidth: Self.width)
         .tint(switchTint)
-        .sheet(isPresented: $picking) {
-            ColourPicker(colour: tools.shown(tools.style.ink(of: kind))) { tools.setColour(tools.kept($0)) }
-                .presentationDetents([.medium, .large])
-        }
         .accessibilityIdentifier("tools.options")
     }
 
     private func choices(_ kind: ToolKind) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(kind.options.filter { coloursOnly ? $0 == .colour : tools.style.shows($0) }, id: \.self) { option in
+            ForEach(kind.options.filter { only == nil ? tools.style.shows($0) : $0 == only }, id: \.self) { option in
                 switch option {
                 case .width: widths(kind)
                 case .colour: colours(kind)
-                case .line: Choice(title: ToolWords.line, values: LineStyle.allCases, name: \.name, selection: $tools.style.line)
+                case .line: LineChoice(tools: tools)
                 case .smoothing: Choice(title: ToolWords.smoothing, values: Smoothing.allCases, name: \.name, selection: $tools.style.smoothing)
                 case .eraserMode: Choice(title: ToolWords.eraserMode, values: EraserMode.allCases, name: \.name, selection: $tools.style.eraser)
                 case .opacity:
@@ -86,61 +82,35 @@ struct ToolOptions: View {
         }
     }
 
-    /// The three widths as dots, and a slider for any width between the thinnest and the
-    /// thickest. For the eraser these are its sizes.
+    /// The three widths, and how wide the chosen one is. For the eraser these are its sizes.
     private func widths(_ kind: ToolKind) -> some View {
-        let counts = WidthDots.count(for: tools)
-        let own = kind.allWidths
-        return section(kind == .eraser ? ToolWords.size : ToolWords.width) {
-            HStack(spacing: Space.s2) {
-                // The widths of the tool one by one; the slider goes between them.
-                Stepper {
-                    WidthLine(width: tools.style.width(of: kind), colour: Color(ink: tools.shown(kind.colours.isEmpty ? [0, 0, 0, 1] : tools.style.ink(of: kind))))
-                } onIncrement: {
-                    if let next = own.first(where: { $0 > tools.style.width(of: kind) + 0.01 }) { tools.setWidth(next) }
-                } onDecrement: {
-                    if let next = own.last(where: { $0 < tools.style.width(of: kind) - 0.01 }) { tools.setWidth(next) }
-                }
-                .disabled(!counts)
-                .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
-                .accessibilityValue(Double(tools.style.width(of: kind)).formatted(.number.precision(.fractionLength(0...1))))
-                Slider(value: Binding(get: { tools.style.width(of: kind) }, set: { tools.setWidth($0) }), in: kind.widthRange)
-                    .tint(switchTint)
-                    .disabled(!counts)
-                    .opacity(counts ? 1 : 0.35)
-                    .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
+        section(kind == .eraser ? ToolWords.size : ToolWords.width) {
+            if only != .width { WidthDots(tools: tools) }
+            if kind != .eraser { WidthSetter(tools: tools) }
+            if tools.style.sizes != nil {
+                Button(ToolWords.ownWidths) { tools.resetWidths() }
+                    .buttonStyle(KeyStyle(wide: true))
+                    .accessibilityIdentifier("tools.width.reset")
             }
         }
     }
 
-    /// The tool's row of colours, a key for any other colour, and the colours last picked that way.
+    /// The tool's row of colours with a key for one more, and under it the pages of colours: a tap
+    /// there puts a colour in the place of the chosen one.
     private func colours(_ kind: ToolKind) -> some View {
-        let style = tools.style
-        return section(ToolWords.colour) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Space.s3) {
+            LazyVGrid(columns: ColourGrid.columns, alignment: .leading, spacing: 0) {
                 ColourKeys(tools: tools)
-                Button { picking = true } label: { PlusMark() }
-                .buttonStyle(PressStyle(isKey: true))
-                .accessibilityLabel(ToolWords.otherColour)
-                .accessibilityIdentifier("tools.colour.other")
-                ForEach(Array(tools.recentColours.enumerated()), id: \.offset) { _, colour in
-                    let chosen = style.customColour.map { Color(ink: Array($0.prefix(3))) == Color(ink: Array(colour.prefix(3))) } ?? false
-                    Button { tools.setColour(colour) } label: { Swatch(colour: Color(ink: tools.shown(Array(colour.prefix(3)))), chosen: chosen) }
+                if tools.style.colours(of: kind).count < ToolKind.mostColours {
+                    Button { tools.addColour() } label: { PlusMark() }
                         .buttonStyle(PressStyle(isKey: true))
-                        .accessibilityLabel(ToolWords.otherColour)
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
-                        .contextMenu {
-                            Button(ToolWords.addColour, systemImage: "plus") { tools.addColour(colour) }
-                                .disabled(style.colours(of: kind).count >= ToolKind.mostColours)
-                        }
+                        .accessibilityLabel(ToolWords.addColour)
+                        .accessibilityIdentifier("tools.colour.add")
                 }
             }
-            if let picked = style.customColour, style.colours(of: kind).count < ToolKind.mostColours {
-                Button(ToolWords.addColour) { tools.addColour(picked) }
-                    .buttonStyle(KeyStyle(wide: true))
-                    .accessibilityIdentifier("tools.colour.add")
-            }
-            if style.row != nil {
+            Color.divide.frame(height: Size.hair)
+            ColourGrid(tools: tools)
+            if tools.style.row != nil {
                 Button(ToolWords.ownColours) { tools.resetColours() }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("tools.colour.reset")
@@ -175,12 +145,14 @@ struct ToolOptions: View {
     }
 }
 
-/// The three widths of the tool in hand as dots, thin to thick; the chosen one wears a ring.
-/// For the eraser they are its sizes, and they count only when it takes a part of a stroke:
-/// an eraser that takes whole strokes has no size.
+/// The three widths of the tool in hand, each a dot as large as it is; the chosen one wears a ring.
+/// A second tap on it asks how wide it is. For the eraser they are its sizes, and they count only when
+/// it takes a part of a stroke: an eraser that takes whole strokes has no size.
 struct WidthDots: View {
     let tools: ToolState
     var upright = false
+    /// Whether the setter stands open from the chosen dot. Nil where a second tap does nothing.
+    var setting: Binding<Bool>?
 
     static func count(for tools: ToolState) -> Bool {
         tools.tool != .eraser || tools.style.eraser == .part
@@ -189,12 +161,13 @@ struct WidthDots: View {
     var body: some View {
         let (kind, style) = (tools.tool, tools.style)
         let name = kind == .eraser ? ToolWords.size : ToolWords.width
+        let widths = style.widths(of: kind), sets = kind != .eraser
         let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         along {
-            ForEach(kind.widths.indices, id: \.self) { index in
+            ForEach(widths.indices, id: \.self) { index in
                 let chosen = style.customWidth == nil && style.width == index
-                let dot = Size.widthDots[min(index, Size.widthDots.count - 1)]
-                Button { tools.chooseWidth(index) } label: {
+                let dot = Self.dot(widths[index], of: kind)
+                Button { if chosen, sets { setting?.wrappedValue = true } else { tools.chooseWidth(index) } } label: {
                     Circle().fill(Color.icon)
                         .frame(width: dot, height: dot)
                         .frame(width: Size.swatch, height: Size.swatch)
@@ -204,6 +177,11 @@ struct WidthDots: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle(isKey: true))
+                .popover(isPresented: Binding(get: { chosen && setting?.wrappedValue == true }, set: { if !$0 { setting?.wrappedValue = false } })) {
+                    ToolOptions(tools: tools, only: .width)
+                        .presentationCompactAdaptation(.popover)
+                        .environment(\.layoutDirection, .rightToLeft)
+                }
                 .accessibilityLabel("\(name) \(index + 1)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("tools.width.\(index)")
@@ -211,6 +189,60 @@ struct WidthDots: View {
         }
         .disabled(!Self.count(for: tools))
         .opacity(Self.count(for: tools) ? 1 : 0.35)
+        .animation(Motion.move, value: widths(tools))
+    }
+
+    private func widths(_ tools: ToolState) -> [CGFloat] { tools.style.widths(of: tools.tool) }
+
+    /// How large the dot of a width is: from the thinnest the tool has to the thickest, by how many
+    /// times thicker, as the eye tells lines apart.
+    static func dot(_ width: CGFloat, of kind: ToolKind) -> CGFloat {
+        let all = kind.allWidths, ends = Size.widthDots
+        guard let thin = all.first, let thick = all.last, thin > 0, thick > thin, width > 0 else { return ends.lowerBound }
+        let share = min(max(log(width / thin) / log(thick / thin), 0), 1)
+        return ends.lowerBound + (ends.upperBound - ends.lowerBound) * share
+    }
+}
+
+/// How wide the chosen one of the three widths is: a line as it will be drawn, and a slider that
+/// goes from step to step.
+struct WidthSetter: View {
+    let tools: ToolState
+
+    var body: some View {
+        let kind = tools.tool, steps = kind.allWidths, width = tools.style.width(of: kind)
+        let place = steps.indices.min { abs(steps[$0] - width) < abs(steps[$1] - width) } ?? 0
+        HStack(spacing: Space.s3) {
+            WidthLine(width: width, colour: Color(ink: tools.shown(kind.colours.isEmpty ? [0, 0, 0, 1] : tools.style.ink(of: kind))))
+            Slider(value: Binding(get: { Double(place) }, set: { tools.setWidth(steps[min(max(Int($0.rounded()), 0), steps.count - 1)]) }),
+                   in: 0...Double(max(steps.count - 1, 1)), step: 1)
+                .tint(.accent)
+                .accessibilityLabel(ToolWords.width)
+                .accessibilityValue(name(width))
+                .accessibilityIdentifier("tools.width.slider")
+            Text(name(width))
+                .font(.app(.note, .medium)).monospacedDigit()
+                .foregroundStyle(Color.text2)
+                .frame(width: Space.s7)
+                .accessibilityHidden(true)
+        }
+        .frame(minHeight: Size.control)
+        .sensoryFeedback(.selection, trigger: place)
+    }
+
+    private func name(_ width: CGFloat) -> String { Double(width).formatted(.number.precision(.fractionLength(0...1))) }
+}
+
+/// What the tool's line is: for the pen by the pencil's pressure, or one width all along; dashes; dots.
+struct LineChoice: View {
+    @Bindable var tools: ToolState
+
+    var body: some View {
+        if tools.tool == .ballPen {
+            Choice(title: ToolWords.line, values: PenLine.allCases, name: \.name, selection: $tools.style.penLine)
+        } else {
+            Choice(title: ToolWords.line, values: LineStyle.allCases, name: \.name, selection: $tools.style.line)
+        }
     }
 }
 
@@ -219,6 +251,9 @@ struct ColourKeys: View {
     let tools: ToolState
     /// Only the first so many of the row; nil for all of it.
     var first: Int?
+    /// Whether the pages of colours stand open from the chosen one: a second tap on it. Nil where
+    /// that does nothing.
+    var changes: Binding<Bool>?
     /// The colour of the row that is being changed for another.
     @State private var changing: Int?
 
@@ -226,8 +261,15 @@ struct ColourKeys: View {
         let style = tools.style, colours = style.colours(of: tools.tool)
         ForEach(colours.indices.prefix(first ?? colours.count), id: \.self) { index in
             let chosen = style.customColour == nil && style.colour == index
-            Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen) }
+            Button { if chosen { changes?.wrappedValue = true } else { tools.chooseColour(index) } } label: {
+                Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen)
+            }
                 .buttonStyle(PressStyle(isKey: true))
+                .popover(isPresented: Binding(get: { chosen && changes?.wrappedValue == true }, set: { if !$0 { changes?.wrappedValue = false } })) {
+                    ToolOptions(tools: tools, only: .colour)
+                        .presentationCompactAdaptation(.popover)
+                        .environment(\.layoutDirection, .rightToLeft)
+                }
                 .contextMenu {
                     Button(ToolWords.editColour, systemImage: "paintpalette") { changing = index }
                     Button(ToolWords.remove, systemImage: "trash", role: .destructive) { tools.removeColour(index) }

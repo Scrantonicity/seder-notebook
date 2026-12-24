@@ -156,10 +156,11 @@ struct LassoBar: View {
             .buttonStyle(PressStyle())
             .accessibilityLabel(ToolWords.otherColour)
             .accessibilityIdentifier("lasso.colour.other")
-        ForEach(Size.widthDots.indices.prefix(3), id: \.self) { index in
+        ForEach(ToolKind.ballPen.widths.indices, id: \.self) { index in
+            let dot = WidthDots.dot(ToolKind.ballPen.widths[index], of: .ballPen)
             Button { menu.perform(.width(index)) } label: {
                 Circle().fill(Color.text)
-                    .frame(width: Size.widthDots[index], height: Size.widthDots[index])
+                    .frame(width: dot, height: dot)
                     .frame(width: Size.control, height: Size.control)
                     .contentShape(Rectangle())
             }

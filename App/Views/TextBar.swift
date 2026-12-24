@@ -510,7 +510,7 @@ private extension TextBody.Alignment {
 extension Words {
     /// The name of a pen's colour, for who does not see it.
     static func colour(_ colour: [CGFloat]) -> String {
-        let names = ["שחור", "אפור", "כחול", "אדום", "ירוק", "כתום", "סגול", "חום"]
+        let names = ["שחור", "כחול", "אדום", "ירוק", "אפור", "כתום", "סגול", "חום"]
         return ToolKind.penColours.firstIndex(of: colour).map { names[$0] } ?? "צבע אחר"
     }
 

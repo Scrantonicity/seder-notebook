@@ -260,10 +260,11 @@ nonisolated struct StrokeProcessorTests {
             StrokeProcessor.process(stroke, style: plain, rested: 1, hold: 0.6, zoom: 1, pages: pages)
         }
         #expect(held(Hand.stroke(points), on: pages) != nil)
-        // A pencil's and a fountain pen's line lives from its pressure, which a clean stroke has not.
-        #expect(held(Hand.stroke(points, ink: .pencil), on: pages) == nil)
-        #expect(held(Hand.stroke(points, ink: .fountainPen), on: pages) == nil)
-        #expect(StrokeProcessor.snapped(Hand.stroke(points, ink: .pencil), zoom: 1, pages: pages) == nil)
+        // In every ink the tools write with, and it stays that ink.
+        for ink in [PKInk.InkType.pencil, .fountainPen, .marker, .monoline] {
+            #expect(held(Hand.stroke(points, ink: ink), on: pages)?.first?.ink.inkType == ink, "\(ink)")
+        }
+        #expect(StrokeProcessor.snapped(Hand.stroke(points, ink: .crayon), zoom: 1, pages: pages) == nil)
         // A stroke the eraser has cut is not one stroke any more.
         var cut = Hand.stroke(points)
         cut.mask = EraserMask.rectangle(CGRect(x: 0, y: 0, width: 200, height: 600))

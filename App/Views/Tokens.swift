@@ -74,8 +74,8 @@ nonisolated enum Size {
     static let swatch: CGFloat = 24
     /// The bar over the keyboard while a text is typed.
     static let toolStrip: CGFloat = 52
-    /// The three dots that stand for a tool's three widths, thin to thick.
-    static let widthDots: [CGFloat] = [5, 10, 15]
+    /// The dot that stands for a width of a tool, from its thinnest to its thickest.
+    static let widthDots: ClosedRange<CGFloat> = 3...18
     /// The short line that what can be pulled is held by.
     static let grip = CGSize(width: 28, height: 3)
     /// The writing window's strip, until the student pulls it to another height.
