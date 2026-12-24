@@ -78,6 +78,7 @@ struct RecordingKeys: View {
             .accessibilityLabel(recorder.state == .idle ? "הקלטה" : recorder.state == .running ? "עצירת ההקלטה" : "להמשיך את ההקלטה")
             .accessibilityValue(recorder.state == .running ? spokenTime(Double(recorder.clock)) : "")
             .accessibilityIdentifier("notebook.record")
+            if recorder.state == .running { RecordingStarKey(desk: desk) }
             if !recorder.isOn, let last {
                 let open = desk.player.notebook == notebookID
                 BarKey(open ? "סגירת הנגן" : "השמעת ההקלטה", "play.circle", on: open) {

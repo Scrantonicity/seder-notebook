@@ -324,6 +324,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
         underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
+        underlay.films.isHeld = { [weak canvas] in [.began, .changed].contains(canvas?.drawingGestureRecognizer.state) }
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         underlay.media = store.mediaFolder(notebookID)
@@ -421,6 +422,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
             lasso.letGo() // the ink it has in the hand is back on the canvas
+            things.putInkBack()
             eraser.stop()
             flush()
             let old = ledger.layout
@@ -751,7 +753,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         saveTask?.cancel()
         saveDue = nil
         unsavedSince = nil
-        let changes = dirty ? ledger.changed(in: lasso.whole ?? eraser.whole ?? canvas.drawing) : []
+        let changes = dirty ? ledger.changed(in: lasso.whole ?? eraser.whole ?? things.wholeInk ?? canvas.drawing) : []
         dirty = false
         for change in changes {
             store.save(change.drawing, notebook: notebookID, page: change.page)

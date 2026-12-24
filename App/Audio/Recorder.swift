@@ -55,6 +55,12 @@ final class Recorder {
 
     var isOn: Bool { state != .idle }
 
+    /// The second that is being recorded now, of the file it goes into.
+    var moment: RecordingBook.Moment? {
+        guard state == .running, let sound, let writer else { return nil }
+        return .init(sound: sound, second: writer.progress.seconds)
+    }
+
     /// Starts a new recording in the notebook. One that runs, there or elsewhere, ends first.
     func start(in notebook: UUID) async {
         stop()

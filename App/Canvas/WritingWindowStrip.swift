@@ -127,7 +127,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         self.page = page
         (stale, reached, due, erasing, erased) = (true, false, false, false, false)
         let behind = page.behind
-        (underlay.source, underlay.sourceURL, underlay.elements, underlay.media) = (behind.source, behind.sourceURL, behind.elements, behind.media)
+        (underlay.source, underlay.sourceURL, underlay.elements, underlay.media, underlay.plays) = (behind.source, behind.sourceURL, behind.elements, behind.media, false)
         takeTool()
         showPages()
         sync()

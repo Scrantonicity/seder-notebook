@@ -72,6 +72,9 @@ extension LassoLayer {
         case .picture:
             things.pasteboard.image = look(of: selection, strokes, scale: 3).image()
             UIAccessibility.post(notification: .announcement, argument: "התמונה הועתקה")
+        case .sticker:
+            let look = look(of: selection, strokes)
+            things.makeSticker(of: look.things, ink: look.ink)
         case .delete:
             let left = without(groupsOf: selection, strokes, in: all).filter { !isChosen($0) }
             letGo()

@@ -11,11 +11,11 @@ final class FakeSpeaker {
     private(set) var at = 0.0
     private(set) var rate = 0.0
     private(set) var loaded: [RecordingBook.Clip] = []
-    private(set) var boosted = false
+    private(set) var tone = SoundTone()
 
     var speaker: Speaker {
         Speaker(load: { clips, _ in (self.loaded, self.at) = (clips, 0) }, play: { self.rate = $0 }, pause: { self.rate = 0 },
-                seek: { self.at = $0 }, second: { self.at }, boost: { self.boosted = $0 }, close: { self.rate = 0 })
+                seek: { self.at = $0 }, second: { self.at }, tune: { self.tone = $0 }, close: { self.rate = 0 })
     }
 
     func pass(_ seconds: Double) {
@@ -142,11 +142,15 @@ struct PlayerTests {
     @Test func speedAndBoostAreRemembered() async {
         await player.open(recording, in: notebook)
         player.setRate(1.5)
-        player.setBoost(true)
-        #expect(ear.boosted)
+        let tone = SoundTone(voice: 0.6, bands: [-3, 0, 0, 4, 0])
+        player.setTone(tone)
+        #expect(ear.tone == tone)
         let again = Player(shelf: shelf, speaker: ear.speaker, settings: settings)
         #expect(again.rate == 1.5)
-        #expect(again.boost)
+        #expect(again.tone == tone)
+        // The one step of an earlier build is a place on the slider.
+        settings.removeObject(forKey: "soundTone")
+        #expect(Player(shelf: shelf, speaker: ear.speaker, settings: settings).tone == SoundTone(voice: SoundTone.earlier))
     }
 }
 
@@ -196,8 +200,12 @@ struct SoundTrackTests {
         #expect(heard[3] < 0.02)
         #expect(heard[5] > 0.05 && heard[5] < 0.1)
         // Louder, by the amount said.
-        let louder = try halves(sound, mix: SoundTrack.louder(sound))
-        #expect(abs(louder[5] / heard[5] - SoundTrack.boost) < 0.3, "\(louder[5]) of \(heard[5])")
+        let (dial, tone) = (ToneDial(), SoundTone(voice: SoundTone.earlier))
+        dial.set(tone)
+        let louder = try halves(sound, mix: SoundTap.mix(sound, dial: dial))
+        #expect(abs(louder[5] / heard[5] - Float(tone.lift)) < 0.3, "\(louder[5]) of \(heard[5])")
+        // What is loud already is not cut at the top.
+        #expect(louder[0] < 0.72 && louder[0] > heard[0], "\(louder[0]) of \(heard[0])")
     }
 }
 #endif

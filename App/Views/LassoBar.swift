@@ -3,7 +3,7 @@ import SwiftUI
 /// What can be done with all that a lasso went around. Each is one step back.
 enum LassoAction: Hashable {
     case duplicate, cut, copy, picture, group, ungroup, delete
-    case front, forwards, backwards, back, flipAcross, flipDown, lock
+    case front, forwards, backwards, back, flipAcross, flipDown, lock, sticker
     case colour([CGFloat]), otherColour, width(Int), line(LineStyle)
 
     var title: String {
@@ -22,6 +22,7 @@ enum LassoAction: Hashable {
         case .flipAcross: "היפוך לרוחב"
         case .flipDown: "היפוך לאורך"
         case .lock: "נעילה"
+        case .sticker: "שמירה כמדבקה"
         case .colour: ToolWords.colour
         case .otherColour: ToolWords.otherColour
         case .width(let index): "\(ToolWords.width) \(index + 1)"
@@ -45,6 +46,7 @@ enum LassoAction: Hashable {
         case .flipAcross: "arrow.left.and.right.righttriangle.left.righttriangle.right"
         case .flipDown: "arrow.up.and.down.righttriangle.up.righttriangle.down"
         case .lock: "lock"
+        case .sticker: "face.smiling"
         case .colour, .otherColour: "paintpalette"
         case .width, .line: "lineweight"
         }
@@ -67,7 +69,7 @@ final class LassoMenu {
     @ObservationIgnored var changed: () -> Void = {}
 
     var keys: [LassoAction] { [.duplicate, .cut, .copy] + (isGroup ? [.ungroup] : groups ? [.group] : []) }
-    var more: [LassoAction] { [.front] + (hasThings ? [.forwards, .backwards] : []) + [.back, .flipAcross, .flipDown] + (hasThings ? [.lock] : []) + [.picture] }
+    var more: [LassoAction] { [.front] + (hasThings ? [.forwards, .backwards] : []) + [.back, .flipAcross, .flipDown] + (hasThings ? [.lock] : []) + [.picture, .sticker] }
 }
 
 /// The keys of what the lasso chose, in one row: how it looks, its copies, the group, all that is

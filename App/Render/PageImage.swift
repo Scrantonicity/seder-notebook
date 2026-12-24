@@ -90,26 +90,14 @@ nonisolated enum PageImage {
                 let ground = UIBezierPath(roundedRect: frame, cornerRadius: Thing.noteCorner)
                 UIColor.note(note, dark: paper.isDark).setFill()
                 ground.fill()
+                TextBody.Ground(pattern: text.ground?.pattern).draw(in: frame, dark: paper.isDark, on: ctx)
                 UIColor.noteEdge(dark: paper.isDark).setStroke()
                 ground.stroke()
             } else {
                 text.ground?.draw(in: frame, dark: paper.isDark, on: ctx)
             }
             text.draw(in: frame, dark: paper.isDark, on: ctx)
-        case .picture(let picture):
-            let whole = ElementGeometry.whole(frame, crop: picture.crop)
-            if let media, let image = Self.picture(named: picture.file, in: media) {
-                if picture.crop != nil { ctx.clip(to: frame) }
-                if picture.mirrored == true {
-                    ctx.translateBy(x: 2 * frame.midX, y: 0)
-                    ctx.scaleBy(x: -1, y: 1)
-                }
-                (packing?.pack(image, at: whole.size, weight: Self.weight(of: picture.file, in: media)) ?? image).draw(in: whole)
-            } else {
-                // The file is not there: its place is shown, so that it is not taken for nothing.
-                paper.rule.setFill()
-                UIRectFill(frame)
-            }
+        case .picture(let picture): picture.draw(in: frame, media: media, paper: paper, packing: packing, on: ctx)
         case .shape(let shape):
             let letters = element.laidLetters(dark: paper.isDark)
             ctx.saveGState()
@@ -137,7 +125,7 @@ nonisolated enum PageImage {
 
     /// What a PNG weighs, which is about what a PDF makes of it. A PDF opens up other kinds, so
     /// their files say nothing about it.
-    private static func weight(of file: String, in media: URL) -> Int {
+    static func weight(of file: String, in media: URL) -> Int {
         guard file.hasSuffix(".png") else { return .max }
         return (try? media.appending(path: URL(fileURLWithPath: file).lastPathComponent).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max
     }

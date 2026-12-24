@@ -211,6 +211,7 @@ final class NotebookStore {
     let directory: URL
     /// The papers to start a page from: the student's own, and those they use most.
     let templates: TemplateShelf
+    let stickers: StickerShelf
     /// The background a paste puts on other pages.
     private(set) var look: PageLook?
     /// Which notebooks and subjects ask for a password, in a file of its own.
@@ -233,6 +234,7 @@ final class NotebookStore {
     init(directory: URL, now: @escaping () -> Date = Date.init, retryEvery: Duration = .seconds(5)) {
         self.directory = directory
         templates = TemplateShelf(directory: directory)
+        stickers = StickerShelf(directory: directory)
         self.now = now
         locks = Locks(directory: directory, now: now)
         self.retryEvery = retryEvery

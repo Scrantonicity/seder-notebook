@@ -66,7 +66,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     let store: NotebookStore
     let notebookID: UUID
-    private let settings: UserDefaults
+    let settings: UserDefaults
     let canvas: PKCanvasView
     let underlay: PageUnderlay
     /// The undo history of the canvas.
@@ -126,7 +126,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var restyled: (id: UUID, at: TimeInterval)?
 
     var chosen: Chosen?
+    /// The picture another one was asked for in the place of.
+    var replacing: (page: UUID, id: UUID)?
     private var drag: Drag?
+    var riding: Riding?
     private var typing: Typing?
     private var crop: Crop?
     /// The one that is not drawn with its page now, because a view shows it.
@@ -154,7 +157,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var rule: TableBody.Rule?
     /// The box the pencil draws for a new text: where it came down, and the box so far.
     private var boxing: (from: Spot, box: CGRect)?
-    private var penDown = false
+    private(set) var penDown = false
     /// The pencil came down on a strip that covers the page.
     private var opensTape = false
     /// The pencil that writes came down on a handle of the chosen thing.
@@ -248,7 +251,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// `before`: what the step leads back to, when that is not what the page has now.
     /// A line that holds on to something goes where that now is, in the same step.
     func set(_ new: [PageElement], on page: UUID, from before: [PageElement]? = nil) {
-        let old = before ?? elements(on: page), new = PageElements.followed(new)
+        let old = before ?? elements(on: page), new = PageElements.flowed(PageElements.followed(new))
+        if let now = new.first(where: { $0.id == chosen?.element.id }), now.text?.around != chosen?.element.text?.around { chosen?.element = now }
         if new != elements(on: page) { write(new, on: page) }
         if new != old { registerWayBack(to: old, on: page) }
         underlay.refresh()
@@ -352,6 +356,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if let typing { close(typing) }
         (chosen, drag, typing, crop, outOfPage, hiddenIDs, held) = (nil, nil, nil, nil, nil, [], nil)
         putDown()
+        putInkBack()
         if page != nil { underlay.refresh() }
         arrange()
         tell()
@@ -393,8 +398,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         var (rises, sinks) = (false, false)
         if let chosen, doing == .chosen {
             let all = elements(on: chosen.page)
-            rises = PageElements.moved(chosen.element.id, up: true, in: all) != nil
-            sinks = PageElements.moved(chosen.element.id, up: false, in: all) != nil
+            rises = PageElements.ordered(chosen.element.id, up: true, far: false, in: all) != nil
+            sinks = PageElements.moved(chosen.element.id, up: false, in: all) != nil || leavesInk(chosen)
         }
         if objects.rises != rises { objects.rises = rises }
         if objects.sinks != sinks { objects.sinks = sinks }
@@ -406,11 +411,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         switch action {
         case .edit, .write: type()
         case .crop: startCrop()
+        case .style where chosen.element.pictureFile != nil: objects?.media = .look
         case .points, .box:
             pointing = action == .points
             arrange()
             tell()
         case .style: onStyle(chosen.element)
+        case .more, .fit, .mirror, .flip, .front, .back, .replace, .open, .relink, .sticker, .toInk: performMedia(action, on: chosen)
         case .whole:
             guard let whole = crop?.whole.frame else { return }
             crop?.part = whole
@@ -425,7 +432,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             let new = PageElement(frame: chosen.element.frame, kind: chosen.element.kind, angle: chosen.element.angle)
             put([ElementGeometry.moved(new, by: CGPoint(x: Self.aside, y: Self.aside), page: size(of: chosen.page), reach: 0).element], on: chosen.page)
         case .forwards, .backwards:
-            guard let piled = PageElements.moved(id, up: action == .forwards, in: all) else { return }
+            guard let piled = PageElements.ordered(id, up: action == .forwards, far: false, in: all) else { return }
             set(piled, on: chosen.page)
             refreshChosen()
         case .lock, .unlock:
@@ -454,7 +461,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         refreshChosen()
     }
 
-    private func refreshChosen() {
+    func refreshChosen() {
         follow(layout, offset: offset, zoom: zoom)
         tell()
     }
@@ -497,13 +504,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     /// A note where the student looks, ready to be typed in; the pencil writes on it as well.
-    func addNote(_ colour: TextBody.Note) {
+    func addNote(_ colour: TextBody.Note, _ pattern: TextBody.Ground.Pattern? = nil) {
         guard let spot = landing() else { return }
         letGo()
         let side = min(TextBody.noteSide, size(of: spot.page).width)
         let centre = free(spot.at, among: elements(on: spot.page))
         let frame = ElementGeometry.onPage(CGRect(x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side), page: size(of: spot.page))
-        put([PageElement(frame: frame, kind: .text(TextBody(string: "", size: TextStyle(settings).size, note: colour)))], on: spot.page)
+        var text = TextBody(string: "", size: TextStyle(settings).size, note: colour)
+        if let pattern { text.ground = TextBody.Ground(pattern: pattern) }
+        put([PageElement(frame: frame, kind: .text(text))], on: spot.page)
         type()
     }
 
@@ -532,7 +541,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 break
             }
             centre = free(centre, among: elements(on: spot.page))
-            new.append(PageElement(frame: PageElement.landing(pictureOf: picture.size, centre: centre, page: size(of: spot.page)), kind: .picture(PictureBody(file: file))))
+            new.append(PageElement(frame: PageElement.landing(pictureOf: picture.size, centre: centre, page: size(of: spot.page)), kind: .picture(PictureBody(file: file, look: .ofNew(settings)))))
             // A step aside from the last, also where the page's edge moved that one.
             (centre.x, centre.y) = (centre.x + Self.aside, centre.y + Self.aside)
         }
@@ -646,6 +655,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if drag == nil {
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
+            if crop == nil { takeInk(held.grip) }
         }
         let two = pair.map { (self.point($0, on: chosen.page), self.point($1, on: chosen.page)) }
         if let now = drag, (now.pair == nil) != (two == nil) {
@@ -725,7 +735,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             return arrange()
         }
         if !keeps { chosen?.element = drag.before ?? drag.element }
-        keepChosen()
+        if !landInk() { keepChosen() }
         settleDown()
     }
 
@@ -848,6 +858,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let drawn = drawn || from == nil && chosen.element.frame.width > trimmed(chosen.element).frame.width + 1
         let before = elements(on: chosen.page)
         var element = from == nil && !drawn ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
+        if element.text != nil { element = element.flowing(round: before) }
         if element.letters == nil {
             // The first letters in a figure stand in its middle.
             let style = TextStyle(settings)
@@ -1191,10 +1202,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     private func startCrop() {
         guard let element = chosen?.element, !element.locked, case .picture(let picture) = element.kind else { return }
-        let all = ElementGeometry.whole(element.frame, crop: picture.crop)
+        let all = ElementGeometry.whole(element.frame, crop: picture.shown)
         let whole = ElementGeometry.cropped(element, to: all, of: all)
         // The same part, in the space of the whole one.
-        let shown = picture.crop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let shown = picture.shown ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let part = CGRect(x: whole.frame.minX + shown.minX * whole.frame.width, y: whole.frame.minY + shown.minY * whole.frame.height,
                           width: shown.width * whole.frame.width, height: shown.height * whole.frame.height)
         crop = Crop(before: element, whole: whole, start: part, part: part)
@@ -1272,6 +1283,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// Everything here where the page now is. A step of a scroll costs this and no more.
     private func arrange() {
         arrangeTapes()
+        showInk()
         if let lifted, let liftedPage, let frame = layout.frame(of: liftedPage) {
             stage.frame = onScreen(CGRect(origin: .zero, size: frame.size), of: liftedPage)
             if chosen?.element.id == lifted.element.id, let element = chosen?.element { lifted.show(crop?.whole ?? ground(element)) }

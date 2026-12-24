@@ -16,7 +16,7 @@ final class Player {
     private(set) var second = 0.0
     private(set) var length = 0.0
     private(set) var rate: Double
-    private(set) var boost: Bool
+    private(set) var tone: SoundTone
     /// A recording that could not be played.
     var failed = false
 
@@ -43,7 +43,7 @@ final class Player {
         (self.shelf, self.speaker, self.settings, self.now) = (shelf, speaker, settings, now)
         let kept = settings.double(forKey: "playRate")
         rate = Self.rates.contains(kept) ? kept : 1
-        boost = settings.bool(forKey: "voiceBoost")
+        tone = .kept(in: settings)
     }
 
     /// Opens the player on a recording, or goes to another place in the one that is open.
@@ -84,7 +84,7 @@ final class Player {
             failed = true
         }
         guard turn == self.turn else { return }
-        speaker.boost(boost)
+        speaker.tune(tone)
         if start > 0 { await speaker.seek(start) }
         guard turn == self.turn else { return }
         isReady = true
@@ -182,10 +182,10 @@ final class Player {
         onState?()
     }
 
-    func setBoost(_ on: Bool) {
-        boost = on
-        settings.set(on, forKey: "voiceBoost")
-        speaker.boost(on)
+    func setTone(_ tone: SoundTone) {
+        self.tone = tone
+        tone.keep(in: settings)
+        speaker.tune(tone)
     }
 
     func close() {

@@ -153,7 +153,11 @@ nonisolated struct FrameMove {
             letters(&text)
             new.kind = .text(text)
         case .picture(var picture):
-            if isMirror { picture.mirrored = picture.mirrored == true ? nil : true }
+            if isMirror {
+                var look = picture.look ?? PictureLook()
+                look.mirrored.toggle()
+                picture.look = look.orNil
+            }
             new.kind = .picture(picture)
         case .shape(var shape) where shape.isLine:
             let (a, b) = shape.ends(in: element.frame)

@@ -104,7 +104,7 @@ extension ElementLayer: UIDropInteractionDelegate {
     }
 
     /// Away from the main thread: a large photo is made smaller here.
-    @concurrent private static func picture(_ data: Data) async throws -> PictureFile { try PictureFile(data) }
+    @concurrent static func picture(_ data: Data) async throws -> PictureFile { try PictureFile(data) }
 
     private static func isPicture(_ provider: NSItemProvider) -> Bool { provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
 
@@ -121,7 +121,7 @@ extension ElementLayer: UIDropInteractionDelegate {
     // MARK: Dragged from another app
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
-        session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.plainText.identifier])
+        session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier, UTType.plainText.identifier, UTType.url.identifier])
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
@@ -130,8 +130,10 @@ extension ElementLayer: UIDropInteractionDelegate {
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
         guard let spot = spot(session.location(in: self)) else { return }
+        guard !drop(stickerOf: session, at: spot) else { return }
         let pictures = session.items.map(\.itemProvider).filter(Self.isPicture)
         guard pictures.isEmpty else { return bring(pictures.map(Self.reading), at: spot) }
+        guard !drop(linkOf: session, at: spot) else { return }
         _ = session.loadObjects(ofClass: NSAttributedString.self) { [weak self] texts in
             guard let self, let text = (texts.first as? NSAttributedString).map(TextBody.init(styled:)), !Self.isBlank(text.string) else { return }
             addText(at: spot, text.string, dressed: text)

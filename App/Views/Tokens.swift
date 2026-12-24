@@ -5,7 +5,7 @@ import SwiftUI
 // here; it does not carry a number of its own for any of these.
 
 /// Space between and around things, in steps of four points: less inside a group than between groups.
-enum Space {
+nonisolated enum Space {
     /// A nudge inside a small control.
     static let nudge: CGFloat = 2
     static let s1: CGFloat = 4
@@ -104,6 +104,16 @@ enum Size {
     /// The place of a preview, and of the field under it.
     static let formulaPreview: CGFloat = 96
     static let graphPreview: CGFloat = 280
+    /// A picture over the choices of how it looks.
+    static let pictureLook: CGFloat = 200
+    /// A picture on its way to the page, in the list that sets their order.
+    static let trayPicture: CGFloat = 56
+    /// A video beside the page.
+    static let watch = CGSize(width: 400, height: 290)
+    static let watchLarge = CGSize(width: 680, height: 450)
+    /// The panel of stickers beside the page, at its highest, and one of them in it.
+    static let stickers = CGSize(width: 320, height: 520)
+    static let sticker: CGFloat = 80
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
 }
@@ -352,6 +362,17 @@ nonisolated enum Thing {
     static let barKeyWide: CGFloat = 96
     /// The line around a locked one.
     static let dash: [NSNumber] = [4, 4]
+    /// The round of a picture's corners and the line on its edge, when they are first turned on
+    /// and as far as they go, in the page's points.
+    static let pictureCorner: CGFloat = 16
+    static let pictureCorners: ClosedRange<CGFloat> = 2...80
+    static let pictureBorder: CGFloat = 2
+    static let pictureBorders: ClosedRange<CGFloat> = 0.5...12
+    /// A sticker on the page: how wide one is, a sign's side, and the letters on a tag and a sign.
+    static let stickerWidth: CGFloat = 160
+    static let stickerSide: CGFloat = 48
+    static let stickerLetters: CGFloat = 17
+    static let stickerSign: CGFloat = 26
     /// The time in which its dashes go on by one, around what the lasso chose.
     static let march: TimeInterval = 0.5
     /// How dark the rest of a picture is while it is cropped.
@@ -368,10 +389,18 @@ nonisolated extension UIColor {
         }
         return switch note {
         case .yellow: colour(0xFBF2CB, 0x47412A)
+        case .orange: colour(0xFCE6D2, 0x4D3A29)
         case .green: colour(0xE1F0DD, 0x2F4031)
         case .blue: colour(0xDFEBF7, 0x2C3B4B)
         case .pink: colour(0xF9E4E6, 0x4A343A)
+        case .purple: colour(0xECE4F7, 0x3E354E)
+        case .turquoise: colour(0xD9F0EE, 0x27423F)
         }
+    }
+
+    /// The stickers the app comes with: colours white letters are read on.
+    static let stickers: [UIColor] = [0xB3372F, 0x9A4A00, 0x8A6400, 0x2F6B3A, 0x2B5C9E, 0x6A4398].map {
+        UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1)
     }
 
     /// The line around a note, so it stands out from a page of nearly its colour.

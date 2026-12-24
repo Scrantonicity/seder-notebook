@@ -1,0 +1,138 @@
+#if canImport(UIKit)
+import PencilKit
+import Testing
+import UIKit
+@testable import SederNotebook
+
+/// Ink that lies on a picture or on a note goes with it, on the real canvas.
+@MainActor
+struct RidingInkTests {
+    let store = NotebookStore(directory: tempDirectory())
+    let notebook: UUID
+    let page: UUID
+    let manager = UndoManager()
+    let view: NotebookCanvasView
+    let canvas: PKCanvasView
+    let handle = CanvasHandle()
+
+    var things: ElementLayer { view.things }
+
+    init() throws {
+        let made = store.create(title: "פיזיקה")
+        (notebook, page) = (made.id, made.pages[0].id)
+        let name = "riding-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults.removePersistentDomain(forName: name)
+        view = NotebookCanvasView(store: store, notebookID: notebook, settings: defaults)
+        canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        view.history = { [manager] _ in manager }
+        view.handle = handle
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        canvas.drawingPolicy = .pencilOnly
+    }
+
+    private func turn() async throws { try await Task.sleep(for: .milliseconds(30)) }
+
+    /// One line on the thing, and one far under it.
+    private func write() throws {
+        let origin = try #require(view.layout.frame(of: page)?.origin)
+        canvas.drawing = PKDrawing(strokes: [InkEraseTests.line(150, from: 120, to: 220, at: 1000), InkEraseTests.line(600, from: 120, to: 220, at: 2000)])
+            .transformed(using: CGAffineTransform(translationX: origin.x, y: origin.y))
+    }
+
+    /// Where the lines lie on the page: the middle of each, whichever order they are in.
+    private func lines(_ drawing: PKDrawing? = nil) throws -> [CGPoint] {
+        let origin = drawing == nil ? try #require(view.layout.frame(of: page)?.origin) : .zero
+        return (drawing ?? canvas.drawing).strokes.map { CGPoint(x: ($0.renderBounds.midX - origin.x).rounded(), y: ($0.renderBounds.midY - origin.y).rounded()) }
+    }
+
+    private func saved() throws -> [CGPoint] {
+        view.flush()
+        return try lines(store.drawing(notebook: notebook, page: page))
+    }
+
+    private func screen(_ place: CGPoint) -> CGPoint { things.onScreen(place, of: page) }
+
+    private func drag(_ from: CGPoint, by: CGPoint, lifts: Bool = true) throws {
+        try #require(things.take(at: screen(from)))
+        for part in [0.3, 0.7, 1] { things.drag(to: screen(CGPoint(x: from.x + by.x * part, y: from.y + by.y * part))) }
+        if lifts { things.drop() }
+    }
+
+    private func picture() throws -> PageElement {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).pngData {
+            UIColor.red.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        }
+        let file = try store.addPicture(PictureFile(image), notebook: notebook)
+        return PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 100), kind: .picture(PictureBody(file: file)))
+    }
+
+    /// How far the thing itself went: its place may be drawn to a line of the page.
+    private func way(_ element: PageElement) throws -> CGPoint {
+        let now = try #require(store.elements(notebook: notebook, page: page).first { $0.id == element.id }).frame
+        return CGPoint(x: now.midX - element.frame.midX, y: now.midY - element.frame.midY)
+    }
+
+    @Test(arguments: [true, false]) func inkGoesWithWhatItLiesOn(note: Bool) async throws {
+        var text = TextBody(string: "")
+        text.note = .yellow
+        let element = note ? PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 100), kind: .text(text)) : try picture()
+        try write()
+        let before = try lines()
+        things.put([element], on: page)
+        try await turn()
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+        #expect(canvas.drawing.strokes.count == 1)
+        #expect(try saved() == before) // what is on disk while it is in the hand
+        things.drop()
+        let by = try way(element), after = try lines()
+        #expect(by.x > 100 && by.y > 140)
+        #expect(abs(after[0].x - before[0].x - by.x) <= 1 && abs(after[0].y - before[0].y - by.y) <= 1 && after[1] == before[1])
+        #expect(try saved() == after)
+        try await turn()
+        manager.undo()
+        #expect(try lines() == before && way(element) == .zero)
+        manager.redo()
+        #expect(try lines() == after && way(element) == by)
+    }
+
+    @Test func aMoveThatIsCalledOffLeavesTheInk() async throws {
+        let element = try picture()
+        try write()
+        let before = try lines()
+        things.put([element], on: page)
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 100, y: 100), lifts: false)
+        things.drop(keeps: false)
+        #expect(try lines().sorted { $0.y < $1.y } == before && things.riding == nil)
+        // And when the screen lets go of all that is held.
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 100, y: 100), lifts: false)
+        things.letGo()
+        #expect(try lines().count == 2 && saved() == before)
+    }
+
+    @Test func aPictureThatWasSentBackMovesAlone() async throws {
+        let element = try picture()
+        try write()
+        let before = try lines()
+        things.put([element], on: page)
+        try await turn()
+        #expect(handle.objects.sinks && !handle.objects.rises)
+        handle.objects.perform(.backwards)
+        #expect(!handle.objects.sinks && handle.objects.rises)
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170))
+        #expect(try lines() == before && way(element).x > 100)
+        handle.objects.perform(.forwards)
+        #expect(handle.objects.chosen?.carriesInk == true)
+    }
+
+    @Test func onlyWhatLiesOnItIsTaken() {
+        let turned = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 40), kind: .picture(PictureBody(file: "a.png")), angle: 90)
+        let strokes = [InkEraseTests.line(120, from: 110, to: 160), // beside it, now that it stands
+                       InkEraseTests.line(60, from: 185, to: 215), // on its upper end
+                       InkEraseTests.line(120, from: 50, to: 400)] // across it
+        #expect(turned.carried(of: strokes, page: .zero) == [1])
+    }
+}
+#endif

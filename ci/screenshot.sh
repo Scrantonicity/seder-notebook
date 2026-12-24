@@ -169,3 +169,15 @@ shoot 133-lasso-ink 8 lasso-ink
 shoot 134-figure-points 8 figures-lasso-points
 shoot 135-ink-filled 8 lasso-fill
 shoot 136-eraser-ring 8 lasso-eraser
+shoot 137-pictures 8 media
+shoot 138-picture-chosen 8 media-chosen
+shoot 139-picture-half-width 8 media-half
+shoot 140-picture-look 9 media-look
+shoot 141-picture-as-ink 10 media-ink
+shoot 142-pictures-order 9 media-order
+shoot 143-link 8 media-link
+shoot 144-stickers 10 media-stickers
+shoot 145-stickers-half-width 10 media-stickers-half
+shoot 146-sticker-made 10 media-sticker
+shoot 147-sound-tuned 10 sound-tone
+shoot 148-text-round-picture 8 media-flow

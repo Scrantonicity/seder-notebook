@@ -37,6 +37,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         manager.dark = dark
         let container = NSTextContainer(size: CGSize(width: max(1, width), height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
+        container.exclusionPaths = body.gaps
         container.widthTracksTextView = true
         storage.addLayoutManager(manager)
         manager.addTextContainer(container)
