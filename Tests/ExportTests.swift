@@ -77,7 +77,7 @@ struct ExportTests {
             #expect(try darkest(picture, CGRect(x: 195, y: 110, width: 10, height: 20)) < 0.5, "\(weight)")
             sizes.append(try bytes(made.urls[0]))
         }
-        #expect(sizes[0] > sizes[1] && sizes[1] >= sizes[2], "\(sizes)")
+        #expect(sizes[0] > sizes[1] && sizes[1] > sizes[2], "\(sizes)")
     }
 
     @Test func picturesAreOneForEachPageUnderThePagesOwnNumbers() async throws {

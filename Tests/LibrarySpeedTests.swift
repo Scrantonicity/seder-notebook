@@ -58,8 +58,13 @@ import UIKit
         settings.set(layout.rawValue, forKey: Library.layoutKey)
         defer { settings.removePersistentDomain(forName: "library.speed") }
         let screen = UIHostingController(rootView: LibraryView().presented(with: store, Thumbnails(store: store)).defaultAppStorage(settings))
+        // In a window: a list out of one is not laid out on every system.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1180, height: 820))
+        defer { window.isHidden = true }
         let opened = clock.measure {
-            screen.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+            window.rootViewController = screen
+            window.isHidden = false
+            screen.view.frame = window.bounds
             screen.view.layoutIfNeeded()
         } / .milliseconds(1)
         let list = try #require(Self.scrollViews(in: screen.view).max { $0.contentSize.height < $1.contentSize.height })

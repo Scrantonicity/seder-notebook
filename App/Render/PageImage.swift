@@ -12,9 +12,32 @@ nonisolated enum PageImage {
     /// Paper, slide, elements and ink. The ink is a picture at twice the page's size; text is
     /// drawn as text, so in a PDF it can be selected and searched.
     /// ponytail: raster ink. Draw the strokes as paths if an exported PDF is zoomed or printed large.
+    /// `packing` is for a file that has to be light: how its pictures are packed.
     static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
-                     in ctx: CGContext) {
-        draw(page, ink: ink, source: source, elements: elements, media: media, in: ctx, inkScale: 2)
+                     packing: Packing? = nil, in ctx: CGContext) {
+        draw(page, ink: ink, source: source, elements: elements, media: media, packing: packing, in: ctx, inkScale: packing?.ink ?? 2)
+    }
+
+    /// Pixels for each point of the page, in the page's pictures and in its ink, and how
+    /// tightly the pictures are packed.
+    struct Packing: Sendable {
+        let pictures: CGFloat, quality: CGFloat, ink: CGFloat
+
+        /// The picture with no more pixels than it needs at `size`, as a JPEG, which a PDF keeps
+        /// as it is. One that can be seen through stays so, and only loses pixels.
+        func pack(_ image: UIImage, at size: CGSize) -> UIImage {
+            let has = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+            guard has.width > 0, has.height > 0 else { return image }
+            let part = min(1, max(size.width / has.width, size.height / has.height) * pictures)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = image.cgImage.map { [.none, .noneSkipFirst, .noneSkipLast].contains($0.alphaInfo) } ?? false
+            let small = CGSize(width: max(1, (has.width * part).rounded()), height: max(1, (has.height * part).rounded()))
+            let drawn = UIGraphicsImageRenderer(size: small, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: small)) }
+            guard format.opaque, let data = drawn.jpegData(compressionQuality: quality), let provider = CGDataProvider(data: data as CFData),
+                  let packed = CGImage(jpegDataProviderSource: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return drawn }
+            return UIImage(cgImage: packed)
+        }
     }
 
     /// The page as a picture `width` points wide.
@@ -37,7 +60,8 @@ nonisolated enum PageImage {
 
     /// Paper, slide and elements, without ink: what lies behind the canvas on screen. A picture
     /// made of this is good for one `Page.elementsRevision`.
-    static func drawBackground(_ page: Page, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil, in ctx: CGContext) {
+    static func drawBackground(_ page: Page, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
+                               packing: Packing? = nil, in ctx: CGContext) {
         PaperRenderer.draw(page.paper, color: page.paperColor, in: ctx, size: page.size)
         drawSlide(of: page, source: source, in: ctx)
         guard !elements.isEmpty else { return }
@@ -51,7 +75,7 @@ nonisolated enum PageImage {
                 TextLayout(text, width: element.frame.width, dark: page.paperColor.isDark).draw(at: element.frame.origin)
             case .picture(let picture):
                 if let image = media.flatMap({ Self.picture(named: picture.file, in: $0) }) {
-                    image.draw(in: element.frame)
+                    (packing?.pack(image, at: element.frame.size) ?? image).draw(in: element.frame)
                 } else {
                     // The file is not there: its place is shown, so that it is not taken for nothing.
                     page.paperColor.rule.setFill()
@@ -104,8 +128,8 @@ nonisolated enum PageImage {
     }
 
     private static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement], media: URL?,
-                             in ctx: CGContext, inkScale: CGFloat) {
-        drawBackground(page, source: source, elements: elements, media: media, in: ctx)
+                             packing: Packing? = nil, in ctx: CGContext, inkScale: CGFloat) {
+        drawBackground(page, source: source, elements: elements, media: media, packing: packing, in: ctx)
         guard !ink.strokes.isEmpty else { return }
         let rect = CGRect(origin: .zero, size: page.size)
         var picture = UIImage()

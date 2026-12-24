@@ -21,6 +21,15 @@ nonisolated struct ExportOptions: Hashable, Sendable {
             case .full: "מלא"
             }
         }
+
+        /// The pictures the student put on the page, and the ink. A slide goes out as it came in.
+        var packing: PageImage.Packing? {
+            switch self {
+            case .small: PageImage.Packing(pictures: 1, quality: 0.5, ink: 1.5)
+            case .medium: PageImage.Packing(pictures: 2, quality: 0.75, ink: 2)
+            case .full: nil
+            }
+        }
     }
 
     var kind = Kind.pdf
@@ -128,12 +137,12 @@ nonisolated struct ExportJob: Sendable {
                     for sheet in part.sheets where !Task.isCancelled {
                         draw(sheet) { page, ink, source, elements in
                             context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
-                            PageImage.draw(page, ink: ink, source: source, elements: elements, media: part.media, in: context.cgContext)
+                            PageImage.draw(page, ink: ink, source: source, elements: elements, media: part.media,
+                                           packing: options.weight.packing, in: context.cgContext)
                         }
                     }
                 }
                 try Task.checkCancellation()
-                try Self.pack(url, to: options.weight)
                 made.urls.append(url)
             case .png, .jpeg:
                 for sheet in part.sheets {
@@ -176,24 +185,6 @@ nonisolated struct ExportJob: Sendable {
         let url = sheet.files.url(.elements)
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return [] }
         return (try? Data(contentsOf: url)).flatMap(PageElements.decode)
-    }
-
-    /// Writes the PDF again with its pictures packed tighter, when that makes it lighter.
-    private static func pack(_ url: URL, to weight: ExportOptions.Weight) throws {
-        guard weight != .full, let full = PDFDocument(url: url) else { return }
-        // The pages in a new document: one that was only opened is written out as it came.
-        let packed = PDFDocument()
-        for index in 0..<full.pageCount {
-            guard let page = full.page(at: index)?.copy() as? PDFPage else { return }
-            packed.insert(page, at: packed.pageCount)
-        }
-        var how: [PDFDocumentWriteOption: Any] = [.saveImagesAsJPEGOption: true]
-        if weight == .small { how[.optimizeImagesForScreenOption] = true }
-        guard let data = packed.dataRepresentation(options: how),
-              let before = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, data.count < before,
-              // Never a lighter file with a page less.
-              PDFDocument(data: data)?.pageCount == full.pageCount else { return }
-        try data.write(to: url, options: .atomic)
     }
 
     /// The notebook's name without what a file's name cannot hold.
