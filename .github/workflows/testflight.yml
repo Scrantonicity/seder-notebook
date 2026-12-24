@@ -83,7 +83,7 @@ jobs:
 
   # The upload can succeed and the build still be refused in Apple's processing.
   installable:
-    name: Wait until testers can install it
+    name: Wait until it can be installed
     needs: upload
     runs-on: ubuntu-latest
     timeout-minutes: 40
