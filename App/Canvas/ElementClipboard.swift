@@ -17,7 +17,7 @@ extension ElementLayer: UIDropInteractionDelegate {
         guard let data = try? PageElements.encode([element]) else { return false }
         var item: [String: Any] = [Self.element: data]
         switch element.kind {
-        case .text(let text): item[UTType.utf8PlainText.identifier] = text.string
+        case .text(let text): item[UTType.utf8PlainText.identifier] = text.plain
         case .picture(let picture):
             guard let media = try? Data(contentsOf: store.mediaURL(notebook: notebookID, file: picture.file)) else {
                 objects?.trouble = "קובץ התמונה לא נמצא, ולכן היא לא הועתקה"
@@ -50,6 +50,8 @@ extension ElementLayer: UIDropInteractionDelegate {
             paste(element, media: pasteboard.data(forPasteboardType: Self.media))
         } else if pasteboard.hasImages {
             bring(pasteboard.itemProviders.filter(Self.isPicture).map(Self.reading))
+        } else if let text = TextBody(from: pasteboard), !Self.isBlank(text.string) {
+            addText(text.string, dressed: text)
         } else if let string = pasteboard.string, !Self.isBlank(string) {
             addText(string)
         } else {
@@ -127,9 +129,9 @@ extension ElementLayer: UIDropInteractionDelegate {
         guard let spot = spot(session.location(in: self)) else { return }
         let pictures = session.items.map(\.itemProvider).filter(Self.isPicture)
         guard pictures.isEmpty else { return bring(pictures.map(Self.reading), at: spot) }
-        _ = session.loadObjects(ofClass: String.self) { [weak self] strings in
-            guard let self, let string = strings.first, !Self.isBlank(string) else { return }
-            addText(at: spot, string)
+        _ = session.loadObjects(ofClass: NSAttributedString.self) { [weak self] texts in
+            guard let self, let text = (texts.first as? NSAttributedString).map(TextBody.init(styled:)), !Self.isBlank(text.string) else { return }
+            addText(at: spot, text.string, dressed: text)
         }
     }
 }

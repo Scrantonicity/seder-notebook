@@ -101,7 +101,7 @@ struct ToolOptions: View {
                 }
                 .disabled(!counts)
                 .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
-                .accessibilityValue(tools.style.width(of: kind).formatted(.number.precision(.fractionLength(0...1))))
+                .accessibilityValue(Double(tools.style.width(of: kind)).formatted(.number.precision(.fractionLength(0...1))))
                 Slider(value: Binding(get: { tools.style.width(of: kind) }, set: { tools.setWidth($0) }), in: kind.widthRange)
                     .tint(switchTint)
                     .disabled(!counts)

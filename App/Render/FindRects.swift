@@ -21,6 +21,13 @@ extension Finder {
             case .text(let id):
                 guard let element = elements.first(where: { $0.id == id }), let letters = element.laidLetters(),
                       let range = Self.whole(hit.range, in: element.letters?.string ?? "") else { return [] }
+                if let table = element.text?.table {
+                    guard let (place, range) = table.cell(of: range) else { return [] }
+                    let inside = TableLayout(table).inside(place)
+                    let rect = TextLayout(table[place], width: inside.width).rect(of: range)
+                    return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX + inside.minX, dy: element.frame.minY + inside.minY)]
+                }
+                if element.text?.graph != nil { return [element.frame] } // its letters are nowhere, its lines are all over
                 let rect = letters.layout.rect(of: range)
                 return rect.isNull ? [] : [rect.offsetBy(dx: letters.at.x, dy: letters.at.y)]
             }

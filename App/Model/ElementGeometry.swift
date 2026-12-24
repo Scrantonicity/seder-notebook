@@ -105,7 +105,7 @@ nonisolated enum ElementGeometry {
     /// A text's box as wide as the page lets it be from the side its lines hold to: how it is
     /// typed in, so that a short line does not break at the end of the word it had.
     static func roomy(_ element: PageElement, page: CGSize) -> PageElement {
-        guard let text = element.text, text.note == nil, element.angle == 0 else { return element }
+        guard let text = element.text, text.padding == 0, element.angle == 0 else { return element }
         let (frame, x) = (element.frame, anchor(of: text))
         let width = switch x {
         case 1: frame.maxX - margin
@@ -124,7 +124,7 @@ nonisolated enum ElementGeometry {
     /// made wider or narrower.
     static func grips(of element: PageElement) -> [Grip] {
         switch element.kind {
-        case .text: (element.isNote ? corners : [.edge(x: -1, y: 0), .edge(x: 1, y: 0)]) + [.turn]
+        case .text(let text): (text.isFree ? corners : [.edge(x: -1, y: 0), .edge(x: 1, y: 0)]) + [.turn]
         case .picture: corners + [.turn]
         case .shape(let shape):
             shape.isLine ? [.end(first: true, x: 2 * shape.start.x - 1, y: 2 * shape.start.y - 1), .end(first: false, x: 2 * shape.end.x - 1, y: 2 * shape.end.y - 1)]

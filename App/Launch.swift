@@ -50,6 +50,10 @@ enum Launch {
     /// "low-room" the library when little of it is left, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings.
+    /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
+    /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
+    /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
+    /// "words-graph", "words-formula", "words-table" and "words-hand" open the screen of each.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -196,6 +200,7 @@ enum Launch {
     static func seedSample(_ store: NotebookStore) -> UUID? {
         let lecture = seedLecture(store)
         if sample?.hasPrefix("things") == true { return seedThings(store) }
+        if sample?.hasPrefix("words") == true { return seedWords(store) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
@@ -464,10 +469,10 @@ enum Launch {
 
     // MARK: Ink that stands in for handwriting
 
-    private static let blue = UIColor(red: 0.11, green: 0.2, blue: 0.55, alpha: 1)
+    static let blue = UIColor(red: 0.11, green: 0.2, blue: 0.55, alpha: 1)
     private static let red = UIColor(red: 0.75, green: 0.2, blue: 0.15, alpha: 1)
 
-    private static func stroke(_ points: [CGPoint], _ ink: PKInk, width: CGFloat) -> PKStroke {
+    static func stroke(_ points: [CGPoint], _ ink: PKInk, width: CGFloat) -> PKStroke {
         let path = points.enumerated().map { i, point in
             PKStrokePoint(location: point, timeOffset: Double(i) / 60, size: CGSize(width: width, height: width),
                           opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)

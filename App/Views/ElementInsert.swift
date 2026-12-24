@@ -19,6 +19,15 @@ struct InsertKey: View {
                 }
             }
             Section {
+                Button("טבלה…", systemImage: "tablecells") { objects.ask(.table) }
+                Button("נוסחה…", systemImage: "function") { objects.ask(.formula("")) }
+                Button("גרף…", systemImage: "chart.xyaxis.line") { objects.ask(.graph(GraphBody())) }
+                Button("קוד", systemImage: "chevron.left.forwardslash.chevron.right") { objects.insert(.code) }
+            }
+            Section {
+                Button("כתב יד לטקסט…", systemImage: "text.viewfinder") { objects.ask(.handwriting) }
+            }
+            Section {
                 Button("תמונות", systemImage: "photo.on.rectangle") { objects.insert(.photos) }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button("צילום", systemImage: "camera") { objects.insert(.camera) }

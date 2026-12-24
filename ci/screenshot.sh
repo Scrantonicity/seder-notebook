@@ -30,6 +30,9 @@
 # versions, the copy of everything, subjects inside a subject, a subject's colour and picture,
 # today's lessons and their settings, what takes room, little room left, what is known of a
 # notebook, and one behind its password.
+# Last, typed text: a page of its styles and formulas, the same while it is typed, on the full width
+# and on half of it; a table, code and a graph; a cell and code while they are typed; and the
+# screens that make a graph, a formula and a table, and that read English handwriting.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -146,3 +149,13 @@ shoot 126-storage 8 storage
 shoot 127-low-room 7 low-room
 shoot 128-notebook-details 8 details
 shoot 129-locked-notebook 7 locked
+shoot 100-words 8 words
+shoot 101-words-text-typed 9 words-text
+shoot 102-words-half-width 9 words-half
+shoot 103-words-blocks 8 words-blocks
+shoot 104-words-cell-typed 9 words-cell
+shoot 105-words-code-typed 9 words-code
+shoot 106-words-graph-changed 9 words-graph
+shoot 107-words-formula 9 words-formula
+shoot 108-words-table 9 words-table
+shoot 109-words-handwriting 10 words-hand

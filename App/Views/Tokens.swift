@@ -97,6 +97,15 @@ enum Size {
     static let meter: ClosedRange<CGFloat> = 3...18
     /// The words of a recording, open beside the page.
     static let transcript: CGFloat = 320
+    /// A formula as it is typed: large in its preview, small on a key; and the letters it is typed in.
+    static let formula: CGFloat = 28
+    static let formulaKey: CGFloat = 17
+    static let source: CGFloat = 16
+    /// The place of a preview, and of the field under it.
+    static let formulaPreview: CGFloat = 96
+    static let graphPreview: CGFloat = 280
+    /// The writing of a page on the screen that reads it.
+    static let handwriting: CGFloat = 320
 }
 
 /// What was not yet written at the second that is heard, under the page's own paper.
@@ -370,4 +379,56 @@ nonisolated extension UIColor {
     /// paper and not by the screen's look, since that is what they lie on.
     static func objectLine(dark: Bool) -> UIColor { dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) }
     static func objectHandle(dark: Bool) -> UIColor { dark ? UIColor(white: 0.2, alpha: 1) : .white }
+}
+
+/// What typed text is made of beyond its font: the page's points, and quiet greys by the paper.
+nonisolated enum TextLook {
+    /// How large a letter above or below the line is beside its neighbours.
+    static let script: CGFloat = 0.6
+    static let slant: CGFloat = 0.2
+    /// The bar beside words that are quoted.
+    static let quoteBar: CGFloat = 4
+    static let codeInset: CGFloat = 8
+    /// The number of a line, beside its letters.
+    static let codeNumber: CGFloat = 0.75
+    /// The room of the numbers beside the lines of code: three digits.
+    static func codeGutter(_ size: CGFloat) -> CGFloat { (size * 2.4).rounded() }
+    /// The letters of code by what they are; each is read on the page and on the ground of a block.
+    static func code(_ mark: CodeLanguage.Mark, dark: Bool) -> UIColor {
+        func colour(_ light: Int, _ night: Int) -> UIColor {
+            let hex = dark ? night : light
+            return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+        return switch mark {
+        case .keyword: colour(0x9B2393, 0xFF7AB2)
+        case .type: colour(0x3A5FA8, 0x9CC8FF)
+        case .name: colour(0x1F6B75, 0x6BDFFF)
+        case .string: colour(0xB0261B, 0xFF8170)
+        case .number: colour(0x1C00CF, 0xD9C97C)
+        case .comment: colour(0x5D6C79, 0x9AA5B1)
+        }
+    }
+    /// Behind letters that were marked.
+    static let marker: [CGFloat] = [1, 0.902, 0.42, 1]
+    static let behinds: [(name: String, parts: [CGFloat])] = [("צהוב", marker), ("ירוק", [0.71, 0.929, 0.686, 1]), ("כחול", [0.686, 0.859, 1, 1]),
+                                                              ("ורוד", [1, 0.765, 0.835, 1]), ("אפור", [0.86, 0.86, 0.86, 1])]
+    /// Under a whole box: paler, for a lot of letters lie on it.
+    static let grounds: [(name: String, parts: [CGFloat])] = [("צהוב", [0.984, 0.949, 0.796, 1]), ("ירוק", [0.882, 0.941, 0.867, 1]), ("כחול", [0.875, 0.922, 0.969, 1]),
+                                                              ("ורוד", [0.976, 0.894, 0.902, 1]), ("אפור", [0.925, 0.925, 0.925, 1])]
+    /// The lines of a table.
+    static let rule: CGFloat = 0.75
+    /// The axes of a graph, the lines of its functions, and a point on it.
+    static let graphAxis: CGFloat = 1
+    static let graphLine: CGFloat = 2
+    static let graphDot: CGFloat = 3.5
+    static func graphPaper(dark: Bool) -> UIColor { UIColor(white: dark ? 0.12 : 1, alpha: 1) }
+    /// Between the lines under a text, as on ruled paper.
+    static let groundStep: CGFloat = 24
+
+    /// The ink of the page, faint.
+    static func quiet(dark: Bool, _ part: CGFloat) -> UIColor { UIColor(white: dark ? 1 : 0, alpha: part) }
+    /// Letters that lead somewhere.
+    static func link(dark: Bool) -> UIColor {
+        dark ? UIColor(red: 0.55, green: 0.72, blue: 1, alpha: 1) : UIColor(red: 0.11, green: 0.35, blue: 0.75, alpha: 1)
+    }
 }

@@ -244,7 +244,7 @@ private struct HeardLine: View {
 enum SpokenPages {
     /// Where a text sits on a page, in the page's own points.
     static let box = CGRect(origin: .zero, size: PageGeometry.size).insetBy(dx: 72, dy: 88)
-    static let size = TextBody.sizes[0]
+    static let size: CGFloat = 12
 
     /// Each line begins a line of the page, so their heights add up.
     static func fill(_ lines: [String]) -> [TextBody] {

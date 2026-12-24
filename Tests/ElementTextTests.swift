@@ -1,0 +1,348 @@
+#if canImport(UIKit)
+import PencilKit
+import Testing
+import UIKit
+@testable import SederNotebook
+
+/// The text that is typed, by itself: what each key and each choice of its bar makes of it.
+@MainActor
+struct ElementTextTests {
+    private let view = ElementTextView(TextBody(string: ""), width: 400, dark: false)
+
+    /// The keyboard's letters, one after the other, as its delegate passes them on.
+    private func type(_ string: String, in view: ElementTextView? = nil) {
+        let view = view ?? self.view
+        for letter in string.map(String.init) where view.takes(letter, in: view.selectedRange) {
+            view.insertText(letter)
+            view.typed()
+        }
+    }
+
+    private func choose(_ words: String, in view: ElementTextView? = nil) {
+        let view = view ?? self.view
+        view.selectedRange = (view.body.string as NSString).range(of: words)
+    }
+
+    @Test func aHeadingIsOneLineAndTheNextOneIsPlain() {
+        view.setStyle(.title)
+        type("ביקוש\nהכמות")
+        #expect(view.body.string == "ביקוש\nהכמות")
+        #expect(view.body.lines == [0: TextBody.Line(style: .title)])
+        #expect(view.caret.line.style == nil && view.caret.size == TextBody.size)
+        choose("ביקוש")
+        #expect(view.caret.line.style == .title && view.caret.size > TextBody.size)
+        view.setStyle(.title) // asked again, it is plain
+        #expect(view.body.lines.isEmpty)
+    }
+
+    @Test func aQuoteGoesOnUntilAnEmptyLine() {
+        type("> ראשונה\nשנייה")
+        #expect(view.body.string == "ראשונה\nשנייה" && view.body.lines.values.allSatisfy { $0.style == .quote } && view.body.lines.count == 2)
+        type("\n\nאחרי")
+        #expect(view.body.string == "ראשונה\nשנייה\nאחרי" && view.body.lines[2] == nil)
+    }
+
+    @Test func tabTakesALineInAndAnEmptyLineStepsOut() {
+        type("- א\t\nב\n")
+        #expect(view.body.string == "• א\n• ב\n• ")
+        #expect(view.body.lines.mapValues(\.indent) == [0: 1, 1: 1, 2: 1])
+        type("\n")
+        #expect(view.body.lines[2] == nil && view.body.string == "• א\n• ב\n• ")
+        type("\n")
+        #expect(view.body.string == "• א\n• ב\n")
+    }
+
+    @Test func aSizeIsOfWhatIsChosen() {
+        type("אחת שתיים")
+        view.setSize(36) // with no letter chosen, of the next ones
+        type("!")
+        #expect(view.body.size == TextBody.size && view.body.look(in: NSRange(location: 9, length: 1)).size == 36)
+        choose("אחת")
+        view.setSize(48)
+        #expect(view.body.look(in: NSRange(location: 0, length: 3)).size == 48 && view.body.look(in: NSRange(location: 4, length: 5)).size == nil)
+        view.selectedRange = NSRange(location: 0, length: view.textStorage.length)
+        view.setSize(14) // of all: the text is so, and no letter differs
+        #expect(view.body.size == 14 && view.body.runs.isEmpty)
+    }
+
+    @Test func looksAreOfTheLettersChosenAndGoOnAsTheyAreTyped() {
+        type("אחת שתיים שלוש")
+        choose("שתיים")
+        view.toggle(\.struck)
+        view.toggle(\.italic)
+        view.toggle(.above)
+        view.dress { $0.behind = TextLook.marker }
+        let look = view.body.look(in: NSRange(location: 4, length: 5))
+        #expect(look.struck && look.italic && look.script == .above && look.behind == TextLook.marker)
+        #expect(view.body.look(in: NSRange(location: 0, length: 3)) == .init())
+        view.selectedRange = NSRange(location: 14, length: 0)
+        view.toggleBold()
+        type(" ארבע")
+        #expect(view.body.look(in: NSRange(location: 14, length: 5)).bold && !view.body.look(in: NSRange(location: 10, length: 4)).bold)
+    }
+
+    @Test func aLookIsAStepOfTheKeyboardsOwnWayBack() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        window.addSubview(view)
+        type("אחת")
+        let manager = try #require(view.undoManager)
+        manager.removeAllActions()
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        view.selectedRange = NSRange(location: 0, length: 3)
+        view.toggleBold()
+        manager.endUndoGrouping()
+        #expect(view.body.bold.count == 1)
+        manager.undo()
+        #expect(view.body.bold.isEmpty && view.body.string == "אחת")
+        manager.redo()
+        #expect(view.body.bold.count == 1)
+    }
+
+    @Test func theSideAndThePlaceAreOfTheLinesChosen() {
+        type("שורה\nline")
+        choose("line")
+        view.setSide(rightToLeft: false)
+        #expect(view.body.rightToLeft && view.body.lines[1]?.rightToLeft == false && view.body.lines[0] == nil)
+        view.setAlignment(.middle)
+        #expect(view.body.lines[1]?.alignment == .middle && view.body.alignment == nil)
+        view.selectedRange = NSRange(location: 0, length: view.textStorage.length)
+        view.setAlignment(.left)
+        #expect(view.body.alignment == .left && view.body.lines[1]?.alignment == nil)
+        view.dressLines { $0.spacing = 2 }
+        #expect(view.body.lines[0]?.spacing == 2 && view.body.lines[1]?.spacing == 2)
+    }
+
+    @Test func aFormulaIsTypedBetweenTwoSignsAndIsOneLetter() {
+        type("אז $x^2$ גדל")
+        #expect(view.body.string == "אז \(Formula.mark) גדל" && view.body.plain == "אז $x^2$ גדל")
+        #expect(view.body.look(in: NSRange(location: 3, length: 1)).formula == "x^2")
+        #expect(view.body.look(in: NSRange(location: 4, length: 4)).formula == nil)
+        type(" $5 או 6$") // an amount of money is none
+        #expect(view.body.plain.hasSuffix(" $5 או 6$"))
+    }
+
+    @Test func aFormulaIsChangedInItsPlace() {
+        view.putFormula("a+b")
+        type(" ועוד")
+        let at = TextLayout(view.body, width: 400).rect(of: NSRange(location: 0, length: 1))
+        var asked: String?
+        view.onFormula = { asked = $0 }
+        #expect(view.askFormula(at: CGPoint(x: at.midX, y: at.midY)) && asked == "a+b")
+        view.putFormula("\\frac{a}{b}")
+        #expect(view.body.plain == "$\\frac{a}{b}$ ועוד")
+        #expect(!view.askFormula(at: CGPoint(x: 5, y: 5)), "beside it there is none")
+    }
+
+    @Test func codeIsTypedLetterForLetterAndGoesOnAsDeep() {
+        type("```python def f(x):\nreturn x")
+        #expect(view.body.code == .python && view.body.string == "def f(x):\n    return x" && !view.body.rightToLeft)
+        #expect(view.autocorrectionType == .no && view.smartQuotesType == .no)
+        type("\n- 3")
+        #expect(view.body.string.hasSuffix("\n    - 3"), "no list in code")
+        view.setCode(nil)
+        #expect(view.body.code == nil && view.autocorrectionType != .no)
+    }
+
+    @Test func copiedLettersKeepTheirLook() {
+        view.board = .withUniqueName()
+        type("אחת שתיים")
+        choose("שתיים")
+        view.toggleBold()
+        view.toggle(\.struck)
+        view.copy(nil)
+        #expect(view.board.string == "שתיים")
+        let other = ElementTextView(TextBody(string: ""), width: 400, dark: false)
+        other.board = view.board
+        type("לפני ", in: other)
+        other.paste(nil)
+        #expect(other.body.string == "לפני שתיים")
+        let look = other.body.look(in: NSRange(location: 5, length: 5))
+        #expect(look.bold && look.struck && !other.body.look(in: NSRange(location: 0, length: 4)).bold)
+    }
+
+    @Test func aSavedStyleIsPutOn() {
+        type("מושג")
+        view.selectedRange = NSRange(location: 0, length: 4)
+        view.wear(SavedTextStyle(size: 36, colour: [1, 0, 0, 1], font: "Georgia", bold: true))
+        #expect(view.worn == SavedTextStyle(size: 36, colour: [1, 0, 0, 1], font: "Georgia", bold: true))
+    }
+}
+
+/// Tables, graphs and formulas under a hand, on the real canvas with its history.
+@MainActor
+struct BlocksOnThePageTests {
+    let store = NotebookStore(directory: tempDirectory())
+    let notebook: UUID
+    let page: UUID
+    let manager = UndoManager()
+    let view: NotebookCanvasView
+    let handle = CanvasHandle()
+
+    var things: ElementLayer { view.things }
+    var objects: PageObjects { handle.objects }
+
+    init() throws {
+        let made = store.create(title: "מיקרו כלכלה")
+        (notebook, page) = (made.id, made.pages[0].id)
+        let name = "blocks-\(UUID().uuidString)", settings = try #require(UserDefaults(suiteName: name))
+        settings.removePersistentDomain(forName: name)
+        view = NotebookCanvasView(store: store, notebookID: notebook, settings: settings)
+        view.history = { [manager] _ in manager }
+        view.handle = handle
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+    }
+
+    private func turn() async throws { try await Task.sleep(for: .milliseconds(30)) }
+    private var typing: ElementTextView? { things.subviews.compactMap { $0 as? ElementTextView }.first }
+    private func onPage() -> [PageElement] { store.elements(notebook: notebook, page: page) }
+    private func table() -> TableBody? { onPage().first?.text?.table }
+
+    private func type(_ string: String) throws {
+        let view = try #require(typing)
+        for letter in string.map(String.init) where things.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: letter) {
+            view.insertText(letter)
+        }
+    }
+
+    /// The middle of a cell, on the screen.
+    private func middle(_ row: Int, _ column: Int) throws -> CGPoint {
+        let element = try #require(onPage().first), inside = TableLayout(try #require(element.text?.table)).inside(.init(row: row, column: column))
+        return things.onScreen(CGPoint(x: element.frame.minX + inside.midX, y: element.frame.minY + inside.midY), of: page)
+    }
+
+    @Test func tabGoesFromCellToCellAndEachIsAStepBack() async throws {
+        objects.insert(.table(rows: 1, columns: 2, header: true))
+        try await turn()
+        try type("שם")
+        try type("\t")
+        try await turn()
+        try type("ציון")
+        try type("\t") // past the last cell there is a new row
+        try await turn()
+        try type("דנה")
+        things.letGo()
+        try await turn()
+        #expect(table()?.cells.map { $0.map(\.string) } == [["שם", "ציון"], ["דנה", ""]])
+        #expect(table()?.header == true)
+
+        manager.undo()
+        #expect(table()?.cells.map { $0.map(\.string) } == [["שם", "ציון"], ["", ""]] || table()?.rows.count == 1)
+        while manager.canUndo { manager.undo() }
+        #expect(onPage().isEmpty)
+        while manager.canRedo { manager.redo() }
+        #expect(table()?.string == "שם\tציון\nדנה\t")
+    }
+
+    @Test func aTapOnAnotherCellGoesOnThere() async throws {
+        objects.insert(.table(rows: 2, columns: 2, header: false))
+        try await turn()
+        try type("א")
+        things.flush()
+        things.tap(at: try middle(1, 1))
+        try await turn()
+        #expect(objects.cell?.place == .init(row: 1, column: 1))
+        try type("ד")
+        things.letGo()
+        #expect(table()?.string == "א\t\n\tד")
+    }
+
+    @Test func aRowIsAddedWhereTheCaretIs() async throws {
+        objects.insert(.table(rows: 2, columns: 2, header: false))
+        try await turn()
+        try type("א")
+        let height = try #require(things.chosen?.element.frame.height)
+        objects.perform(.rowAbove)
+        try await turn()
+        #expect(objects.cell?.text.string != nil && things.chosen?.element.text?.table?.rows.count == 3)
+        #expect(try #require(things.chosen?.element.frame.height) > height)
+        things.letGo()
+        #expect(table()?.string == "\t\nא\t\n\t")
+    }
+
+    @Test func whatIsTypedInACellIsWrittenAfterThePause() async throws {
+        objects.insert(.table(rows: 1, columns: 1, header: false))
+        try await turn()
+        try type("אבג")
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(table()?.string == "אבג" && typing != nil)
+    }
+
+    @Test func aLineOfATableIsDragged() async throws {
+        objects.insert(.table(rows: 2, columns: 2, header: false))
+        things.letGo()
+        try await turn()
+        let element = try #require(onPage().first), old = try #require(table())
+        // The table runs from the right: the end of its first column is in its middle.
+        let line = CGPoint(x: element.frame.maxX - old.columns[0], y: element.frame.midY)
+        things.choose(element, on: page)
+        #expect(things.take(at: things.onScreen(line, of: page)))
+        things.drag(to: things.onScreen(CGPoint(x: line.x - 40, y: line.y), of: page))
+        things.drop()
+        let new = try #require(table())
+        #expect(abs(new.columns[0] - old.columns[0] - 40) < 1 && new.columns[1] == old.columns[1])
+        #expect(abs(try #require(onPage().first).frame.maxX - element.frame.maxX) < 1, "the side it starts at stays")
+        manager.undo()
+        #expect(table() == old)
+    }
+
+    @Test func aGraphIsPutChangedAndTakenBack() async throws {
+        objects.insert(.graph(GraphBody("x^2")))
+        try await turn()
+        #expect(onPage().first?.text?.graph == GraphBody("x^2") && onPage().first?.text?.string.contains("x^2") == true)
+        let frame = try #require(onPage().first).frame
+        things.type() // it is changed on a screen of its own
+        #expect(objects.sheet == .graph(GraphBody("x^2")) && typing == nil)
+        objects.insert(.graph(GraphBody("x^2", "x + 1")))
+        try await turn()
+        #expect(onPage().count == 1 && onPage().first?.text?.graph?.functions.count == 2 && onPage().first?.frame == frame)
+        manager.undo()
+        #expect(onPage().first?.text?.graph == GraphBody("x^2"))
+        manager.undo()
+        #expect(onPage().isEmpty)
+    }
+
+    @Test func thePencilDrawsABoxForANewText() async throws {
+        objects.mode = .text
+        let from = things.onScreen(CGPoint(x: 200, y: 300), of: page), to = things.onScreen(CGPoint(x: 420, y: 380), of: page)
+        #expect(!things.take(at: from), "a finger scrolls")
+        #expect(things.take(at: from, draws: true))
+        things.drag(to: to)
+        things.drop()
+        try type("Demand")
+        things.letGo()
+        try await turn()
+        let frame = try #require(onPage().first).frame
+        #expect(abs(frame.minX - 200) < 1 && abs(frame.width - 220) < 1 && abs(frame.minY - 300) < 1)
+        things.tap(at: things.onScreen(CGPoint(x: 210, y: 306), of: page))
+        try type(" curve")
+        things.letGo()
+        try await turn()
+        #expect(onPage().first?.frame.width == frame.width, "also when it is typed in again")
+        things.letGo()
+        #expect(things.take(at: from, draws: true))
+        things.drag(to: CGPoint(x: from.x + 60, y: from.y + 40))
+        things.drop(keeps: false) // something took the touch
+        #expect(typing == nil && onPage().count == 1)
+    }
+
+    @Test func aFormulaIsPutOnThePageAndIntoTheTextThatIsTyped() async throws {
+        objects.insert(.formula("\\frac{1}{2}"))
+        things.letGo()
+        try await turn()
+        #expect(onPage().first?.text?.plain == "$\\frac{1}{2}$")
+        manager.undo()
+        #expect(onPage().isEmpty)
+        objects.insert(.text)
+        things.tap(at: things.onScreen(CGPoint(x: 400, y: 300), of: page))
+        try type("אז ")
+        objects.insert(.formula("x_1"))
+        things.letGo()
+        #expect(onPage().first?.text?.plain == "אז $x_1$")
+        // In the file it is what was typed, so that a build without formulas shows it.
+        let file = try String(contentsOf: store.directory.appending(path: "\(notebook.uuidString)/\(page.uuidString).elements.json"), encoding: .utf8)
+        #expect(file.contains("$x_1$") && !file.contains(Formula.mark))
+    }
+}
+#endif
