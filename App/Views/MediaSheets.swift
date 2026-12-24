@@ -91,7 +91,10 @@ struct LookSheet: View {
                 .frame(height: Size.pictureLook)
                 .accessibilityHidden(true)
                 Form {
-                    Section { TextField("כיתוב מתחת לתמונה", text: caption).accessibilityIdentifier("look.caption") }
+                    Section {
+                        TextField("כיתוב מתחת לתמונה", text: caption).accessibilityIdentifier("look.caption")
+                        Toggle("טקסט מוקלד עוקף את התמונה", isOn: part(\.wraps)).accessibilityIdentifier("look.wraps")
+                    }
                     Section { corners }
                     Section { border }
                     Section { colours }

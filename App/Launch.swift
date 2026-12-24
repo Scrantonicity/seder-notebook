@@ -57,7 +57,7 @@ enum Launch {
     /// "lasso-" and "figures-lasso": the loop, a choice of many things, a figure's points, a fill, the eraser's ring.
     /// Pictures (`LaunchMedia.swift`): "media" is a page of them; "media-chosen" and "media-half" one
     /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
-    /// "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
+    /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
     /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 

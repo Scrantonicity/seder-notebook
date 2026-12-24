@@ -180,3 +180,4 @@ shoot 144-stickers 10 media-stickers
 shoot 145-stickers-half-width 10 media-stickers-half
 shoot 146-sticker-made 10 media-sticker
 shoot 147-sound-tuned 10 sound-tone
+shoot 148-text-round-picture 8 media-flow

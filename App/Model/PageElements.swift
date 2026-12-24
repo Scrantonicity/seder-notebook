@@ -217,6 +217,8 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     }
     /// Some of the letters: from which, and how many, in UTF-16.
     struct Span: Codable, Hashable, Sendable { var start: Int, length: Int }
+    /// A place its lines go round, from the corner of the letters' room.
+    struct Gap: Codable, Hashable, Sendable { var x, y, width, height: CGFloat }
 
     var string: String
     /// The letters' size, in the page's points.
@@ -237,6 +239,8 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     var ground: Ground?
     /// Nil: lines of letters. Else what they say is drawn as a table and the like (`TextBlocks`).
     var block: Block?
+    /// Where pictures lie that its lines go round (`TextFlow`). Nil: nowhere.
+    var around: [Gap]?
 
     /// The sizes the student goes through.
     static let sizes: [CGFloat] = [4, 8, 10, 12, 14, 16, 18, 22, 24, 26, 32, 36, 40, 48, 52, 64, 72, 96, 144]
@@ -254,7 +258,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     /// Between the box's edge and the letters.
     var padding: CGFloat { note == nil && ground == nil ? 0 : Self.notePadding }
 
-    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, tone, looks, lines, font, ground, block, formulas }
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, tone, looks, lines, font, ground, block, formulas, around }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -274,6 +278,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         ground = try? values.decodeIfPresent(Ground.self, forKey: .ground)
         if let block = try? values.decodeIfPresent(Block.self, forKey: .block) { set(block) }
         if let formulas = try? values.decodeIfPresent([Span].self, forKey: .formulas) { read(formulas: formulas) }
+        around = try? values.decodeIfPresent([Gap].self, forKey: .around)
     }
 
     /// What a text does not have is not written.
@@ -296,6 +301,7 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         try values.encodeIfPresent(font, forKey: .font)
         try values.encodeIfPresent(ground, forKey: .ground)
         try values.encodeIfPresent(block, forKey: .block)
+        try values.encodeIfPresent(around, forKey: .around)
     }
 
     /// The next size up or down; nil at the end of the row.

@@ -35,6 +35,14 @@ extension Launch {
             note(CGRect(x: 280, y: 580, width: 190, height: 130), "שאלה למרצה", .orange, .grid, z: 5),
             note(CGRect(x: 500, y: 580, width: 190, height: 130), "למבחן", .purple, .dots, z: 6),
         ], notebook: notebook.id, page: page)
+        store.addPage(to: notebook.id)
+        if let second = store.notebook(notebook.id)?.livePages.last?.id, second != page {
+            let words = Array(repeating: "התא הוא יחידת המבנה והתפקוד הבסיסית של כל יצור חי. בגרעין שלו נמצא החומר התורשתי.", count: 9).joined(separator: " ")
+            store.save(PageElements.flowed([
+                PageElement(frame: CGRect(x: 60, y: 60, width: 640, height: 40), kind: .text(TextBody(string: words, size: 20))),
+                picture(CGRect(x: 60, y: 120, width: 300, height: 210), photo, z: 1) { ($0.wraps, $0.caption) = (true, "תא של בעל חיים") },
+            ]), notebook: notebook.id, page: second)
+        }
         store.save(PKDrawing(strokes: writing("CELL", at: CGPoint(x: 120, y: 110)) + writing("DNA", at: CGPoint(x: 80, y: 800))),
                    notebook: notebook.id, page: page)
         return notebook.id
@@ -60,6 +68,7 @@ extension Launch {
         case "media-stickers", "media-stickers-half":
             _ = view.things.makeSticker(of: first.map { [$0] } ?? [], named: "תא")
             objects.openStickers()
+        case "media-flow": if let second = view.things.store.notebook(view.things.notebookID)?.livePages.dropFirst().first { view.scroll(to: second.id, animated: false) }
         case "media-sticker": objects.show(.sticker(StickerDraft(data: cell().pngData() ?? Data(), title: "תא")))
         default: break
         }

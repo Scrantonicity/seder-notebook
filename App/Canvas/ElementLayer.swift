@@ -251,7 +251,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// `before`: what the step leads back to, when that is not what the page has now.
     /// A line that holds on to something goes where that now is, in the same step.
     func set(_ new: [PageElement], on page: UUID, from before: [PageElement]? = nil) {
-        let old = before ?? elements(on: page), new = PageElements.followed(new)
+        let old = before ?? elements(on: page), new = PageElements.flowed(PageElements.followed(new))
+        if let now = new.first(where: { $0.id == chosen?.element.id }), now.text?.around != chosen?.element.text?.around { chosen?.element = now }
         if new != elements(on: page) { write(new, on: page) }
         if new != old { registerWayBack(to: old, on: page) }
         underlay.refresh()
@@ -857,6 +858,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let drawn = drawn || from == nil && chosen.element.frame.width > trimmed(chosen.element).frame.width + 1
         let before = elements(on: chosen.page)
         var element = from == nil && !drawn ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
+        if element.text != nil { element = element.flowing(round: before) }
         if element.letters == nil {
             // The first letters in a figure stand in its middle.
             let style = TextStyle(settings)

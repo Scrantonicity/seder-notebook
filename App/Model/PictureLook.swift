@@ -22,11 +22,13 @@ nonisolated struct PictureLook: Codable, Hashable, Sendable {
     var filter: Filter?
     /// Words under the picture. They are not part of its frame.
     var caption: String?
+    /// Whether typed text goes round it, and not under it.
+    var wraps = false
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mirrored, flipped, corner, border, opacity, brightness, contrast, saturation, filter, caption
+        case mirrored, flipped, corner, border, opacity, brightness, contrast, saturation, filter, caption, wraps
     }
 
     /// A look is never worth the page: a part of it that cannot be read is left out.
@@ -46,6 +48,7 @@ nonisolated struct PictureLook: Codable, Hashable, Sendable {
         saturation = number(.saturation, -1...1, else: 0)
         filter = try? values.decodeIfPresent(Filter.self, forKey: .filter)
         caption = try? values.decodeIfPresent(String.self, forKey: .caption)
+        wraps = (try? values.decodeIfPresent(Bool.self, forKey: .wraps)) ?? false
     }
 
     /// What the picture has not is not written.
@@ -60,6 +63,7 @@ nonisolated struct PictureLook: Codable, Hashable, Sendable {
         }
         try values.encodeIfPresent(filter, forKey: .filter)
         try values.encodeIfPresent(caption, forKey: .caption)
+        if wraps { try values.encode(true, forKey: .wraps) }
     }
 
     /// What its colours go through, as a name for the picture made of it. Nil: they stay as they came.
