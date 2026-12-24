@@ -68,14 +68,17 @@ enum Library {
     }
 
     /// The notebooks on a shelf: those not in the trash, in the order they are given. A
-    /// notebook whose subject is no longer in the list is under none.
-    static func notebooks(_ notebooks: [Notebook], on shelf: Shelf, subjects: [Subject]) -> [Notebook] {
+    /// notebook whose subject is no longer in the list is under none. `deep`: those in the
+    /// subjects inside a subject too.
+    static func notebooks(_ notebooks: [Notebook], on shelf: Shelf, subjects: [Subject], deep: Bool = false) -> [Notebook] {
         let known = Set(subjects.map(\.id))
+        var wanted: Set<UUID> = []
+        if case .subject(let id) = shelf, known.contains(id) { wanted = deep ? inside(id, subjects) : [id] }
         return notebooks.filter { notebook in
             guard notebook.deletedAt == nil else { return false }
             return switch shelf {
             case .all: true
-            case .subject(let id): notebook.subject == id && known.contains(id)
+            case .subject: notebook.subject.map(wanted.contains) ?? false
             case .noSubject: !(notebook.subject.map(known.contains) ?? false)
             }
         }
@@ -102,10 +105,11 @@ enum Library {
     /// Give it the store's notebooks and subjects; notebooks in the trash are left out.
     static func shown(_ notebooks: [Notebook], on shelf: Shelf = .all, subjects: [Subject] = [], query: String = "",
                       content: Set<UUID> = [], sort: Sort = .recent) -> [Notebook] {
-        var found = self.notebooks(notebooks, on: shelf, subjects: subjects)
         let words = folded(query).split(separator: " ")
+        // What is typed is looked for in the subjects inside too; what a subject shows is its own.
+        var found = self.notebooks(notebooks, on: shelf, subjects: subjects, deep: !words.isEmpty)
         if !words.isEmpty {
-            let names = Dictionary(subjects.map { ($0.id, folded($0.name)) }) { first, _ in first }
+            let names = paths(subjects).mapValues(folded)
             found = found.filter { notebook in
                 if content.contains(notebook.id) { return true }
                 let text = folded(notebook.title) + " " + (notebook.subject.flatMap { names[$0] } ?? "")

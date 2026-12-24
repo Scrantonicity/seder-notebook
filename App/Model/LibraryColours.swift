@@ -34,3 +34,26 @@ nonisolated enum SubjectColour: Int, CaseIterable, Identifiable, Sendable {
         }
     }
 }
+
+/// The seventy shades a subject can have beyond the six colours: ten hues, each in seven steps from
+/// light to deep. What is stored is the place in this list (`Subject.shade`).
+nonisolated enum Shade {
+    /// A hue as it is said, the colour earlier builds show in its place, and where it is on the
+    /// wheel. The last has no hue.
+    static let hues: [(title: String, stored: String?, hue: Double?)] = [
+        ("אדום", "red", 0.01), ("כתום", "orange", 0.075), ("צהוב", "yellow", 0.125), ("ירוק", "green", 0.33), ("טורקיז", "teal", 0.47),
+        ("תכלת", "blue", 0.54), ("כחול", "blue", 0.61), ("סגול", "purple", 0.73), ("ורוד", "pink", 0.92), ("אפור", nil, nil),
+    ]
+    static let steps = 7
+    static let all = 0..<(hues.count * steps)
+
+    static func title(_ shade: Int) -> String { "\(hues[shade / steps].title) \(shade % steps + 1)" }
+    static func stored(_ shade: Int) -> String? { hues[shade / steps].stored }
+
+    /// Hue, saturation and brightness.
+    static func parts(_ shade: Int) -> (Double, Double, Double) {
+        let step = Double(shade % steps) / Double(steps - 1)
+        guard let hue = hues[shade / steps].hue else { return (0, 0, 0.82 - 0.6 * step) }
+        return (hue, 0.35 + 0.5 * step, 0.96 - 0.5 * step)
+    }
+}

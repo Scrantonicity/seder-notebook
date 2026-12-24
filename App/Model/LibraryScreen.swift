@@ -131,6 +131,8 @@ extension Library {
         let subject: UUID?
         let title: String
         let colour: String?
+        var shade: Int?
+        var emoji: String?
         /// Whether every notebook being moved is there now.
         let on: Bool
 
@@ -143,7 +145,8 @@ extension Library {
         guard !subjects.isEmpty else { return [] }
         let now = Set(notebooks.map { subject(of: $0, in: subjects)?.id })
         func on(_ id: UUID?) -> Bool { now == [id] }
-        return subjects.map { Target(subject: $0.id, title: $0.name, colour: $0.colour, on: on($0.id)) }
+        let paths = paths(subjects)
+        return tree(subjects).map(\.subject).map { Target(subject: $0.id, title: paths[$0.id] ?? $0.name, colour: $0.colour, shade: $0.shade, emoji: $0.emoji, on: on($0.id)) }
             + [Target(subject: nil, title: noSubject, colour: nil, on: on(nil))]
     }
 }
@@ -164,14 +167,13 @@ extension Words {
         let message: String
     }
 
-    /// Before a subject is deleted: its notebooks stay, and how many they are.
-    static func subjectDeletion(_ subject: Subject, notebooks: [Notebook]) -> Question {
-        let count = Library.notebooks(notebooks, on: .subject(subject.id), subjects: [subject]).count
-        let message = switch count {
-        case 0: "אין בו מחברות"
-        case 1: "המחברת שבו נשארת בספרייה, ללא נושא"
-        default: "\(count) המחברות שבו נשארות בספרייה, ללא נושא"
-        }
+    /// Before a subject is deleted: how much is in it, at any depth. The notebooks stay, or go to
+    /// the trash with it, as the student says.
+    static func subjectDeletion(_ subject: Subject, notebooks: [Notebook], subjects: [Subject]) -> Question {
+        let count = Library.notebooks(notebooks, on: .subject(subject.id), subjects: subjects, deep: true).count
+        let inner = Library.inside(subject.id, subjects).count - 1
+        var message = count == 0 && inner == 0 ? "אין בו מחברות" : "יש בו \(count == 0 ? "" : Words.notebooks(count))"
+        if inner > 0 { message += (count == 0 ? "" : " ו") + (inner == 1 ? "נושא אחד" : (count == 0 ? "" : "־") + "\(inner) נושאים") }
         return Question(title: "למחוק את הנושא ״\(subject.name)״?", message: message)
     }
 

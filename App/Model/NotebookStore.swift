@@ -30,7 +30,7 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     var isPinned: Bool { pinned ?? false }
 }
 
-/// A subject: the library's one level of order. The student names it and puts notebooks under it.
+/// A subject: the library's order. The student names it and puts notebooks and other subjects in it.
 nonisolated struct Subject: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     var name: String
@@ -39,6 +39,10 @@ nonisolated struct Subject: Codable, Identifiable, Hashable, Sendable {
     var created: Date
     /// The subject it is in. Absent: it stands by itself, as every subject did in earlier builds.
     var parent: UUID?
+    /// One of the `Shade`s, in place of `colour`, which is then the nearest name to it. Absent: `colour`.
+    var shade: Int?
+    /// A small picture in place of a colour. Absent: none.
+    var emoji: String?
 
     /// The colours a subject can have. The names are what is stored; the screen gives each its colour.
     static let palette = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
@@ -413,10 +417,11 @@ final class NotebookStore {
     /// A new subject, at the end of the list. A name of nothing but spaces becomes
     /// `Subject.unnamed`, and a colour that is not in the palette becomes none.
     @discardableResult
-    func createSubject(name: String, colour: String? = nil) -> Subject {
+    func createSubject(name: String, colour: String? = nil, in parent: UUID? = nil) -> Subject {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let subject = Subject(id: UUID(), name: name.isEmpty ? Subject.unnamed : name,
+        var subject = Subject(id: UUID(), name: name.isEmpty ? Subject.unnamed : name,
                               colour: colour.flatMap { Subject.palette.contains($0) ? $0 : nil }, created: now())
+        if chain(to: parent).count < Library.levels { subject.parent = parent }
         subjects.append(subject)
         persistSubjects()
         return subject
@@ -457,32 +462,23 @@ final class NotebookStore {
         persistSubjects()
     }
 
-    /// Nil, or a colour that is not in the palette: no colour.
-    func setSubjectColour(_ colour: String?, subject id: UUID) {
+    /// Nil, or a colour that is not in the palette: no colour. `shade` and `emoji` stand in its place.
+    func setSubjectColour(_ colour: String?, shade: Int? = nil, emoji: String? = nil, subject id: UUID) {
         let colour = colour.flatMap { Subject.palette.contains($0) ? $0 : nil }
-        guard let i = subjects.firstIndex(where: { $0.id == id }), subjects[i].colour != colour else { return }
-        subjects[i].colour = colour
-        persistSubjects()
+        changeSubjects(subjects.map { one in
+            guard one.id == id else { return one }
+            var one = one
+            (one.colour, one.shade, one.emoji) = (colour, shade, emoji)
+            return one
+        })
     }
 
-    /// Reorders the subjects as a list on screen reports a move: the subjects at `fromOffsets`
-    /// go, in their order, to where `toOffset` was before the move.
-    func moveSubject(fromOffsets: IndexSet, toOffset: Int) {
-        let moving = fromOffsets.filter(subjects.indices.contains)
-        guard !moving.isEmpty else { return }
-        var order = subjects.indices.filter { !moving.contains($0) }
-        order.insert(contentsOf: moving, at: order.filter { $0 < toOffset }.count)
-        guard order != Array(subjects.indices) else { return }
-        subjects = order.map { subjects[$0] }
-        persistSubjects()
-    }
-
-    /// Removes the subject. Its notebooks stay where they are, live or in the trash, with
-    /// everything in them, and are under no subject from here on.
-    func deleteSubject(_ id: UUID) {
-        guard subjects.contains(where: { $0.id == id }) else { return }
-        subjects.removeAll { $0.id == id }
-        for i in notebooks.indices where notebooks[i].subject == id { notebooks[i].subject = nil }
+    /// The subjects as they are to be from here on, and notebooks that go to `subject` with the
+    /// change. Not a change to what is in them.
+    func changeSubjects(_ next: [Subject], moving ids: [UUID] = [], to subject: UUID? = nil) {
+        guard next != subjects || !ids.isEmpty else { return }
+        subjects = next
+        for i in notebooks.indices where ids.contains(notebooks[i].id) { notebooks[i].subject = subject }
         persistSubjects()
     }
 

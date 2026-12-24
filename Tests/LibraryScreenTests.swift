@@ -112,14 +112,18 @@ struct LibraryScreenTests {
         #expect(Library.targets(for: [c], subjects: []).isEmpty)
     }
 
-    @Test func deletingASubjectSaysThatItsNotebooksStay() {
+    @Test func deletingASubjectSaysHowMuchIsInIt() {
         let maths = subject("מתמטיקה")
+        var inner = subject("תרגילים")
+        inner.parent = maths.id
         let notebooks = [notebook("הסתברות", subject: maths.id), notebook("חדו״א", subject: maths.id),
                          notebook("ישן", subject: maths.id, trashed: true), notebook("טיוטה")]
-        #expect(Words.subjectDeletion(maths, notebooks: notebooks)
-            == Words.Question(title: "למחוק את הנושא ״מתמטיקה״?", message: "2 המחברות שבו נשארות בספרייה, ללא נושא"))
-        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[0]]).message == "המחברת שבו נשארת בספרייה, ללא נושא")
-        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[3]]).message == "אין בו מחברות")
+        #expect(Words.subjectDeletion(maths, notebooks: notebooks, subjects: [maths])
+            == Words.Question(title: "למחוק את הנושא ״מתמטיקה״?", message: "יש בו 2 מחברות"))
+        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[3]], subjects: [maths]).message == "אין בו מחברות")
+        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[3]], subjects: [maths, inner]).message == "יש בו נושא אחד")
+        #expect(Words.subjectDeletion(maths, notebooks: notebooks + [notebook("דף", subject: inner.id)], subjects: [maths, inner]).message
+            == "יש בו 3 מחברות ונושא אחד")
     }
 
     @Test func aShelfWithNothingOnItSaysSoInOneLine() {

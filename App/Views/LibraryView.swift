@@ -41,6 +41,10 @@ struct LibraryView: View {
     @State private var landing = false
     @State private var scanning = false
     @State private var export: ExportRequest?
+    /// The subject whose name and look are being changed.
+    @State private var editing: Subject?
+    /// The subject on screen among those in another one that the student asked to delete.
+    @State private var deleting: UUID?
     /// What waits for the password of something that is locked.
     @State private var asking: UnlockAsk?
     /// What will be locked once there is a password.
@@ -125,7 +129,10 @@ struct LibraryView: View {
             .sheet(item: $locking) { lock in
                 PasswordSheet { putLock(on: lock) }.presented(with: store, thumbnails)
             }
-            .alert(naming.subject == nil ? "נושא חדש" : "שם הנושא", isPresented: $naming.open) {
+            .sheet(item: $editing) { subject in
+                SubjectSheet(subject: subject).presented(with: store, thumbnails)
+            }
+            .alert("נושא חדש", isPresented: $naming.open) {
                 TextField("שם", text: $naming.name)
                 Button("שמירה") { saveSubject() }
                 Button("ביטול", role: .cancel) {}
@@ -212,7 +219,7 @@ struct LibraryView: View {
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
         !path.isEmpty || creating || settingsOpen || pickingFile || scanning || naming.open
-            || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil
+            || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil
     }
 
     // MARK: Locks
@@ -245,11 +252,23 @@ struct LibraryView: View {
     // MARK: The side bar
 
     private var sideBar: some View {
-        LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), shelf: shelf, inTrash: inTrash, naming: $naming,
-                       show: { show($0) }, showTrash: { show(trash: true) }) {
+        LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), shelf: shelf, inTrash: inTrash, naming: $naming, acts: subjectActs,
+                       show: { open($0) }, showTrash: { show(trash: true) }) {
             settingsOpen = true
             sideBarOpen = false
         }
+    }
+
+    private var subjectActs: SubjectActs {
+        SubjectActs(edit: { subject in
+            sideBarOpen = false
+            unlocked([], subjects: [subject.id]) { editing = subject }
+        }, add: { naming = SubjectNaming(open: true, parent: $0) }, unlocked: { unlocked($0, subjects: $1, $2) }, lock: { lock($0) }, removeLock: { removeLock($0) })
+    }
+
+    /// A shelf the student chose. That of a locked subject opens with the password.
+    private func open(_ shelf: Library.Shelf) {
+        if let subject = Library.landing(on: shelf) { unlocked([], subjects: [subject]) { show(shelf) } } else { show(shelf) }
     }
 
     private func show(_ shelf: Library.Shelf = .all, trash: Bool = false) {
@@ -260,20 +279,14 @@ struct LibraryView: View {
 
     // MARK: Subjects
 
-    /// The name typed for a new subject or for one that has a name already. Notebooks that
-    /// were on their way to a new subject go under it.
+    /// The name typed for a new subject. Notebooks that were on their way to it go under it.
     private func saveSubject() {
-        if let subject = naming.subject {
-            store.renameSubject(subject, to: naming.name)
-        } else {
-            let made = store.createSubject(name: naming.name, colour: Library.nextColour(after: store.subjects))
-            let moving = naming.moving
-            if !moving.isEmpty {
-                unlocked(moving) {
-                    store.setSubject(made.id, notebooks: moving)
-                    chosen = nil
-                }
-            }
+        let made = store.createSubject(name: naming.name, colour: Library.nextColour(after: store.subjects), in: naming.parent)
+        let moving = naming.moving
+        guard !moving.isEmpty else { return }
+        unlocked(moving) {
+            store.setSubject(made.id, notebooks: moving)
+            chosen = nil
         }
     }
 
@@ -343,6 +356,7 @@ struct LibraryView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s2) {
                 if !wide { sideBarKey }
+                if !inTrash, chosen == nil, let outer { wayOut(to: outer) }
                 Text(title)
                     .font(.appTitle(.title))
                     .foregroundStyle(Color.text)
@@ -363,6 +377,7 @@ struct LibraryView: View {
             } else if shown.isEmpty {
                 // An empty subject has nothing to find or to order; a search that found nothing keeps its field.
                 if !query.isEmpty { finding }
+                innerSubjects
                 VStack(alignment: .leading, spacing: Space.s2) {
                     Text(Words.nothingHere(on: shelf, query: query))
                         .font(.app(.heading))
@@ -387,6 +402,7 @@ struct LibraryView: View {
                             .padding(.horizontal, Space.s9)
                             .padding(.bottom, Space.s6)
                     }
+                    innerSubjects
                     items(shown, width: width - 2 * Space.s9)
                         .padding(.horizontal, Space.s9)
                         // The last row clears the bar of what can be done to the chosen ones.
@@ -425,6 +441,36 @@ struct LibraryView: View {
             }
         }
         .animation(Motion.calm, value: welcome)
+    }
+
+    /// The subject that the one on screen is in.
+    private var outer: Subject? {
+        guard let subject = Library.landing(on: shelf) else { return nil }
+        return store.chain(to: subject).dropLast().last
+    }
+
+    private func wayOut(to subject: Subject) -> some View {
+        Button { open(.subject(subject.id)) } label: {
+            Image(systemName: "chevron.backward").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
+        }
+        .accessibilityLabel("חזרה אל \(subject.name)")
+        .accessibilityIdentifier("library.outerSubject")
+    }
+
+    /// The subjects in the one on screen, over its notebooks.
+    @ViewBuilder private var innerSubjects: some View {
+        if let id = Library.landing(on: shelf), query.isEmpty, chosen == nil {
+            let inner = store.subjects.filter { $0.parent == id }
+            if !inner.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: LibraryGrid.card), spacing: Space.s3)], alignment: .leading, spacing: Space.s3) {
+                    ForEach(inner) { subject in
+                        SubjectTile(subject: subject, acts: subjectActs, deleting: $deleting) { open(.subject(subject.id)) }
+                    }
+                }
+                .padding(.horizontal, Space.s9)
+                .padding(.bottom, Space.s6)
+            }
+        }
     }
 
     /// In a narrow window: opens the side bar over the notebooks, also for notebooks that are
