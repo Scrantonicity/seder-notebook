@@ -33,6 +33,16 @@ import Testing
         #expect(!desk.isOn && desk.today.isEmpty)
     }
 
+    @Test func theCalendarIsOfferedOnceThereIsANotebookAndNothingElseIs() async {
+        let store = NotebookStore(directory: tempDirectory()), desk = desk(store, [])
+        #expect(!desk.isInUse && !CalendarOffer.isDue(store.liveNotebooks, inUse: desk.isInUse, backupStands: false))
+        store.create(title: "הרצאה 1")
+        #expect(CalendarOffer.isDue(store.liveNotebooks, inUse: false, backupStands: false))
+        #expect(!CalendarOffer.isDue(store.liveNotebooks, inUse: false, backupStands: true))
+        await desk.turnOn()
+        #expect(desk.isInUse && !CalendarOffer.isDue(store.liveNotebooks, inUse: desk.isInUse, backupStands: false))
+    }
+
     @Test func aRefusalIsSaidAndNothingIsTurnedOn() async {
         let desk = desk(NotebookStore(directory: tempDirectory()), [lesson("א", 0, 1)], allowed: false)
         await desk.turnOn()

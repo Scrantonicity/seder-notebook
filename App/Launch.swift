@@ -58,6 +58,7 @@ enum Launch {
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
     /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
     /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,
+    /// "settings-typing" how a new text looks, "move-in" how notebooks come from another app, "calendar-offered" the first screen offering the calendar,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
     /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
     /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet.

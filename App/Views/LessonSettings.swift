@@ -3,6 +3,9 @@ import SwiftUI
 /// Where today's lessons come from (the iPad's calendars, a timetable's link, or the student's own
 /// hand), and whether a reminder comes before them.
 struct LessonSettings: View {
+    /// The one name of this screen, on every row that leads here.
+    static let title = "יומן ותזכורות"
+
     let desk: LessonDesk
     @Environment(\.openURL) private var openURL
     @Environment(NotebookStore.self) private var store
@@ -20,7 +23,7 @@ struct LessonSettings: View {
             reminders
         }
         .formStyle(.grouped)
-        .navigationTitle("שיעורי היום")
+        .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $changing) { OwnLessonSheet(desk: desk, lesson: $0).presented(with: store, thumbnails) }
         .task {
@@ -47,7 +50,7 @@ struct LessonSettings: View {
                 systemSettings
             }
         } footer: {
-            Text("השיעורים מופיעים בראש הספרייה. לחיצה על שיעור פותחת את המחברת שלו, או מחברת חדשה בשם שלו. האפליקציה רק קוראת את היומן של האייפד, לא משנה בו כלום ולא שולחת ממנו כלום.")
+            Text("השיעורים מופיעים בראש הספרייה. גם יומן של Google או Outlook מופיע כאן, אחרי שמוסיפים את החשבון ליומן בהגדרות האייפד. לחיצה על שיעור פותחת את המחברת שלו, או מחברת חדשה בשם שלו. האפליקציה רק קוראת את היומן של האייפד, לא משנה בו כלום ולא שולחת ממנו כלום.")
         }
         let calendars = desk.calendars
         if !calendars.isEmpty {

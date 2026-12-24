@@ -92,6 +92,9 @@ final class LessonDesk {
     /// Those whose sites did not answer the last time. What they gave before is still shown.
     private(set) var silent: Set<UUID> = []
 
+    /// Lessons come from somewhere: the iPad's calendar, a timetable's link, or the student's own hand.
+    var isInUse: Bool { isOn || !own.isEmpty || !timetables.isEmpty }
+
     /// How many minutes before a lesson a reminder comes. 0: none do.
     private(set) var before: Int
     /// Reminders were chosen, and the iPad does not show them for this app.

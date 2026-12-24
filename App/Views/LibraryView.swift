@@ -52,6 +52,9 @@ struct LibraryView: View {
     @State private var settingsOpen = false
     @State private var storageOpen = false
     @State private var lessonsOpen = false
+    @State private var movingIn = false
+    /// Files are asked for as soon as the sheet that led to them is gone: two cannot stand at once.
+    @State private var picksNext = false
     @State private var pickingFile = false
     @State private var picked: PickedFiles?
     /// Files another app handed over, on their way to the import sheet.
@@ -199,8 +202,22 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $newDiary) { DiarySheet { land($0) }.presented(with: store, thumbnails) }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
-            .sheet(isPresented: $settingsOpen) {
-                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)) { show(trash: true) }.presented(with: store, thumbnails)
+            .sheet(isPresented: $settingsOpen, onDismiss: pickNext) {
+                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults), openTrash: { show(trash: true) }, bringFiles: { picksNext = true })
+                    .presented(with: store, thumbnails)
+            }
+            .sheet(isPresented: $movingIn, onDismiss: pickNext) {
+                VStack(spacing: 0) {
+                    SheetBar(title: MoveInScreen.title) {
+                        RoundKey("סגירה", "xmark", raised: true) { movingIn = false }
+                    } trailing: { EmptyView() }
+                    MoveInScreen {
+                        picksNext = true
+                        movingIn = false
+                    }
+                }
+                .background(Color.ground)
+                .presented(with: store, thumbnails)
             }
             .sheet(isPresented: $storageOpen) {
                 StorageSheet().presented(with: store, thumbnails)
@@ -208,7 +225,7 @@ struct LibraryView: View {
             .sheet(isPresented: $lessonsOpen) {
                 if let lessons {
                     VStack(spacing: 0) {
-                        SheetBar(title: "שיעורי היום") {
+                        SheetBar(title: LessonSettings.title) {
                             RoundKey("סגירה", "xmark", raised: true) { lessonsOpen = false }
                         } trailing: { EmptyView() }
                         LessonSettings(desk: lessons)
@@ -330,7 +347,7 @@ struct LibraryView: View {
             case "locked":
                 Launch.seedLock(store, on: lecture)
                 path = [lecture]
-            case "lessons", "low-room", "backup": _ = Launch.seedSubjects(store)
+            case "lessons", "low-room", "backup", "calendar-offered": _ = Launch.seedSubjects(store)
             case "inner": if let subject = Launch.seedInnerSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "new-subject":
                 _ = Launch.seedSubjects(store)
@@ -350,7 +367,7 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "settings", "order", "copies", "lessons-settings", "settings-writing":
+            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
@@ -399,7 +416,7 @@ struct LibraryView: View {
 
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
-        !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || storageOpen || pickingFile || scanning || naming.open
+        !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || movingIn || storageOpen || pickingFile || scanning || naming.open
             || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil || detailed != nil
     }
 
@@ -497,6 +514,11 @@ struct LibraryView: View {
 
     // MARK: Files that come in
 
+    private func pickNext() {
+        guard picksNext else { return }
+        (picksNext, pickingFile) = (false, true)
+    }
+
     /// Shows what can be done with the files, or says that none of them can be read.
     private func show(_ files: PickedFiles) {
         if files.hasNotebooks {
@@ -525,7 +547,7 @@ struct LibraryView: View {
         // The open notebook is closed as its own key closes it, which writes its ink to disk.
         if let open = path.first { (left, path) = (open, []) }
         (creating, fromTemplate, settingsOpen, pickingFile, export, picked) = (false, false, false, false, nil, nil)
-        (newDiary, covering) = (false, nil)
+        (newDiary, covering, movingIn, picksNext) = (false, nil, false, false)
         arriving?.cancel()
         arriving = Task {
             // For the files still to come, and for what was open to be gone.
@@ -573,6 +595,7 @@ struct LibraryView: View {
             if !inTrash {
                 LowRoomLine { storageOpen = true }
                 BackupLine()
+                if place == .home, let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
             }
             // What was there goes at once, and what comes rises a little into its place.
             ZStack(alignment: .top) {
@@ -917,7 +940,7 @@ struct LibraryView: View {
             }
             if lessons != nil {
                 Section {
-                    Button("שיעורי היום", icon: "clock") { lessonsOpen = true }.accessibilityIdentifier("library.lessons")
+                    Button(LessonSettings.title, icon: "calendar") { lessonsOpen = true }.accessibilityIdentifier("library.lessons")
                 }
             }
         } label: {
@@ -952,6 +975,7 @@ struct LibraryView: View {
             Image(icon: "arrow.down.doc")
         }
         .accessibilityIdentifier("library.import")
+        Button(MoveInScreen.title, icon: "square.and.arrow.down") { movingIn = true }.accessibilityIdentifier("library.moveIn")
         // Where there is a camera to scan with.
         if DocumentScanner.isSupported {
             Button { scanning = true } label: {
