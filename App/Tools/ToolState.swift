@@ -8,10 +8,9 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     case ballPen, fountainPen, calligraphy, pencil, highlighter, eraser, lasso, shapes, tape, laser, hand
 
     /// The ink of a flat nib, wide and thin by the way the pencil is held, which iPadOS has since 26.
-    static let nib: PKInk.InkType? = {
-        if #available(iOS 26, macOS 26, *) { return .reed }
-        return nil
-    }()
+    static var nib: PKInk.InkType? {
+        if #available(iOS 26, macOS 26, *) { .reed } else { nil }
+    }
 
     /// The iPad has what the tool draws with.
     var isHere: Bool { self != .calligraphy || Self.nib != nil }
