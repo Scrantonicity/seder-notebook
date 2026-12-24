@@ -19,7 +19,7 @@ struct PageManager: View {
     @State private var target: UUID?
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
-    @State private var paperBefore: [UUID: PageStyle] = [:]
+    @State private var paperBefore: [Page] = []
     @State private var export: ExportRequest?
     /// Pages chosen by their numbers.
     @State private var rangeOpen = false
@@ -181,7 +181,7 @@ struct PageManager: View {
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("עמוד \(number)")
-        .accessibilityValue(page.paper.title) // a page read aloud is told apart by its paper
+        .accessibilityValue(page.style.title) // a page read aloud is told apart by its paper
         .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("manager.page.\(number)")
     }
@@ -287,14 +287,12 @@ struct PageManager: View {
     /// changed is one step to undo.
     private func paperChoice(open: Bool) {
         if open {
-            paperBefore = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, PageStyle(of: $0)) })
+            paperBefore = store.notebook(notebookID)?.pages ?? []
             return
         }
-        let before = paperBefore
-        guard pages.contains(where: { page in before[page.id].map { $0 != PageStyle(of: page) } ?? false }) else { return }
-        undo.append {
-            for (id, old) in before { store.setPaper(old.paper, color: old.color, spacing: old.spacing, pages: [id], in: notebookID) }
-        }
+        store.lastTrashed = nil
+        store.offerPaperBack(to: paperBefore, in: notebookID)
+        remember()
     }
 
     private func exportChosen() {

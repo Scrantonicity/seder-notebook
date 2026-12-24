@@ -14,6 +14,8 @@ struct NotebookView: View {
     @State private var stripOpen = false
     @State private var managing = false
     @State private var paperOpen = false
+    /// The pages as they were when the paper choice opened: what changed there is one step back.
+    @State private var paperBefore: [Page] = []
     @State private var contentsOpen = false
     /// The way back after a jump through the page strip.
     @State private var jump = JumpBack()
@@ -202,6 +204,9 @@ struct NotebookView: View {
                 PageManager(notebookID: notebook.id, canvas: canvas,
                             chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
                     .presented(with: store, thumbnails)
+            }
+            .onChange(of: paperOpen) { _, open in
+                if open { paperBefore = notebook.pages } else { store.offerPaperBack(to: paperBefore, in: notebook.id) }
             }
             .onChange(of: paperOpen || contentsOpen) { _, open in
                 if !open { canvas.view?.showTools() }

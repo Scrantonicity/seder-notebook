@@ -95,6 +95,8 @@ struct PageChange: Equatable {
     var made: [UUID: Int] = [:]
     /// The live pages in the order they had, when the order is what changed.
     var order: [UUID]?
+    /// Pages as they were, when their paper is what changed.
+    var looks: [UUID: Page] = [:]
 }
 
 /// Pages that were copied, for a paste into the same notebook or another. They are named, not
@@ -543,20 +545,44 @@ final class NotebookStore {
     /// then given to every page; the pages not chosen keep their own ruling. `spacing` nil
     /// leaves the distance between the lines as it is on each page.
     func setPaper(_ paper: Paper, color: PaperColor, spacing: LineSpacing? = nil, pages: [UUID]?, in id: UUID, oneFamily: Bool = false) {
+        restyle(pages, in: id, oneFamily: oneFamily) { style in
+            style.choose(paper)
+            style.choose(color)
+            if let spacing { style.spacing = spacing }
+        }
+    }
+
+    /// The same for anything of a page's paper: `change` is given the style of each page as it is.
+    func restyle(_ pages: [UUID]?, in id: UUID, oneFamily: Bool = false, _ change: (inout PageStyle) -> Void) {
+        let chosen = pages.map(Set.init)
+        guard var model = notebook(id)?.pages.first(where: { chosen?.contains($0.id) ?? true })?.style else { return }
+        change(&model)
         mutate(id) { notebook in
             for i in notebook.pages.indices {
-                var page = notebook.pages[i]
-                if pages?.contains(page.id) ?? true {
-                    (page.paper, page.paperColor) = (paper, color)
-                    if let spacing { page.spacing = spacing == .regular ? nil : spacing }
-                } else if oneFamily, page.paperColor.isDark != color.isDark {
-                    page.paperColor = color
+                var page = notebook.pages[i], style = page.style
+                if chosen?.contains(page.id) ?? true {
+                    change(&style)
+                } else if oneFamily, page.paperColor.isDark != model.color.isDark {
+                    (style.color, style.tint) = (model.color, model.tint)
                 }
+                page.wear(style)
                 guard page != notebook.pages[i] else { continue }
                 page.revision += 1
                 notebook.pages[i] = page
             }
         }
+    }
+
+    /// Offers one step back from every change to the notebook's paper since its pages were `before`.
+    func offerPaperBack(to before: [Page], in id: UUID) {
+        let now = Dictionary(uniqueKeysWithValues: (notebook(id)?.pages ?? []).map { ($0.id, $0) })
+        let changed = before.filter { old in
+            guard var page = now[old.id] else { return false }
+            page.putBack(old)
+            return page != now[old.id]
+        }
+        guard !changed.isEmpty else { return }
+        lastTrashed = .changed(PageChange(notebook: id, message: "הנייר הוחלף", looks: Dictionary(uniqueKeysWithValues: changed.map { ($0.id, $0) })))
     }
 
     /// Marks a page to be found again, or takes the mark off. Not a change to what is on the
@@ -705,7 +731,10 @@ final class NotebookStore {
                 continue
             }
             var copy = original.copy()
-            if let beside, beside.paperColor.isDark != copy.paperColor.isDark { copy.paperColor = beside.paperColor }
+            if let beside, beside.paperColor.isDark != copy.paperColor.isDark {
+                copy.paperColor = beside.paperColor
+                if !copy.isCover { copy.tint = beside.isCover ? nil : beside.tint }
+            }
             do {
                 try copyFiles(of: original, in: clipboard.notebook, to: copy.id, in: id)
                 copies.append(copy)
@@ -825,6 +854,10 @@ final class NotebookStore {
                 let page = notebook.pages[i]
                 if change.gone.contains(page.id) { notebook.pages[i].deletedAt = nil }
                 if change.made[page.id] != nil, page.deletedAt == nil { notebook.pages[i].deletedAt = date }
+                if let look = change.looks[page.id] {
+                    notebook.pages[i].putBack(look)
+                    notebook.pages[i].revision += 1
+                }
             }
             if let last = notebook.lastPage, change.made[last] != nil { notebook.lastPage = change.gone.first }
             if let order = change.order {

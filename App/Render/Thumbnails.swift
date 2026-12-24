@@ -74,7 +74,7 @@ struct PageThumbnail: View {
             if let image = thumbnails.shown(notebook: notebook, page: page.id, width: Self.width) {
                 Image(uiImage: image).resizable()
             } else {
-                Color(page.paperColor.fill)
+                Color(page.ground)
             }
         }
         .aspectRatio(page.size.width / page.size.height, contentMode: .fit)

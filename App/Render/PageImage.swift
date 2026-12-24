@@ -51,7 +51,7 @@ nonisolated enum PageImage {
         let size = CGSize(width: width, height: (page.size.height * zoom).rounded())
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             // The picture's height is rounded to whole points: paper under the last row too.
-            context.cgContext.setFillColor(page.paperColor.fill.cgColor)
+            context.cgContext.setFillColor(page.ground.cgColor)
             context.cgContext.fill(CGRect(origin: .zero, size: size))
             context.cgContext.scaleBy(x: zoom, y: zoom)
             // The ink at the picture's own pixels: a thumbnail needs no more.
@@ -63,7 +63,7 @@ nonisolated enum PageImage {
     /// made of this is good for one `Page.elementsRevision`.
     static func drawBackground(_ page: Page, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
                                packing: Packing? = nil, in ctx: CGContext) {
-        PaperRenderer.draw(page.paper, color: page.paperColor, in: ctx, size: page.size, spacing: page.lineSpacing)
+        PaperRenderer.draw(page, in: ctx)
         drawSlide(of: page, source: source, in: ctx)
         guard !elements.isEmpty else { return }
         UIGraphicsPushContext(ctx)

@@ -147,7 +147,7 @@ struct SettingsSheet: View {
                        ? "כל מחברת חדשה מתחילה בנייר הזה." : "מחברת חדשה מתחילה בנייר של המחברת הקודמת.")
             if let page = fresh.page {
                 let style = Binding(get: { fresh.page ?? page }, set: { fresh.page = $0 })
-                PaperPicker(paper: style.paper, color: style.color, spacing: style.spacing)
+                PaperPicker(style: style)
                     .buttonStyle(.plain)
                 SheetPicker(size: style.size, sideways: style.sideways)
             }

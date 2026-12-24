@@ -1133,14 +1133,8 @@ extension NotebookCanvasView {
     var sheets: [WritingWindowFrame.Sheet] {
         pages.compactMap { page in
             guard let frame = layout.frame(of: page.id) else { return nil }
-            let spacing: CGFloat? = switch page.paper {
-            case .lined, .cornell: PaperRenderer.lineSpacing
-            case .grid, .dotted: PaperRenderer.gridSpacing
-            case .blank: nil
-            }
-            // The one printed margin is the column of headings, at the right.
-            return WritingWindowFrame.Sheet(id: page.id, frame: frame, firstLine: PaperRenderer.topMargin, spacing: spacing,
-                         right: page.paper == .cornell ? PaperRenderer.cueWidth + Space.s2 : Space.s6, left: Space.s6)
+            return WritingWindowFrame.Sheet(id: page.id, frame: frame, firstLine: page.topMargin, spacing: page.rows,
+                         right: page.printedMargin.map { $0 + Space.s2 } ?? Space.s6, left: Space.s6)
         }
     }
 

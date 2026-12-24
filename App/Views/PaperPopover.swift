@@ -27,15 +27,13 @@ struct PaperPopover: View {
                     }
                 }
                 Color.hair.frame(height: Size.hair)
-                PaperPicker(paper: Binding(get: { page.paper }, set: { set($0, page.paperColor, page.lineSpacing, pages) }),
-                            color: Binding(get: { page.paperColor }, set: { set(page.paper, $0, page.lineSpacing, pages) }),
-                            spacing: Binding(get: { page.lineSpacing }, set: { set(page.paper, page.paperColor, $0, pages) }))
+                PaperPicker(style: Binding(get: { page.style }, set: { set($0, of: page.style, on: pages) }))
                 // Said before it happens: a dark colour, or a light one in a dark notebook, changes every page.
                 Text("נייר כהה או בהיר נקבע לכל המחברת, כדי שהכתב ייראה בכל דף")
                     .font(.app(.note))
                     .foregroundStyle(Color.text3)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("החל על כל הדפים") { set(page.paper, page.paperColor, page.lineSpacing, nil) }
+                Button("החל על כל הדפים") { set(page.style, of: nil, on: nil) }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("paper.allPages")
                 // A page that is there keeps its size: what is written on it would not fit another.
@@ -58,7 +56,14 @@ struct PaperPopover: View {
         }
     }
 
-    private func set(_ paper: Paper, _ color: PaperColor, _ spacing: LineSpacing, _ pages: [UUID]?) {
-        store.setPaper(paper, color: color, spacing: spacing, pages: pages, in: notebookID, oneFamily: true)
+    /// Gives the pages what was changed in the style shown, `old`, and leaves the rest of each
+    /// page's paper as it is. Without `old` they take all of it.
+    private func set(_ new: PageStyle, of old: PageStyle?, on pages: [UUID]?) {
+        store.restyle(pages, in: notebookID, oneFamily: true) { style in
+            if old?.paper != new.paper || old?.form != new.form { (style.paper, style.form) = (new.paper, new.form) }
+            if old?.color != new.color || old?.tint != new.tint { (style.color, style.tint) = (new.color, new.tint) }
+            if old?.spacing != new.spacing { style.spacing = new.spacing }
+            if old?.narrow != new.narrow { style.narrow = new.narrow }
+        }
     }
 }

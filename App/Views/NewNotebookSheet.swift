@@ -65,7 +65,7 @@ struct NewNotebookSheet: View {
                     .onSubmit(create)
                     .accessibilityIdentifier("newNotebook.name")
                 Text("נייר").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
-                PaperPicker(paper: $style.paper, color: $style.color, spacing: $style.spacing)
+                PaperPicker(style: $style)
                 Text("גודל").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
                 SheetPicker(size: $style.size, sideways: $style.sideways)
             }
