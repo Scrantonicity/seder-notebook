@@ -37,7 +37,9 @@ nonisolated extension TextBody {
     /// What `spans` name in the string is a formula again. One that is not there is left as it is.
     mutating func read(formulas spans: [Span]) {
         let letters = string as NSString
-        let found = Self.ranges(spans, in: letters.length).sorted { $0.location < $1.location }.reduce(into: [(NSRange, String)]()) { found, range in
+        // One that reaches past the end was of other letters.
+        let there = spans.filter { $0.length <= letters.length - max(0, $0.start) }
+        let found = Self.ranges(there, in: letters.length).sorted { $0.location < $1.location }.reduce(into: [(NSRange, String)]()) { found, range in
             let text = letters.substring(with: range)
             guard range.length > 2, text.first == "$", text.last == "$", found.last.map({ NSMaxRange($0.0) <= range.location }) ?? true else { return }
             found.append((range, String(text.dropFirst().dropLast())))
