@@ -13,13 +13,13 @@ struct LessonsRow: View {
             // Drawn again each minute, for what is about to begin.
             TimelineView(.everyMinute) { time in
                 VStack(alignment: .leading, spacing: Space.s3) {
-                    Text("היום").font(.app(.label, .medium)).foregroundStyle(Color.text2).padding(.horizontal, Space.s9)
+                    Text("היום").font(.app(.label, .medium)).foregroundStyle(Color.text2).padding(.horizontal, LibraryView.margin)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: Space.s3) {
                             ForEach(desk.today) { card($0, now: time.date) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, Space.s9)
+                        .padding(.horizontal, LibraryView.margin)
                     }
                 }
             }
@@ -46,7 +46,7 @@ struct LessonsRow: View {
                     .padding(.top, Space.s1)
             }
             .padding(Space.s4)
-            .frame(width: LibraryGrid.card + Space.s9, alignment: .leading)
+            .frame(width: Space.steps(52), alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
             .contentShape(Rectangle())

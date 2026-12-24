@@ -39,15 +39,13 @@ struct TemplatePicker: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "תבניות") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("ביטול", "xmark") { dismiss() }
                     .accessibilityIdentifier("templates.close")
             } trailing: {
                 HStack(spacing: Space.s2) {
                     bringing
                     if let adding {
-                        Button(adding) { finish() }
-                            .buttonStyle(KeyStyle(filled: true))
+                        RoundKey(adding, "checkmark", filled: true) { finish() }
                             .accessibilityIdentifier("templates.add")
                     }
                 }
@@ -88,6 +86,7 @@ struct TemplatePicker: View {
             if adding != nil { foot }
         }
         .frame(idealWidth: 720, idealHeight: 860)
+        .background(Color.box)
         .fittedSheet()
         .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types) { picked in
             if let url = try? picked.get() { bring(url) }

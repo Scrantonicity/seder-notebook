@@ -24,7 +24,7 @@ struct HistoryScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "היסטוריה") {
-                Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
+                RoundKey("סגירה", "xmark") { dismiss() }
                     .accessibilityIdentifier("history.done")
             } trailing: {
                 if let version, !isNow { restoring(version) }

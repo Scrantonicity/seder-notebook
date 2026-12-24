@@ -377,7 +377,7 @@ struct LibraryTests {
         #expect(opened == [ids[0], ids[2], ids[3]]) // each once
         #expect(Library.opening(UUID(), after: (0..<10).map { _ in UUID() }).count == 10)
 
-        #expect(Library.quickRows(list, opened: opened).map(\.label) == ["נפתחו לאחרונה · 2", "מוצמדות · 1"])
+        #expect(Library.quickRows(list, opened: opened).map(\.label) == ["אחרונות · 2", "מועדפות · 1"])
         #expect(Library.quickRows([], opened: opened).isEmpty)
         #expect(Library.shown(list, on: .opened, sort: .name, opened: opened).map(\.title) == ["א", "ג"])
         #expect(Library.shown(list, on: .pinned).map(\.title) == ["ב"])

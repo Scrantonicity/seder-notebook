@@ -26,6 +26,8 @@ nonisolated enum Space {
 enum Radius {
     /// A tag, a small picture of a page, a key inside a bar.
     static let small: CGFloat = 6
+    /// A row of the side bar and the field over it.
+    static let row: CGFloat = 8
     /// A key, a field, a row.
     static let key: CGFloat = 10
     /// A box that floats, a popover's card, a notebook's card.
@@ -70,6 +72,15 @@ nonisolated enum Size {
     static let iconColumn: CGFloat = 24
     /// The dot of a subject's colour beside its name.
     static let subjectDot: CGFloat = 12
+    /// The same dot where the subject is a place to go: a row of the side bar.
+    static let rowDot: CGFloat = 14
+    /// The one filled key of a screen and the side bar's field as they are drawn; a finger finds
+    /// them on the whole of `control`.
+    static let capsule: CGFloat = 38
+    /// A round patch of a subject's colour to choose.
+    static let patch: CGFloat = 34
+    /// A small sheet that asks for one thing, at its widest.
+    static let smallSheet: CGFloat = 480
     /// A round patch of a colour to choose: a pen's colour, a saved pen.
     static let swatch: CGFloat = 24
     /// The bar over the keyboard while a text is typed.
@@ -146,6 +157,8 @@ extension Color {
     static let iconBody = Color(UIColor.pair(0xD9DCE3, 0x5A606C))
     /// A line between two groups of keys of one box.
     static let divide = Color(UIColor.pair(0xE3E6EB, 0x48484C))
+    /// A grey sheet, whose rows stand on white cards.
+    static let ground = Color(.systemGroupedBackground)
     /// A box that floats over a page.
     static let box = Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .white })
     /// The ground of the chosen row of a list.
@@ -176,6 +189,8 @@ extension Color {
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.941, green: 0.945, blue: 0.961, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?, shade: Int? = nil) -> Color { Color(UIColor.subject(name, shade: shade)) }
+    /// The ground of a small sign in a subject's colour, pale enough for dark words over it.
+    static func pale(_ colour: Color) -> Color { colour.opacity(0.18) }
     /// The ground of a row that what is dragged would land on.
     static let landing = text.opacity(0.12)
     /// A colour as the writing tools keep it: red, green, blue and, if given, alpha.
@@ -228,7 +243,7 @@ extension UIColor {
     /// The colour of a subject by its stored name. A subject with no colour, or with one this
     /// build does not know, has a neutral dot.
     static func subject(_ name: String?, shade: Int? = nil) -> UIColor {
-        if let shade, Shade.all.contains(shade) {
+        if let shade, Shade.has(shade) {
             let (hue, saturation, brightness) = Shade.parts(shade)
             return UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1)
         }
@@ -247,10 +262,14 @@ enum TextStep {
     case body
     /// Keys, and the name of a thing under its picture.
     case label
+    /// A notebook's name under its page.
+    case name
     /// What explains: the line under a name.
     case note
     /// What only accompanies: a number under a page, a tag.
     case small
+    /// When a notebook was last written in, and its subject.
+    case date
 
     var size: CGFloat {
         switch self {
@@ -258,8 +277,10 @@ enum TextStep {
         case .heading: 17
         case .body: 16
         case .label: 15
+        case .name: 14.5
         case .note: 14
         case .small: 13
+        case .date: 12.5
         }
     }
 
@@ -268,9 +289,9 @@ enum TextStep {
         case .title: .largeTitle
         case .heading: .headline
         case .body: .body
-        case .label: .subheadline
+        case .label, .name: .subheadline
         case .note: .footnote
-        case .small: .caption
+        case .small, .date: .caption
         }
     }
 
@@ -279,9 +300,9 @@ enum TextStep {
         case .title: .largeTitle
         case .heading: .headline
         case .body: .body
-        case .label: .subheadline
+        case .label, .name: .subheadline
         case .note: .footnote
-        case .small: .caption1
+        case .small, .date: .caption1
         }
     }
 }
@@ -348,6 +369,11 @@ enum Motion {
     static var pressKey: CGFloat { isStill ? 1 : 0.88 }
     /// How small a thing is when it starts to open.
     static var seed: CGFloat { isStill ? 1 : 0.6 }
+
+    /// A new card or row grows into its place, and one that goes only fades.
+    static var grown: AnyTransition {
+        .asymmetric(insertion: .scale(scale: isStill ? 1 : 0.9).combined(with: .opacity), removal: .opacity)
+    }
 
     static var isStill: Bool { UIAccessibility.isReduceMotionEnabled }
 

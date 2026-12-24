@@ -46,11 +46,9 @@ struct CoverPicker: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "כריכה") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("ביטול", "xmark") { dismiss() }
             } trailing: {
-                Button("סיום") { finish(.design(design, tint: tint)) }
-                    .buttonStyle(KeyStyle(filled: true))
+                RoundKey("סיום", "checkmark", filled: true) { finish(.design(design, tint: tint)) }
                     .accessibilityIdentifier("cover.done")
             }
             ScrollView {
@@ -68,6 +66,7 @@ struct CoverPicker: View {
             }
         }
         .frame(idealWidth: 640, idealHeight: 720)
+        .background(Color.box)
         .fittedSheet()
         .onChange(of: photo) { _, chosen in
             guard let chosen else { return }

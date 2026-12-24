@@ -59,12 +59,10 @@ struct ExportSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: notebooks.count > 1 ? "ייצוא \(notebooks.count) מחברות" : "ייצוא") {
-                Button { dismiss() } label: { Text("סגירה").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("סגירה", "xmark") { dismiss() }
             } trailing: {
                 if changing {
-                    Button("המשך") { changing = false }
-                        .buttonStyle(KeyStyle(filled: true))
+                    RoundKey("המשך", "checkmark", filled: true) { changing = false }
                         .disabled(places == nil || !ExportOptions.takes(options.password) || (locks && kind == .pdf && password.isEmpty))
                         .accessibilityIdentifier("export.continue")
                 }
@@ -78,6 +76,7 @@ struct ExportSheet: View {
             }
         }
         .frame(idealWidth: 620)
+        .background(Color.box)
         .fittedSheet(vertical: false)
         .task(id: changing ? nil : Work(options: options, pages: pages, tries: tries)) { await make() }
     }

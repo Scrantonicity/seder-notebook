@@ -53,6 +53,8 @@ enum Launch {
     /// of everything, "locked" the lecture behind its password, "storage" what takes room and
     /// "low-room" the library when little of it is left, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
+    /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
+    /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
@@ -272,6 +274,18 @@ enum Launch {
         }
         if let deck = store.liveNotebooks.first(where: { $0.title == subjects[1].titles[0] }) { store.setPinned(true, notebook: deck.id) }
         return store.subjects.first?.id
+    }
+
+    /// Sixty notebooks under subjects, some with names as long, as short and as mixed as names are.
+    static func seedMany(_ store: NotebookStore) {
+        guard seedSubjects(store) != nil, store.liveNotebooks.count < 60 else { return }
+        let titles = ["מבוא לסטטיסטיקה לפסיכולוגים ולמדעי ההתנהגות · הרצאה 11", "מבוא לסטטיסטיקה לפסיכולוגים ולמדעי ההתנהגות · הרצאה 12",
+                      "סיכום של Introduction to Microeconomics, chapters 1–4", "א", "Neurobiology of Learning and Memory", "תרגיל 3"]
+        let long = store.createSubject(name: "שיטות מחקר כמותיות ואיכותניות במדעי החברה א", colour: "purple")
+        for count in store.liveNotebooks.count..<60 {
+            let made = store.create(title: titles[count % titles.count])
+            if count % 3 == 0 { store.setSubject(long.id, notebooks: [made.id]) }
+        }
     }
 
     /// Two subjects inside the first one, one of them with a picture. Made once; returns the first.

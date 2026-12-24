@@ -459,7 +459,7 @@ struct ToolStateTests {
             defaults.set(Data("not this".utf8), forKey: key)
         }
         let fresh = ToolState(defaults: defaults, notebook: notebook)
-        #expect(fresh.styles == Dictionary(uniqueKeysWithValues: ToolKind.allCases.map { ($0, $0.defaultStyle) }))
+        #expect(fresh.styles == Dictionary(uniqueKeysWithValues: ToolKind.allCases.map { (ToolSlot($0), $0.defaultStyle) }))
         #expect(fresh.tool == .ballPen && fresh.ownColours.isEmpty && fresh.hold == 0.6)
         for key in [ToolState.stylesKey, ToolState.notebooksKey, ToolState.ownColoursKey, ToolState.holdKey] {
             defaults.set("text", forKey: key)

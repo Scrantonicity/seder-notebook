@@ -86,6 +86,14 @@ import Testing
     @Test func seventyShadesEachWithAName() {
         #expect(Shade.all.count == 70)
         #expect(Set(Shade.all.map(Shade.title)).count == 70)
+        // The lively ones come after them, so that a number on disk stays the colour it was.
+        #expect(Shade.vivid == 70..<78)
+        #expect(Set((Array(Shade.all) + Array(Shade.vivid)).map(Shade.title)).count == 78)
+        #expect(Shade.vivid.compactMap(Shade.stored).filter(Subject.palette.contains).count == 8)
+        #expect(Shade.patches.count == 24 && Set(Shade.patches).count == 24 && Shade.patches.allSatisfy(Shade.has))
+        #expect(!Shade.has(78) && !Shade.has(-1))
+        // A new subject is offered a lively one of the colour that comes next.
+        for colour in SubjectColour.allCases { #expect(Shade.vivid.contains { Shade.stored($0) == colour.stored }) }
         #expect(Shade.all.compactMap(Shade.stored).allSatisfy(Subject.palette.contains))
     }
 }

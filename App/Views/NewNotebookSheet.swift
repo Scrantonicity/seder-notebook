@@ -18,7 +18,8 @@ struct NewNotebookSheet: View {
     /// The form's height as laid out; until then, about what it comes to.
     @State private var formHeight: CGFloat = 400
     /// The room the sheet's own bar takes above the form, and whatever the system keeps under it.
-    @State private var bars: CGFloat = Size.head + Size.hair
+    @State private var bars: CGFloat = Size.head
+    @FocusState private var isTyping: Bool
 
     init(title: String, style: PageStyle, onCreate: @escaping (UUID) -> Void) {
         given = title
@@ -30,20 +31,19 @@ struct NewNotebookSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "מחברת חדשה") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("ביטול", "xmark") { dismiss() }
             } trailing: {
-                Button("צור") { create() }
-                    .buttonStyle(KeyStyle(filled: true))
+                RoundKey("יצירת המחברת", "checkmark", filled: true, action: create)
                     .accessibilityIdentifier("newNotebook.create")
             }
             ScrollView {
                 form.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { formHeight = $0 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { bars = $0 + Size.head + Size.hair }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top + $0.safeAreaInsets.bottom } action: { bars = $0 + Size.head }
         }
         // What the sheet is sized by. In a window too low for it, the form scrolls.
         .frame(idealWidth: 680, idealHeight: formHeight + bars)
+        .background(Color.box)
         .fittedSheet()
         .sheet(isPresented: $covering) {
             CoverPicker(design: cover?.shown.design, tint: cover?.shown.tint) { cover = $0 }.presented(with: store, thumbnails)
@@ -58,24 +58,32 @@ struct NewNotebookSheet: View {
                 .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color(UIColor.pageEdge)) }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.s2) {
-                Text("שם").font(.app(.note, .medium)).foregroundStyle(Color.text2)
-                TextField("שם", text: $title)
+                TextField("שם המחברת", text: $title)
+                    .focused($isTyping)
                     .font(.app(.body))
                     .foregroundStyle(Color.text)
                     .multilineTextAlignment(.leading)
-                    .padding(.horizontal, Space.s4)
-                    .frame(minHeight: Size.field)
-                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
                     .submitLabel(.done)
                     .onSubmit(create)
+                    .outlined(isTyping: isTyping)
+                    .onTapGesture { isTyping = true }
                     .accessibilityIdentifier("newNotebook.name")
-                Text("נייר").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
+                FormLabel("נייר").padding(.top, Space.s4)
                 PaperPicker(style: $style)
-                Text("גודל").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
+                FormLabel("גודל").padding(.top, Space.s4)
                 SheetPicker(size: $style.size, sideways: $style.sideways)
-                Text("כריכה").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
-                Button { covering = true } label: { KeyWords(title: cover.title, icon: "book.closed") }
-                    .buttonStyle(KeyStyle())
+                Button { covering = true } label: {
+                    HStack(spacing: Space.s2) {
+                        FormLabel("כריכה")
+                        Spacer()
+                        Text(cover.title).font(.app(.body)).foregroundStyle(Color.text)
+                        Image(systemName: "chevron.forward").font(.iconSmall).foregroundStyle(Color.text3)
+                    }
+                    .frame(minHeight: Size.field)
+                    .contentShape(Rectangle())
+                }
+                    .buttonStyle(PressStyle())
+                    .padding(.top, Space.s2)
                     .accessibilityLabel("כריכה: \(cover.title)")
                     .accessibilityIdentifier("newNotebook.cover")
             }
