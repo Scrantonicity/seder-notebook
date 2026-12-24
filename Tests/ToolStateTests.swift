@@ -99,6 +99,23 @@ struct ToolStateTests {
         #expect(tools.tool == .lasso && tools.before == .highlighter)
     }
 
+    @Test func oneSteadyingForAllThePensLeavesThoseWithTheirOwnUnlessAsked() {
+        let tools = ToolState(defaults: defaults)
+        #expect(tools.steadying == .off && !tools.hasOwnSteadying)
+        tools.setSteadying(.low, resets: false)
+        #expect(tools.style(of: .ballPen).smoothing == .low && tools.style(of: .pencil).smoothing == .low)
+        #expect(!tools.hasOwnSteadying)
+        tools.style.smoothing = .high // the ball pen is in hand
+        #expect(tools.hasOwnSteadying)
+        tools.setSteadying(.medium, resets: false)
+        #expect(tools.style(of: .ballPen).smoothing == .high && tools.style(of: .highlighter).smoothing == .medium)
+        tools.setSteadying(.medium, resets: true)
+        #expect(tools.style(of: .ballPen).smoothing == .medium)
+        // As it was left, at the next launch; what is not a pen has none.
+        let again = ToolState(defaults: defaults)
+        #expect(again.steadying == .medium && again.style(of: .pencil).smoothing == .medium && again.style(of: .shapes).smoothing == .off)
+    }
+
     @Test func aWidthAndAColourAreChosenForTheToolInHandAlone() {
         let tools = ToolState(defaults: defaults)
         tools.chooseWidth(2)

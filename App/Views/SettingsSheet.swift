@@ -42,6 +42,9 @@ struct SettingsSheet: View {
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
     @State private var startingOver = false
+    /// The steadying of all the pens, and the one that was asked for while some have their own.
+    @State private var steadying = Smoothing.off
+    @State private var asksSteadying: Smoothing?
     /// The screen behind a row that the screenshot script asked for.
     @State private var behind: String?
     @Environment(NotebookStore.self) private var store
@@ -151,12 +154,18 @@ struct SettingsSheet: View {
         }
     }
 
+    private func steady(_ level: Smoothing, resets: Bool) {
+        tools.setSteadying(level, resets: resets)
+        steadying = level
+    }
+
     private func startOver() {
         StartOver.clear(.standard)
         if Launch.toolDefaults != .standard { StartOver.clear(Launch.toolDefaults) }
         tools.startOver()
         fresh = NewNotebook.saved()
         told = false
+        steadying = tools.steadying
     }
 
     // MARK: Sections
@@ -177,6 +186,18 @@ struct SettingsSheet: View {
                     ForEach(RulerUnits.allCases, id: \.self) { Text(RulerWords.name(of: $0)).tag($0) }
                 } label: { SettingRow(icon: "ruler", title: RulerWords.unitsTitle, text: RulerWords.unitsText) }
                     .accessibilityIdentifier("settings.rulerUnits")
+                Picker(selection: Binding(get: { steadying }, set: { level in
+                    if tools.hasOwnSteadying { asksSteadying = level } else { steady(level, resets: false) }
+                })) {
+                    ForEach(Smoothing.allCases, id: \.self) { Text($0.name).tag($0) }
+                } label: { SettingRow(icon: "scribble.variable", title: ToolWords.smoothing, text: "לכל העטים. אפשר לשנות גם לכל עט בנפרד.") }
+                    .accessibilityIdentifier("settings.steadying")
+                    .onAppear { steadying = tools.steadying }
+                    .alert("לכמה עטים יש ייצוב משלהם", isPresented: Binding(get: { asksSteadying != nil }, set: { if !$0 { asksSteadying = nil } }), presenting: asksSteadying) { level in
+                        Button("לשנות את כולם") { steady(level, resets: true) }
+                        Button("להשאיר אותם") { steady(level, resets: false) }
+                        Button("ביטול", role: .cancel) {}
+                    }
                 toggle($inkFills, "inkFills", "paintbrush.pointed", "מילוי בהחזקה", inkFills
                     ? "מחזיקים את העט בתוך צורה סגורה, והיא מתמלאת בצבע." : "החזקה בתוך צורה סגורה לא צובעת אותה.")
                 toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases

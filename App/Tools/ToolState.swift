@@ -333,6 +333,7 @@ final class ToolState {
     static let barKey = "tools.bar"
     static let boardBarKey = "tools.boardBar"
     static let arcKey = "tools.arc"
+    static let steadyingKey = "tools.steadying"
     /// The version written with every value. A build that changes a value's shape raises it
     /// and reads the lower ones.
     static let version = 2
@@ -710,6 +711,24 @@ final class ToolState {
     func resetColours() {
         style.row = nil
     }
+
+    /// The steadying that a pen has until the student gives it one of its own.
+    var steadying: Smoothing {
+        (Self.read(Self.steadyingKey, from: defaults) as? String).flatMap(Smoothing.init(rawValue:)) ?? .off
+    }
+
+    /// A pen has a steadying of its own, which one for all of them would take away.
+    var hasOwnSteadying: Bool { steadied.contains { style(of: $0).smoothing != steadying } }
+
+    /// `resets`: also the pens that have one of their own.
+    func setSteadying(_ level: Smoothing, resets: Bool) {
+        for slot in steadied where resets || style(of: slot).smoothing == steadying { styles[slot, default: slot.kind.defaultStyle].smoothing = level }
+        Self.write(level.rawValue, Self.steadyingKey, to: defaults)
+        keepStyles()
+        keepHand()
+    }
+
+    private var steadied: [ToolSlot] { styles.keys.filter { $0.kind.options.contains(.smoothing) } }
 
     func setDwell(_ seconds: TimeInterval) {
         dwell = Self.fitted(dwell: seconds)
