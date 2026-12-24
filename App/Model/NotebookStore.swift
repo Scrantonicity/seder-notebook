@@ -3,7 +3,7 @@ import Observation
 import PencilKit
 
 /// A notebook: an ordered list of pages, each with its own paper.
-struct Notebook: Codable, Identifiable, Hashable {
+nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     var title: String
     var created: Date
@@ -35,13 +35,19 @@ struct Notebook: Codable, Identifiable, Hashable {
     var isPinned: Bool { pinned ?? false }
 }
 
-/// A subject: the library's one level of order. The student names it and puts notebooks under it.
+/// A subject: the library's order. The student names it and puts notebooks and other subjects in it.
 nonisolated struct Subject: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     var name: String
     /// One of `palette`, by name. Nil, or a name this build does not know: no colour.
     var colour: String?
     var created: Date
+    /// The subject it is in. Absent: it stands by itself, as every subject did in earlier builds.
+    var parent: UUID?
+    /// One of the `Shade`s, in place of `colour`, which is then the nearest name to it. Absent: `colour`.
+    var shade: Int?
+    /// A small picture in place of a colour. Absent: none.
+    var emoji: String?
 
     /// The colours a subject can have. The names are what is stored; the screen gives each its colour.
     static let palette = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
@@ -76,6 +82,8 @@ enum SaveState: Equatable {
 /// trash, or another change to a notebook's pages.
 enum Trashed: Equatable {
     case pages([UUID], in: UUID), notebook(UUID), notebooks([UUID]), changed(PageChange)
+    /// A notebook that was made out of another, and what is said about it.
+    case made(UUID, String)
 
     var message: String {
         switch self {
@@ -83,6 +91,7 @@ enum Trashed: Equatable {
         case .notebook: "המחברת הועברה לסל"
         case .notebooks(let ids): "\(ids.count) מחברות הועברו לסל"
         case .changed(let change): change.message
+        case .made(_, let message): message
         }
     }
 }
@@ -113,6 +122,8 @@ struct PageClipboard: Equatable {
 
 /// Local-first storage. Everything lives on the device:
 ///
+///     <directory>/locks.json                what asks for a password (`Locks`)
+///     <directory>/lessons.json              the notebook of each lesson in the iPad's calendar (`LessonDesk`)
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
 ///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}
@@ -123,6 +134,7 @@ struct PageClipboard: Equatable {
 ///     <directory>/<notebook>/media/         the pictures on its pages, each named by its SHA-256; one
 ///                                           that no page names goes when the store next opens
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
+///     <directory>/<notebook>/history/       earlier versions of the notebook (`History`)
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
 ///     <directory>/<notebook>/thumbs/<page>-<revision>e<elementsRevision>.png   small pictures of pages; a
 ///                                           cache, safe to delete
@@ -201,6 +213,8 @@ final class NotebookStore {
     let templates: TemplateShelf
     /// The background a paste puts on other pages.
     private(set) var look: PageLook?
+    /// Which notebooks and subjects ask for a password, in a file of its own.
+    let locks: Locks
     /// The clock, injected so tests can move it.
     private let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
@@ -220,6 +234,7 @@ final class NotebookStore {
         self.directory = directory
         templates = TemplateShelf(directory: directory)
         self.now = now
+        locks = Locks(directory: directory, now: now)
         self.retryEvery = retryEvery
         let opened = now()
         lastSaved = opened
@@ -263,6 +278,7 @@ final class NotebookStore {
         } else if subjectsInIndex {
             persistSubjects()
         }
+        if let trouble = locks.trouble { lastError = trouble }
         purge() // a store is made once, at launch
         removeUnusedPictures()
     }
@@ -416,6 +432,7 @@ final class NotebookStore {
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
+        locks.carry(from: id, to: copy)
         return copy
     }
 
@@ -424,13 +441,41 @@ final class NotebookStore {
     /// A new subject, at the end of the list. A name of nothing but spaces becomes
     /// `Subject.unnamed`, and a colour that is not in the palette becomes none.
     @discardableResult
-    func createSubject(name: String, colour: String? = nil) -> Subject {
+    func createSubject(name: String, colour: String? = nil, in parent: UUID? = nil) -> Subject {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let subject = Subject(id: UUID(), name: name.isEmpty ? Subject.unnamed : name,
+        var subject = Subject(id: UUID(), name: name.isEmpty ? Subject.unnamed : name,
                               colour: colour.flatMap { Subject.palette.contains($0) ? $0 : nil }, created: now())
+        if chain(to: parent).count < Library.levels { subject.parent = parent }
         subjects.append(subject)
         persistSubjects()
         return subject
+    }
+
+    /// The subject and before it those it is in, the outermost first.
+    func chain(to id: UUID?) -> [Subject] {
+        var chain: [Subject] = [], next = id
+        while let subject = subjects.first(where: { $0.id == next }), !chain.contains(where: { $0.id == subject.id }) {
+            chain.insert(subject, at: 0)
+            next = subject.parent
+        }
+        return chain
+    }
+
+    /// Finds the place a notebook that comes from a copy was in: each subject by its id, else by its
+    /// name in the same place, and one that is not here is made again. Returns the innermost.
+    func adopt(_ chain: [Subject]) -> UUID? {
+        var above: UUID?, made = false
+        for var wanted in chain {
+            if let here = subjects.first(where: { $0.id == wanted.id }) ?? subjects.first(where: { $0.parent == above && $0.name == wanted.name }) {
+                above = here.id
+                continue
+            }
+            wanted.parent = above
+            subjects.append(wanted)
+            (above, made) = (wanted.id, true)
+        }
+        if made { persistSubjects() }
+        return above
     }
 
     /// A name of nothing but spaces leaves the name as it is.
@@ -441,32 +486,23 @@ final class NotebookStore {
         persistSubjects()
     }
 
-    /// Nil, or a colour that is not in the palette: no colour.
-    func setSubjectColour(_ colour: String?, subject id: UUID) {
+    /// Nil, or a colour that is not in the palette: no colour. `shade` and `emoji` stand in its place.
+    func setSubjectColour(_ colour: String?, shade: Int? = nil, emoji: String? = nil, subject id: UUID) {
         let colour = colour.flatMap { Subject.palette.contains($0) ? $0 : nil }
-        guard let i = subjects.firstIndex(where: { $0.id == id }), subjects[i].colour != colour else { return }
-        subjects[i].colour = colour
-        persistSubjects()
+        changeSubjects(subjects.map { one in
+            guard one.id == id else { return one }
+            var one = one
+            (one.colour, one.shade, one.emoji) = (colour, shade, emoji)
+            return one
+        })
     }
 
-    /// Reorders the subjects as a list on screen reports a move: the subjects at `fromOffsets`
-    /// go, in their order, to where `toOffset` was before the move.
-    func moveSubject(fromOffsets: IndexSet, toOffset: Int) {
-        let moving = fromOffsets.filter(subjects.indices.contains)
-        guard !moving.isEmpty else { return }
-        var order = subjects.indices.filter { !moving.contains($0) }
-        order.insert(contentsOf: moving, at: order.filter { $0 < toOffset }.count)
-        guard order != Array(subjects.indices) else { return }
-        subjects = order.map { subjects[$0] }
-        persistSubjects()
-    }
-
-    /// Removes the subject. Its notebooks stay where they are, live or in the trash, with
-    /// everything in them, and are under no subject from here on.
-    func deleteSubject(_ id: UUID) {
-        guard subjects.contains(where: { $0.id == id }) else { return }
-        subjects.removeAll { $0.id == id }
-        for i in notebooks.indices where notebooks[i].subject == id { notebooks[i].subject = nil }
+    /// The subjects as they are to be from here on, and notebooks that go to `subject` with the
+    /// change. Not a change to what is in them.
+    func changeSubjects(_ next: [Subject], moving ids: [UUID] = [], to subject: UUID? = nil) {
+        guard next != subjects || !ids.isEmpty else { return }
+        subjects = next
+        for i in notebooks.indices where ids.contains(notebooks[i].id) { notebooks[i].subject = subject }
         persistSubjects()
     }
 
@@ -767,14 +803,12 @@ final class NotebookStore {
 
     // MARK: Clear, turn, copy and paste
 
-    /// Whether something is written, typed or put on the page. By the size of its files alone:
-    /// an emptied page leaves a file of ink of 42 bytes, and one of elements of 44.
+    /// Whether something is written, typed or put on the page. By the size of its files alone.
     func isWritten(_ page: UUID, in id: UUID) -> Bool {
         let page = files(notebook: id, page: page)
-        func holds(_ part: PageFiles.Part, over empty: Int) -> Bool {
-            ((try? page.url(part).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > empty
+        return unsaved.contains { $0.page == page.page } || PageFiles.Part.allCases.contains { part in
+            ((try? page.url(part).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > part.empty
         }
-        return unsaved.contains { $0.page == page.page } || holds(.ink, over: 128) || holds(.elements, over: 64)
     }
 
     /// Takes everything the student put on the pages off them; the paper and the slide stay. The
@@ -911,6 +945,41 @@ final class NotebookStore {
         lastTrashed = .changed(PageChange(notebook: id, message: message, gone: pages.map(\.old.id),
                                           made: Dictionary(uniqueKeysWithValues: pages.map { ($0.new.id, $0.new.revision) }),
                                           looks: Dictionary(uniqueKeysWithValues: looks.map { ($0.id, $0) })))
+    }
+
+    /// Makes the notebook show these pages in this order. One it shows already stays as it is, one
+    /// that is not here goes to the trash beside where it was, and the rest are new, with their
+    /// files written before. One step takes it all back.
+    func arrange(_ wanted: [Page], in id: UUID, saying message: String) {
+        guard let before = notebook(id) else { return }
+        let there = before.livePages.map(\.id), kept = Set(there).intersection(wanted.map(\.id))
+        let gone = there.filter { !kept.contains($0) }, made = wanted.filter { !kept.contains($0.id) }
+        guard !wanted.isEmpty, there != wanted.map(\.id) else { return }
+        let date = now()
+        mutate(id) { notebook in
+            // A page in the trash stays behind the page it was behind.
+            var first: [Page] = [], behind: [UUID: [Page]] = [:], last: UUID?
+            for var page in notebook.pages {
+                if kept.contains(page.id) { last = page.id; continue }
+                page.deletedAt = page.deletedAt ?? date
+                if let last { behind[last, default: []].append(page) } else { first.append(page) }
+            }
+            let now = Dictionary(uniqueKeysWithValues: notebook.livePages.map { ($0.id, $0) })
+            notebook.pages = first + wanted.flatMap { [now[$0.id] ?? $0] + (behind[$0.id] ?? []) }
+            if let page = notebook.lastPage, let at = there.firstIndex(of: page), !kept.contains(page) {
+                notebook.lastPage = wanted[min(at, wanted.count - 1)].id
+            }
+        }
+        lastTrashed = .changed(PageChange(notebook: id, message: message, gone: gone,
+                                          made: Dictionary(uniqueKeysWithValues: made.map { ($0.id, $0.revision) }), order: there))
+    }
+
+    /// Puts a notebook whose folder is already written in the list, behind `other` or at the end.
+    func add(_ notebook: Notebook, after other: UUID? = nil) {
+        guard self.notebook(notebook.id) == nil else { return }
+        notebooks.insert(notebook, at: notebooks.firstIndex { $0.id == other }.map { $0 + 1 } ?? notebooks.endIndex)
+        persistIndex()
+        if notebook.subject != nil { persistSubjects() }
     }
 
     /// Remembers the pages for a paste, in the order they have in the notebook.
@@ -1102,6 +1171,7 @@ final class NotebookStore {
         case .notebook(let id): restoreNotebook(id)
         case .notebooks(let ids): ids.forEach(restoreNotebook)
         case .changed(let change): takeBack(change)
+        case .made(let id, _): mutate(id, touch: false) { $0.deletedAt = now() }
         }
     }
 
@@ -1181,7 +1251,7 @@ final class NotebookStore {
     }
 
     /// What a notebook's folder holds beside the files of its pages, by name.
-    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json", "audio"]
+    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json", "audio", "history"]
 
     /// Removes the pictures that no page of their notebook names: taken off a page, left by a
     /// page that was deleted for good, or added and never put on a page. Runs when the store

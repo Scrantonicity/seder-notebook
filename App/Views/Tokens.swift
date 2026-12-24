@@ -138,7 +138,7 @@ extension Color {
     /// A step up from the surface: a field to type in, a key that is on, a small picture's box.
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
-    static func subject(_ name: String?) -> Color { Color(UIColor.subject(name)) }
+    static func subject(_ name: String?, shade: Int? = nil) -> Color { Color(UIColor.subject(name, shade: shade)) }
     /// The ground of a row that what is dragged would land on.
     static let landing = text.opacity(0.12)
     /// The body of a writing tool drawn in the bar, and the wood of a pencil.
@@ -186,8 +186,12 @@ extension UIColor {
 
     /// The colour of a subject by its stored name. A subject with no colour, or with one this
     /// build does not know, has a neutral dot.
-    static func subject(_ name: String?) -> UIColor {
-        SubjectColour(stored: name).map(hue) ?? UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
+    static func subject(_ name: String?, shade: Int? = nil) -> UIColor {
+        if let shade, Shade.all.contains(shade) {
+            let (hue, saturation, brightness) = Shade.parts(shade)
+            return UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1)
+        }
+        return SubjectColour(stored: name).map(hue) ?? UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
     }
 }
 

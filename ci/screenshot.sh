@@ -24,8 +24,12 @@
 # Then a page of figures, lines that hold on to them and strips of tape: as it is; with a figure
 # and with a line chosen; the choices of the figures, of the tape and of the laser; the list the
 # bar is arranged in; every strip open; a strip chosen; half an iPad wide; and the page strip.
-# Last, the papers: the templates, the papers at the foot of an empty page, the covers, pages of
+# Then the papers: the templates, the papers at the foot of an empty page, the covers, pages of
 # forms, a new diary, its year, a month, a week and a day, and the library with covers.
+# Pictures 120 to 129 are of what keeps the notebooks and of the library's later parts: earlier
+# versions, the copy of everything, subjects inside a subject, a subject's colour and picture,
+# today's lessons and their settings, what takes room, little room left, what is known of a
+# notebook, and one behind its password.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -132,3 +136,13 @@ shoot 116-diary-month 9 diary-month
 shoot 117-diary-week 9 diary-week
 shoot 118-diary-day 9 diary-day
 shoot 119-covers 9 covers
+shoot 120-history 8 history
+shoot 121-copies 8 copies
+shoot 122-inner-subjects 7 inner
+shoot 123-subject-sheet 8 subject-sheet
+shoot 124-lessons 7 lessons
+shoot 125-lessons-settings 8 lessons-settings
+shoot 126-storage 8 storage
+shoot 127-low-room 7 low-room
+shoot 128-notebook-details 8 details
+shoot 129-locked-notebook 7 locked

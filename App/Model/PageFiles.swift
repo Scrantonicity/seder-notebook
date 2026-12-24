@@ -18,6 +18,15 @@ nonisolated struct PageFiles: Sendable {
     enum Part: String, CaseIterable, Sendable {
         case ink = "drawing"
         case elements = "elements.json"
+
+        /// The most a file weighs with nothing in it: an emptied page leaves a file of ink of 42
+        /// bytes, and one of elements of 44.
+        var empty: Int {
+            switch self {
+            case .ink: 128
+            case .elements: 64
+            }
+        }
     }
 
     /// The notebook's folder.

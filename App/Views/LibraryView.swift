@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
+    @Environment(CopyDesk.self) private var copies: CopyDesk?
+    @Environment(LessonDesk.self) private var lessons: LessonDesk?
+    @Environment(SoundDesk.self) private var sound: SoundDesk?
+    @Environment(Doorway.self) private var doorway: Doorway?
     /// The notebook that is open, if one is. It is set, never added to: a second tap on a card
     /// before the notebook is on screen must not open the notebook twice, since two canvases on
     /// one notebook write over each other's ink.
@@ -25,6 +29,10 @@ struct LibraryView: View {
     @AppStorage(Library.layoutKey) private var layout = Library.Layout.grid
     /// The notebook opened last, by its id.
     @AppStorage(Library.lastKey) private var lastOpened = ""
+    /// Those opened last, by their ids (`Library.opening`).
+    @AppStorage(Library.openedKey) private var openedLast = ""
+    /// The notebook whose details are on screen.
+    @State private var detailed: Notebook?
     @State private var renaming = Renaming()
     @State private var naming = SubjectNaming()
     @State private var creating = false
@@ -34,6 +42,7 @@ struct LibraryView: View {
     @State private var fromTemplate = false
     @State private var newDiary = false
     @State private var settingsOpen = false
+    @State private var storageOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedFiles?
     /// Files another app handed over, on their way to the import sheet.
@@ -45,21 +54,31 @@ struct LibraryView: View {
     @State private var landing = false
     @State private var scanning = false
     @State private var export: ExportRequest?
+    /// The subject whose name and look are being changed.
+    @State private var editing: Subject?
+    /// The subject on screen among those in another one that the student asked to delete.
+    @State private var deleting: UUID?
+    /// What waits for the password of something that is locked.
+    @State private var asking: UnlockAsk?
+    /// What will be locked once there is a password.
+    @State private var locking: LockTarget?
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
     @State private var welcome: UUID?
 
     /// The shelf on screen: the chosen one while the side bar still lists it, else everything.
     private var shelf: Library.Shelf {
-        Library.standing(chosenShelf, notebooks: store.notebooks, subjects: store.subjects)
+        Library.standing(chosenShelf, notebooks: store.notebooks, subjects: store.subjects, opened: opened)
     }
 
+    private var opened: [UUID] { Library.notebooks(inDrag: openedLast) }
+
     private var notebooks: [Notebook] {
-        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort)
+        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort, opened: opened)
     }
 
     /// The notebooks as the search sees them.
     private var searched: [FindNotebook] {
-        store.liveNotebooks.map { FindNotebook($0, in: store.folder($0.id)) }
+        store.liveNotebooks.filter { !store.isLocked($0) }.map { FindNotebook($0, in: store.folder($0.id)) }
     }
 
     var body: some View {
@@ -84,7 +103,9 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0, finding: query, newNotebook: createAtOnce) }
+            .navigationDestination(for: UUID.self) { id in
+                LockGate(notebook: id) { NotebookView(notebookID: id, finding: query, newNotebook: createAtOnce) { path = [$0] } }
+            }
             // The words are looked for in the pages too: typed text, and the text of PDFs.
             .task(id: query) {
                 guard !query.isEmpty else { return found = [] }
@@ -128,8 +149,28 @@ struct LibraryView: View {
             .sheet(isPresented: $settingsOpen) {
                 SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
             }
+            .sheet(isPresented: $storageOpen) {
+                NavigationStack {
+                    StorageScreen().toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום") { storageOpen = false } } }
+                }
+                .presented(with: store, thumbnails)
+            }
+            .sheet(item: $detailed) { notebook in
+                NotebookDetails(notebookID: notebook.id) { detailed = nil } export: {
+                    detailed = nil
+                    export = ExportRequest(notebooks: [notebook.id])
+                }
+                .presented(with: store, thumbnails)
+            }
             .modifier(RenameAlert(renaming: $renaming))
-            .alert(naming.subject == nil ? "נושא חדש" : "שם הנושא", isPresented: $naming.open) {
+            .modifier(AsksToUnlock(asked: $asking))
+            .sheet(item: $locking) { lock in
+                PasswordSheet { putLock(on: lock) }.presented(with: store, thumbnails)
+            }
+            .sheet(item: $editing) { subject in
+                SubjectSheet(subject: subject).presented(with: store, thumbnails)
+            }
+            .alert("נושא חדש", isPresented: $naming.open) {
                 TextField("שם", text: $naming.name)
                 Button("שמירה") { saveSubject() }
                 Button("ביטול", role: .cancel) {}
@@ -153,12 +194,24 @@ struct LibraryView: View {
             default: break
             }
         })
+        // Shortcuts or Siri asked for a notebook, maybe before this screen was up.
+        .onChange(of: doorway?.asked, initial: true) {
+            guard let asked = doorway?.asked else { return }
+            doorway?.asked = nil
+            guard store.liveNotebooks.contains(where: { $0.id == asked }), path != [asked] else { return }
+            unlocked([asked]) { path = [asked] }
+        }
         // Files that came while a page was being scanned wait for the scan.
         .onChange(of: scanning) { if !scanning, !arrived.isEmpty { showArrived() } }
         // The card is for the library: opening any notebook is an answer to it.
         .onChange(of: path) {
             welcome = nil
-            if let open = path.first { lastOpened = open.uuidString }
+            if let open = path.first {
+                lastOpened = open.uuidString
+                openedLast = Library.dragText(Library.opening(open, after: opened))
+            } else {
+                Task { await copies?.run() }
+            }
         }
         .task {
             if Launch.isOrdinary { welcome = SampleNotebook.firstLaunch(store) }
@@ -172,6 +225,7 @@ struct LibraryView: View {
                 return
             }
             guard let lecture = Launch.seedSample(store) else { return }
+            try? store.locks.remove() // what the picture of the lock left
             switch screen {
             case "library": break
             case "list": _ = Launch.seedSubjects(store)
@@ -194,7 +248,23 @@ struct LibraryView: View {
             case "new":
                 try? await Task.sleep(for: .seconds(1)) // a sheet asked for before the window is up is not shown
                 creating = true
-            case "settings", "order":
+            case "locked":
+                Launch.seedLock(store, on: lecture)
+                path = [lecture]
+            case "lessons", "low-room": _ = Launch.seedSubjects(store)
+            case "inner": if let subject = Launch.seedInnerSubjects(store) { chosenShelf = .subject(subject) }
+            case "subject-sheet":
+                _ = Launch.seedInnerSubjects(store)
+                try? await Task.sleep(for: .seconds(1))
+                editing = store.subjects.first { $0.parent != nil }
+            case "storage":
+                try? await Task.sleep(for: .seconds(1))
+                storageOpen = true
+            case "details":
+                _ = Launch.seedSubjects(store)
+                try? await Task.sleep(for: .seconds(1))
+                detailed = store.notebook(lecture)
+            case "settings", "order", "copies", "lessons-settings":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into":
@@ -221,18 +291,58 @@ struct LibraryView: View {
 
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
-        !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || pickingFile || scanning || naming.open
-            || picked != nil || export != nil || renaming.notebook != nil
+        !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || storageOpen || pickingFile || scanning || naming.open
+            || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil || detailed != nil
+    }
+
+    // MARK: Locks
+
+    /// Does `act`, after the password when any of these is locked and was not opened.
+    private func unlocked(_ notebooks: [UUID], subjects: [UUID] = [], _ act: @escaping () -> Void) {
+        let locks = store.closed(notebooks: notebooks, subjects: subjects)
+        guard !locks.isEmpty else { return act() }
+        asking = UnlockAsk(title: subjects.isEmpty ? "המחברת נעולה" : "הנושא נעול", locks: locks, then: act)
+    }
+
+    /// Locks it, or first asks for a password when there is none yet.
+    private func lock(_ target: LockTarget) {
+        if store.locks.hasPassword { putLock(on: target) } else { locking = target }
+    }
+
+    private func putLock(on target: LockTarget) {
+        do {
+            switch target {
+            case .notebook(let id): try store.locks.lock(notebooks: [id])
+            case .subject(let id): try store.locks.lock(subjects: [id])
+            }
+        } catch { store.lastError = "הנעילה לא נשמרה: \(error.localizedDescription)" }
+    }
+
+    private func removeLock(_ id: UUID) {
+        do { try store.locks.unlock(id) } catch { store.lastError = "השינוי לא נשמר: \(error.localizedDescription)" }
     }
 
     // MARK: The side bar
 
     private var sideBar: some View {
-        LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), shelf: shelf, inTrash: inTrash, naming: $naming,
-                       show: { show($0) }, showTrash: { show(trash: true) }) {
+        LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), quick: Library.quickRows(store.notebooks, opened: opened),
+                       shelf: shelf, inTrash: inTrash, naming: $naming, acts: subjectActs,
+                       show: { open($0) }, showTrash: { show(trash: true) }) {
             settingsOpen = true
             sideBarOpen = false
         }
+    }
+
+    private var subjectActs: SubjectActs {
+        SubjectActs(edit: { subject in
+            sideBarOpen = false
+            unlocked([], subjects: [subject.id]) { editing = subject }
+        }, add: { naming = SubjectNaming(open: true, parent: $0) }, unlocked: { unlocked($0, subjects: $1, $2) }, lock: { lock($0) }, removeLock: { removeLock($0) })
+    }
+
+    /// A shelf the student chose. That of a locked subject opens with the password.
+    private func open(_ shelf: Library.Shelf) {
+        if let subject = Library.landing(on: shelf) { unlocked([], subjects: [subject]) { show(shelf) } } else { show(shelf) }
     }
 
     private func show(_ shelf: Library.Shelf = .all, trash: Bool = false) {
@@ -243,17 +353,14 @@ struct LibraryView: View {
 
     // MARK: Subjects
 
-    /// The name typed for a new subject or for one that has a name already. Notebooks that
-    /// were on their way to a new subject go under it.
+    /// The name typed for a new subject. Notebooks that were on their way to it go under it.
     private func saveSubject() {
-        if let subject = naming.subject {
-            store.renameSubject(subject, to: naming.name)
-        } else {
-            let made = store.createSubject(name: naming.name, colour: Library.nextColour(after: store.subjects))
-            if !naming.moving.isEmpty {
-                store.setSubject(made.id, notebooks: naming.moving)
-                chosen = nil
-            }
+        let made = store.createSubject(name: naming.name, colour: Library.nextColour(after: store.subjects), in: naming.parent)
+        let moving = naming.moving
+        guard !moving.isEmpty else { return }
+        unlocked(moving) {
+            store.setSubject(made.id, notebooks: moving)
+            chosen = nil
         }
     }
 
@@ -324,6 +431,7 @@ struct LibraryView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s2) {
                 if !wide { sideBarKey }
+                if !inTrash, chosen == nil, let outer { wayOut(to: outer) }
                 Text(title)
                     .font(.appTitle(.title))
                     .foregroundStyle(Color.text)
@@ -337,13 +445,16 @@ struct LibraryView: View {
             .padding(.top, Space.s7)
             .padding(.bottom, inTrash ? Space.s4 : Space.s6)
 
+            if !inTrash, chosen == nil { LowRoomLine { storageOpen = true } }
             if inTrash {
                 TrashView()
             } else if store.liveNotebooks.isEmpty {
+                lessonsRow
                 EmptyLibrary(create: createAtOnce) { pickingFile = true }
             } else if shown.isEmpty {
                 // An empty subject has nothing to find or to order; a search that found nothing keeps its field.
                 if !query.isEmpty { finding }
+                innerSubjects
                 VStack(alignment: .leading, spacing: Space.s2) {
                     Text(Words.nothingHere(on: shelf, query: query))
                         .font(.app(.heading))
@@ -362,12 +473,14 @@ struct LibraryView: View {
             } else {
                 finding
                 ScrollView {
+                    lessonsRow
                     if let last {
                         LastNotebookRow(notebook: last) { path = [last.id] }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, Space.s9)
                             .padding(.bottom, Space.s6)
                     }
+                    innerSubjects
                     items(shown, width: width - 2 * Space.s9)
                         .padding(.horizontal, Space.s9)
                         // The last row clears the bar of what can be done to the chosen ones.
@@ -406,6 +519,43 @@ struct LibraryView: View {
             }
         }
         .animation(Motion.calm, value: welcome)
+    }
+
+    /// Today's lessons, over all the notebooks.
+    @ViewBuilder private var lessonsRow: some View {
+        if let lessons, shelf == .all, query.isEmpty, chosen == nil {
+            LessonsRow(desk: lessons, style: firstPage) { path = [$0] }
+        }
+    }
+
+    /// The subject that the one on screen is in.
+    private var outer: Subject? {
+        guard let subject = Library.landing(on: shelf) else { return nil }
+        return store.chain(to: subject).dropLast().last
+    }
+
+    private func wayOut(to subject: Subject) -> some View {
+        Button { open(.subject(subject.id)) } label: {
+            Image(systemName: "chevron.backward").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
+        }
+        .accessibilityLabel("חזרה אל \(subject.name)")
+        .accessibilityIdentifier("library.outerSubject")
+    }
+
+    /// The subjects in the one on screen, over its notebooks.
+    @ViewBuilder private var innerSubjects: some View {
+        if let id = Library.landing(on: shelf), query.isEmpty, chosen == nil {
+            let inner = store.subjects.filter { $0.parent == id }
+            if !inner.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: LibraryGrid.card), spacing: Space.s3)], alignment: .leading, spacing: Space.s3) {
+                    ForEach(inner) { subject in
+                        SubjectTile(subject: subject, acts: subjectActs, deleting: $deleting) { open(.subject(subject.id)) }
+                    }
+                }
+                .padding(.horizontal, Space.s9)
+                .padding(.bottom, Space.s6)
+            }
+        }
     }
 
     /// In a narrow window: opens the side bar over the notebooks, also for notebooks that are
@@ -455,7 +605,8 @@ struct LibraryView: View {
     private var title: String {
         if inTrash { return "סל מחזור" }
         if let chosen { return Words.chosenNotebooks(chosen.count) }
-        return Library.sidebar(store.notebooks, subjects: store.subjects).first { $0.shelf == shelf }?.title ?? Library.everything
+        let rows = Library.sidebar(store.notebooks, subjects: store.subjects) + Library.quickRows(store.notebooks, opened: opened)
+        return rows.first { $0.shelf == shelf }?.title ?? Library.everything
     }
 
     @ViewBuilder private func keys(_ shown: [Notebook], width: CGFloat) -> some View {
@@ -482,11 +633,23 @@ struct LibraryView: View {
                 KeyWords(title: "ייבוא", icon: "arrow.down.doc", wordless: width < LibraryGrid.wordless).modifier(KeyLook())
             }
             .accessibilityIdentifier("library.import")
+            // One tap from the library to a lecture that is being recorded. In a narrow window it
+            // is under a long press on the next key.
+            if let sound, width >= LibraryGrid.wordless {
+                Button { recordAtOnce() } label: { Image(systemName: "mic").modifier(KeyLook()) }
+                    .buttonStyle(PressStyle())
+                    .disabled(sound.recorder.isOn)
+                    .accessibilityLabel(Self.recording)
+                    .accessibilityIdentifier("library.record")
+            }
             // A tap makes a notebook and opens it. The choices are under a long press.
             Menu {
                 Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
                 Button("מחברת מתבנית", systemImage: "square.grid.2x2") { fromTemplate = true }
                 Button("יומן חדש", systemImage: "calendar") { newDiary = true }
+                if sound != nil {
+                    Button(Self.recording, systemImage: "mic") { recordAtOnce() }.disabled(sound?.recorder.isOn ?? true)
+                }
                 bringingIn
             } label: {
                 KeyWords(title: "חדש", icon: "plus", wordless: width < LibraryGrid.tight).modifier(KeyLook(filled: true))
@@ -501,6 +664,7 @@ struct LibraryView: View {
     }
 
     private static let choosingPaper = "מחברת עם בחירת נייר"
+    private static let recording = "הקלטה במחברת חדשה"
 
     /// The ways a file or a printed page becomes a notebook.
     @ViewBuilder private var bringingIn: some View {
@@ -537,12 +701,14 @@ struct LibraryView: View {
             ActionLabel(title: action.title, icon: action.icon, tint: tint, wordless: wordless)
         }
         return HStack(spacing: Space.s1) {
-            Menu { MoveMenu(store: store, ids: ids, naming: $naming) { chosen = nil } } label: { label(.move) }
+            Menu { MoveMenu(store: store, ids: ids, naming: $naming, unlocked: { unlocked($0, $1) }) { chosen = nil } } label: { label(.move) }
                 .accessibilityIdentifier("library.moveChosen")
             Button {
                 // Stops at the first that cannot be copied; the store says why.
-                for id in ids { guard store.duplicateNotebook(id) != nil else { break } }
-                chosen = nil
+                unlocked(ids) {
+                    for id in ids { guard store.duplicateNotebook(id) != nil else { break } }
+                    chosen = nil
+                }
             } label: { label(.duplicate) }
                 .accessibilityIdentifier("library.duplicateChosen")
             Button {
@@ -551,11 +717,13 @@ struct LibraryView: View {
             } label: { label(pin) }
                 .accessibilityIdentifier("library.pinChosen")
             // The choice stays: what went out may go somewhere else as well.
-            Button { export = ExportRequest(notebooks: ids) } label: { label(.export) }
+            Button { unlocked(ids) { export = ExportRequest(notebooks: ids) } } label: { label(.export) }
                 .accessibilityIdentifier("library.exportChosen")
             Button {
-                store.trashNotebooks(ids)
-                chosen = nil
+                unlocked(ids) {
+                    store.trashNotebooks(ids)
+                    chosen = nil
+                }
             } label: { label(.trash, tint: .caution) }
                 .accessibilityIdentifier("library.trashChosen")
         }
@@ -586,21 +754,21 @@ struct LibraryView: View {
                         count: Library.dragged(notebook.id, chosen: chosen, order: order).count)
         }
         .contextMenu {
-            ForEach(Library.cardMenu(for: notebook), id: \.self) { action in
+            ForEach(Library.cardMenu(for: notebook, locked: store.locks.isOn(notebook.id)), id: \.self) { action in
                 switch action {
                 case .move:
                     Menu {
-                        MoveMenu(store: store, ids: [notebook.id], naming: $naming)
+                        MoveMenu(store: store, ids: [notebook.id], naming: $naming, unlocked: { unlocked($0, $1) })
                     } label: {
                         Label(action.title, systemImage: action.icon)
                     }
                 // No question first: it goes to the trash, and a line offers the way back.
-                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { store.trashNotebook(notebook.id) }
+                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { unlocked([notebook.id]) { store.trashNotebook(notebook.id) } }
                 default: Button(action.title, systemImage: action.icon) { act(action, on: notebook) }
                 }
             }
         }
-        .accessibilityValue(notebook.isPinned ? "מוצמדת" : "")
+        .accessibilityValue([notebook.isPinned ? "מוצמדת" : nil, store.hasLock(notebook) ? "נעולה" : nil].compactMap(\.self).joined(separator: ", "))
         .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityIdentifier("library.notebook")
     }
@@ -609,11 +777,14 @@ struct LibraryView: View {
         switch action {
         case .rename: renaming = Renaming(notebook)
         // When no copy could be made the store says why, and the library shows it.
-        case .duplicate: store.duplicateNotebook(notebook.id)
+        case .duplicate: unlocked([notebook.id]) { store.duplicateNotebook(notebook.id) }
         case .pin: store.setPinned(true, notebook: notebook.id)
         case .unpin: store.setPinned(false, notebook: notebook.id)
-        case .export: export = ExportRequest(notebooks: [notebook.id])
-        case .cover: covering = notebook
+        case .cover: unlocked([notebook.id]) { covering = notebook }
+        case .export: unlocked([notebook.id]) { export = ExportRequest(notebooks: [notebook.id]) }
+        case .lock: lock(.notebook(notebook.id))
+        case .unlock: unlocked([notebook.id]) { removeLock(notebook.id) }
+        case .details: unlocked([notebook.id]) { detailed = notebook }
         case .move, .trash: break // a menu and a key of their own
         }
     }
@@ -671,7 +842,16 @@ struct LibraryView: View {
 
     /// One tap: a notebook named for today, with the paper used last, open to write in.
     private func createAtOnce() {
-        land(store.create(title: freeTitle, style: firstPage).id)
+        land(store.createForToday().id)
+    }
+
+    /// The same, with a recording that starts as it opens. While one is on in another notebook
+    /// the key does nothing: it would end it.
+    private func recordAtOnce() {
+        guard let sound, !sound.recorder.isOn else { return }
+        let made = store.createForToday().id
+        land(made)
+        Task { await sound.record(in: made) }
     }
 
     /// The page chosen in the settings for a new notebook, or that of the notebook made last.

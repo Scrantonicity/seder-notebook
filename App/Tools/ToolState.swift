@@ -339,6 +339,15 @@ final class ToolState {
         Self.write(new.map(\.rawValue), Self.barKey, to: defaults)
     }
 
+    /// The tools as on a new iPad, once what was kept of them was cleared (`StartOver`).
+    func startOver() {
+        let new = ToolState(defaults: defaults, notebook: notebook)
+        (tool, before, styles) = (new.tool, new.before, new.styles)
+        (recentColours, savedPens, dwell) = (new.recentColours, new.savedPens, new.dwell)
+        (bar, guest) = (new.bar, new.guest)
+        snapsOnHold = new.snapsOnHold
+    }
+
     // MARK: What a view reads
 
     func style(of kind: ToolKind) -> ToolStyle { styles[kind] ?? kind.defaultStyle }

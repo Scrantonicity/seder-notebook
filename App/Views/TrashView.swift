@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// What was deleted in the last 30 days: each row can be put back in its place, or deleted
-/// for good by holding its key.
+/// for good by holding its key. Several can be put back at once.
 struct TrashView: View {
     @Environment(NotebookStore.self) private var store
+    /// The rows chosen while choosing; nil when not choosing.
+    @State private var chosen: Set<UUID>?
 
     var body: some View {
         ScrollView {
@@ -13,6 +15,7 @@ struct TrashView: View {
                     .lineSpacing(4)
                     .foregroundStyle(Color.text2)
                     .padding(.bottom, Space.s4)
+                if store.trashItems.count > 1 { choosing }
                 ForEach(store.trashItems) { item in
                     row(item)
                     Color.hair.frame(height: Size.hair)
@@ -23,8 +26,44 @@ struct TrashView: View {
         }
     }
 
+    private var choosing: some View {
+        HStack(spacing: Space.s4) {
+            if let chosen {
+                let items = store.trashItems.filter { chosen.contains($0.id) }
+                Button(items.isEmpty ? "שחזור" : "שחזור של \(items.count)") {
+                    for item in items { store.restore(item) }
+                    self.chosen = nil
+                }
+                .buttonStyle(KeyStyle(filled: true))
+                .disabled(items.isEmpty)
+                .accessibilityIdentifier("trash.restoreChosen")
+                Button { self.chosen = items.isEmpty ? Set(store.trashItems.map(\.id)) : [] } label: {
+                    Text(items.isEmpty ? "בחירת הכול" : "ביטול הבחירה").modifier(LinkLook())
+                }
+                Spacer(minLength: 0)
+                Button("סיום") { self.chosen = nil }.buttonStyle(KeyStyle())
+            } else {
+                Button("בחירה") { chosen = [] }.buttonStyle(KeyStyle()).accessibilityIdentifier("trash.choose")
+            }
+        }
+        .padding(.bottom, Space.s4)
+    }
+
+    /// Whether the row is chosen, and the key that chooses it or lets it go.
+    @ViewBuilder private func tick(_ item: TrashItem) -> some View {
+        if let chosen {
+            let on = chosen.contains(item.id)
+            Button { self.chosen?.formSymmetricDifference([item.id]) } label: {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.iconBar).foregroundStyle(on ? Color.ink : Color.text3).modifier(TapTarget())
+            }
+            .accessibilityLabel(item.title)
+            .accessibilityAddTraits(on ? .isSelected : [])
+        }
+    }
+
     private func row(_ item: TrashItem) -> some View {
         HStack(spacing: Space.s4) {
+            tick(item)
             if let cover = item.cover {
                 // One column for every picture: an upright page stands in it, a slide lies across it.
                 PageThumbnail(notebook: item.notebook.id, page: cover)

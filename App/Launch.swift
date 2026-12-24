@@ -45,6 +45,11 @@ enum Launch {
     /// "sound-list" the recordings, "sound-clip" one that is trimmed, "sound-words" its words.
     /// The writing window: "window", "window-half" on half an iPad's width, "window-right" for
     /// writing from left to right, and "window-on" moved on along the second line.
+    /// What keeps the notebooks: "history" opens the lecture's earlier versions, "copies" the copy
+    /// of everything, "locked" the lecture behind its password, "storage" what takes room and
+    /// "low-room" the library when little of it is left, "details" what is known of the lecture.
+    /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
+    /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -57,6 +62,21 @@ enum Launch {
         return scratch
     }()
 
+    /// Where today's lessons come from: the iPad's own calendar for a student, and a made-up day
+    /// for a test and for a picture, which never ask for a calendar.
+    static func lessonSource() -> LessonSource {
+        guard !isOrdinary else { return .ofDevice() }
+        let made: [(String, Double, String)] = [("סטטיסטיקה א", -40, "אולם 101"), ("מיקרו כלכלה", 10, "אולם 204"), ("חדו״א ב", 130, "")]
+        return LessonSource(isAllowed: { true }, ask: { true },
+                            calendars: { [LessonCalendar(id: "sample", title: "לימודים", account: "")] },
+                            lessons: { _, _ in
+                                made.map { title, minutes, place in
+                                    let start = Date.now.addingTimeInterval(minutes * 60)
+                                    return Lesson(id: title, title: title, start: start, end: start.addingTimeInterval(90 * 60), place: place)
+                                }
+                            })
+    }
+
     /// What a picture of the tools needs set before the first screen: where the bar is docked,
     /// Apple's tray, saved pens. For this launch only: none of it is kept on the iPad.
     static func prepareSample() {
@@ -64,6 +84,7 @@ enum Launch {
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
+        case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
@@ -226,6 +247,33 @@ enum Launch {
         }
         if let deck = store.liveNotebooks.first(where: { $0.title == subjects[1].titles[0] }) { store.setPinned(true, notebook: deck.id) }
         return store.subjects.first?.id
+    }
+
+    /// Two subjects inside the first one, one of them with a picture. Made once; returns the first.
+    static func seedInnerSubjects(_ store: NotebookStore) -> UUID? {
+        guard let first = seedSubjects(store) else { return nil }
+        if !store.subjects.contains(where: { $0.parent != nil }) {
+            let lectures = store.createSubject(name: "הרצאות", in: first)
+            store.setSubjectColour(nil, emoji: "🧮", subject: lectures.id)
+            _ = store.createSubject(name: "תרגולים", in: first)
+        }
+        return first
+    }
+
+    /// A password on one notebook, for the picture of what stands in front of it.
+    static func seedLock(_ store: NotebookStore, on notebook: UUID) {
+        try? store.locks.setPassword("1234", hint: "ארבע הספרות הראשונות", face: false)
+        try? store.locks.lock(notebooks: [notebook])
+        store.locks.closeAll()
+    }
+
+    /// Versions of a notebook from the last days, each with a page more than the one before.
+    static func seedVersions(_ store: NotebookStore, of notebook: UUID) async {
+        guard let made = store.notebook(notebook) else { return }
+        for (pages, hours) in [(1, 52.0), (2, 27), (3, 3)] {
+            _ = try? await History.shared.keep(title: made.title, pages: Array(made.livePages.prefix(pages)),
+                                               in: store.folder(notebook), at: .now.addingTimeInterval(-hours * 3600))
+        }
     }
 
     /// The first and the third page of a notebook marked to find again.

@@ -6,8 +6,8 @@ extension Library {
     /// The shelf to show when `shelf` was the one chosen: itself while the side bar still lists
     /// it, else everything. A subject can be deleted while it is on screen, and the line for
     /// notebooks under none goes when the last of them is given a subject.
-    static func standing(_ shelf: Shelf, notebooks: [Notebook], subjects: [Subject]) -> Shelf {
-        sidebar(notebooks, subjects: subjects).contains { $0.shelf == shelf } ? shelf : .all
+    static func standing(_ shelf: Shelf, notebooks: [Notebook], subjects: [Subject], opened: [UUID] = []) -> Shelf {
+        (sidebar(notebooks, subjects: subjects) + quickRows(notebooks, opened: opened)).contains { $0.shelf == shelf } ? shelf : .all
     }
 
     /// The subject a notebook made while `shelf` is on screen is put under. Nil: under none.
@@ -74,7 +74,7 @@ extension Library {
 
     /// What a long press on a notebook offers.
     nonisolated enum CardAction: Hashable, Sendable {
-        case rename, duplicate, pin, unpin, move, cover, export, trash
+        case rename, duplicate, pin, unpin, move, cover, export, lock, unlock, details, trash
 
         var title: String {
             switch self {
@@ -85,6 +85,9 @@ extension Library {
             case .move: "העברה לנושא"
             case .cover: "כריכה"
             case .export: "ייצוא"
+            case .lock: "נעילה"
+            case .unlock: "הסרת הנעילה"
+            case .details: "פרטים"
             case .trash: "העברה לסל"
             }
         }
@@ -99,14 +102,18 @@ extension Library {
             case .move: "folder"
             case .cover: "book.closed"
             case .export: "square.and.arrow.up"
+            case .lock: "lock"
+            case .unlock: "lock.open"
+            case .details: "info.circle"
             case .trash: "trash"
             }
         }
     }
 
     /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
-    static func cardMenu(for notebook: Notebook) -> [CardAction] {
-        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .cover, .export, .trash]
+    /// `locked`: it has a lock of its own.
+    static func cardMenu(for notebook: Notebook, locked: Bool = false) -> [CardAction] {
+        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .cover, .export, locked ? .unlock : .lock, .details, .trash]
     }
 
     /// What the pin does to several notebooks at once: lets go only when all of them are pinned.
@@ -133,6 +140,8 @@ extension Library {
         let subject: UUID?
         let title: String
         let colour: String?
+        var shade: Int?
+        var emoji: String?
         /// Whether every notebook being moved is there now.
         let on: Bool
 
@@ -145,26 +154,35 @@ extension Library {
         guard !subjects.isEmpty else { return [] }
         let now = Set(notebooks.map { subject(of: $0, in: subjects)?.id })
         func on(_ id: UUID?) -> Bool { now == [id] }
-        return subjects.map { Target(subject: $0.id, title: $0.name, colour: $0.colour, on: on($0.id)) }
+        let paths = paths(subjects)
+        return tree(subjects).map(\.subject).map { Target(subject: $0.id, title: paths[$0.id] ?? $0.name, colour: $0.colour, shade: $0.shade, emoji: $0.emoji, on: on($0.id)) }
             + [Target(subject: nil, title: noSubject, colour: nil, on: on(nil))]
     }
 }
 
 extension Words {
+    /// "אין מחברות", "מחברת אחת", "4 מחברות"
+    nonisolated static func notebooks(_ count: Int) -> String {
+        switch count {
+        case 0: "אין מחברות"
+        case 1: "מחברת אחת"
+        default: "\(count) מחברות"
+        }
+    }
+
     /// What is asked before something goes: the question, and what will happen.
     nonisolated struct Question: Equatable, Sendable {
         let title: String
         let message: String
     }
 
-    /// Before a subject is deleted: its notebooks stay, and how many they are.
-    static func subjectDeletion(_ subject: Subject, notebooks: [Notebook]) -> Question {
-        let count = Library.notebooks(notebooks, on: .subject(subject.id), subjects: [subject]).count
-        let message = switch count {
-        case 0: "אין בו מחברות"
-        case 1: "המחברת שבו נשארת בספרייה, ללא נושא"
-        default: "\(count) המחברות שבו נשארות בספרייה, ללא נושא"
-        }
+    /// Before a subject is deleted: how much is in it, at any depth. The notebooks stay, or go to
+    /// the trash with it, as the student says.
+    static func subjectDeletion(_ subject: Subject, notebooks: [Notebook], subjects: [Subject]) -> Question {
+        let count = Library.notebooks(notebooks, on: .subject(subject.id), subjects: subjects, deep: true).count
+        let inner = Library.inside(subject.id, subjects).count - 1
+        var message = count == 0 && inner == 0 ? "אין בו מחברות" : "יש בו \(count == 0 ? "" : Words.notebooks(count))"
+        if inner > 0 { message += (count == 0 ? "" : " ו") + (inner == 1 ? "נושא אחד" : (count == 0 ? "" : "־") + "\(inner) נושאים") }
         return Question(title: "למחוק את הנושא ״\(subject.name)״?", message: message)
     }
 

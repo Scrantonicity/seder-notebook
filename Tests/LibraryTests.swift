@@ -362,9 +362,33 @@ struct LibraryTests {
         #expect(Library.nameOrder("אבא", "אמא") == .orderedAscending && Library.nameOrder("אמא", "אבא") == .orderedDescending && Library.nameOrder("אבא", "אבא") == .orderedSame)
 
         // The order is what the student chose, kept by its name.
-        #expect(Library.Sort.allCases.map(\.rawValue) == ["recent", "name"])
-        #expect(Library.Sort.allCases.map(\.title) == ["אחרונות", "לפי שם"])
+        #expect(Library.Sort.allCases.map(\.rawValue) == ["recent", "name", "created"])
+        #expect(Library.Sort.allCases.map(\.title) == ["אחרונות", "לפי שם", "לפי יצירה"])
         #expect(Library.Sort(rawValue: "name") == .name)
+    }
+
+    @Test func theNotebooksOpenedLastAndThePinnedOnesHaveLinesOfTheirOwn() {
+        var list = notebooks(["א", "ב", "ג", "ד"])
+        list[1].pinned = true
+        list[3].deletedAt = .now
+        let ids = list.map(\.id)
+        var opened = Library.opening(ids[0], after: [])
+        for id in [ids[3], ids[2], ids[0]] { opened = Library.opening(id, after: opened) }
+        #expect(opened == [ids[0], ids[2], ids[3]]) // each once
+        #expect(Library.opening(UUID(), after: (0..<10).map { _ in UUID() }).count == 10)
+
+        #expect(Library.quickRows(list, opened: opened).map(\.label) == ["נפתחו לאחרונה · 2", "מוצמדות · 1"])
+        #expect(Library.quickRows([], opened: opened).isEmpty)
+        #expect(Library.shown(list, on: .opened, sort: .name, opened: opened).map(\.title) == ["א", "ג"])
+        #expect(Library.shown(list, on: .pinned).map(\.title) == ["ב"])
+        #expect(Library.standing(.opened, notebooks: list, subjects: [], opened: opened) == .opened)
+        #expect(Library.standing(.opened, notebooks: list, subjects: []) == .all)
+        #expect(Library.landing(on: .pinned) == nil)
+        // By when they were made, whatever was changed since.
+        var made = notebooks(["ראשונה", "שנייה"])
+        (made[0].created, made[1].created) = (Date(timeIntervalSince1970: 1), Date(timeIntervalSince1970: 2))
+        made[0].modified = .distantFuture
+        #expect(Library.shown(made, sort: .created).map(\.title) == ["שנייה", "ראשונה"])
     }
 
     @Test func pinnedNotebooksComeFirstInEitherOrder() {

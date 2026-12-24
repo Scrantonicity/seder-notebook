@@ -23,9 +23,26 @@ struct SettingsSheet: View {
     @State private var arranging = Launch.sample == "order"
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
+    @State private var startingOver = false
+    /// The screen behind a row that the screenshot script asked for.
+    @State private var behind: String?
     @Environment(NotebookStore.self) private var store
+    @Environment(CopyDesk.self) private var copies: CopyDesk?
+    @Environment(LessonDesk.self) private var lessons: LessonDesk?
 
     var body: some View {
+        // The screens behind some of the rows have the system's own bar, with its way back.
+        NavigationStack { list.toolbar(.hidden, for: .navigationBar) }
+            .tint(switchTint)
+            .frame(idealWidth: 640)
+            .onChange(of: fresh) { fresh.save() }
+            .sheet(isPresented: $arranging) { ToolOrderSheet(tools: tools).environment(\.layoutDirection, .rightToLeft) }
+            // In a narrow window the sheet may stand at half height; the list scrolls.
+            .presentationDetents([.medium, .large])
+            .fittedSheet(vertical: false)
+    }
+
+    private var list: some View {
         VStack(spacing: 0) {
             SheetBar(title: "הגדרות") {
                 EmptyView()
@@ -40,6 +57,7 @@ struct SettingsSheet: View {
                 gestures
                 view
                 newNotebook
+                safety
                 Section("עזרה") {
                     Button { showTips = true } label: {
                         SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",
@@ -47,25 +65,38 @@ struct SettingsSheet: View {
                     }
                     .disabled(showTips) // they are already on their way
                     .accessibilityIdentifier("settings.showTips")
-                    LabeledContent("גרסה", value: Self.version)
-                        .accessibilityIdentifier("settings.version")
+                    NavigationLink { AboutScreen() } label: {
+                        SettingRow(icon: "info.circle", title: "על האפליקציה", text: "גרסה \(AboutScreen.version)")
+                    }
+                    .accessibilityIdentifier("settings.version")
+                }
+                Section {
+                    Button("איפוס ההגדרות", role: .destructive) { startingOver = true }
+                        .accessibilityIdentifier("settings.startOver")
+                } footer: {
+                    Text("העטים והבחירות חוזרים להיות כמו בהתחלה. המחברות לא משתנות.")
                 }
             }
             .formStyle(.grouped)
-            .tint(switchTint)
+            .task { if ["copies", "lessons-settings"].contains(Launch.sample) { behind = Launch.sample } }
+            .navigationDestination(item: $behind) { screen in
+                if screen == "copies", let copies { CopyScreen(desk: copies) }
+                if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
+            }
+            .alert("לאפס את ההגדרות?", isPresented: $startingOver) {
+                Button("איפוס", role: .destructive) { startOver() }
+                Button("ביטול", role: .cancel) {}
+            } message: {
+                Text("העטים השמורים, הצבעים, סרגל הכלים וכל הבחירות שבהגדרות יחזרו להיות כמו בהתחלה. המחברות, הסיסמה, הגיבוי והיומן נשארים כמו שהם.")
+            }
         }
-        .frame(idealWidth: 640)
-        .onChange(of: fresh) { fresh.save() }
-        .sheet(isPresented: $arranging) { ToolOrderSheet(tools: tools).environment(\.layoutDirection, .rightToLeft) }
-        // In a narrow window the sheet may stand at half height; the list scrolls.
-        .presentationDetents([.medium, .large])
-        .fittedSheet(vertical: false)
     }
 
-    /// "0.4.0 (128)"
-    private static var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        return "\(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))"
+    private func startOver() {
+        StartOver.clear(.standard)
+        if Launch.toolDefaults != .standard { StartOver.clear(Launch.toolDefaults) }
+        tools.startOver()
+        fresh = NewNotebook.saved()
     }
 
     // MARK: Sections
@@ -116,6 +147,36 @@ struct SettingsSheet: View {
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
+        }
+    }
+
+    /// What keeps the notebooks safe.
+    @ViewBuilder private var safety: some View {
+        if let copies {
+            Section("המחברות שלך") {
+                NavigationLink { CopyScreen(desk: copies) } label: {
+                    SettingRow(icon: "externaldrive", title: "גיבוי ועותקים", text: copies.standing)
+                }
+                .accessibilityIdentifier("settings.copies")
+                NavigationLink { LockSettings() } label: {
+                    SettingRow(icon: "lock", title: "נעילת מחברות", text: store.locks.hasPassword
+                        ? "מחברות ונושאים שננעלו נפתחים בסיסמה." : "אפשר לקבוע סיסמה ולנעול מחברת או נושא.")
+                }
+                .accessibilityIdentifier("settings.locks")
+                NavigationLink { StorageScreen() } label: {
+                    SettingRow(icon: "internaldrive", title: "מקום באייפד", text: "כמה תופסות המחברות, וכמה נשאר.")
+                }
+                .accessibilityIdentifier("settings.storage")
+            }
+        }
+        if let lessons {
+            Section("לימודים") {
+                NavigationLink { LessonSettings(desk: lessons) } label: {
+                    SettingRow(icon: "calendar", title: "שיעורי היום", text: lessons.isOn
+                        ? "השיעורים מהיומן של האייפד מופיעים בספרייה." : "אפשר להציג בספרייה את השיעורים מהיומן של האייפד.")
+                }
+                .accessibilityIdentifier("settings.lessons")
+            }
         }
     }
 
@@ -182,7 +243,7 @@ struct SettingsSheet: View {
 
 /// One row: a picture, what it is about, a line that says why, and at its end what the iPad's
 /// settings say or a tick.
-private struct SettingRow: View {
+struct SettingRow: View {
     let icon: String
     let title: String
     let text: String
