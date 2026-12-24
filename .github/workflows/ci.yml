@@ -50,6 +50,7 @@ jobs:
 
       - name: Test
         if: ${{ !inputs.pictures }}
+        timeout-minutes: 70 # a test that never ends says so, and does not hold the machine for two hours
         env:
           ONLY: ${{ inputs.only }}
         run: |
@@ -62,7 +63,11 @@ jobs:
             -derivedDataPath build -resultBundlePath tests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             -IDEBuildingContinueBuildingAfterErrors=YES OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' \
-            -quiet 2>&1 | tee test.log
+            2>&1 | tee test.log | { grep -E 'error:|✘|Failing tests:|Test run with|BUILD FAILED|TEST (FAILED|SUCCEEDED)' || true; } &
+          tests=$!
+          # Still going after fifty minutes: what the app is doing, for a test that hangs.
+          ( sleep 3000; sample "$(pgrep -n SederNotebook)" 5 -file stuck.txt >/dev/null 2>&1 ) &
+          wait $tests
 
       # The log above names the tests that failed and not what they found.
       - name: Say why a test failed
@@ -88,6 +93,16 @@ jobs:
           if-no-files-found: ignore
 
       # Also when a test failed: the pictures show what was built, and a failure is easier to read beside them.
+      # Every test as it began and ended, and where the app stood if one did not end.
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() && !inputs.pictures }}
+        with:
+          name: test-log
+          path: |
+            test.log
+            stuck.txt
+          if-no-files-found: ignore
+
       - name: Screenshot the app
         if: ${{ !cancelled() && !inputs.only }}
         env:
