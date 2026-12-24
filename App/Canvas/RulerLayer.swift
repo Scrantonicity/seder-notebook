@@ -89,6 +89,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
                 return Ruler(middle: onPage(CGPoint(x: room.midX, y: room.midY)), reach: reach, half: 0, from: -end, to: end)
             }()
         } else {
+            penLifted() // a line under way along it is on the page
             (last, ruler, angle) = (ruler, nil, nil)
             preview.isHidden = true
         }
