@@ -244,7 +244,7 @@ nonisolated enum ElementGeometry {
         guard !part.isNull, part.width > 0, part.height > 0 else { return element }
         let crop = CGRect(x: (part.minX - whole.minX) / whole.width, y: (part.minY - whole.minY) / whole.height,
                           width: part.width / whole.width, height: part.height / whole.height)
-        picture.crop = crop.width > 0.999 && crop.height > 0.999 ? nil : crop
+        picture.shown = crop.width > 0.999 && crop.height > 0.999 ? nil : crop
         var element = element
         element.kind = .picture(picture)
         // Its middle turns around the middle it had.

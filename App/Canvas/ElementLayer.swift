@@ -62,7 +62,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     let store: NotebookStore
     let notebookID: UUID
-    private let settings: UserDefaults
+    let settings: UserDefaults
     let canvas: PKCanvasView
     let underlay: PageUnderlay
     /// The undo history of the canvas.
@@ -116,6 +116,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var restyled: (id: UUID, at: TimeInterval)?
 
     var chosen: Chosen?
+    /// The picture another one was asked for in the place of.
+    var replacing: (page: UUID, id: UUID)?
     private var drag: Drag?
     private var typing: Typing?
     private var crop: Crop?
@@ -386,7 +388,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         switch action {
         case .edit, .write: type()
         case .crop: startCrop()
+        case .style where chosen.element.pictureFile != nil: objects?.media = .look
         case .style: onStyle(chosen.element)
+        case .more, .fit, .mirror, .flip, .front, .back, .replace, .open, .sticker, .toInk: performMedia(action, on: chosen)
         case .whole:
             guard let whole = crop?.whole.frame else { return }
             crop?.part = whole
@@ -430,7 +434,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         refreshChosen()
     }
 
-    private func refreshChosen() {
+    func refreshChosen() {
         follow(layout, offset: offset, zoom: zoom)
         tell()
     }
@@ -508,7 +512,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 break
             }
             centre = free(centre, among: elements(on: spot.page))
-            new.append(PageElement(frame: PageElement.landing(pictureOf: picture.size, centre: centre, page: size(of: spot.page)), kind: .picture(PictureBody(file: file))))
+            new.append(PageElement(frame: PageElement.landing(pictureOf: picture.size, centre: centre, page: size(of: spot.page)), kind: .picture(PictureBody(file: file, look: .ofNew(settings)))))
             // A step aside from the last, also where the page's edge moved that one.
             (centre.x, centre.y) = (centre.x + Self.aside, centre.y + Self.aside)
         }
@@ -1122,10 +1126,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     private func startCrop() {
         guard let element = chosen?.element, !element.locked, case .picture(let picture) = element.kind else { return }
-        let all = ElementGeometry.whole(element.frame, crop: picture.crop)
+        let all = ElementGeometry.whole(element.frame, crop: picture.shown)
         let whole = ElementGeometry.cropped(element, to: all, of: all)
         // The same part, in the space of the whole one.
-        let shown = picture.crop ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        let shown = picture.shown ?? CGRect(x: 0, y: 0, width: 1, height: 1)
         let part = CGRect(x: whole.frame.minX + shown.minX * whole.frame.width, y: whole.frame.minY + shown.minY * whole.frame.height,
                           width: shown.width * whole.frame.width, height: shown.height * whole.frame.height)
         crop = Crop(before: element, whole: whole, start: part, part: part)

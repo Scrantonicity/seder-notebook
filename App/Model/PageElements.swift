@@ -315,12 +315,20 @@ nonisolated struct PictureBody: Codable, Hashable, Sendable {
     /// The part of the picture that is shown, in parts of its width and height from its top
     /// left. The file keeps the whole picture, so what was cut off can be brought back. Nil: all.
     var crop: CGRect?
+    /// What was done to it since. Nil: nothing, it is seen as its file has it.
+    var look: PictureLook?
+    /// Where it leads: the site it shows, or the video it stands for.
+    var link: String?
 
-    init(file: String, crop: CGRect? = nil) { (self.file, self.crop) = (file, crop) }
+    init(file: String, crop: CGRect? = nil, look: PictureLook? = nil, link: String? = nil) {
+        (self.file, self.crop, self.look, self.link) = (file, crop, look, link)
+    }
 
     /// By hand, as an element's is.
     func hash(into hasher: inout Hasher) {
         hasher.combine(file)
+        hasher.combine(look)
+        hasher.combine(link)
         for value in crop.map({ [$0.minX, $0.minY, $0.width, $0.height] }) ?? [] { hasher.combine(value) }
     }
 }

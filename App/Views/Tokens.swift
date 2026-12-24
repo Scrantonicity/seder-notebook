@@ -104,6 +104,8 @@ enum Size {
     /// The place of a preview, and of the field under it.
     static let formulaPreview: CGFloat = 96
     static let graphPreview: CGFloat = 280
+    /// A picture over the choices of how it looks.
+    static let pictureLook: CGFloat = 200
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
 }
@@ -352,6 +354,12 @@ nonisolated enum Thing {
     static let barKeyWide: CGFloat = 96
     /// The line around a locked one.
     static let dash: [NSNumber] = [4, 4]
+    /// The round of a picture's corners and the line on its edge, when they are first turned on
+    /// and as far as they go, in the page's points.
+    static let pictureCorner: CGFloat = 16
+    static let pictureCorners: ClosedRange<CGFloat> = 2...80
+    static let pictureBorder: CGFloat = 2
+    static let pictureBorders: ClosedRange<CGFloat> = 0.5...12
     /// How dark the rest of a picture is while it is cropped.
     static let cropShade: CGFloat = 0.45
 }

@@ -101,7 +101,7 @@ extension ElementLayer: UIDropInteractionDelegate {
     }
 
     /// Away from the main thread: a large photo is made smaller here.
-    @concurrent private static func picture(_ data: Data) async throws -> PictureFile { try PictureFile(data) }
+    @concurrent static func picture(_ data: Data) async throws -> PictureFile { try PictureFile(data) }
 
     private static func isPicture(_ provider: NSItemProvider) -> Bool { provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
 

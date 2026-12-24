@@ -33,6 +33,8 @@ enum BlockSheet: Hashable, Identifiable {
 /// What can be done with the chosen element.
 enum ElementAction: CaseIterable {
     case edit, crop, style, write, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
+    /// Behind the key of more (`more(for:)`).
+    case more, fit, mirror, flip, front, back, replace, open, sticker, toInk
 
     /// The keys over an element, in their order. A locked one is only unlocked: so nothing is
     /// moved or deleted by mistake.
@@ -41,11 +43,11 @@ enum ElementAction: CaseIterable {
         if element.locked { return [.unlock] }
         let first: [ElementAction] = switch element.kind {
         case .text: [.edit]
-        case .picture: [.crop]
+        case .picture(let picture): (picture.url == nil ? [] : [.open]) + [.crop, .style]
         case .shape: [.style, .write]
         case .tape, .unknown: []
         }
-        return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]
+        return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete] + (more(for: element).isEmpty ? [] : [.more])
     }
 }
 
@@ -89,6 +91,8 @@ final class PageObjects {
     var asksOfText = false
     /// The screen that makes a block, or changes one, while it is open (`BlockSheets`).
     var sheet: BlockSheet?
+    /// The screen of pictures and what is like them, while it is open (`MediaSheets`).
+    var media: MediaSheet?
     /// What went wrong, in the words the student is shown.
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?
