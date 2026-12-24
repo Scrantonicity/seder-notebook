@@ -78,8 +78,23 @@ struct WhileOpen: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // The room the status bar had is given back only when the opening has ended. A bar that
+            // counted it would start lower, and jump up a moment after the notebook is on the screen.
+            .ignoresSafeArea(.container, edges: Self.isTopFree(on: Self.scene, statusBar: statusBar) ? .top : [])
             .statusBarHidden(!statusBar)
             .onChange(of: stayAwake, initial: true) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    /// A notebook that fills the screen, with no status bar, starts at the very top. In a window the
+    /// system says what stands there: its own keys may.
+    static func isTopFree(on scene: UIWindowScene?, statusBar: Bool = UserDefaults.standard.bool(forKey: InputSettings.statusBar)) -> Bool {
+        !statusBar && scene?.isFullScreen != false
+    }
+
+    /// Of several windows, one that does not fill the screen.
+    private static var scene: UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.filter { $0.activationState != .background }
+        return scenes.first { !$0.isFullScreen } ?? scenes.first
     }
 }
