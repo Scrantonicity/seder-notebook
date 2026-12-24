@@ -26,21 +26,25 @@ struct ImportSheet: View {
     @State private var partly: Bool
     @State private var range = ""
     /// The choice is kept for the next import.
-    @AppStorage("import.margin") private var margin = Margin.side
+    @AppStorage("import.room") private var margin = Margin.none
     @State private var blankAfterEach = false
     @State private var working: Task<Void, Never>?
     @State private var failure: String?
+    /// Whether all the files are listed, when there are many.
+    @State private var listsAll = false
 
-    private static let names: [Margin: String] = [.none: "בלי", .side: "בצד", .bottom: "למטה"]
+    private static let names: [Margin: String] = [.none: "בלי", .right: "מימין", .left: "משמאל", .both: "משני הצדדים"]
 
     init(picked: PickedFiles, target: Target = .one, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
         unread = picked.unread
         self.onImport = onImport
         _files = State(initialValue: picked.files)
-        _title = State(initialValue: picked.files.first?.name ?? "")
+        // A folder comes in as it is, a notebook for each file, and as one it has the folder's name.
+        let folder = picked.files.count > 1 ? picked.files[0].folders.first : nil
+        _title = State(initialValue: folder ?? picked.files.first?.name ?? "")
         _previews = State(initialValue: picked.files.first { !$0.isLocked }?.previews ?? [:])
         _joined = State(initialValue: picked.from)
-        _target = State(initialValue: target)
+        _target = State(initialValue: folder != nil && target == .one ? .each : target)
         _partly = State(initialValue: partly)
     }
 
@@ -90,10 +94,13 @@ struct ImportSheet: View {
     var form: some View {
         VStack(alignment: .leading, spacing: Space.s6) {
             VStack(alignment: .leading, spacing: Space.s2) {
-                ForEach($files) { file in
+                ForEach($files.prefix(listsAll || files.count <= 6 ? files.count : 5)) { file in
                     FileRow(file: file, remove: files.count > 1 ? { drop(file.wrappedValue) } : nil) {
                         if previews.isEmpty { previews = file.wrappedValue.previews }
                     }
+                }
+                if !listsAll, files.count > 6 {
+                    Button { listsAll = true } label: { Text("עוד \(files.count - 5) קבצים").modifier(LinkLook()) }
                 }
                 if unread > 0 {
                     Text(unread == 1 ? "קובץ אחד לא נפתח ולא ייכנס." : "\(unread) קבצים לא נפתחו ולא ייכנסו.")
@@ -106,7 +113,10 @@ struct ImportSheet: View {
                 switch target {
                 case .one: name
                 case .existing: existing
-                case .each: EmptyView()
+                case .each:
+                    if files.contains(where: { !$0.folders.isEmpty }) {
+                        Text("כל תיקייה תהיה נושא, עם התיקיות שבתוכה.").font(.app(.note)).foregroundStyle(Color.text2)
+                    }
                 }
             }
             if files.count == 1, files[0].document.pageCount > 1 {
@@ -120,7 +130,7 @@ struct ImportSheet: View {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     FormLabel("מקום לכתוב ליד כל עמוד · כך ייראה העמוד הראשון")
                     HStack(spacing: Space.s4) {
-                        ForEach(Margin.allCases, id: \.self) { card($0) }
+                        ForEach(Margin.choices, id: \.self) { card($0) }
                     }
                 }
             }
@@ -230,8 +240,11 @@ struct ImportSheet: View {
         working = Task {
             do {
                 let (made, open) = try await bringIn()
+                // The library puts them where it is, and from there they go in as their folders were.
+                let folders = target == .each || files.count == 1 ? files.map(\.folders) : []
                 dismiss()
                 onImport(made, open)
+                for (id, folders) in zip(made, folders) { store.goInside(folders, notebook: id) }
             } catch is CancellationError {
                 // The sheet was closed. Nothing was made.
             } catch {

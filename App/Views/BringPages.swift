@@ -21,7 +21,7 @@ struct BringPages: ViewModifier {
                     TemplatePicker(style: page.style) { style in change(page) { $0 = style } }.presented(with: store, thumbnails)
                 }
             }
-            .fileImporter(isPresented: asks(.file), allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
+            .fileImporter(isPresented: asks(.file), allowedContentTypes: PickedFile.pages, allowsMultipleSelection: true) { result in
                 canvas.view?.flush()
                 if case .success(let urls) = result { Task { picked = await PickedFiles.open(urls, ours: false, from: notebookID) } }
             }

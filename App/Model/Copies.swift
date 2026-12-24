@@ -26,6 +26,38 @@ nonisolated struct CopyFound: Identifiable, Sendable {
     var id: UUID { record.notebook.id }
 }
 
+/// What goes beside the files of a copy for reading it without the app, when it is asked for.
+nonisolated enum CopyExtra: String, CaseIterable, Sendable {
+    /// The pages, what was typed, and the recordings as files of sound.
+    case pdf, text, sound
+
+    var file: String {
+        switch self {
+        case .pdf: "עמודים.pdf"
+        case .text: "טקסט.rtf"
+        case .sound: "הקלטות.zip"
+        }
+    }
+
+    enum Made: Sendable {
+        /// A file that may be thrown away after.
+        case file(URL)
+        /// The notebook has none of it.
+        case nothing
+        /// Some of it did not read: a file without that does not take the place of an older one.
+        case unread
+    }
+
+    /// What is said of notebooks that some of it did not read in.
+    func trouble(_ titles: String) -> String {
+        switch self {
+        case .pdf: "בלי PDF חדש של \(titles): יש שם עמוד שלא נקרא."
+        case .text: "בלי קובץ טקסט חדש של \(titles): יש שם עמוד שלא נקרא."
+        case .sound: "בלי קובץ הקלטות חדש של \(titles): יש שם הקלטה שלא נקראת."
+        }
+    }
+}
+
 nonisolated enum CopyError: LocalizedError {
     case noFolder, nothingFound, missing(String), newer
 
@@ -44,12 +76,14 @@ nonisolated enum CopyError: LocalizedError {
 ///     <name> <id>/notebook.json        the notebook's record and its subject (`CopyRecord`)
 ///     <name> <id>/<page>.drawing …     the files of its pages, as they lie here
 ///     <name> <id>/media, sources, audio
-///     <name> <id>/עמודים.pdf           for reading without the app, when asked for; not needed to come back
+///     <name> <id>/עמודים.pdf …         for reading without the app, when asked for (`CopyExtra`); not needed to come back
 ///
 /// It goes one way: a notebook, a page or a file that is deleted here stays in the copy. The
 /// record is written last, so a copy that was cut short is never taken for a whole one.
 /// Earlier versions, small pictures and what is in the trash as a whole notebook are not copied.
 actor Copier {
+    /// The one that writes into the library: two at once would meet in the folder it writes in first.
+    static let shared = Copier()
     private let fm = FileManager.default
     /// The folders beside the pages that hold what the pages show and what was recorded.
     private static let folders = ["media", "sources", "audio"]
@@ -100,18 +134,15 @@ actor Copier {
         if exists(to) { _ = try fm.replaceItemAt(to, withItemAt: part) } else { try fm.moveItem(at: part, to: to) }
     }
 
-    /// The PDF in the copy of a notebook.
-    static let pages = "עמודים.pdf"
-
-    /// Whether the copy has no PDF of the notebook, or one from before it was last changed.
-    func wantsPDF(_ notebook: Notebook, in target: URL) throws -> Bool {
-        let file = try place(for: notebook, in: target).appending(path: Self.pages)
+    /// Whether the copy has no such file of the notebook, or one from before `changed`.
+    func wants(_ extra: CopyExtra, of notebook: Notebook, changed: Date, in target: URL) throws -> Bool {
+        let file = try place(for: notebook, in: target).appending(path: extra.file)
         guard let made = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return true }
-        return made < notebook.modified
+        return made < changed
     }
 
-    func put(pdf: URL, of notebook: Notebook, in target: URL) throws {
-        try coordinated(writing: target) { target in try put(pdf, at: place(for: notebook, in: target).appending(path: Self.pages)) }
+    func put(_ made: URL, as extra: CopyExtra, of notebook: Notebook, in target: URL) throws {
+        try coordinated(writing: target) { target in try put(made, at: place(for: notebook, in: target).appending(path: extra.file)) }
     }
 
     /// The folder of the notebook's copy: the one there is, under the name the notebook has now.
@@ -250,9 +281,8 @@ extension NotebookStore {
         let isHere = self.notebook(notebook.id) != nil || FileManager.default.fileExists(atPath: folder(notebook.id).path(percentEncoded: false))
         let ids = Dictionary(notebook.pages.map { ($0.id, isHere ? UUID() : $0.id) }) { first, _ in first }
         if isHere {
-            let last = notebook.lastPage.flatMap { ids[$0] }
-            notebook = Notebook(id: UUID(), title: "\(notebook.title) (מהגיבוי)", created: notebook.created, modified: notebook.modified,
-                                pages: notebook.pages.map { $0.under(ids[$0.id] ?? $0.id) }, lastPage: last, pinned: notebook.pinned, onePage: notebook.onePage, night: notebook.night, scale: notebook.scale)
+            notebook = notebook.under(UUID(), pages: ids)
+            (notebook.title, notebook.readOnly, notebook.textOnly) = ("\(notebook.title) (מהגיבוי)", nil, nil)
         }
         try await copier.bring(item, to: folder(notebook.id), pages: ids)
         notebook.deletedAt = nil
@@ -261,6 +291,28 @@ extension NotebookStore {
         add(notebook)
         return notebook.id
     }
+
+    /// Takes a notebook that came as a file (`NotebookFile`). It is always a new one, also when the
+    /// one it was made from is here: nothing is written over.
+    @discardableResult
+    func take(_ item: CopyFound, with copier: Copier) async throws -> UUID {
+        let ids = Dictionary(uniqueKeysWithValues: item.record.notebook.pages.map { ($0.id, UUID()) })
+        var notebook = item.record.notebook.under(UUID(), pages: ids)
+        (notebook.deletedAt, notebook.isSample, notebook.pinned, notebook.subject, notebook.modified) = (nil, false, nil, nil, .now)
+        (notebook.readOnly, notebook.textOnly) = (nil, nil)
+        try await copier.bring(item, to: folder(notebook.id), pages: ids)
+        add(notebook)
+        return notebook.id
+    }
+}
+
+nonisolated extension Notebook {
+    /// The same record under another id, its pages under those they have in `pages`.
+    func under(_ id: UUID, pages ids: [UUID: UUID]) -> Notebook {
+        Notebook(id: id, title: title, created: created, modified: modified, pages: pages.map { $0.under(ids[$0.id] ?? $0.id) },
+                 deletedAt: deletedAt, isSample: isSample, lastPage: lastPage.flatMap { ids[$0] }, pinned: pinned, subject: subject,
+                 onePage: onePage, night: night, readOnly: readOnly, textOnly: textOnly, scale: scale)
+    }
 }
 
 extension Page {
@@ -268,7 +320,8 @@ extension Page {
     nonisolated func under(_ id: UUID) -> Page {
         guard id != self.id else { return self }
         return Page(id: id, size: size, paper: paper, paperColor: paperColor, background: background, deletedAt: deletedAt, revision: revision,
-                    elementsRevision: elementsRevision, bookmarked: bookmarked, bookmarkName: bookmarkName, spacing: spacing)
+                    elementsRevision: elementsRevision, bookmarked: bookmarked, bookmarkName: bookmarkName, spacing: spacing,
+                    form: form, tint: tint, sheet: sheet, narrow: narrow, night: night, waiting: waiting)
     }
 }
 
@@ -287,25 +340,31 @@ final class CopyDesk {
     /// Locked notebooks go to the copies too, where nothing hides them.
     var takesLocked: Bool { didSet { defaults.set(takesLocked, forKey: "copy.locked") } }
 
-    /// A PDF of each notebook goes with its copy.
-    var takesPDF: Bool {
+    /// The subjects the automatic copy leaves out, each with all that is inside it. Those are
+    /// written down and not the others: a new subject is copied without being asked about.
+    var leaving: Set<UUID> { didSet { defaults.set(leaving.map(\.uuidString), forKey: "copy.without") } }
+
+    /// Whether the automatic copy takes what is in the subject: neither it nor one it is inside of
+    /// was left out.
+    func keeps(_ subject: UUID?) -> Bool { !store.chain(to: subject).contains { leaving.contains($0.id) } }
+
+    /// What goes along with the copy of each notebook.
+    var extras: Set<CopyExtra> {
         didSet {
-            defaults.set(takesPDF, forKey: "copy.pdf")
+            for extra in CopyExtra.allCases { defaults.set(extras.contains(extra), forKey: "copy.\(extra.rawValue)") }
             copied = [:] // each is looked at again
         }
     }
 
-    /// `making`: the copies are done, and their PDFs are being made.
+    /// `making`: the copies are done, and what goes along with them is being made.
     struct Progress: Equatable { var done: Int, of: Int, making = false }
 
-    /// Makes the PDF of a notebook, a file that may be thrown away after. Nil when a page of it did
-    /// not read: a PDF without that page's ink does not take the place of an older one.
-    @ObservationIgnored var makePDF: ((Notebook) async throws -> URL?)?
-    /// The notebooks that got no PDF in the last copy, by name.
-    private var withoutPDF: [String] = []
+    @ObservationIgnored var make: ((CopyExtra, Notebook) async throws -> CopyExtra.Made)?
+    /// The notebooks that did not get one in the last copy, by name.
+    private var without: [CopyExtra: [String]] = [:]
 
     @ObservationIgnored let store: NotebookStore
-    @ObservationIgnored let copier = Copier()
+    @ObservationIgnored let copier = Copier.shared
     private let defaults: UserDefaults
     /// Each notebook as it was when its copy was last seen to be whole, in this run of the app.
     @ObservationIgnored private var copied: [UUID: (record: Notebook, sound: Date?)] = [:]
@@ -319,14 +378,16 @@ final class CopyDesk {
         last = defaults.object(forKey: "copy.last") as? Date
         failure = defaults.string(forKey: "copy.failure")
         takesLocked = defaults.bool(forKey: "copy.locked")
-        takesPDF = defaults.bool(forKey: "copy.pdf")
+        leaving = Set((defaults.stringArray(forKey: "copy.without") ?? []).compactMap(UUID.init))
+        extras = Set(CopyExtra.allCases.filter { defaults.bool(forKey: "copy.\($0.rawValue)") })
     }
 
     /// The notebooks that go to a copy.
     private var going: [Notebook] { takesLocked ? store.liveNotebooks : store.liveNotebooks.filter { !store.hasLock($0) } }
-    /// What is to be said of a copy that has everything but a PDF. Nil: nothing.
-    var pdfTrouble: String? {
-        withoutPDF.isEmpty ? nil : "הכול הועתק, אבל בלי PDF חדש של \(withoutPDF.map { "„\($0)”" }.joined(separator: ", ")): יש שם עמוד שלא נקרא."
+    /// What is to be said of a copy that has everything but what goes along with it. Nil: nothing.
+    var trouble: String? {
+        let lines = CopyExtra.allCases.compactMap { extra in without[extra].map { extra.trouble($0.map { "„\($0)”" }.joined(separator: ", ")) } }
+        return lines.isEmpty ? nil : "הכול הועתק, אבל \(lines.joined(separator: " "))"
     }
     /// How many stay out because they are locked.
     var leftOut: Int { store.liveNotebooks.count - going.count }
@@ -346,23 +407,27 @@ final class CopyDesk {
         store.retryFailedSaves()
         progress = Progress(done: 0, of: notebooks.count)
         defer { progress = nil }
-        withoutPDF = []
-        let pdf = takesPDF ? makePDF : nil
+        without = [:]
+        let make = self.extras.isEmpty ? nil : self.make, extras = CopyExtra.allCases.filter(self.extras.contains)
         for (i, notebook) in notebooks.enumerated() {
             try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
-            if pdf == nil { after(notebook) }
+            if make == nil { after(notebook) }
             progress?.done = i + 1
         }
-        // What brings a notebook back is all there before the first PDF is made.
-        guard let pdf else { return }
+        // What brings a notebook back is all there before the first of these is made.
+        guard let make else { return }
         for (i, notebook) in notebooks.enumerated() {
             progress = Progress(done: i, of: notebooks.count, making: true)
-            if !notebook.livePages.isEmpty, try await copier.wantsPDF(notebook, in: target) {
-                if let made = try await pdf(notebook) {
+            for extra in extras where !notebook.livePages.isEmpty {
+                // Without a list of recordings there is nothing to hear.
+                guard let changed = extra == .sound ? sound(notebook.id) : notebook.modified,
+                      try await copier.wants(extra, of: notebook, changed: changed, in: target) else { continue }
+                switch try await make(extra, notebook) {
+                case .file(let made):
                     defer { try? FileManager.default.removeItem(at: made) }
-                    try await copier.put(pdf: made, of: notebook, in: target)
-                } else {
-                    withoutPDF.append(notebook.title)
+                    try await copier.put(made, as: extra, of: notebook, in: target)
+                case .nothing: break
+                case .unread: without[extra, default: []].append(notebook.title)
                 }
             }
             after(notebook)
@@ -407,11 +472,11 @@ final class CopyDesk {
         do {
             repeat {
                 again = false
-                let changed = going.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
+                let changed = going.filter { keeps($0.subject) }.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
                 try await copy(changed, to: folder.appending(path: Self.folder, directoryHint: .isDirectory)) { copied[$0.id] = ($0, sound($0.id)) }
             } while again
             end(with: nil)
-            failure = pdfTrouble
+            failure = trouble
         } catch is CancellationError {
         } catch {
             end(with: NotebookStore.isOutOfSpace(error) ? "אין מספיק מקום בתיקייה שנבחרה." : "הגיבוי לא הסתיים: \(error.localizedDescription)")

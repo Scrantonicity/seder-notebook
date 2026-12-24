@@ -3,18 +3,33 @@ import PencilKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A file the student brought, a PDF or a picture: open, checked, and readable for as long as
-/// the sheet is up. A picture becomes a PDF of one page, as large as the picture.
+extension UTType {
+    /// A notebook as one file (`NotebookFile`), as `Info.plist` tells the system of it.
+    static let notebook = UTType(exportedAs: "study.seder.notebook.file")
+    static let markdown = UTType(importedAs: "net.daringfireball.markdown")
+}
+
+/// A file the student brought: a PDF, a picture, or a file of an office suite. Open, checked, and
+/// readable for as long as the sheet is up. A picture becomes a PDF of one page, as large as the
+/// picture, and an office file the pages it prints on.
 struct PickedFile: Identifiable {
     /// What the library takes: from the files, from another app, and dropped on it.
-    static let types: [UTType] = [.pdf, .image]
+    static let types: [UTType] = files + [.folder]
+    /// What it takes out of a folder.
+    static let files: [UTType] = pages + [.notebook, .markdown]
+    /// What can come into a notebook as pages.
+    static let pages: [UTType] = papers + OfficeFile.allCases.flatMap(\.types)
+    /// What can be the paper of a page.
+    static let papers: [UTType] = [.pdf, .image]
 
     let id = UUID()
     /// The file as it came.
     let url: URL
-    /// What goes into the notebook: the file itself, or the page made from a picture.
+    /// What goes into the notebook: the file itself, or the pages made from it.
     let pdf: URL
     let document: PDFDocument
+    /// The kind of office file it was.
+    private let office: OfficeFile?
     /// What opened the file, when it asked.
     private(set) var password: String?
     private let bytes: Int
@@ -22,13 +37,18 @@ struct PickedFile: Identifiable {
     private let scoped: Bool
     /// A copy that was made for the app. It goes when the sheet does.
     private let ours: Bool
+    /// The folders it lay in, the outermost first, when it came in one; and the one that was chosen.
+    fileprivate(set) var folders: [String] = []
+    fileprivate var folder: OpenFolder?
 
     /// Throws `ImportError.unreadable` for a file with nothing to show. One that is locked with
-    /// a password is taken, and waits for `unlock`.
-    init(_ url: URL, ours: Bool = false) throws {
+    /// a password is taken, and waits for `unlock`. An office file comes with the `pages` made of it.
+    init(_ url: URL, ours: Bool = false, pages: URL? = nil) throws {
         let scoped = url.startAccessingSecurityScopedResource()
         do {
-            if let document = PDFDocument(url: url), document.isLocked || document.pageCount > 0 {
+            if let pages {
+                (document, pdf) = (try PDFImportJob.open(pages), pages)
+            } else if let document = PDFDocument(url: url), document.isLocked || document.pageCount > 0 {
                 (self.document, pdf) = (document, url)
             } else {
                 pdf = try Self.page(from: url)
@@ -37,10 +57,25 @@ struct PickedFile: Identifiable {
         } catch {
             if scoped { url.stopAccessingSecurityScopedResource() }
             if ours { try? FileManager.default.removeItem(at: url) }
+            if let pages { try? FileManager.default.removeItem(at: pages) }
             throw ImportError.unreadable
         }
         (self.url, self.scoped, self.ours) = (url, scoped, ours)
+        office = pages == nil ? nil : OfficeFile(url)
         bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    }
+
+    /// Any file the library takes. An office file is made into pages first, which takes a moment.
+    static func open(_ url: URL, ours: Bool = false) async throws -> PickedFile {
+        guard let office = OfficeFile(url) else { return try PickedFile(url, ours: ours) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            return try PickedFile(url, ours: ours, pages: await office.pages(of: url))
+        } catch {
+            if ours { try? FileManager.default.removeItem(at: url) }
+            throw error
+        }
     }
 
     /// A picture as a page. One that is packed already goes in as it came, so that small writing
@@ -53,11 +88,11 @@ struct PickedFile: Identifiable {
 
     func release() {
         if scoped { url.stopAccessingSecurityScopedResource() }
-        if isPicture { try? FileManager.default.removeItem(at: pdf) }
+        if pdf != url { try? FileManager.default.removeItem(at: pdf) }
         if ours { try? FileManager.default.removeItem(at: url) }
     }
 
-    var isPicture: Bool { pdf != url }
+    var isPicture: Bool { pdf != url && office == nil }
     var isLocked: Bool { document.isLocked }
 
     /// Opens a file that asks for a password. False when this is not the password.
@@ -70,7 +105,7 @@ struct PickedFile: Identifiable {
     /// The first page as it will look, for each place the writing room can go.
     var previews: [Margin: UIImage] {
         var previews: [Margin: UIImage] = [:]
-        for option in Margin.allCases {
+        for option in Margin.choices {
             guard let page = PDFImportJob.page(forSlide: 0, of: document, source: "", margin: option) else { continue }
             previews[option] = PageImage.image(page, ink: PKDrawing(), source: document, width: 160, scale: 2)
         }
@@ -83,9 +118,28 @@ struct PickedFile: Identifiable {
     /// "קובץ PDF · 40 עמודים · 6.1 מ״ב"
     var details: String {
         let size = bytes >= 1_000_000 ? String(format: "%.1f מ״ב", Double(bytes) / 1_000_000) : "\(max(1, bytes / 1000)) ק״ב"
-        if isPicture { return "תמונה · \(size)" }
-        if isLocked { return "קובץ PDF · נפתח עם סיסמה · \(size)" }
-        return "קובץ PDF · \(document.pageCount == 1 ? "עמוד אחד" : "\(document.pageCount) עמודים") · \(size)"
+        let place = folders.dropFirst().last.map { "\($0) · " } ?? ""
+        if isPicture { return "\(place)תמונה · \(size)" }
+        if isLocked { return "\(place)קובץ PDF · נפתח עם סיסמה · \(size)" }
+        return "\(place)\(office?.words ?? "קובץ PDF") · \(document.pageCount == 1 ? "עמוד אחד" : "\(document.pageCount) עמודים") · \(size)"
+    }
+}
+
+/// A folder that was chosen. What is in it can be read for as long as something holds this.
+private nonisolated final class OpenFolder: Sendable {
+    private let url: URL
+    private let scoped: Bool
+    /// A copy that was made for the app.
+    private let ours: Bool
+
+    init(_ url: URL, ours: Bool) {
+        (self.url, self.ours) = (url, ours)
+        scoped = url.startAccessingSecurityScopedResource()
+    }
+
+    deinit {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+        if ours { try? FileManager.default.removeItem(at: url) }
     }
 }
 
@@ -97,17 +151,71 @@ struct PickedFiles: Identifiable {
     var unread = 0
     /// The notebook that was open when they came, if one was.
     var from: UUID?
+    /// Notebooks that came as files, laid out in folders of ours, with the student's folders they
+    /// lay in, and the copies made for the app.
+    private var notebooks: [(copy: CopyFound, folders: [String])] = []
+    private var copies: [URL] = []
+    /// Why the last file that comes in as a notebook could not be opened.
+    private(set) var refusal: String?
 
-    /// Opens the files. One that has nothing to show is counted and left out.
+    /// Opens the files, and those in the folders. One that has nothing to show is counted and left out.
     /// ponytail: pictures are made into pages on the main actor, a moment for each, with a turn
     /// for the screen between them; move it off the main actor if many large photographs hold it.
     static func open(_ urls: [URL], ours: Bool, from: UUID? = nil) async -> PickedFiles {
+        FilesOnTheWay.shared.count += 1
+        defer { FilesOnTheWay.shared.count -= 1 }
         var picked = PickedFiles(files: [], from: from)
         for url in urls {
-            if let file = try? PickedFile(url, ours: ours) { picked.files.append(file) } else { picked.unread += 1 }
-            await Task.yield()
+            guard FolderFile.isFolder(url) else {
+                await picked.take(url, ours: ours)
+                continue
+            }
+            let folder = OpenFolder(url, ours: ours)
+            let found = await FolderFile.all(in: url, of: PickedFile.files)
+            picked.unread += found.left
+            for file in found.files where !Task.isCancelled { await picked.take(file.url, ours: false, in: folder, file.folders) }
+            // One that waits for its password holds up the rest, so it is not left among them.
+            picked.files = picked.files.filter(\.isLocked) + picked.files.filter { !$0.isLocked }
         }
         return picked
+    }
+
+    private mutating func take(_ url: URL, ours: Bool, in folder: OpenFolder? = nil, _ folders: [String] = []) async {
+        if NotebookFile.reads(url) || MarkdownFile.reads(url) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                notebooks.append((try await NotebookFile.reads(url) ? NotebookFile.open(url) : MarkdownFile.open(url), folders))
+                if ours { copies.append(url) }
+            } catch {
+                if ours, !(error is CancellationError) { try? FileManager.default.removeItem(at: url) }
+                unread += 1
+                refusal = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription
+            }
+        } else if var file = try? await PickedFile.open(url, ours: ours) {
+            (file.folder, file.folders) = (folder, folders)
+            files.append(file)
+        } else {
+            unread += 1
+        }
+        await Task.yield()
+    }
+
+    var hasNotebooks: Bool { !notebooks.isEmpty }
+
+    /// Puts the notebooks that came as files in the library, each as a new one, and says which
+    /// folders each lay in.
+    func bring(into store: NotebookStore) async -> [(id: UUID, folders: [String])] {
+        var made: [(id: UUID, folders: [String])] = []
+        for (notebook, folders) in notebooks {
+            do {
+                made.append((try await store.take(notebook, with: .shared), folders))
+            } catch {
+                store.lastError = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : "המחברת לא נוספה: \(error.localizedDescription)"
+            }
+        }
+        for url in notebooks.map(\.copy.folder) + copies { try? FileManager.default.removeItem(at: url) }
+        return made
     }
 
     /// Copies of what was dropped on the app, in the order it lay there. The system takes its own
@@ -136,5 +244,33 @@ struct PickedFiles: Identifiable {
             try? FileManager.default.removeItem(at: folder)
             return nil
         }
+    }
+}
+
+/// How many times files are being opened just now, in any window.
+@Observable final class FilesOnTheWay {
+    static let shared = FilesOnTheWay()
+    var count = 0
+}
+
+/// Says that a file is being opened when that takes more than a moment, as a long document does.
+struct SaysFileOpens: ViewModifier {
+    @State private var shown = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if shown {
+                    ProgressView { Text("פותחים את הקובץ").font(.app(.body)) }
+                        .padding(Space.s7)
+                        .modifier(FloatBox())
+                        .accessibilityIdentifier("import.opening")
+                }
+            }
+            .task(id: FilesOnTheWay.shared.count > 0) {
+                shown = false
+                guard FilesOnTheWay.shared.count > 0, (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+                shown = true
+            }
     }
 }

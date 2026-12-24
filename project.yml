@@ -59,6 +59,33 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.audio, public.mpeg-4, com.apple.quicktime-movie]
+          - CFBundleTypeName: מסמך, מצגת או גיליון
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.openxmlformats.wordprocessingml.document
+              - com.microsoft.word.doc
+              - org.openxmlformats.presentationml.presentation
+              - com.microsoft.powerpoint.ppt
+              - org.openxmlformats.spreadsheetml.sheet
+              - com.microsoft.excel.xls
+              - public.rtf
+              - net.daringfireball.markdown
+          - CFBundleTypeName: מחברת סדר
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [study.seder.notebook.file]
+        # A notebook as one file (App/Import/NotebookFile.swift).
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: study.seder.notebook.file
+            UTTypeDescription: מחברת סדר
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification: { public.filename-extension: [sedernotebook] }
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: net.daringfireball.markdown
+            UTTypeDescription: Markdown
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification: { public.filename-extension: [md, markdown] }
         LSSupportsOpeningDocumentsInPlace: false
         NSCalendarsFullAccessUsageDescription: היומן משמש להצגת השיעורים של היום בספרייה. האפליקציה רק קוראת אותו ולא משנה בו דבר.
         NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר ולצילום תמונות אל המחברת.
