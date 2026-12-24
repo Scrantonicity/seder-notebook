@@ -329,7 +329,7 @@ struct ImportTests {
         store.deleteForever(notebook: job.notebookID)
         await job.task?.value
         #expect(store.notebooks.isEmpty)
-        #expect(names(in: dir) == ["notebooks.json"]) // the import did not bring the folder back
+        #expect(names(in: dir) == ["notebooks.earlier.json", "notebooks.json"]) // the import did not bring the folder back
         #expect(store.imports.isEmpty)
     }
 
