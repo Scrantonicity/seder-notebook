@@ -28,7 +28,14 @@ struct LibraryView: View {
     @State private var creating = false
     @State private var settingsOpen = false
     @State private var pickingFile = false
-    @State private var picked: PickedPDF?
+    @State private var picked: PickedFiles?
+    /// Files another app handed over, on their way to the import sheet.
+    @State private var arrived: [URL] = []
+    @State private var arriving: Task<Void, Never>?
+    /// The notebook that was open when files came in, to go back to if they are not wanted.
+    @State private var left: UUID?
+    /// Whether files are being held over the notebooks.
+    @State private var landing = false
     @State private var scanning = false
     @State private var export: ExportRequest?
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
@@ -66,16 +73,11 @@ struct LibraryView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0) }
-            .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.pdf]) { result in
-                do {
-                    picked = try PickedPDF(try result.get())
-                } catch {
-                    store.lastError = ImportError.unreadable.localizedDescription
-                }
+            .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
+                if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
             }
-            .sheet(item: $picked) { file in
-                // The notebook opens on its first slide while the others arrive.
-                ImportSheet(file: file) { land($0) }
+            .sheet(item: $picked, onDismiss: goBack) { files in
+                ImportSheet(picked: files) { land($0, open: $1) }
                     .presented(with: store, thumbnails)
             }
             .fullScreenCover(isPresented: $scanning) {
@@ -109,6 +111,9 @@ struct LibraryView: View {
         // Above the pen tools in a notebook, near the bottom edge in the library.
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? Space.s6 : Space.steps(34)) }
         .animation(Motion.calm, value: store.lastTrashed)
+        .onOpenURL { arrive($0) }
+        // Files that came while a page was being scanned wait for the scan.
+        .onChange(of: scanning) { if !scanning, !arrived.isEmpty { showArrived() } }
         // The card is for the library: opening any notebook is an answer to it.
         .onChange(of: path) {
             welcome = nil
@@ -149,7 +154,7 @@ struct LibraryView: View {
             case "import":
                 // As after choosing a deck of slides in the files.
                 try? await Task.sleep(for: .seconds(1))
-                picked = try? PickedPDF(Launch.slides())
+                picked = await PickedFiles.open([try? Launch.slides()].compactMap(\.self), ours: false)
             case "bookmarks":
                 Launch.seedBookmarks(store, in: lecture)
                 path = [lecture]
@@ -190,10 +195,61 @@ struct LibraryView: View {
         }
     }
 
-    /// A notebook that was just made: under the subject on screen, and open.
-    private func land(_ notebook: UUID) {
-        if let subject = Library.landing(on: shelf) { store.setSubject(subject, notebooks: [notebook]) }
-        path = [notebook]
+    /// Notebooks that were just made: under the subject on screen, and with one of them open.
+    /// When there is none to open, they are what the library shows.
+    private func land(_ made: [UUID], open: UUID?) {
+        if let subject = Library.landing(on: shelf), !made.isEmpty { store.setSubject(subject, notebooks: made) }
+        left = nil
+        if let open {
+            path = [open]
+        } else {
+            (query, inTrash, chosen) = ("", false, nil)
+        }
+    }
+
+    private func land(_ made: UUID) { land([made], open: made) }
+
+    // MARK: Files that come in
+
+    /// Shows what can be done with the files, or says that none of them can be read.
+    private func show(_ files: PickedFiles) {
+        if files.files.isEmpty {
+            store.lastError = files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF או תמונה." : "הקבצים לא נפתחו. אפשר לייבא PDF או תמונות."
+        } else {
+            picked = files
+        }
+    }
+
+    /// A file from another app. It comes as a copy made for this one, and several come one by one.
+    private func arrive(_ url: URL) {
+        arrived.append(url)
+        if !scanning { showArrived() }
+    }
+
+    private func showArrived() {
+        // The open notebook is closed as its own key closes it, which writes its ink to disk.
+        if let open = path.first { (left, path) = (open, []) }
+        (creating, settingsOpen, pickingFile, export, picked) = (false, false, false, nil, nil)
+        arriving?.cancel()
+        arriving = Task {
+            // For the files still to come, and for what was open to be gone.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            let files = await PickedFiles.open(arrived, ours: true, from: left)
+            // Another came meanwhile: they are opened again with it.
+            guard !Task.isCancelled else { return }
+            (arrived, arriving) = ([], nil)
+            show(files)
+            goBack()
+        }
+    }
+
+    /// Back to the notebook that was open, when the files that came did not lead to another.
+    private func goBack() {
+        if picked == nil, arriving == nil, let left {
+            if path.isEmpty, store.liveNotebooks.contains(where: { $0.id == left }) { path = [left] }
+            self.left = nil
+        }
     }
 
     // MARK: The notebooks, or the trash
@@ -257,6 +313,16 @@ struct LibraryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(.systemBackground))
+        .overlay {
+            if landing { Color.landing.overlay { Rectangle().strokeBorder(Color.text2, lineWidth: Size.ring) }.allowsHitTesting(false) }
+        }
+        .onDrop(of: PickedFile.types, isTargeted: $landing) { providers in
+            Task {
+                let urls = await PickedFiles.dropped(providers)
+                if !urls.isEmpty { show(await PickedFiles.open(urls, ours: true)) }
+            }
+            return true
+        }
         .overlay {
             // Over the notebooks, and gone with the notebook it offers.
             if let welcome, !inTrash, shelf == .all, store.notebook(welcome)?.deletedAt == nil {
@@ -341,8 +407,8 @@ struct LibraryView: View {
             }
             Menu {
                 Button { pickingFile = true } label: {
-                    Text("ייבוא PDF")
-                    Text("מהקבצים באייפד")
+                    Text("ייבוא קובץ")
+                    Text("PDF או תמונה, מהקבצים באייפד")
                     Image(systemName: "arrow.down.doc")
                 }
                 // Where there is a camera to scan with.
@@ -464,36 +530,7 @@ struct LibraryView: View {
     /// Over the notebooks: a field that finds by name among those on screen, and their order.
     private var finding: some View {
         HStack(spacing: Space.s3) {
-            HStack(spacing: Space.s2) {
-                Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
-                // The words that say what the field is for are drawn here: the system's own
-                // do not always start at the side the typing starts at.
-                TextField("", text: $query)
-                    .font(.app(.body))
-                    .foregroundStyle(Color.text)
-                    .multilineTextAlignment(.leading)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .background(alignment: .leading) {
-                        if query.isEmpty { Text("חיפוש לפי שם").font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
-                    }
-                    .accessibilityLabel("חיפוש לפי שם")
-                    .accessibilityIdentifier("library.search")
-                if !query.isEmpty {
-                    Button { query = "" } label: {
-                        Label("ניקוי החיפוש", systemImage: "xmark.circle.fill")
-                            .labelStyle(.iconOnly)
-                            .font(.iconRow)
-                            .foregroundStyle(Color.text3)
-                            .modifier(TapTarget())
-                    }
-                    .accessibilityIdentifier("library.clearSearch")
-                }
-            }
-            .padding(.leading, Space.s3)
-            .padding(.trailing, query.isEmpty ? Space.s3 : 0)
-            .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
-            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+            SearchField(query: $query)
             Spacer(minLength: 0)
             Button { layout = layout.other } label: {
                 Image(systemName: layout.other.icon).font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())

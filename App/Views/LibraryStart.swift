@@ -29,7 +29,7 @@ struct EmptyLibrary: View {
                 .border(Color(UIColor.pageEdge))
         }
         .accessibilityIdentifier("library.firstNotebook")
-        door("ייבוא PDF", "מהקבצים באייפד. כל שקף הופך לדף שאפשר לכתוב עליו.", badge: "arrow.down.doc", action: pickFile) {
+        door("ייבוא קובץ", "PDF או תמונה, מהקבצים באייפד. כל עמוד הופך לדף שאפשר לכתוב עליו.", badge: "arrow.down.doc", action: pickFile) {
             // A slide with a heading, and room to write beside it.
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: Space.s2) {

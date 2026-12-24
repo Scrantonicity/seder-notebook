@@ -287,7 +287,7 @@ struct ImportTests {
         let job = try store.importPDF(at: file, options: options(blank: true))
         await job.task?.value
         #expect(job.state == .finished(skipped: 1))
-        #expect(job.summary == "2 מתוך 3 שקפים נכנסו · אחד לא נקרא")
+        #expect(job.summary == "2 מתוך 3 עמודים נכנסו · אחד לא נקרא")
         #expect(slideIndexes(store, job.notebookID) == [0, nil, 2, nil])
         #expect(store.imports[job.notebookID] === job) // stays, to tell the student
         #expect(!names(in: folder(job.notebookID)).contains("import.json"))
@@ -313,9 +313,9 @@ struct ImportTests {
         let file = try pdf([Self.slide, .zero, .zero, Self.slide])
         let store = NotebookStore(directory: dir)
         let job = try store.importPDF(at: file, options: options())
-        #expect(job.progress == "מייבא שקפים · 1 מתוך 4")
+        #expect(job.progress == "מייבא עמודים · 1 מתוך 4")
         await job.task?.value
-        #expect(job.summary == "2 מתוך 4 שקפים נכנסו · 2 לא נקראו")
+        #expect(job.summary == "2 מתוך 4 עמודים נכנסו · 2 לא נקראו")
     }
 
     @Test func aNotebookDeletedForGoodStopsItsImport() async throws {
@@ -363,21 +363,21 @@ struct ImportTests {
     }
 
     @Test func theSheetShowsTheFileAsItIs() throws {
-        let file = try PickedPDF(try slides(3))
+        let file = try PickedFile(try slides(3))
         defer { file.release() }
         #expect(file.name == "מבוא לכלכלה הרצאה 4") // the notebook's name, unless another is typed
-        #expect(file.details.hasPrefix("קובץ PDF · 3 שקפים · "))
+        #expect(file.details.hasPrefix("קובץ PDF · 3 עמודים · "))
         #expect(file.details.hasSuffix(" ק״ב"))
         // The first slide on its page, for each place the writing room can go.
         #expect(Set(file.previews.keys) == Set(Margin.allCases))
         let side = try #require(file.previews[.side]), below = try #require(file.previews[.bottom])
         #expect(abs(side.size.height / side.size.width - 432.0 / 768) < 0.01)
         #expect(abs(below.size.height / below.size.width - 864.0 / 768) < 0.01)
-        #expect(try PickedPDF(pdf([Self.slide], name: "אחד.pdf")).details.hasPrefix("קובץ PDF · שקף אחד · "))
+        #expect(try PickedFile(pdf([Self.slide], name: "אחד.pdf")).details.hasPrefix("קובץ PDF · עמוד אחד · "))
 
         let garbage = files.appending(path: "garbage.pdf")
         try Data("not a PDF".utf8).write(to: garbage)
-        let error = #expect(throws: (any Error).self) { try PickedPDF(garbage) }
+        let error = #expect(throws: (any Error).self) { try PickedFile(garbage) }
         #expect(error?.localizedDescription == "הקובץ לא נפתח")
     }
 

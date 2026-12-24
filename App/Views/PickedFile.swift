@@ -1,0 +1,140 @@
+import PDFKit
+import PencilKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A file the student brought, a PDF or a picture: open, checked, and readable for as long as
+/// the sheet is up. A picture becomes a PDF of one page, as large as the picture.
+struct PickedFile: Identifiable {
+    /// What the library takes: from the files, from another app, and dropped on it.
+    static let types: [UTType] = [.pdf, .image]
+
+    let id = UUID()
+    /// The file as it came.
+    let url: URL
+    /// What goes into the notebook: the file itself, or the page made from a picture.
+    let pdf: URL
+    let document: PDFDocument
+    /// What opened the file, when it asked.
+    private(set) var password: String?
+    private let bytes: Int
+    /// A file outside the app is read under a permission that is taken and given back.
+    private let scoped: Bool
+    /// A copy that was made for the app. It goes when the sheet does.
+    private let ours: Bool
+
+    /// Throws `ImportError.unreadable` for a file with nothing to show. One that is locked with
+    /// a password is taken, and waits for `unlock`.
+    init(_ url: URL, ours: Bool = false) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        do {
+            if let document = PDFDocument(url: url), document.isLocked || document.pageCount > 0 {
+                (self.document, pdf) = (document, url)
+            } else {
+                pdf = try Self.page(from: url)
+                document = try PDFImportJob.open(pdf)
+            }
+        } catch {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+            if ours { try? FileManager.default.removeItem(at: url) }
+            throw ImportError.unreadable
+        }
+        (self.url, self.scoped, self.ours) = (url, scoped, ours)
+        bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    }
+
+    /// A picture as a page. One that is packed already goes in as it came, so that small writing
+    /// in it stays as sharp as it was.
+    private static func page(from url: URL) throws -> URL {
+        let data = try Data(contentsOf: url)
+        guard let image = UIImage(data: data), image.size.width >= 1, image.size.height >= 1 else { throw ImportError.unreadable }
+        return try scanPDF([image], asIs: data.starts(with: [0xFF, 0xD8]) || data.starts(with: [0x89, 0x50]))
+    }
+
+    func release() {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+        if isPicture { try? FileManager.default.removeItem(at: pdf) }
+        if ours { try? FileManager.default.removeItem(at: url) }
+    }
+
+    var isPicture: Bool { pdf != url }
+    var isLocked: Bool { document.isLocked }
+
+    /// Opens a file that asks for a password. False when this is not the password.
+    mutating func unlock(_ password: String) -> Bool {
+        guard document.unlock(withPassword: password) else { return false }
+        self.password = password
+        return true
+    }
+
+    /// The first page as it will look, for each place the writing room can go.
+    var previews: [Margin: UIImage] {
+        var previews: [Margin: UIImage] = [:]
+        for option in Margin.allCases {
+            guard let page = PDFImportJob.page(forSlide: 0, of: document, source: "", margin: option) else { continue }
+            previews[option] = PageImage.image(page, ink: PKDrawing(), source: document, width: 160, scale: 2)
+        }
+        return previews
+    }
+
+    /// The file's name without its ending: the notebook's name unless the student types another.
+    var name: String { url.deletingPathExtension().lastPathComponent }
+
+    /// "קובץ PDF · 40 עמודים · 6.1 מ״ב"
+    var details: String {
+        let size = bytes >= 1_000_000 ? String(format: "%.1f מ״ב", Double(bytes) / 1_000_000) : "\(max(1, bytes / 1000)) ק״ב"
+        if isPicture { return "תמונה · \(size)" }
+        if isLocked { return "קובץ PDF · נפתח עם סיסמה · \(size)" }
+        return "קובץ PDF · \(document.pageCount == 1 ? "עמוד אחד" : "\(document.pageCount) עמודים") · \(size)"
+    }
+}
+
+/// The files that came in together, for the import sheet.
+struct PickedFiles: Identifiable {
+    let id = UUID()
+    var files: [PickedFile]
+    /// Files that came with them and could not be opened.
+    var unread = 0
+    /// The notebook that was open when they came, if one was.
+    var from: UUID?
+
+    /// Opens the files. One that has nothing to show is counted and left out.
+    /// ponytail: pictures are made into pages on the main actor, a moment for each, with a turn
+    /// for the screen between them; move it off the main actor if many large photographs hold it.
+    static func open(_ urls: [URL], ours: Bool, from: UUID? = nil) async -> PickedFiles {
+        var picked = PickedFiles(files: [], from: from)
+        for url in urls {
+            if let file = try? PickedFile(url, ours: ours) { picked.files.append(file) } else { picked.unread += 1 }
+            await Task.yield()
+        }
+        return picked
+    }
+
+    /// Copies of what was dropped on the app, in the order it lay there. The system takes its own
+    /// files back as soon as it has handed them over.
+    static func dropped(_ providers: [NSItemProvider]) async -> [URL] {
+        var urls: [URL] = []
+        for provider in providers {
+            guard let type = types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else { continue }
+            let url: URL? = await withCheckedContinuation { waiting in
+                _ = provider.loadFileRepresentation(for: type) { file, _, _ in waiting.resume(returning: file.flatMap(copy)) }
+            }
+            if let url { urls.append(url) }
+        }
+        return urls
+    }
+
+    /// In a folder of its own, so the file keeps its name.
+    private nonisolated static func copy(_ file: URL) -> URL? {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "dropped-\(UUID().uuidString)")
+        let copy = folder.appending(path: file.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: file, to: copy)
+            return copy
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            return nil
+        }
+    }
+}

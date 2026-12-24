@@ -77,6 +77,45 @@ struct FormLabel: View {
     var body: some View { Text(text).font(.app(.note, .medium)).foregroundStyle(Color.text2).accessibilityAddTraits(.isHeader) }
 }
 
+/// The field that finds notebooks.
+struct SearchField: View {
+    @Binding var query: String
+    private static let hint = "חיפוש לפי שם"
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
+            // The words that say what the field is for are drawn here: the system's own
+            // do not always start at the side the typing starts at.
+            TextField("", text: $query)
+                .font(.app(.body))
+                .foregroundStyle(Color.text)
+                .multilineTextAlignment(.leading)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .background(alignment: .leading) {
+                    if query.isEmpty { Text(Self.hint).font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
+                }
+                .accessibilityLabel(Self.hint)
+                .accessibilityIdentifier("library.search")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Label("ניקוי החיפוש", systemImage: "xmark.circle.fill")
+                        .labelStyle(.iconOnly)
+                        .font(.iconRow)
+                        .foregroundStyle(Color.text3)
+                        .modifier(TapTarget())
+                }
+                .accessibilityIdentifier("library.clearSearch")
+            }
+        }
+        .padding(.leading, Space.s3)
+        .padding(.trailing, query.isEmpty ? Space.s3 : 0)
+        .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+    }
+}
+
 /// A few words side by side, one of them chosen.
 struct ChoiceRow<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
