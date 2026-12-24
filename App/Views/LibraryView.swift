@@ -283,7 +283,7 @@ struct LibraryView: View {
             case "settings", "order", "copies", "lessons-settings":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
-            case "import", "import-several", "import-locked", "import-some", "import-into":
+            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
                 // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
                 picked = await PickedFiles.open(Launch.files(for: screen), ours: false)
@@ -417,7 +417,7 @@ struct LibraryView: View {
     /// Shows what can be done with the files, or says that none of them can be read.
     private func show(_ files: PickedFiles) {
         if files.files.isEmpty {
-            store.lastError = files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF או תמונה." : "הקבצים לא נפתחו. אפשר לייבא PDF או תמונות."
+            store.lastError = files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel." : "הקבצים לא נפתחו. אפשר לייבא PDF, תמונות וקובצי Word, PowerPoint ו-Excel."
         } else {
             picked = files
         }

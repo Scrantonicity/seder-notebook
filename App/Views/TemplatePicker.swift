@@ -89,7 +89,7 @@ struct TemplatePicker: View {
         }
         .frame(idealWidth: 720, idealHeight: 860)
         .fittedSheet()
-        .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types) { picked in
+        .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.papers) { picked in
             if let url = try? picked.get() { bring(url) }
         }
         .fullScreenCover(isPresented: $scanning) {

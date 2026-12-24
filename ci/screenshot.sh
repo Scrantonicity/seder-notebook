@@ -38,6 +38,8 @@
 # filled; and the ring of the eraser.
 # Pictures 170 to 178 are of how notebooks are shown: two beside each other, one notebook on two of
 # its pages, one above the other, the tabs, and the list of notebooks over the page.
+# Pictures from 179 on are of files on their way in and out; the pages made of the office files
+# in Tests/Files are beside them, written by Tests/OfficeTests.swift.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -200,3 +202,5 @@ shoot 156-bar-at-the-right 8 ruler-bar-right
 shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
 shoot 158-bar-second-page 8 ruler-bar-page
 shoot 159-two-pens-in-the-order 9 ruler-order
+export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/lecture.docx:$PWD/Tests/Files/slides.pptx:$PWD/Tests/Files/grades.xlsx"
+shoot 179-office-files-in 12 import-files
