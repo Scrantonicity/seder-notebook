@@ -75,4 +75,19 @@ struct LocksTests {
         #expect(!next.drawing(notebook: notebook.id, page: page).strokes.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)).contains { $0.hasPrefix("locks.json.corrupt-") })
     }
+
+    /// A file that is there and does not open is not a password that was never set.
+    @Test func whatWasLockedStaysLockedWhenTheFileDidNotOpenOnce() throws {
+        let notebook = UUID(), subject = UUID(), file = directory.appending(path: "locks.json")
+        try Data("""
+            {"salt":"AAECAw==","rounds":10,"hash":"AAECAw==","hint":"צבע","face":false,"notebooks":["\(notebook)"],"subjects":["\(subject)"],"wrong":0}
+            """.utf8).write(to: file)
+        try doesNotOpen(file)
+        let locks = locks()
+        #expect(locks.trouble != nil)
+        try opensAgain(file)
+        try locks.setPassword("כחול 12", hint: "", face: false)
+        let next = self.locks()
+        #expect(next.isOn(notebook) && next.isOn(subject) && next.check("כחול 12"))
+    }
 }

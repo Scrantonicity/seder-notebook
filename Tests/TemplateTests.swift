@@ -56,6 +56,19 @@ struct TemplateTests {
         #expect(store.notebooks.isEmpty)
     }
 
+    /// A list that is there and does not open says nothing of what is in it, and is not begun anew.
+    @Test func aListThatDoesNotOpenOnceLosesNothing() throws {
+        let made = try store.templates.add(pdf(CGSize(width: 400, height: 600)), title: "דוח")
+        let list = dir.appending(path: "templates/templates.json")
+        try Data(#"[{"id":"\#(made.id)","title":"דוח מעבדה","color":"cream","created":"2026-12-01T08:00:00Z"}]"#.utf8).write(to: list)
+        try doesNotOpen(list)
+        let shelf = store.templates
+        try opensAgain(list)
+        try shelf.add(pdf(CGSize(width: 300, height: 300)), title: "משבצות")
+        let own = store.templates.own
+        #expect(own.map(\.title) == ["משבצות", "דוח מעבדה"] && own.last?.color == .cream)
+    }
+
     @Test func aPageKeepsItsTemplateAfterTheTemplateIsDeleted() throws {
         let store = store
         let made = try store.templates.add(pdf(CGSize(width: 400, height: 400)), title: "ריבוע")

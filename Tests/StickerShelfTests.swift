@@ -76,4 +76,49 @@ struct StickerShelfTests {
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "stickers").path(percentEncoded: false))
         #expect(files.contains { $0.hasPrefix("stickers.json.corrupt-") })
     }
+
+    /// A list that is there and does not open says nothing of what is in it, and is not begun anew.
+    @Test func aListThatDoesNotOpenOnceLosesNothing() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let stickers = folder.appending(path: "stickers", directoryHint: .isDirectory), list = stickers.appending(path: "stickers.json")
+        let tree = try picture(10)
+        try FileManager.default.createDirectory(at: stickers, withIntermediateDirectories: true)
+        try tree.data.write(to: stickers.appending(path: tree.name))
+        try Data("""
+            {"packs":[{"id":"\(UUID())","title":"טיולים","stickers":[{"id":"\(UUID())","file":"\(tree.name)","title":"עץ",
+            "width":90,"starred":true,"used":"2026-12-01T08:00:00Z"}]}],"given":["סימנים"]}
+            """.utf8).write(to: list)
+        try doesNotOpen(list)
+        let shelf = StickerShelf(directory: folder)
+        try opensAgain(list)
+        try shelf.give("סימנים") { [("וי", try! picture(1), 40)] } // was laid out before
+        try shelf.add(picture(20), title: "ציפור")
+
+        let next = StickerShelf(directory: folder)
+        #expect(next.packs.map(\.title) == [StickerShelf.mineTitle, "טיולים"])
+        #expect(next.all.map(\.title) == ["עץ", "ציפור"])
+        let kept = next.search("עץ").first
+        #expect(kept?.width == 90 && kept?.isStarred == true && kept?.used != nil)
+    }
+
+    /// A folder that cannot be listed says nothing of the pictures that are in it.
+    @Test func aFolderThatCannotBeListedLosesNoStickerAndNoPicture() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = StickerShelf(directory: folder), stickers = folder.appending(path: "stickers", directoryHint: .isDirectory)
+        let tree = try first.add(picture(10), title: "עץ"), bird = try first.add(picture(20), title: "ציפור")
+        try cannotBeListed(stickers)
+        let shelf = StickerShelf(directory: folder)
+        try opensAgain(stickers)
+        #expect(shelf.all == first.all)
+        try shelf.remove([bird.id])
+        #expect(StickerShelf(directory: folder).all.map(\.id) == [tree.id])
+
+        // Nor when the list is broken as well, and something is deleted later.
+        try Data("{".utf8).write(to: stickers.appending(path: "stickers.json"))
+        try cannotBeListed(stickers)
+        let bare = StickerShelf(directory: folder)
+        try opensAgain(stickers)
+        try bare.remove([bare.add(picture(30)).id])
+        #expect(StickerShelf(directory: folder).all.map(\.file) == [tree.file])
+    }
 }

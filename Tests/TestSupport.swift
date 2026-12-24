@@ -13,6 +13,16 @@ nonisolated func tempDirectory() -> URL {
     FileManager.default.temporaryDirectory.appending(path: "Application Support \(UUID().uuidString)", directoryHint: .isDirectory)
 }
 
+/// From here a file is there and does not open, as on an iPad that was turned on and not unlocked yet.
+nonisolated func doesNotOpen(_ url: URL) throws { try setMode(0o000, url) }
+nonisolated func opensAgain(_ url: URL) throws { try setMode(url.hasDirectoryPath ? 0o755 : 0o644, url) }
+/// The files in a folder open by their names, and the folder does not say what is in it.
+nonisolated func cannotBeListed(_ folder: URL) throws { try setMode(0o311, folder) }
+
+nonisolated private func setMode(_ mode: Int, _ url: URL) throws {
+    try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path(percentEncoded: false))
+}
+
 /// Waits until it is so, at most ten seconds, or half a minute: a machine that runs every test at once is slow.
 @MainActor func until(_ done: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
     for _ in 0..<(pace > 1 ? 4000 : 1000) where !done() { try await Task.sleep(for: .milliseconds(10)) }

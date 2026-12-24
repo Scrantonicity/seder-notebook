@@ -109,6 +109,39 @@ struct RecorderTests {
         #expect(names.contains { $0.contains("corrupt") }, "the damaged list is set aside, not lost")
     }
 
+    /// A list that is there and does not open says nothing of what is in it: opening the notebook writes
+    /// nothing and lets no sound go, and a change is made in what the list holds once it opens.
+    @Test func aListThatDoesNotOpenOnceLosesNothing() async throws {
+        let folder = shelf.folder(notebook), list = folder.appending(path: "recordings.json")
+        for _ in 1...2 {
+            await recorder.start(in: notebook)
+            ear.hear(seconds: 1)
+            recorder.stop()
+        }
+        let sounds = shelf.book(notebook).sounds
+        let written = Data("""
+            {"version":1,"added":{},"spans":[],
+            "sounds":[{"id":"\(sounds[0].id)","file":"\(sounds[0].file)","seconds":1,"imported":false},
+            {"id":"\(sounds[1].id)","file":"\(sounds[1].file)","seconds":1,"imported":false}],
+            "recordings":[{"id":"\(UUID())","title":"פתיחה","made":700000000,"clips":[{"sound":"\(sounds[0].id)","from":0,"to":1}]},
+            {"id":"\(UUID())","title":"נמחקה מזמן","made":700000000,"deleted":700000000,"clips":[{"sound":"\(sounds[1].id)","from":0,"to":1}]}]}
+            """.utf8)
+        try written.write(to: list)
+        try doesNotOpen(list)
+        let next = RecordingShelf(store: store)
+        next.open(notebook)
+        try opensAgain(list)
+        #expect(try Data(contentsOf: list) == written)
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        #expect(sounds.allSatisfy { names.contains($0.file) })
+
+        next.change(notebook) { $0.added["תמונה"] = Date() }
+        let last = RecordingShelf(store: store)
+        last.open(notebook)
+        #expect(last.book(notebook).recordings.map(\.title) == ["פתיחה"]) // the other was long in the trash
+        #expect(last.book(notebook).added.count == 1)
+    }
+
     @Test func aCallHoldsTheRecordingAndItGoesOn() async throws {
         await recorder.start(in: notebook)
         ear.hear(seconds: 2)

@@ -10,12 +10,12 @@ import Testing
         Lesson(id: "\(title) \(from)", title: title, start: noon.addingTimeInterval(from * 60), end: noon.addingTimeInterval(to * 60))
     }
 
-    private func desk(_ store: NotebookStore, _ lessons: [Lesson], allowed: Bool = true, asked: @escaping () -> Void = {}) -> LessonDesk {
+    private func desk(_ store: NotebookStore, _ lessons: [Lesson], allowed: Bool = true, bell: Bell = .silent, asked: @escaping () -> Void = {}) -> LessonDesk {
         let source = LessonSource(isAllowed: { allowed }, ask: { asked(); return allowed },
                                   calendars: { [LessonCalendar(id: "a", title: "לימודים", account: "")] },
                                   lessons: { _, hidden in hidden.contains("a") ? [] : lessons })
         let noon = noon
-        return LessonDesk(store: store, source: source, settings: UserDefaults(suiteName: "lessons \(UUID())")!, now: { noon })
+        return LessonDesk(store: store, source: source, bell: bell, settings: UserDefaults(suiteName: "lessons \(UUID())")!, now: { noon })
     }
 
     @Test func nothingIsAskedOrShownUntilItIsTurnedOn() async {
@@ -117,6 +117,29 @@ import Testing
         #expect(desk(store, []).own.isEmpty)
         let names = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
         #expect(names.contains { $0.hasPrefix("timetable.json.corrupt-") })
+    }
+
+    /// A file that is there and does not open says nothing of what is in it: it is not begun anew, and the
+    /// reminders that were set by it stay.
+    @Test func whatWasWrittenByHandStaysWhenItDoesNotOpenOnce() async throws {
+        let directory = tempDirectory(), store = NotebookStore(directory: directory), file = directory.appending(path: "timetable.json")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("""
+            {"version":1,"own":[{"id":"\(UUID())","title":"אנגלית","days":[1,3],"start":600,"length":90,"remind":15}],
+            "links":[{"id":"\(UUID())","url":"https://example.org/a.ics","name":"מערכת שעות","read":800000000}],
+            "dates":[{"id":"\(UUID())","title":"מבחן","course":"אנגלית","day":"2027-01-15","minute":540}]}
+            """.utf8).write(to: file)
+        try doesNotOpen(file)
+        let rung = Rung()
+        rung.waiting = [Reminder(at: noon, title: "אנגלית", body: "")]
+        let desk = desk(store, [], bell: bell(rung))
+        #expect(rung.waiting.count == 1)
+        try opensAgain(file)
+        await desk.keep(OwnLesson(title: "חדו״א", days: [2]))
+
+        let next = self.desk(NotebookStore(directory: directory), [])
+        #expect(next.own.map(\.title) == ["אנגלית", "חדו״א"])
+        #expect(next.timetables.map(\.name) == ["מערכת שעות"] && next.dates.map(\.title) == ["מבחן"])
     }
 
     @Test func aReminderComesOnlyAfterItWasAskedFor() async {
