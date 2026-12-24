@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Observation
 import PDFKit
 import PencilKit
 import Testing
