@@ -72,6 +72,8 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     var pastesAt: ElementLayer.Spot?
     /// The words of the file under the page, for the finger that rests on one.
     var words: WordPick?
+    /// Where on the screen the finger is that chooses words; nil when it lifted.
+    var wordsWent: (CGPoint?) -> Void = { _ in }
     /// Asked for the writing window, at the place the finger rests on.
     var onWindow: (ElementLayer.Spot) -> Void = { _ in }
 
@@ -184,11 +186,17 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         switch press.state {
         case .began:
             if words?.begin(at: CGPoint(x: place.x / zoom, y: place.y / zoom)) != true { offer(at: place) }
-        case .changed: words?.go(to: CGPoint(x: place.x / zoom, y: place.y / zoom))
+        case .changed:
+            guard let words, words.isOn else { return }
+            words.go(to: CGPoint(x: place.x / zoom, y: place.y / zoom))
+            wordsWent(press.location(in: self))
         case .ended:
+            wordsWent(nil)
             guard let words, words.isOn, let first = words.lines.first else { return }
             pasting.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: first.midX * zoom, y: first.minY * zoom)))
-        default: words?.letGo()
+        default:
+            wordsWent(nil)
+            words?.letGo()
         }
     }
 

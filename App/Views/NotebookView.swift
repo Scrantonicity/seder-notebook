@@ -50,6 +50,7 @@ struct NotebookView: View {
     @AppStorage(InputSettings.pageCounter) private var countsPages = true
     @AppStorage("told.text") private var toldOfText = false
     @AppStorage("told.return") private var toldOfReturn = false
+    @AppStorage("told.scribble") private var toldOfScribble = false
     /// What just happened, over the page for a few seconds.
     @State private var passing: String?
 
@@ -175,6 +176,9 @@ struct NotebookView: View {
             }
             .onChange(of: tools.returns) {
                 if !toldOfReturn { (toldOfReturn, passing) = (true, "העט חזר לבד אחרי המחיקה. אפשר לשנות את זה באפשרויות של המחק.") }
+            }
+            .onChange(of: tools.scribbles) {
+                if !toldOfScribble { (toldOfScribble, passing) = (true, "הקשקוש מחק את מה שמתחתיו. הקשה בשתי אצבעות מחזירה.") }
             }
             .onChange(of: canvas.objects.asking) { _, asked in
                 if asked == nil { canvas.view?.showTools() }

@@ -357,6 +357,9 @@ final class ToolState {
     @ObservationIgnored private var beforeMeasuring: ToolKind?
     /// How many times the eraser gave the pen back by itself. Not kept.
     private(set) var returns = 0
+    /// How many times going back and forth over the ink took it away.
+    private(set) var scribbles = 0
+    func scribbled() { scribbles += 1 }
     /// The page is dark: PencilKit draws each ink in the colour that reads there (`shown`). The
     /// canvas tells; it is not kept.
     var darkPaper = false

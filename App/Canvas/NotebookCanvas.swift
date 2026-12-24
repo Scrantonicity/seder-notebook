@@ -315,6 +315,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// True from the pencil coming down with any tool until it lifts.
     private var penDown = false
     private let zoomPill = UILabel()
+    /// The page going on under a mark that is held at the edge of the screen.
+    private var edgeScroll: Task<Void, Never>?
     /// One page on screen at a time: the canvas holds that page alone.
     var onePage = false {
         didSet { if onePage != oldValue { applyInputSettings() } }
@@ -383,6 +385,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         words.slide = { [weak self] in self?.slide(at: $0) }
         words.onMark = { [weak self] in self?.mark($0, upright: $1) }
         lasso.words = words
+        lasso.wordsWent = { [weak self] place in
+            guard let self else { return }
+            edgeScroll?.cancel()
+            guard let place else { return }
+            scrollAtEdge(place) { [weak self] in self?.words.go(to: $0) }
+        }
         lasso.onWindow = { [weak self] in self?.openWindow(at: $0) }
         eraser.lifted = { [weak self] in self?.backToPen() }
         held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
@@ -433,10 +441,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             erase(with: $0, $1)
             if rubbing { eraser.canvasWent(to: $0.preciseLocation(in: canvas)) { [weak self] in self?.rest.steps.map(\.place) ?? [] } }
             if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
-            if wordMarks.isOn, let last = rest.steps.last { wordMarks.go(to: last.place) }
+            if wordMarks.isOn, let last = rest.steps.last {
+                wordMarks.go(to: last.place)
+                scrollAtEdge($0.location(in: self)) { [weak self] in self?.wordMarks.go(to: $0) }
+            }
             if ruler.follows { ruler.penWent(rest.steps) }
         }
         rest.onLift = { [weak self] in
+            self?.edgeScroll?.cancel()
             self?.held.finish()
             self?.wordMarks.finish()
             self?.ruler.penLifted()
@@ -649,6 +661,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// lends the tool, and the one before comes back when the fingers let go. What else it may ask
     /// for opens when it ends.
     func pencilSqueezed(_ phase: Squeezed, asks ask: PencilAsk, at point: CGPoint? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if lent == nil, tools?.tool == .hand { return } // the hand only moves the page: a squeeze on the way changes nothing
         switch phase {
         case .began:
             guard ask == .eraser || ask == .lastTool, let was = tools?.tool else { return }
@@ -1069,21 +1082,21 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         hover.frame = bounds
         eraser.frame = bounds
         guard bounds.width > 0 else { return }
-        // At the smallest zoom the page runs from one side of the screen to the other, with no desk
-        // around it; zoom in up to 8x for small writing.
+        // A page runs from one side of the screen to the other, with no desk around it. Fingers may
+        // make it half as large, to see more of the notebook, and up to 8x larger for small writing.
         let layout = ledger.layout
         let scale = bounds.width / layout.contentSize.width
         // And room for what floats, over the first page and under the last.
         let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeAreaInsets.top, safeAreaInsets.bottom))
         let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
-        let inset = UIEdgeInsets(top: room.top, left: 0, bottom: max(room.bottom + window, things.covered), right: 0)
+        let inset = UIEdgeInsets(top: room.top, left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         if scale != fitScale {
             let top = canvas.contentOffset.y / canvas.zoomScale
             fitScale = scale
             settling = true
-            canvas.minimumZoomScale = scale
+            canvas.minimumZoomScale = scale * Self.zooms[0]
             canvas.maximumZoomScale = scale * 8
             applyPinch()
             canvas.zoomScale = scale
@@ -1106,6 +1119,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             let zoom = canvas.zoomScale
             canvas.contentOffset.y = layout.clampedY((canvas.contentOffset.y - grown) / zoom, zoom: zoom, viewportHeight: bounds.height)
         }
+        // On a screen that lies on its side a whole page is less than half as large.
+        canvas.minimumZoomScale = scale * min(Self.zooms[0], max(0.3, whole / scale))
         goOn()
         // At the top of the notebook the first page starts under the room kept for a bar docked over it.
         if canvas.contentOffset.y <= 0, canvas.contentOffset.y != -inset.top, !canvas.isTracking { canvas.contentOffset.y = -inset.top }
@@ -1121,6 +1136,22 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func updateContentSize() {
         let size = ledger.layout.contentSize
         canvas.contentSize = CGSize(width: size.width * canvas.zoomScale, height: size.height * canvas.zoomScale)
+        // Pages narrower than the screen stand in its middle.
+        let side = max(0, (canvas.bounds.width - canvas.contentSize.width) / 2)
+        guard abs(canvas.contentInset.left - side) > 0.1 else { return }
+        (canvas.contentInset.left, canvas.contentInset.right) = (side, side)
+    }
+
+    /// The zoom at which all of the page the student is on is on the screen.
+    private var whole: CGFloat {
+        let page = (current.flatMap { ledger.layout.frame(of: $0) } ?? ledger.layout.slots.first?.frame)?.height ?? 0
+        return page > 0 ? (canvas.bounds.height - canvas.contentInset.top - canvas.contentInset.bottom) / page : fitScale
+    }
+
+    /// The zoom that a pinch let go close to: the page as wide as the screen, or all of it on the
+    /// screen. Nil when it is close to neither, and stays as the fingers left it.
+    func caught(_ zoom: CGFloat) -> CGFloat? {
+        [fitScale, whole].filter { $0 >= canvas.minimumZoomScale && abs(zoom / $0 - 1) < 0.07 }.min { abs($0 - zoom) < abs($1 - zoom) }
     }
 
     private func syncUnderlay() {
@@ -1335,13 +1366,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// The zooms of the menu and the keys, where 1 is the page filling the width.
-    static let zooms: [CGFloat] = [1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    static let zooms: [CGFloat] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
 
     /// Zooms to `part` with the middle of the screen staying where it is.
     func zoom(to part: CGFloat) {
         guard fitScale > 0, !penDown else { return }
         opened = nil
-        let (old, new) = (canvas.zoomScale, min(max(fitScale, fitScale * part), canvas.maximumZoomScale))
+        let (old, new) = (canvas.zoomScale, min(max(canvas.minimumZoomScale, fitScale * part), canvas.maximumZoomScale))
         guard old != new else { return }
         let middle = CGPoint(x: canvas.bounds.midX / old, y: canvas.bounds.midY / old)
         settling = true // the places in between are not where the student is
@@ -1498,6 +1529,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         return canvas.swapStroke(at: strokes.count - 1, for: [], joined: true, undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }) { [weak self] in
             guard let self else { return }
             canvas.change(change, undoManager: history(canvas), and: things.leaving(figures))
+            tools?.scribbled()
         }
     }
 
@@ -1531,6 +1563,33 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The highlighter lifted from the words it went along: its marks are on the page, in one step.
     private func mark(_ marks: [PKStroke]) { putInPlace(marks.flatMap { StrokeProcessor.dashed($0, line: strokeStyle.line) ?? [$0] }) }
+
+    /// While a mark along words is held at the top or the bottom of the screen the page goes on
+    /// under it, faster the closer it is to the edge. `go` is told the place the page brought there.
+    private func scrollAtEdge(_ place: CGPoint, go: @escaping (CGPoint) -> Void) {
+        edgeScroll?.cancel()
+        let inset = canvas.contentInset
+        let step = Self.edgeStep(at: place.y, from: inset.top, to: bounds.height - inset.bottom)
+        guard step != 0 else { return }
+        edgeScroll = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                let last = max(-inset.top, canvas.contentSize.height - canvas.bounds.height + inset.bottom)
+                let y = min(max(-inset.top, canvas.contentOffset.y + step), last)
+                guard y != canvas.contentOffset.y else { return }
+                canvas.contentOffset.y = y
+                go(CGPoint(x: (place.x + canvas.contentOffset.x) / canvas.zoomScale, y: (place.y + y) / canvas.zoomScale))
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    /// How far the page goes each time for a hand at `y`, in points; none away from the edges.
+    static func edgeStep(at y: CGFloat, from top: CGFloat, to bottom: CGFloat) -> CGFloat {
+        let near: CGFloat = 56
+        if y < top + near { return -min(1, (top + near - y) / near) * 9 }
+        if y > bottom - near { return min(1, (y - bottom + near) / near) * 9 }
+        return 0
+    }
 
     /// Words that a finger chose, marked as the highlighter is set, in one step.
     private func mark(_ lines: [CGRect], upright: Bool) {
@@ -1665,6 +1724,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         UIView.animate(withDuration: 0.25, delay: 0.6, options: .beginFromCurrentState) { self.zoomPill.alpha = 0 }
+        guard let zoom = caught(scale), abs(zoom - scale) > 0.0005 else { return }
+        zoomPill.text = Words.zoom(zoom, fit: fitScale)
+        canvas.setZoomScale(zoom, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
