@@ -104,7 +104,7 @@ struct NotebookView: View {
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half"].contains(Launch.sample) ? 590 : .infinity)
             // What shows between two pages, and past the last.
             .background(Color.desk.ignoresSafeArea())
             .overlay {
@@ -669,6 +669,8 @@ struct NotebookView: View {
             if screen == "words-hand" { canvas.objects.ask(.handwriting) }
         case _ where screen.hasPrefix("media"):
             if let view = canvas.view, let page = pages.first?.id { Launch.showMedia(screen, view, canvas.objects, on: page) }
+        case _ where screen.hasPrefix("typed"):
+            if let view = canvas.view, let page = pages.first?.id { await Launch.showTyping(screen, view, canvas.objects, tools, on: page) }
         case _ where screen.hasPrefix("ruler-"):
             Launch.showRuler(screen, on: pages.first?.id, canvas, tools, open: $open)
             if screen == "ruler-order" { settingsOpen = true }

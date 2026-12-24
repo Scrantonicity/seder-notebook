@@ -73,6 +73,10 @@ enum Launch {
     /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
     /// a side, "ruler-bar-right" and "ruler-bar-left-half", its second page, "ruler-bar-page", and
     /// the list of its tools with the two pens, "ruler-order".
+    /// Typing (`LaunchTyping.swift`): "typed-start" an empty page with the caret on it, "typed-over"
+    /// a text that went over the page's end, "typed-lists" and "typed-half" titles, tasks and
+    /// bullets, "typed-lasso" two of its lines in a loop, "typed-box" a box with marks, "typed-night"
+    /// it on dark paper, and "typed-table" a cell with the handles of its row and column.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -225,6 +229,7 @@ enum Launch {
         if let sample, sample.hasPrefix("board") { return seedBoard(store, for: sample) }
         if sample?.hasPrefix("media") == true { return seedMedia(store) }
         if sample?.hasPrefix("ruler-measure") == true { return seedRuler(store) }
+        if let sample, sample.hasPrefix("typed") { return seedTyping(store, for: sample) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 

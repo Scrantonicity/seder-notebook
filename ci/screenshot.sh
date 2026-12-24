@@ -41,6 +41,9 @@
 # Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
 # back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
 # spread too far for a screen; an empty one; and the library with the boards in it.
+# Pictures 210 to 217 are of typing: an empty page with the caret on it; a text that went over the
+# page's end; tasks and bullets, on the full width and on half of it; two typed lines in a loop; a
+# box with marks in it, also on dark paper; and a table with the handles of a row and a column.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -230,3 +233,11 @@ shoot 165-board-box-joined 9 board-joined
 shoot 166-board-spread 10 board-spread
 shoot 167-board-new 8 board-new
 shoot 169-board-in-library 8 board-library
+shoot 210-typing-starts 9 typed-start
+shoot 211-typing-over-the-page 10 typed-over
+shoot 212-typing-lists 9 typed-lists
+shoot 213-typing-half-width 9 typed-half
+shoot 214-typed-lines-in-a-loop 10 typed-lasso
+shoot 215-text-box-marks 9 typed-box
+shoot 216-text-box-marks-night 9 typed-night
+shoot 217-table-handles 9 typed-table
