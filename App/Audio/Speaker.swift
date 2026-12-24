@@ -12,8 +12,8 @@ struct Speaker {
     var seek: (_ second: Double) async -> Void
     /// What is heard now.
     var second: () -> Double
-    /// A voice from the far end of the room is made louder.
-    var boost: (Bool) -> Void
+    /// Far voices louder, and each band of the sound as the student tuned it.
+    var tune: (SoundTone) -> Void
     /// Lets go of the sound, and lets other apps go on with theirs.
     var close: () -> Void
 }
@@ -24,6 +24,7 @@ extension Speaker {
         let player = AVPlayer()
         player.actionAtItemEnd = .pause
         player.automaticallyWaitsToMinimizeStalling = false // the file is here
+        let dial = ToneDial()
         var sound: AVComposition?
         return Speaker(
             load: { clips, files in
@@ -46,8 +47,12 @@ extension Speaker {
                 await player.seek(to: SoundTrack.time(second), toleranceBefore: .zero, toleranceAfter: .zero)
             },
             second: { player.currentTime().seconds },
-            boost: { on in
-                player.currentItem?.audioMix = on ? sound.flatMap(SoundTrack.louder) : nil
+            tune: { tone in
+                dial.set(tone)
+                // Put in the way once, so that turning the slider does not stop the sound.
+                if !tone.isPlain, let sound, let item = player.currentItem, item.audioMix == nil {
+                    item.audioMix = SoundTap.mix(sound, dial: dial)
+                }
             },
             close: {
                 player.pause()
@@ -89,20 +94,5 @@ nonisolated enum SoundTrack {
             at = end
         }
         return whole
-    }
-
-    /// How much louder: about 8 dB.
-    static let boost: Float = 2.5
-
-    /// ponytail: all of it louder by the same amount, so a loud part may be cut at the top; a
-    /// tap that presses loud parts together and lifts quiet ones is the way up.
-    static func louder(_ sound: AVComposition) -> AVAudioMix? {
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = sound.tracks(withMediaType: .audio).map {
-            let track = AVMutableAudioMixInputParameters(track: $0)
-            track.setVolume(boost, at: .zero)
-            return track
-        }
-        return mix
     }
 }

@@ -16,11 +16,11 @@ struct PlayerBar: View {
             HStack(spacing: Space.s2) {
                 name
                 moves
-                PlayerTime(player: player).frame(minWidth: Space.steps(75))
+                PlayerTime(player: player, marks: desk.marks).frame(minWidth: Space.steps(75))
                 choices
             }
             VStack(spacing: 0) {
-                PlayerTime(player: player)
+                PlayerTime(player: player, marks: desk.marks)
                 HStack(spacing: Space.s2) {
                     name
                     Spacer(minLength: 0)
@@ -91,8 +91,8 @@ struct PlayerBar: View {
             .accessibilityLabel("מהירות")
             .accessibilityValue(speed(player.rate))
             .accessibilityIdentifier("player.speed")
-            BarKey("הגברת קול רחוק", "waveform.badge.plus", on: player.boost) { player.setBoost(!player.boost) }
-                .accessibilityIdentifier("player.boost")
+            PlayerToneKey(player: player)
+            PlayerStarKey(desk: desk)
             BarKey("תמלול", "text.quote", on: wordsOpen) { wordsOpen.toggle() }
                 .accessibilityIdentifier("player.words")
             BarKey("סגירת הנגן", "xmark") { player.close() }
@@ -108,6 +108,8 @@ struct PlayerBar: View {
 /// recording plays.
 struct PlayerTime: View {
     let player: Player
+    /// The stars on the line. A tap beside one goes right to it.
+    var marks: [RecordingBook.Mark] = []
     /// Where the finger was last, while it holds the line.
     @State private var held: CGFloat?
 
@@ -139,6 +141,13 @@ struct PlayerTime: View {
         return ZStack(alignment: .leading) {
             Capsule().fill(Color.outline).frame(height: Size.track)
             Capsule().fill(Color.text).frame(width: at + Size.knob / 2, height: Size.track)
+            ForEach(marks) { mark in
+                Image(systemName: "star.fill")
+                    .font(.iconSmall)
+                    .foregroundStyle(Color.text2)
+                    .frame(width: Size.knob, height: Size.knob)
+                    .offset(x: player.length > 0 ? room * mark.second / player.length : 0, y: -Size.knob)
+            }
             Circle().fill(Color.text).frame(width: Size.knob, height: Size.knob).offset(x: at)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,9 +162,13 @@ struct PlayerTime: View {
                 }
                 held = finger.location.x
             }
-            .onEnded { _ in
+            .onEnded { finger in
                 held = nil
-                Task { await player.seek(to: player.second) }
+                let isTap = abs(finger.translation.width) < Space.s1 && abs(finger.translation.height) < Space.s1
+                let reach = Double(Size.knob / room) * player.length
+                let star = isTap ? marks.min { abs($0.second - player.second) < abs($1.second - player.second) } : nil
+                let place = star.flatMap { abs($0.second - player.second) <= reach ? $0.second : nil } ?? player.second
+                Task { await player.seek(to: place) }
             })
     }
 
