@@ -37,6 +37,10 @@ final class PageObjects {
         var bold = false
         var underlined = false
         var list: TextList?
+        /// All the letters there have, all their line has, and how large they are drawn.
+        var look = TextBody.Look()
+        var line = TextBody.Line()
+        var size = TextBody.size
     }
 
     /// Where a picture comes from, when a screen has to ask for it.
@@ -56,6 +60,8 @@ final class PageObjects {
     /// Whether something the chosen one touches lies over it, and under it.
     var rises = false
     var sinks = false
+    /// A screen over the page asks something about the text being typed, which stays open meanwhile.
+    var asksOfText = false
     /// What went wrong, in the words the student is shown.
     var trouble: String?
     @ObservationIgnored weak var layer: ElementLayer?

@@ -1,9 +1,14 @@
+import AVFoundation
+import NaturalLanguage
 import SwiftUI
 import UIKit
 
 /// The text of an element while it is typed: laid out by the rules it is drawn by
 /// (`TextLayout`), so nothing moves when the typing starts or ends. It is as large as the box on
 /// the page, in the page's points; the layer scales and turns it into its place.
+///
+/// `body` is what the text is. The letters on the screen carry their look and their line's
+/// (`.look`, `.line`), so whatever the keyboard does to them, `body` is read back from them.
 final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
     private(set) var body: TextBody
     private let dark: Bool
@@ -11,14 +16,19 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
     private var sideFollows: Bool
     /// True while this view changes its own text: what it tells of that is not a key pressed.
     private var isEditing = false
+    /// How many lines `body.lines` speaks of.
+    private var lineCount: Int
+    var board: UIPasteboard = .general
     /// Called when the text or how it looks changed.
     var onChange: () -> Void = {}
 
     init(_ body: TextBody, width: CGFloat, dark: Bool) {
         (self.body, self.dark) = (body, dark)
         sideFollows = TextBody.startsRightToLeft(body.string) == nil
+        lineCount = TextList.lines(of: body.string).count
         // The older of the two ways a text view lays its text out: it is the one that draws it.
-        let storage = NSTextStorage(), manager = NSLayoutManager()
+        let storage = NSTextStorage(), manager = TextGroundManager()
+        manager.dark = dark
         let container = NSTextContainer(size: CGSize(width: max(1, width), height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         container.widthTracksTextView = true
@@ -32,20 +42,20 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
         allowsEditingTextAttributes = false // its own bar does that, and in what a page can keep
         tintColor = UIColor(Color.link)
         accessibilityLabel = "טקסט על הדף"
-        // The pencil writes ink and is not read as letters, here as on the page.
+        // Whether the pencil's writing is read as letters is the student's to say.
         addInteraction(UIScribbleInteraction(delegate: self))
         textStorage.setAttributedString(TextLayout.styled(body, dark: dark))
-        setTypingLook(bold: false, underlined: false)
         selectedRange = NSRange(location: textStorage.length, length: 0)
+        setTyping(lookByCaret)
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { false }
+    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { TextStyle.pencilTypes }
 
     /// The height of the lines, and of one line while there is none.
     var linesHeight: CGFloat {
-        max(TextLayout(body, width: bounds.width, dark: dark).height, UIFont.systemFont(ofSize: body.size).lineHeight.rounded(.up))
+        max(TextLayout(body, width: bounds.width, dark: dark).height, TextLayout.font(body, .init(), line).lineHeight.rounded(.up))
     }
 
     /// Letters as sharp as the page's own, whatever the zoom.
@@ -57,67 +67,139 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
         set(self)
     }
 
-    // MARK: How the text looks
+    // MARK: Where the caret stands
+
+    /// The line with the caret, or the first one chosen: its number, and what it has.
+    private var place: Int { body.lines(in: selectedRange).lowerBound }
+    private var line: TextBody.Line { body.lines[place] ?? TextBody.Line() }
+
+    /// What the next letter typed has.
+    private var nextLook: TextBody.Look { typingAttributes[.look] as? TextBody.Look ?? TextBody.Look() }
 
     var caret: PageObjects.Caret {
-        let at = selectedRange
-        let line = TextList.lines(of: body.string).last { $0.start <= at.location }
-        return PageObjects.Caret(bold: at.length > 0 ? all(at, in: body.bold) : (typingAttributes[.font] as? UIFont).map(Self.isBold) ?? false,
-                                 underlined: at.length > 0 ? all(at, in: body.underlined) : typingAttributes[.underlineStyle] as? Int ?? 0 != 0,
-                                 list: line.flatMap { TextList.mark(of: $0.text)?.list })
+        let look = selectedRange.length > 0 ? body.look(in: selectedRange) : nextLook
+        let lines = TextList.lines(of: body.string)
+        return PageObjects.Caret(bold: look.bold, underlined: look.underlined,
+                                 list: lines.indices.contains(place) ? TextList.mark(of: lines[place].text)?.list : nil,
+                                 look: look, line: line, size: look.size ?? body.size(of: line))
     }
 
-    private static func isBold(_ font: UIFont) -> Bool { font.fontDescriptor.symbolicTraits.contains(.traitBold) }
+    /// The caret goes on as the letter before it in its line, and in an empty line as the line is.
+    private var lookByCaret: TextBody.Look {
+        let at = selectedRange.location, start = TextList.lines(of: body.string)[place].start
+        let from = at > start ? at - 1 : at
+        guard from < textStorage.length else { return at > 0 && at == start ? own(at - 1) : TextBody.Look() }
+        return own(from)
+    }
 
-    /// Whether every letter of `range` is in one of `spans`.
-    private func all(_ range: NSRange, in spans: [TextBody.Span]) -> Bool {
-        spans.contains { $0.start <= range.location && $0.start + $0.length >= NSMaxRange(range) }
+    private func own(_ at: Int) -> TextBody.Look {
+        var look = textStorage.attribute(.look, at: at, effectiveRange: nil) as? TextBody.Look ?? TextBody.Look()
+        look.link = nil // what is typed after a link is not of it
+        return look
+    }
+
+    private func setTyping(_ look: TextBody.Look) { typingAttributes = TextLayout.attributes(body, look, line, dark: dark) }
+
+    /// The caret was put elsewhere, and no letter was typed.
+    func caretMoved() {
+        guard !isEditing, markedTextRange == nil, selectedRange.length == 0, textStorage.string == body.string else { return }
+        setTyping(lookByCaret)
+    }
+
+    // MARK: How the text looks
+
+    /// A change of looks is a step the keyboard's own way back knows, between those of the letters.
+    private func remember() {
+        let before = body
+        undoManager?.registerUndo(withTarget: self) { view in view.goBack(to: before) }
+    }
+
+    private func goBack(to before: TextBody) {
+        remember()
+        body = before
+        body.string = textStorage.string
+        restyle()
+        setTyping(lookByCaret)
+        onChange()
     }
 
     /// Changes what holds for the whole text: its size, its colour, its side, where its lines lie.
     func change(_ edit: (inout TextBody) -> Void) {
-        let (caret, side) = (caret, body.rightToLeft)
+        let (look, side) = (nextLook, body.rightToLeft)
+        remember()
         edit(&body)
         if body.rightToLeft != side { sideFollows = false }
         restyle()
-        if selectedRange.length == 0 { setTypingLook(bold: caret.bold, underlined: caret.underlined) }
+        if selectedRange.length == 0 { setTyping(look) }
         onChange()
     }
 
-    /// The chosen letters become bold, or not bold; with none chosen, the next ones typed.
-    func toggleBold() {
+    private var isWhole: Bool { selectedRange.length == textStorage.length }
+
+    /// The chosen letters change; with none chosen, the next ones typed.
+    func dress(_ edit: (inout TextBody.Look) -> Void) {
+        guard selectedRange.length > 0 else {
+            var look = nextLook
+            edit(&look)
+            setTyping(look)
+            return onChange()
+        }
+        remember()
+        body.take(body.dressed(selectedRange, edit))
+        restyle()
+        onChange()
+    }
+
+    /// The same for what the text has of its own as well: with all of it chosen, or none of it
+    /// typed, that is what changes, and no letter differs from it any more.
+    private func set(_ whole: (inout TextBody) -> Void, freeing free: (inout TextBody.Look) -> Void, _ part: (inout TextBody.Look) -> Void) {
+        guard isWhole else { return dress(part) }
+        var look = nextLook
+        free(&look)
+        change { body in
+            whole(&body)
+            body.take(body.dressed(NSRange(location: 0, length: body.string.utf16.count), free))
+        }
+        if selectedRange.length == 0 { setTyping(look) }
+    }
+
+    func setSize(_ size: CGFloat) {
+        // A heading is larger than its text: there the size is said of the letters themselves.
+        guard body.lines.values.allSatisfy({ $0.style == nil }) || textStorage.length == 0 && line.style == nil else { return dress { $0.size = size } }
+        set({ $0.size = size }, freeing: { $0.size = nil }) { $0.size = size }
+    }
+
+    func setColour(_ colour: [CGFloat]) { set({ $0.colour = colour }, freeing: { $0.colour = nil }) { $0.colour = colour } }
+
+    /// Nil: the system's own letters.
+    func setFont(_ family: String?) { set({ $0.font = family }, freeing: { $0.font = nil }) { $0.font = family ?? "" } }
+
+    func toggle(_ what: WritableKeyPath<TextBody.Look, Bool>) {
+        let on = caret.look[keyPath: what]
+        dress { $0[keyPath: what] = !on }
+    }
+
+    func toggleBold() { toggle(\.bold) }
+    func toggleUnderline() { toggle(\.underlined) }
+
+    func toggle(_ script: TextBody.Look.Script) {
+        let on = caret.look.script == script
+        dress { $0.script = on ? nil : script }
+    }
+
+    /// The letters as they were saved.
+    func wear(_ saved: SavedTextStyle) {
+        setSize(saved.size)
+        setColour(saved.colour)
+        setFont(saved.font)
+        dress { ($0.bold, $0.italic, $0.underlined) = (saved.bold, saved.italic, saved.underlined) }
+    }
+
+    /// How the letters by the caret look, to be saved.
+    var worn: SavedTextStyle {
         let caret = caret
-        guard selectedRange.length > 0 else { return setNext(bold: !caret.bold, underlined: caret.underlined) }
-        textStorage.addAttribute(.font, value: caret.bold ? UIFont.systemFont(ofSize: body.size) : TextLayout.bold(body.size), range: selectedRange)
-        readBack()
-        onChange()
-    }
-
-    func toggleUnderline() {
-        let caret = caret
-        guard selectedRange.length > 0 else { return setNext(bold: caret.bold, underlined: !caret.underlined) }
-        textStorage.addAttribute(.underlineStyle, value: caret.underlined ? 0 : NSUnderlineStyle.single.rawValue, range: selectedRange)
-        readBack()
-        onChange()
-    }
-
-    private func setNext(bold: Bool, underlined: Bool) {
-        setTypingLook(bold: bold, underlined: underlined)
-        onChange()
-    }
-
-    /// The lines chosen, or the one with the caret, become a list; asked for the list they are, they stop being one.
-    func makeList(_ list: TextList) {
-        make(TextList.edits(making: caret.list == list ? nil : list, of: body.string, lines: selectedRange))
-        readBack()
-        onChange()
-    }
-
-    private func setTypingLook(bold: Bool, underlined: Bool) {
-        var look = TextLayout.attributes(body, dark: dark)
-        if bold { look[.font] = TextLayout.bold(body.size) }
-        if underlined { look[.underlineStyle] = NSUnderlineStyle.single.rawValue }
-        typingAttributes = look
+        return SavedTextStyle(size: caret.size, colour: caret.look.colour ?? body.colour, font: caret.look.font ?? body.font,
+                              bold: caret.look.bold, italic: caret.look.italic, underlined: caret.look.underlined)
     }
 
     /// Only how the letters look is set, never the letters: the steps the keyboard takes back
@@ -130,43 +212,153 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
             textStorage.setAttributes(attributes, range: range)
         }
         textStorage.endEditing()
+        setNeedsDisplay() // what lies behind the lines is as wide as the box
+    }
+
+    // MARK: Lines
+
+    /// The lines chosen, or the one with the caret, change.
+    func dressLines(_ edit: (inout TextBody.Line) -> Void) {
+        let look = nextLook
+        remember()
+        for place in body.lines(in: selectedRange) {
+            var line = body.lines[place] ?? TextBody.Line()
+            edit(&line)
+            body.lines[place] = line == TextBody.Line() ? nil : line
+        }
+        make(TextList.renumbering(body.string, levels: levels))
+        readBack()
+        if selectedRange.length == 0 { setTyping(look) }
+        onChange()
+    }
+
+    private var levels: [Int: Int] { body.lines.mapValues(\.indent) }
+
+    /// Asked for the style they have, the lines are plain again.
+    func setStyle(_ style: TextBody.Line.Style?) {
+        let new = line.style == style ? nil : style
+        dressLines { $0.style = new }
+    }
+
+    func indent(by steps: Int) { dressLines { $0.indent = min(max(0, $0.indent + steps), TextBody.Line.deepest) } }
+
+    /// Where the lines lie, and the side they start at: of the whole text when all its lines are
+    /// chosen or it has one, and else of those alone.
+    func setAlignment(_ alignment: TextBody.Alignment) {
+        // The side the lines start at needs no saying, and then follows it.
+        guard isEveryLine else { return dressLines { $0.alignment = alignment } }
+        change { text in
+            text.alignment = alignment == (text.rightToLeft ? .right : .left) ? nil : alignment
+            text.lines = text.lines.mapValues { TextBody.Line(style: $0.style, indent: $0.indent, spacing: $0.spacing, rightToLeft: $0.rightToLeft) }
+        }
+    }
+
+    func setSide(rightToLeft: Bool) {
+        guard isEveryLine else { return dressLines { ($0.rightToLeft, $0.alignment) = (rightToLeft, nil) } }
+        change { text in
+            text.rightToLeft = rightToLeft
+            text.lines = text.lines.mapValues { TextBody.Line(style: $0.style, indent: $0.indent, spacing: $0.spacing, alignment: $0.alignment) }
+        }
+    }
+
+    private var isEveryLine: Bool { body.lines(in: selectedRange).count == lineCount }
+
+    /// The lines chosen, or the one with the caret, become a list; asked for the list they are, they stop being one.
+    func makeList(_ list: TextList) {
+        make(TextList.edits(making: caret.list == list ? nil : list, of: body.string, lines: selectedRange))
+        make(TextList.renumbering(body.string, levels: levels))
+        readBack()
+        onChange()
     }
 
     // MARK: Typing
 
-    /// Whether the text view puts `text` in by itself. A new line and a backspace in a list are
-    /// done here: the list goes on, and a mark goes whole.
+    /// Whether the text view puts `text` in by itself. What a line or a list asks of a key is
+    /// done here: the list goes on, a mark goes whole, and a few signs make a line of a kind.
     func takes(_ text: String, in range: NSRange) -> Bool {
         guard !isEditing, markedTextRange == nil else { return true }
-        if text == "\n", range.length == 0, let line = TextList.newLine(in: body.string, at: range.location) {
-            make([line])
+        let lines = TextList.lines(of: body.string)
+        guard let place = lines.lastIndex(where: { $0.start <= range.location }) else { return true }
+        let (line, own) = (lines[place], body.lines[place] ?? TextBody.Line())
+        let mark = TextList.mark(of: line.text)
+        switch text {
+        case "\n" where range.length == 0:
+            if own.indent > 0 || own.style == .quote, line.text.utf16.count == mark?.length ?? 0 {
+                stepOut() // an empty line leaves what it is in, one step at a time
+                return false
+            }
+            if let next = TextList.newLine(in: body.string, at: range.location) {
+                make([next])
+                typed()
+                return false
+            }
+            guard own.style?.goesOn == false, range.location == line.start + line.text.utf16.count else { return true }
+            // A heading is one line, and what comes after it is the text.
+            make([TextList.Edit(range: range, text: "\n")])
+            var plain = own
+            plain.style = nil
+            if NSMaxRange(range) + 1 < textStorage.length { textStorage.addAttribute(.line, value: plain, range: NSRange(location: range.location + 1, length: 1)) }
+            typed(after: plain)
+            return false
+        case "\t":
+            if own.style == .code { insertText("    ") } else { indent(by: 1) }
+            return false
+        case " " where range.length == 0:
+            let before = (line.text as NSString).substring(to: range.location - line.start)
+            guard let kind = Self.signs[before] else { return true }
+            make([TextList.Edit(range: NSRange(location: line.start, length: before.utf16.count), text: "")])
+            body.lines[place] = own
+            switch kind {
+            case .line(let style): dressLines { $0.style = style }
+            case .list(let list): makeList(list)
+            }
+            return false
+        case "" where range.length == 1 && mark.map({ NSMaxRange(range) == line.start + $0.length }) ?? false:
+            make([TextList.Edit(range: NSRange(location: line.start, length: mark?.length ?? 0), text: "")])
             typed()
             return false
+        default: return true
         }
-        if text.isEmpty, range.length == 1, let line = TextList.lines(of: body.string).last(where: { $0.start <= range.location }),
-           let mark = TextList.mark(of: line.text), NSMaxRange(range) == line.start + mark.length {
-            make([TextList.Edit(range: NSRange(location: line.start, length: mark.length), text: "")])
-            typed()
-            return false
+    }
+
+    private enum Kind { case line(TextBody.Line.Style), list(TextList) }
+    /// What at the start of a line, with a space after it, makes the line one of a kind.
+    private static let signs: [String: Kind] = [">": .line(.quote), "```": .line(.code), "-": .list(.bullets), "*": .list(.bullets), "[]": .list(.checks)]
+
+    private func stepOut() {
+        dressLines { line in
+            if line.indent > 0 { line.indent -= 1 } else { line.style = nil }
         }
-        return true
+    }
+
+    /// At the start of a line that stands in, or is of a kind, the key takes that off first.
+    override func deleteBackward() {
+        let at = selectedRange
+        guard at.length == 0, markedTextRange == nil, line.indent > 0 || line.style != nil,
+              TextList.lines(of: body.string)[place].start == at.location else { return super.deleteBackward() }
+        stepOut()
     }
 
     /// The letters changed. While a letter is still being composed nothing is touched.
-    func typed() {
+    /// `after`: what a line that was added at the end has, when it is not as the one before it.
+    func typed(after: TextBody.Line? = nil) {
         guard !isEditing, markedTextRange == nil else { return }
-        let (bold, underlined) = (caret.bold, caret.underlined)
+        let look = nextLook, line = typingAttributes[.line] as? TextBody.Line ?? TextBody.Line()
         body.string = textStorage.string
-        make(TextList.renumbering(body.string))
+        let count = TextList.lines(of: body.string).count
+        body.lines = TextLayout.lines(of: textStorage, last: after ?? (count > lineCount ? line : body.lines[count - 1] ?? TextBody.Line()))
+        lineCount = count
+        make(TextList.renumbering(body.string, levels: levels))
         if sideFollows, let right = TextBody.startsRightToLeft(body.string) { body.rightToLeft = right }
         readBack()
-        if selectedRange.length == 0 { setTypingLook(bold: bold, underlined: underlined) }
+        if selectedRange.length == 0 { setTyping(after == nil ? look : TextBody.Look()) }
         onChange()
     }
 
     private func readBack() {
         body.string = textStorage.string
-        (body.bold, body.underlined) = TextLayout.spans(of: textStorage)
+        lineCount = TextList.lines(of: body.string).count
+        (body.bold, body.underlined, body.looks) = TextLayout.spans(of: textStorage)
         restyle()
     }
 
@@ -184,11 +376,100 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate {
         for edit in edits {
             guard let from = position(from: beginningOfDocument, offset: edit.range.location),
                   let to = position(from: from, offset: edit.range.length), let range = textRange(from: from, to: to) else { continue }
+            let own = body.lines[body.lines(in: edit.range).lowerBound]
             (start, end) = (moved(start, by: edit), moved(end, by: edit))
             replace(range, withText: edit.text)
+            // The new letters are of the line they came into.
+            let new = NSRange(location: edit.range.location, length: edit.text.utf16.count)
+            if let own, NSMaxRange(new) <= textStorage.length { textStorage.addAttribute(.line, value: own, range: new) }
         }
         body.string = textStorage.string
         start = min(max(0, start), textStorage.length)
         selectedRange = NSRange(location: start, length: min(max(start, end), textStorage.length) - start)
+    }
+
+    // MARK: Keys
+
+    override var keyCommands: [UIKeyCommand]? {
+        let out = UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(outdent))
+        out.wantsPriorityOverSystemBehavior = true
+        let soft = UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(newRow))
+        soft.wantsPriorityOverSystemBehavior = true
+        return [out, soft] + (super.keyCommands ?? [])
+    }
+
+    @objc private func outdent() { indent(by: -1) }
+
+    /// A new line of the same kind: in words that are quoted, and in a heading of two rows.
+    @objc private func newRow() {
+        make([TextList.Edit(range: selectedRange, text: "\n")])
+        typed()
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        switch action {
+        case #selector(toggleBoldface), #selector(toggleItalics), #selector(toggleUnderline(_:)): true
+        default: super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    override func toggleBoldface(_ sender: Any?) { toggle(\.bold) }
+    override func toggleItalics(_ sender: Any?) { toggle(\.italic) }
+    override func toggleUnderline(_ sender: Any?) { toggle(\.underlined) }
+
+    // MARK: Copied letters keep their look
+
+    static let copied = "study.seder.notebook.text"
+
+    override func copy(_ sender: Any?) {
+        let part = body.part(selectedRange)
+        guard selectedRange.length > 0, let data = try? JSONEncoder().encode(part) else { return super.copy(sender) }
+        board.setItems([["public.utf8-plain-text": part.string, Self.copied: data]])
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let chosen = selectedTextRange, !chosen.isEmpty else { return }
+        copy(sender)
+        replace(chosen, withText: "")
+        typed()
+    }
+
+    override func paste(_ sender: Any?) {
+        guard let text = TextBody(from: board) else { return super.paste(sender) }
+        put(text)
+    }
+
+    /// Puts the letters of `text` where the caret is, each with its look.
+    func put(_ text: TextBody) {
+        let at = selectedRange.location
+        guard let chosen = selectedTextRange else { return }
+        replace(chosen, withText: text.string)
+        for run in text.runs where at + run.start + run.length <= textStorage.length {
+            textStorage.addAttribute(.look, value: run.look, range: NSRange(location: at + run.start, length: run.length))
+        }
+        typed()
+    }
+
+    // MARK: The menu over chosen letters
+
+    private static let voice = AVSpeechSynthesizer()
+
+    func menu(over range: NSRange, _ suggested: [UIMenuElement]) -> UIMenu? {
+        guard range.length > 0 else { return nil }
+        let words = (body.string as NSString).substring(with: range)
+        let marked = body.look(in: range).behind != nil
+        let mark = UIAction(title: marked ? "להסיר סימון" : "סימון", image: UIImage(systemName: "highlighter")) { [weak self] _ in
+            self?.dress { $0.behind = marked ? nil : TextLook.marker }
+        }
+        let speak = UIAction(title: "הקראה", image: UIImage(systemName: "speaker.wave.2")) { _ in Self.speak(words) }
+        return UIMenu(children: suggested + [mark, speak])
+    }
+
+    /// Reads `words` aloud in the language they are in; asked again, it stops.
+    static func speak(_ words: String) {
+        if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }
+        let said = AVSpeechUtterance(string: words)
+        said.voice = NLLanguageRecognizer.dominantLanguage(for: words).flatMap { AVSpeechSynthesisVoice(language: $0.rawValue) }
+        voice.speak(said)
     }
 }

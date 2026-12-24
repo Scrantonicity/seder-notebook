@@ -123,9 +123,14 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     var underlined: [Span] = []
     /// Nil: letters on the page itself.
     var note: Note?
+    /// What some letters, some lines and the box have beyond that (`TextLooks`).
+    var looks: [Run] = []
+    var lines: [Int: Line] = [:]
+    var font: String?
+    var ground: Ground?
 
     /// The sizes the student goes through.
-    static let sizes: [CGFloat] = [12, 14, 16, 18, 22, 26, 32, 40, 52]
+    static let sizes: [CGFloat] = [4, 8, 10, 12, 14, 16, 18, 22, 24, 26, 32, 36, 40, 48, 52, 64, 72, 96, 144]
     static let size: CGFloat = 22
     static let black: [CGFloat] = [0, 0, 0, 1]
     /// Between a note's edge and its letters, and how large a new note is.
@@ -138,9 +143,9 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
     }
 
     /// Between the box's edge and the letters.
-    var padding: CGFloat { note == nil ? 0 : Self.notePadding }
+    var padding: CGFloat { note == nil && ground == nil ? 0 : Self.notePadding }
 
-    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note }
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note, looks, lines, font, ground }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -152,6 +157,11 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         bold = try values.decodeIfPresent([Span].self, forKey: .bold) ?? []
         underlined = try values.decodeIfPresent([Span].self, forKey: .underlined) ?? []
         note = try values.decodeIfPresent(Note.self, forKey: .note)
+        // How a text looks is never worth the text: a look that cannot be read is left out.
+        looks = (try? values.decodeIfPresent([Run].self, forKey: .looks)) ?? []
+        lines = (try? values.decodeIfPresent([Int: Line].self, forKey: .lines)) ?? [:]
+        font = try? values.decodeIfPresent(String.self, forKey: .font)
+        ground = try? values.decodeIfPresent(Ground.self, forKey: .ground)
     }
 
     /// What a text does not have is not written.
@@ -165,11 +175,17 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
         if !bold.isEmpty { try values.encode(bold, forKey: .bold) }
         if !underlined.isEmpty { try values.encode(underlined, forKey: .underlined) }
         try values.encodeIfPresent(note, forKey: .note)
+        if !looks.isEmpty { try values.encode(looks, forKey: .looks) }
+        let lines = lines.filter { $0.value != Line() }
+        if !lines.isEmpty { try values.encode(lines, forKey: .lines) }
+        try values.encodeIfPresent(font, forKey: .font)
+        try values.encodeIfPresent(ground, forKey: .ground)
     }
 
     /// The next size up or down; nil at the end of the row.
-    func size(_ step: Int) -> CGFloat? {
-        step > 0 ? Self.sizes.first { $0 > size } : Self.sizes.last { $0 < size }
+    func size(_ step: Int) -> CGFloat? { Self.size(size, step) }
+    static func size(_ size: CGFloat, _ step: Int) -> CGFloat? {
+        step > 0 ? sizes.first { $0 > size } : sizes.last { $0 < size }
     }
 
     /// The parts of `spans` that lie in a text `length` letters long, for whoever draws them: a
@@ -273,16 +289,19 @@ nonisolated enum TextList: CaseIterable, Sendable {
     }
 
     /// What makes the numbers of each run of numbered lines count up from its first one.
-    static func renumbering(_ string: String) -> [Edit] {
-        var edits: [Edit] = [], last: Int?
-        for line in lines(of: string) {
+    /// `levels`: how far in each line stands. A list inside a list counts for itself, from 1.
+    static func renumbering(_ string: String, levels: [Int: Int] = [:]) -> [Edit] {
+        var edits: [Edit] = [], last: [Int: Int] = [:]
+        for (place, line) in lines(of: string).enumerated() {
+            let level = levels[place] ?? 0
+            last = last.filter { $0.key <= level }
             guard let mark = mark(of: line.text), mark.list == .numbers, let number = Int(line.text.prefix(mark.length - 2)) else {
-                last = nil
+                last[level] = nil
                 continue
             }
-            let due = last.map { $0 + 1 } ?? number
+            let due = last[level].map { $0 + 1 } ?? (last.isEmpty ? number : 1)
             if number != due { edits.append(Edit(range: NSRange(location: line.start, length: mark.length), text: TextList.numbers.mark(due))) }
-            last = due
+            last[level] = due
         }
         return edits.reversed()
     }

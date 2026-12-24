@@ -21,8 +21,8 @@ extension Finder {
             case .text(let id):
                 guard let element = elements.first(where: { $0.id == id }), case .text(let body) = element.kind,
                       let range = Self.whole(hit.range, in: body.string) else { return [] }
-                let rect = TextLayout(body, width: element.frame.width).rect(of: range)
-                return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX, dy: element.frame.minY)]
+                let rect = TextLayout(body, width: element.frame.width - 2 * body.padding).rect(of: range)
+                return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX + body.padding, dy: element.frame.minY + body.padding)]
             }
         }
     }

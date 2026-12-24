@@ -367,3 +367,29 @@ nonisolated extension UIColor {
     static func objectLine(dark: Bool) -> UIColor { dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) }
     static func objectHandle(dark: Bool) -> UIColor { dark ? UIColor(white: 0.2, alpha: 1) : .white }
 }
+
+/// What typed text is made of beyond its font: the page's points, and quiet greys by the paper.
+nonisolated enum TextLook {
+    /// How large a letter above or below the line is beside its neighbours.
+    static let script: CGFloat = 0.6
+    static let slant: CGFloat = 0.2
+    /// The bar beside words that are quoted.
+    static let quoteBar: CGFloat = 4
+    static let codeInset: CGFloat = 8
+    /// Behind letters that were marked.
+    static let marker: [CGFloat] = [1, 0.902, 0.42, 1]
+    static let behinds: [(name: String, parts: [CGFloat])] = [("צהוב", marker), ("ירוק", [0.71, 0.929, 0.686, 1]), ("כחול", [0.686, 0.859, 1, 1]),
+                                                              ("ורוד", [1, 0.765, 0.835, 1]), ("אפור", [0.86, 0.86, 0.86, 1])]
+    /// Under a whole box: paler, for a lot of letters lie on it.
+    static let grounds: [(name: String, parts: [CGFloat])] = [("צהוב", [0.984, 0.949, 0.796, 1]), ("ירוק", [0.882, 0.941, 0.867, 1]), ("כחול", [0.875, 0.922, 0.969, 1]),
+                                                              ("ורוד", [0.976, 0.894, 0.902, 1]), ("אפור", [0.925, 0.925, 0.925, 1])]
+    /// Between the lines under a text, as on ruled paper.
+    static let groundStep: CGFloat = 24
+
+    /// The ink of the page, faint.
+    static func quiet(dark: Bool, _ part: CGFloat) -> UIColor { UIColor(white: dark ? 1 : 0, alpha: part) }
+    /// Letters that lead somewhere.
+    static func link(dark: Bool) -> UIColor {
+        dark ? UIColor(red: 0.55, green: 0.72, blue: 1, alpha: 1) : UIColor(red: 0.11, green: 0.35, blue: 0.75, alpha: 1)
+    }
+}
