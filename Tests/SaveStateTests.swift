@@ -337,6 +337,64 @@ struct SaveStateTests {
         #expect([first, second].map { fresh.drawing(notebook: notebook.id, page: $0).strokes.count } == [0, 2])
     }
 
+    // MARK: A list that did not reach disk
+
+    /// The list of the notebooks and their pages is tried again like ink, and until it is on
+    /// disk nothing reads as saved: ink is written meanwhile, so that it is not lost either.
+    @Test func aListThatFailedToSaveIsWrittenAsSoonAsItCanBe() async throws {
+        let store = NotebookStore(directory: dir, retryEvery: .milliseconds(20))
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let first = notebook.pages[0].id
+        #expect(store.save(testInk(), notebook: notebook.id, page: first))
+        let folder = dir.path(percentEncoded: false)
+        try lock(folder)
+        defer { unlock(folder) }
+
+        // A page is added and written on. The ink is on disk, the list that names the page is not.
+        let added = try #require(store.addPage(to: notebook.id))
+        #expect(isFailed(store.saveState))
+        #expect(store.lastError != nil)
+        store.lastError = nil
+        #expect(store.save(testInk(), notebook: notebook.id, page: added))
+        #expect(FileManager.default.fileExists(atPath: store.pageURL(notebook: notebook.id, page: added).path(percentEncoded: false)))
+        store.inkChanged()
+        store.inkSettled()
+        try await Task.sleep(for: .milliseconds(60)) // tried again meanwhile, and failed again
+        #expect(store.saveState.label == "לא נשמר · ננסה שוב")
+        #expect(store.lastError == nil) // it was said once
+
+        // Closed now, the page would still come back at the next start, with its ink.
+        // (On a copy: the store that is open goes on.)
+        let copy = tempDirectory()
+        try FileManager.default.copyItem(at: dir, to: copy)
+        unlock(copy.path(percentEncoded: false))
+        let killed = NotebookStore(directory: copy)
+        #expect(killed.notebook(notebook.id)?.pages.map(\.id) == [first, added])
+        #expect(killed.drawing(notebook: notebook.id, page: added).strokes.count == 1)
+
+        // The list can be written again. No one asks: the store tries by itself.
+        unlock(folder)
+        try await until { store.saveState == .saved(store.lastSaved) }
+        let fresh = NotebookStore(directory: dir)
+        #expect(fresh.notebook(notebook.id)?.pages.map(\.id) == [first, added])
+        #expect(fresh.notebook(notebook.id)?.pages.map(\.revision) == [1, 1])
+    }
+
+    /// A change that writes the list goes through before the next try: that settles it too.
+    @Test func theNextChangeThatIsWrittenSettlesAListThatWaited() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let folder = dir.path(percentEncoded: false)
+        try lock(folder)
+        defer { unlock(folder) }
+        store.trashNotebook(notebook.id)
+        #expect(isFailed(store.saveState))
+        unlock(folder)
+        store.restoreNotebook(notebook.id)
+        #expect(store.saveState == .saved(store.lastSaved))
+        #expect(NotebookStore(directory: dir).liveNotebooks.map(\.id) == [notebook.id])
+    }
+
     // MARK: Undo after trash
 
     @Test func whatJustWentToTheTrashCanBePutBack() throws {

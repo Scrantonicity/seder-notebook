@@ -165,8 +165,9 @@ struct PageClipboard: Equatable {
 /// student deletes it for good ("מחיקה לצמיתות", "ריקון הסל"), which the UI asks to hold for.
 ///
 /// Opening the store writes nothing, with one exception: a notebook's folder that holds ink and
-/// that the index does not list is put back in the list (`recoverUnlisted`), and the index is
-/// then written once. Build 0.1 could drop a notebook from its index and leave its ink on disk.
+/// that the index does not list is put back in the list (`recoverUnlisted`), and so is a page of
+/// a listed notebook (`recoverUnlistedPages`), and the index is then written. Build 0.1 could drop
+/// a notebook from its index and leave its ink on disk.
 /// It removes what went to the trash more than 30 days ago (`purge`), and the pictures that no
 /// page names any more (`removeUnusedPictures`).
 ///
@@ -212,7 +213,10 @@ final class NotebookStore {
     /// Counts what the canvas said of its ink (`inkChanged`).
     @ObservationIgnored private(set) var inkChanges = 0
     @ObservationIgnored private var retry: Task<Void, Never>?
-    /// How often ink that waits is tried again.
+    /// True while the index on disk is older than what is here, because it could not be written.
+    /// It is tried again with the ink that waits, and until it is written nothing reads as saved.
+    @ObservationIgnored private var indexWaits = false
+    /// How often ink that waits, and an index that waits, is tried again.
     private let retryEvery: Duration
     /// Page files known to hold what this build can read (or to be absent). Any other file is
     /// checked before it is written over.
@@ -290,6 +294,7 @@ final class NotebookStore {
         let filed = readSubjects()
         if let filed { (subjects, subjectsInIndex) = (filed.subjects, false) }
         recoverUnlisted()
+        recoverUnlistedPages()
         // After the notebooks that were found on disk are back, so that they too are under their subjects.
         if let filed {
             for i in notebooks.indices { notebooks[i].subject = filed.of[notebooks[i].id.uuidString] }
@@ -317,10 +322,8 @@ final class NotebookStore {
     /// the index is written, once. Run at every launch it adds nothing the second time, since
     /// the notebook is then in the index; one deleted for good has no folder to be found.
     private func recoverUnlisted() {
-        let fm = FileManager.default
-        let dates: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey]
         func contents(_ folder: URL) -> [URL] {
-            (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(dates))) ?? []
+            (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         }
         /// The id a file or folder is named by, when its name is that id exactly as this store writes it.
         func id(_ name: String) -> UUID? { UUID(uuidString: name).flatMap { $0.uuidString == name ? $0 : nil } }
@@ -328,17 +331,7 @@ final class NotebookStore {
         var found: [Notebook] = []
         for folder in contents(directory) {
             guard let notebook = id(folder.lastPathComponent), self.notebook(notebook) == nil else { continue }
-            // A page is as old as the first of its files and changed when the last of them did.
-            var dated: [UUID: (made: Date, changed: Date)] = [:]
-            for file in contents(folder) {
-                guard let page = PageFiles.part(named: file.lastPathComponent)?.page else { continue }
-                let values = try? file.resourceValues(forKeys: dates)
-                let made = values?.creationDate ?? values?.contentModificationDate ?? now()
-                let changed = values?.contentModificationDate ?? made
-                dated[page] = dated[page].map { (min($0.made, made), max($0.changed, changed)) } ?? (made, changed)
-            }
-            let pages = dated.map { (id: $0.key, made: $0.value.made, changed: $0.value.changed) }
-                .sorted { ($0.made, $0.id.uuidString) < ($1.made, $1.id.uuidString) }
+            let pages = pagesOnDisk(in: folder)
             guard let first = pages.first else { continue }
             var records = pages.map { Page(id: $0.id, paper: .lined, paperColor: .white) }
             // A board has one page. Files of another are of one that was in the trash, and go back to it.
@@ -356,6 +349,48 @@ final class NotebookStore {
         guard !found.isEmpty else { return }
         notebooks += found.sorted { ($0.created, $0.id.uuidString) < ($1.created, $1.id.uuidString) }
         persistIndex()
+    }
+
+    /// The pages that have a file in a notebook's folder, but for those named in `but`, oldest first.
+    /// A page is as old as the first of its files and changed when the last of them did. Only the
+    /// names are read of the files of the others, so a start with nothing to put back is quick.
+    /// `written`: only those with a file that holds something.
+    private func pagesOnDisk(in folder: URL, but listed: Set<String> = [], written: Bool = false) -> [(id: UUID, made: Date, changed: Date)] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        var dated: [UUID: (made: Date, changed: Date)] = [:]
+        for name in names where !listed.contains(String(name.prefix(36))) {
+            guard let (page, part) = PageFiles.part(named: name) else { continue }
+            let values = try? folder.appending(path: name).resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey, .fileSizeKey])
+            if written, values?.fileSize ?? 0 <= part.empty { continue }
+            let made = values?.creationDate ?? values?.contentModificationDate ?? now()
+            let changed = values?.contentModificationDate ?? made
+            dated[page] = dated[page].map { (min($0.made, made), max($0.changed, changed)) } ?? (made, changed)
+        }
+        return dated.map { (id: $0.key, made: $0.value.made, changed: $0.value.changed) }
+            .sorted { ($0.made, $0.id.uuidString) < ($1.made, $1.id.uuidString) }
+    }
+
+    /// Puts back the pages of a listed notebook that have something on disk and that its record
+    /// does not name, live or in the trash: the list could not be written when they were made, and
+    /// then the app was closed. They come at the notebook's end, oldest first, on the paper of its
+    /// last page (of a file's page, a plain one like it), and to the trash of a board, which has one
+    /// page. As in `recoverUnlisted`, no file is read or touched and the second launch finds nothing.
+    private func recoverUnlistedPages() {
+        var found = false
+        for i in notebooks.indices {
+            let notebook = notebooks[i]
+            let lost = pagesOnDisk(in: folder(notebook.id), but: Set(notebook.pages.map(\.id.uuidString)), written: true)
+            guard !lost.isEmpty else { continue }
+            let like = notebook.ownPages.last
+            let pages = lost.map { page in
+                var record = Page(id: page.id, size: like?.size ?? PageGeometry.size, paper: like?.paper ?? .lined, paperColor: like?.paperColor ?? .white)
+                if notebook.isBoard { record.deletedAt = now() }
+                return record
+            }
+            notebooks[i].pages.insert(contentsOf: pages, at: notebook.end)
+            found = true
+        }
+        if found { persistIndex() }
     }
 
     // MARK: Boards
@@ -1557,6 +1592,7 @@ final class NotebookStore {
     /// Writes what waits, oldest first. After a failure the rest of that notebook's ink stays
     /// waiting behind it; other notebooks go on.
     private func writeUnsaved() {
+        if indexWaits { persistIndex() }
         var stuck: Set<UUID> = [], waiting: [Unsaved] = [], wrote = false
         for item in unsaved {
             // One whose bytes are being made holds back what was saved after it, as a failure does.
@@ -1568,14 +1604,19 @@ final class NotebookStore {
             }
         }
         unsaved = waiting
-        if unsaved.isEmpty {
+        if unsaved.isEmpty, !indexWaits {
             if wrote { saveState = .saved(lastSaved) }
             retry?.cancel()
             retry = nil
-        } else if retry == nil {
-            retry = Task { [weak self, retryEvery] in
-                while (try? await Task.sleep(for: retryEvery)) != nil, let self { self.writeUnsaved() }
-            }
+        } else {
+            keepTrying()
+        }
+    }
+
+    private func keepTrying() {
+        guard retry == nil else { return }
+        retry = Task { [weak self, retryEvery] in
+            while (try? await Task.sleep(for: retryEvery)) != nil, let self { self.writeUnsaved() }
         }
     }
 
@@ -1717,7 +1758,7 @@ final class NotebookStore {
     /// undone), the time shown is still that of the last write. While something waits to be
     /// written, in this notebook or another, the failure stays shown.
     func inkSettled() {
-        if unsaved.isEmpty, saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
+        if unsaved.isEmpty, !indexWaits, saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
     }
 
     /// Tries now, instead of in a few seconds, to write the ink that did not reach disk.
@@ -1817,6 +1858,9 @@ final class NotebookStore {
         if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { try FileManager.default.removeItem(at: url) }
     }
 
+    /// Writes the index, whole and atomically. When it cannot be written that is said once, the
+    /// save state goes on saying it, and it is tried again until it is (`writeUnsaved`). What is
+    /// on the pages is written meanwhile: a page the index does not name yet is found by its file.
     private func persistIndex() {
         // Without the subjects, which have their own file; with them, as they were read from
         // the index, for as long as that file does not hold them.
@@ -1825,8 +1869,14 @@ final class NotebookStore {
             : Index(notebooks: notebooks.map { var notebook = $0; notebook.subject = nil; return notebook })
         do {
             try Self.encoder.encode(index).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            guard indexWaits else { return }
+            indexWaits = false
+            if unsaved.isEmpty { saveState = .saved(lastSaved) }
         } catch {
-            lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)"
+            if !indexWaits { lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)" }
+            indexWaits = true
+            saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
+            keepTrying()
         }
     }
 
