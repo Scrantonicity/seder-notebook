@@ -96,7 +96,7 @@ final class DurabilityTests: XCTestCase {
         // The offer gives way to the line that counts the slides as they come in, and that line goes with the last.
         let coming = again.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'import.action' OR label BEGINSWITH %@", "מייבא עמודים")).firstMatch
-        XCTAssertTrue(coming.waitForNonExistence(withTimeout: 30), "the slides are still coming in")
+        XCTAssertTrue(coming.waitForNonExistence(timeout: 30), "the slides are still coming in")
         XCTAssertEqual(pageCount(in: again), 40)
 
         // And it stays whole: nothing is offered and nothing is added at the launch after.

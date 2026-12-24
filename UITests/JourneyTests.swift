@@ -56,7 +56,7 @@ final class JourneyTests: XCTestCase {
         write()
         strokes(1)
         took(1, "the first line")
-        XCTAssertTrue(element("fresh.file").waitForNonExistence(withTimeout: 5), "the keys of an empty page stay on a written one")
+        XCTAssertTrue(element("fresh.file").waitForNonExistence(timeout: 5), "the keys of an empty page stay on a written one")
     }
 
     /// Squares for a lesson with formulas, without a sheet or a menu.

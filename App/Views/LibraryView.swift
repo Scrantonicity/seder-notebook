@@ -82,7 +82,10 @@ struct LibraryView: View {
     @State private var welcome: UUID?
 
     /// It opens at home; a test of the long list opens on all the notebooks.
-    init(atHome: Bool = true) { _atHome = State(initialValue: atHome) }
+    init(start: WindowStart? = nil, atHome: Bool = true) {
+        self.start = start
+        _atHome = State(initialValue: atHome)
+    }
 
     /// The shelf on screen: the chosen one while there still is one, else everything.
     private var shelf: Library.Shelf {
