@@ -66,6 +66,20 @@ struct SaveChip: View {
     }
 }
 
+extension SaveState {
+    /// What to do about a picture, or a page's text and pictures, that could not be stored.
+    /// Nothing tries those again, so nothing here says that it will be. Nil for what the store
+    /// does go on trying to write.
+    var byHand: String? {
+        guard case .failed(let reason) = self else { return nil }
+        if reason == NotebookStore.notKept { return "הדף נשאר כמו שהיה. אפשר לעשות את השינוי שוב." }
+        guard reason.hasPrefix(NotebookStore.pictureNotAdded) else { return nil }
+        return reason.hasSuffix(NotebookStore.noSpace)
+            ? "\(NotebookStore.noSpace) אחרי שיתפנה מקום אפשר להוסיף את התמונה שוב."
+            : "שאר הדף לא השתנה. אפשר להוסיף את התמונה שוב."
+    }
+}
+
 /// What a tap on the chip opens: the state in full sentences, with a copy in Files to take
 /// or, after a failed save, another try.
 struct SaveDetails: View {
@@ -94,22 +108,28 @@ struct SaveDetails: View {
 
     @ViewBuilder private var details: some View {
         if case .failed(let reason) = store.saveState {
+            let byHand = store.saveState.byHand
+            let noSpace = reason.hasSuffix(NotebookStore.noSpace)
             VStack(alignment: .leading, spacing: 0) {
-                Text("השינויים מאז \(SaveState.time(store.lastSaved)) עוד לא נשמרו")
+                Text(byHand == nil ? "השינויים מאז \(SaveState.time(store.lastSaved)) עוד לא נשמרו" : store.saveState.label)
                     .font(.app(.heading, .medium))
                     .foregroundStyle(Color.text)
-                Text("\(reason) ננסה לשמור שוב כל כמה שניות. הדף נשאר פתוח, ואפשר להמשיך לכתוב.")
+                Text(byHand ?? "\(reason) ננסה לשמור שוב כל כמה שניות. הדף נשאר פתוח, ואפשר להמשיך לכתוב.")
                     .padding(.top, Space.s2)
-                HStack(spacing: Space.s2) {
-                    Button("לנסות עכשיו") { store.retryFailedSaves() }
-                        .buttonStyle(KeyStyle(filled: true, wide: true))
-                    // Only when room is what is missing.
-                    if reason.hasSuffix(NotebookStore.noSpace), let settings = URL(string: UIApplication.openSettingsURLString) {
-                        Button("לפנות מקום") { openURL(settings) }
-                            .buttonStyle(KeyStyle(wide: true))
+                if byHand == nil || noSpace {
+                    HStack(spacing: Space.s2) {
+                        if byHand == nil {
+                            Button("לנסות עכשיו") { store.retryFailedSaves() }
+                                .buttonStyle(KeyStyle(filled: true, wide: true))
+                        }
+                        // Only when room is what is missing.
+                        if noSpace, let settings = URL(string: UIApplication.openSettingsURLString) {
+                            Button("לפנות מקום") { openURL(settings) }
+                                .buttonStyle(KeyStyle(wide: true))
+                        }
                     }
+                    .padding(.top, Space.s4)
                 }
-                .padding(.top, Space.s4)
             }
             .frame(width: 316, alignment: .leading)
         } else {
