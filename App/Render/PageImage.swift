@@ -43,20 +43,40 @@ nonisolated enum PageImage {
         guard !elements.isEmpty else { return }
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
-        // The lowest first; two at one height in the order they were put on the page.
-        for (_, element) in elements.enumerated().sorted(by: { ($0.element.z, $0.offset) < ($1.element.z, $1.offset) }) {
-            switch element.kind {
-            case .text(let text):
-                // The box's height is not a bound: a text is never cut where its box ends.
-                TextLayout(text, width: element.frame.width, dark: page.paperColor.isDark).draw(at: element.frame.origin)
-            case .picture(let picture):
-                if let image = media.flatMap({ Self.picture(named: picture.file, in: $0) }) {
-                    image.draw(in: element.frame)
-                } else {
-                    // The file is not there: its place is shown, so that it is not taken for nothing.
-                    page.paperColor.rule.setFill()
-                    UIRectFill(element.frame)
-                }
+        for element in PageElements.pile(elements) { draw(element, on: page.paperColor, media: media, in: ctx) }
+    }
+
+    /// One element, turned as it is, in the current context: its place is the page's own.
+    static func draw(_ element: PageElement, on paper: PaperColor, media: URL?, in ctx: CGContext) {
+        let frame = element.frame
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        if element.angle != 0 {
+            ctx.translateBy(x: frame.midX, y: frame.midY)
+            ctx.rotate(by: element.angle * .pi / 180)
+            ctx.translateBy(x: -frame.midX, y: -frame.midY)
+        }
+        switch element.kind {
+        case .text(let text):
+            if let note = text.note {
+                let ground = UIBezierPath(roundedRect: frame, cornerRadius: Thing.noteCorner)
+                UIColor.note(note, dark: paper.isDark).setFill()
+                ground.fill()
+                UIColor.noteEdge(dark: paper.isDark).setStroke()
+                ground.stroke()
+            }
+            // The box's height is not a bound: a text is never cut where its box ends.
+            TextLayout(text, width: frame.width - 2 * text.padding, dark: paper.isDark)
+                .draw(at: CGPoint(x: frame.minX + text.padding, y: frame.minY + text.padding))
+        case .picture(let picture):
+            let whole = ElementGeometry.whole(frame, crop: picture.crop)
+            if let image = media.flatMap({ Self.picture(named: picture.file, in: $0) }) {
+                if picture.crop != nil { ctx.clip(to: frame) }
+                image.draw(in: whole)
+            } else {
+                // The file is not there: its place is shown, so that it is not taken for nothing.
+                paper.rule.setFill()
+                UIRectFill(frame)
             }
         }
     }
@@ -73,7 +93,7 @@ nonisolated enum PageImage {
     /// never changes under its name; the system drops entries when memory is short.
     /// ponytail: decoded whole, also for a small picture of the page; read it at the size
     /// drawn (ImageIO) if a page strip of photographs is slow.
-    private static func picture(named file: String, in media: URL) -> UIImage? {
+    static func picture(named file: String, in media: URL) -> UIImage? {
         let url = media.appending(path: URL(fileURLWithPath: file).lastPathComponent)
         if let kept = pictures.object(forKey: url as NSURL) { return kept }
         guard let image = UIImage(contentsOfFile: url.path(percentEncoded: false)) else { return nil }
@@ -129,7 +149,7 @@ nonisolated struct TextLayout {
     private let container: NSTextContainer
 
     init(_ text: TextBody, width: CGFloat, dark: Bool = false) {
-        storage = NSTextStorage(string: text.string, attributes: Self.attributes(text, dark: dark))
+        storage = NSTextStorage(attributedString: Self.styled(text, dark: dark))
         container = NSTextContainer(size: CGSize(width: max(1, width), height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         manager.addTextContainer(container)
@@ -137,13 +157,87 @@ nonisolated struct TextLayout {
     }
 
     /// How the text is set: the system's font at the text's size, its colour, and lines that
-    /// start, and are flush, at its side.
+    /// start at its side and lie where the student put them.
     static func attributes(_ text: TextBody, dark: Bool = false) -> [NSAttributedString.Key: Any] {
+        [.font: UIFont.systemFont(ofSize: text.size), .foregroundColor: PageImage.colour(text.colour, dark: dark),
+         .paragraphStyle: paragraph(text)]
+    }
+
+    private static func paragraph(_ text: TextBody, indent: CGFloat = 0) -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         paragraph.baseWritingDirection = text.rightToLeft ? .rightToLeft : .leftToRight
-        paragraph.alignment = text.rightToLeft ? .right : .left
-        return [.font: UIFont.systemFont(ofSize: text.size), .foregroundColor: PageImage.colour(text.colour, dark: dark),
-                .paragraphStyle: paragraph]
+        paragraph.alignment = switch text.alignment ?? (text.rightToLeft ? .right : .left) {
+        case .right: .right
+        case .middle: .center
+        case .left: .left
+        }
+        paragraph.headIndent = indent
+        return paragraph
+    }
+
+    static func bold(_ size: CGFloat) -> UIFont { .systemFont(ofSize: size, weight: .bold) }
+
+    /// The text with everything it has: bold and underlined letters, and in a list the lines
+    /// under each other and not under the mark.
+    static func styled(_ text: TextBody, dark: Bool = false) -> NSAttributedString {
+        let styled = NSMutableAttributedString(string: text.string, attributes: attributes(text, dark: dark))
+        for range in TextBody.ranges(text.bold, in: styled.length) { styled.addAttribute(.font, value: bold(text.size), range: range) }
+        for range in TextBody.ranges(text.underlined, in: styled.length) {
+            styled.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+        }
+        for line in TextList.lines(of: text.string) {
+            guard let mark = TextList.mark(of: line.text) else { continue }
+            if mark.list == .checks {
+                styled.addAttribute(.font, value: checkFont(text.size), range: NSRange(location: line.start, length: 1))
+            }
+            let width = styled.attributedSubstring(from: NSRange(location: line.start, length: mark.length)).size().width
+            styled.addAttribute(.paragraphStyle, value: paragraph(text, indent: width),
+                                range: NSRange(location: line.start, length: line.text.utf16.count))
+        }
+        return styled
+    }
+
+    /// A box to tick, as a sign in the text's colour: by itself the system may put a coloured
+    /// little picture in its place.
+    private static func checkFont(_ size: CGFloat) -> UIFont { UIFont(name: "AppleSymbols", size: size * 1.2) ?? .systemFont(ofSize: size) }
+
+    /// The parts of `styled` that are bold, and those that are underlined: `styled` read back.
+    static func spans(of styled: NSAttributedString) -> (bold: [TextBody.Span], underlined: [TextBody.Span]) {
+        var bold: [TextBody.Span] = [], underlined: [TextBody.Span] = []
+        /// Two parts that touch are one.
+        func add(_ range: NSRange, to spans: inout [TextBody.Span]) {
+            if let last = spans.last, last.start + last.length == range.location { spans[spans.count - 1].length += range.length } else {
+                spans.append(TextBody.Span(start: range.location, length: range.length))
+            }
+        }
+        styled.enumerateAttributes(in: NSRange(location: 0, length: styled.length)) { attributes, range, _ in
+            if let font = attributes[.font] as? UIFont, font.fontDescriptor.symbolicTraits.contains(.traitBold) { add(range, to: &bold) }
+            if attributes[.underlineStyle] as? Int ?? 0 != 0 { add(range, to: &underlined) }
+        }
+        return (bold, underlined)
+    }
+
+    /// The width its widest line takes, for a box that ends where its text does; nil when a
+    /// line goes on in the next one, so that the box's width is part of how the text looks.
+    var widthOnOneLineEach: CGFloat? {
+        manager.ensureLayout(for: container)
+        var lines = 0, width: CGFloat = 0
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, used, _, _, _ in
+            lines += 1
+            width = max(width, used.width)
+        }
+        let string = storage.string
+        let paragraphs = string.components(separatedBy: "\n").count - (string.hasSuffix("\n") || string.isEmpty ? 1 : 0)
+        return lines == paragraphs ? width.rounded(.up) + 1 : nil
+    }
+
+    /// Where in the text the box to tick is that lies at `point` of the text's own space, or
+    /// within `reach` of it.
+    func check(at point: CGPoint, reach: CGFloat) -> Int? {
+        TextList.lines(of: storage.string).first { line in
+            TextList.mark(of: line.text)?.list == .checks
+                && rect(of: NSRange(location: line.start, length: 1)).insetBy(dx: -reach, dy: 0).contains(point)
+        }?.start
     }
 
     /// The height the lines take, for a box that grows with its text.
