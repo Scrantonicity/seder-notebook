@@ -79,3 +79,10 @@ shoot 29-tools-palette 8 tools-palette
 shoot 30-apple-tray 7 tray
 shoot 31-tools-eraser-in-hand 7 hand-eraser turned
 shoot 32-tools-lasso-in-hand 7 hand-lasso turned
+shoot 40-library-list 5 list turned
+shoot 41-search-by-subject 5 search-subject
+shoot 42-export 7 export
+shoot 43-import-several 7 import-several
+shoot 44-import-locked 7 import-locked
+shoot 45-import-some-pages 7 import-some
+shoot 46-import-into-a-notebook 7 import-into

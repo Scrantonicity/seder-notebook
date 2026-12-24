@@ -77,7 +77,8 @@ struct LibraryView: View {
                 if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
             }
             .sheet(item: $picked, onDismiss: goBack) { files in
-                ImportSheet(picked: files) { land($0, open: $1) }
+                ImportSheet(picked: files, target: Launch.sample == "import-into" ? .existing : .one,
+                            partly: Launch.sample == "import-some") { land($0, open: $1) }
                     .presented(with: store, thumbnails)
             }
             .fullScreenCover(isPresented: $scanning) {
@@ -92,7 +93,7 @@ struct LibraryView: View {
                 NewNotebookSheet(title: freeTitle, paper: paper.paper, color: paper.color) { land($0) }
                     .presented(with: store, thumbnails)
             }
-            .sheet(item: $export) { ExportSheet(request: $0).presented(with: store, thumbnails) }
+            .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
                 SettingsSheet(tools: ToolState(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
             }
@@ -134,6 +135,7 @@ struct LibraryView: View {
             guard let lecture = Launch.seedSample(store) else { return }
             switch screen {
             case "library": break
+            case "list": _ = Launch.seedSubjects(store)
             case "subjects":
                 // One subject chosen: its notebooks, and the side bar with every subject.
                 if let subject = Launch.seedSubjects(store) { chosenShelf = .subject(subject) }
@@ -141,6 +143,10 @@ struct LibraryView: View {
                 // A search in progress, among notebooks of which one is pinned.
                 _ = Launch.seedSubjects(store)
                 query = "הרצאה"
+            case "search-subject":
+                // By the name of the subject, which is in no name of a notebook.
+                _ = Launch.seedSubjects(store)
+                query = "סטטיסטיקה"
             case "chosen":
                 // Two notebooks chosen, with what can be done to them.
                 _ = Launch.seedSubjects(store)
@@ -152,10 +158,13 @@ struct LibraryView: View {
             case "settings":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
-            case "import":
-                // As after choosing a deck of slides in the files.
+            case "import", "import-several", "import-locked", "import-some", "import-into":
+                // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
-                picked = await PickedFiles.open([try? Launch.slides()].compactMap(\.self), ours: false)
+                picked = await PickedFiles.open(Launch.files(for: screen), ours: false)
+            case "export":
+                try? await Task.sleep(for: .seconds(1))
+                export = ExportRequest(notebooks: [lecture])
             case "bookmarks":
                 Launch.seedBookmarks(store, in: lecture)
                 path = [lecture]
@@ -281,12 +290,21 @@ struct LibraryView: View {
             } else if shown.isEmpty {
                 // An empty subject has nothing to find or to order; a search that found nothing keeps its field.
                 if !query.isEmpty { finding }
-                Text(Words.nothingHere(on: shelf, query: query))
-                    .font(.app(.heading))
-                    .foregroundStyle(Color.text2)
-                    .padding(.horizontal, Space.s9)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .accessibilityIdentifier("library.nothingHere")
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    Text(Words.nothingHere(on: shelf, query: query))
+                        .font(.app(.heading))
+                        .foregroundStyle(Color.text2)
+                        .accessibilityIdentifier("library.nothingHere")
+                    // The way on: the same words in all the notebooks, or all the notebooks again.
+                    if !query.isEmpty {
+                        Button { if shelf == .all { query = "" } else { show(.all) } } label: {
+                            Text(shelf == .all ? "כל המחברות" : "חיפוש בכל המחברות").modifier(LinkLook())
+                        }
+                        .accessibilityIdentifier("library.searchAll")
+                    }
+                }
+                .padding(.horizontal, Space.s9)
+                .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 finding
                 ScrollView {

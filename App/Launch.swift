@@ -1,3 +1,4 @@
+import PDFKit
 import PencilKit
 import UIKit
 
@@ -15,6 +16,10 @@ enum Launch {
     /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "search"
     /// shows a search in progress, and "chosen" the library with two notebooks chosen;
     /// "bookmarks" opens the lecture with its pages beside it, two of them marked.
+    /// "list" shows the library as a list, and "search-subject" a search that finds by a subject's
+    /// name; "export" opens the choices for a notebook on its way out, and "import-several",
+    /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
+    /// two at once, one with a password, some of the pages, and into a notebook that is there.
     /// "start" makes nothing: it opens the notebook the first launch made.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
@@ -41,6 +46,7 @@ enum Launch {
         guard let sample else { return }
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
+        case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
             let pen = PKInkingTool.InkType.pen.rawValue
@@ -157,6 +163,25 @@ enum Launch {
     static func seedBookmarks(_ store: NotebookStore, in notebook: UUID) {
         let pages = store.notebook(notebook)?.livePages ?? []
         for page in pages.indices where page == 0 || page == 2 { store.setBookmark(true, page: pages[page].id, in: notebook) }
+    }
+
+    /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
+    /// or the deck locked with a password.
+    static func files(for screen: String) -> [URL] {
+        guard let deck = try? slides() else { return [] }
+        let folder = FileManager.default.temporaryDirectory
+        switch screen {
+        case "import-several":
+            let second = folder.appending(path: "Problem set 3 - supply and demand.pdf")
+            try? FileManager.default.removeItem(at: second)
+            try? FileManager.default.copyItem(at: deck, to: second)
+            return [deck, second]
+        case "import-locked":
+            let locked = folder.appending(path: "מבחן לדוגמה 2025.pdf")
+            PDFDocument(url: deck)?.write(to: locked, withOptions: [.userPasswordOption: "1234", .ownerPasswordOption: "1234"])
+            return [locked]
+        default: return [deck]
+        }
     }
 
     // MARK: Ink that stands in for handwriting
