@@ -86,9 +86,9 @@ final class LessonDesk {
     private(set) var hidden: Set<String>
 
     /// The lessons that were added by hand.
-    private(set) var own: [OwnLesson] = []
+    var own: [OwnLesson] { list.value.own }
     /// The timetables that were connected by their links.
-    private(set) var timetables: [TimetableLink] = []
+    var timetables: [TimetableLink] { list.value.links }
     /// Those whose sites did not answer the last time. What they gave before is still shown.
     private(set) var silent: Set<UUID> = []
 
@@ -96,7 +96,7 @@ final class LessonDesk {
     var isInUse: Bool { isOn || !own.isEmpty || !timetables.isEmpty }
 
     /// Exams and what is to be handed in, by their days: from a syllabus, or added by hand.
-    private(set) var dates: [OwnDate] = []
+    var dates: [OwnDate] { list.value.dates ?? [] }
 
     /// How many minutes before a lesson a reminder comes. 0: none do.
     private(set) var before: Int
@@ -108,6 +108,7 @@ final class LessonDesk {
     private let bell: Bell
     private let settings: UserDefaults
     private let now: () -> Date
+    private let list: KeptFile<Kept>
     /// The notebook of a lesson, by the lesson's name (`lessons.json`, beside the index).
     private var links: [String: UUID]
     private let url: URL
@@ -115,12 +116,12 @@ final class LessonDesk {
     @ObservationIgnored private var asking: Set<UUID> = []
 
     /// `timetable.json`, beside the index.
-    private nonisolated struct Kept: Codable {
+    private nonisolated struct Kept: Codable, Equatable {
         var version = 1
-        var own: [OwnLesson]
-        var links: [TimetableLink]
+        var own: [OwnLesson] = []
+        var links: [TimetableLink] = []
         /// Not there in a file of an earlier build.
-        var dates: [OwnDate]?
+        var dates: [OwnDate]? = []
     }
 
     init(store: NotebookStore, source: LessonSource, bell: Bell = .silent, settings: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
@@ -129,20 +130,14 @@ final class LessonDesk {
         self.bell = bell
         self.settings = settings
         self.now = now
+        list = KeptFile(store.directory.appending(path: "timetable.json"), empty: Kept(), now: now)
         url = store.directory.appending(path: "lessons.json")
         isOn = settings.bool(forKey: "lessons.on")
         hidden = Set(settings.stringArray(forKey: "lessons.hidden") ?? [])
         before = settings.integer(forKey: "lessons.remind")
         // Only a convenience: one that does not read is begun again, and notebooks are found by name.
         links = (try? JSONDecoder().decode([String: UUID].self, from: Data(contentsOf: url))) ?? [:]
-        if let data = try? Data(contentsOf: keptURL) {
-            if let kept = try? JSONDecoder().decode(Kept.self, from: data) {
-                (own, timetables, dates) = (kept.own, kept.links, kept.dates ?? [])
-            } else {
-                // What the student wrote in is set aside, not written over.
-                try? FileManager.default.moveItem(at: keptURL, to: keptURL.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
-            }
-        }
+        list.opened = { [weak self] in self?.refresh() }
         for name in [Notification.Name.EKEventStoreChanged, .NSCalendarDayChanged] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
@@ -210,15 +205,15 @@ final class LessonDesk {
 
     /// Adds it, or changes the one that has its id. The iPad is asked about reminders only when it has one.
     func keep(_ lesson: OwnLesson) async {
-        if let i = own.firstIndex(where: { $0.id == lesson.id }) { own[i] = lesson } else { own.append(lesson) }
-        save()
+        change { kept in
+            if let i = kept.own.firstIndex(where: { $0.id == lesson.id }) { kept.own[i] = lesson } else { kept.own.append(lesson) }
+        }
         arrange()
         if (lesson.remind ?? 0) > 0 { await askBell() }
     }
 
     func remove(_ lesson: UUID) {
-        own.removeAll { $0.id == lesson }
-        save()
+        change { $0.own.removeAll { $0.id == lesson } }
         arrange()
     }
 
@@ -226,22 +221,24 @@ final class LessonDesk {
 
     /// Adds them, or changes those that have their ids. One that is there already, with the same name on the same day, is not added twice.
     func keep(_ new: [OwnDate]) async {
-        for date in new where date.isReady {
-            if let i = dates.firstIndex(where: { $0.id == date.id }) {
-                dates[i] = date
-            } else if !dates.contains(where: { $0.day == date.day && $0.course == date.course && Library.folded($0.title) == Library.folded(date.title) }) {
-                dates.append(date)
+        change { kept in
+            var dates = kept.dates ?? []
+            for date in new where date.isReady {
+                if let i = dates.firstIndex(where: { $0.id == date.id }) {
+                    dates[i] = date
+                } else if !dates.contains(where: { $0.day == date.day && $0.course == date.course && Library.folded($0.title) == Library.folded(date.title) }) {
+                    dates.append(date)
+                }
             }
+            dates.sort { ($0.day, $0.minute ?? 0, $0.title) < ($1.day, $1.minute ?? 0, $1.title) }
+            kept.dates = dates
         }
-        dates.sort { ($0.day, $0.minute ?? 0, $0.title) < ($1.day, $1.minute ?? 0, $1.title) }
-        save()
         plan()
         if new.contains(where: { $0.remind != nil }) { await askBell() }
     }
 
     func remove(date: UUID) {
-        dates.removeAll { $0.id == date }
-        save()
+        change { $0.dates?.removeAll { $0.id == date } }
         plan()
     }
 
@@ -254,14 +251,8 @@ final class LessonDesk {
     /// How many days there are to it.
     func days(to date: OwnDate) -> Int { (Day(name: date.day)?.number ?? 0) - Day(of: now()).number }
 
-    private var keptURL: URL { store.directory.appending(path: "timetable.json") }
-
-    private func save() {
-        do {
-            try JSONEncoder().encode(Kept(own: own, links: timetables, dates: dates)).write(to: keptURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            store.lastError = error.localizedDescription
-        }
+    private func change(_ how: (inout Kept) -> Void) {
+        do { try list.change(keeping: true, how) } catch { store.lastError = error.localizedDescription }
     }
 
     // MARK: The link of a timetable
@@ -274,10 +265,12 @@ final class LessonDesk {
             let data = try await source.fetch(address)
             guard let made = await Timetable.reading(data) else { return .noTimetable }
             let link = TimetableLink(url: address, name: made.name ?? address.host() ?? "", read: now())
-            read[link.id] = made
-            keep(data, of: link.id)
-            timetables.append(link)
-            save()
+            change { kept in
+                guard !kept.links.contains(where: { $0.url == address }) else { return }
+                kept.links.append(link)
+                read[link.id] = made
+                keep(data, of: link.id)
+            }
             arrange()
             return nil
         } catch {
@@ -286,11 +279,10 @@ final class LessonDesk {
     }
 
     func disconnect(_ link: UUID) {
-        timetables.removeAll { $0.id == link }
+        change { $0.links.removeAll { $0.id == link } }
         read[link] = nil
         silent.remove(link)
         try? FileManager.default.removeItem(at: copy(of: link))
-        save()
         arrange()
     }
 
@@ -308,13 +300,14 @@ final class LessonDesk {
             do {
                 let data = try await source.fetch(link.url)
                 guard let made = await Timetable.reading(data) else { throw Timetable.Trouble.noTimetable }
-                // It may have been taken out while its site was answering.
-                guard let i = timetables.firstIndex(where: { $0.id == link.id }) else { continue }
-                timetables[i].read = now()
-                read[link.id] = made
-                keep(data, of: link.id)
-                silent.remove(link.id)
-                save()
+                change { kept in
+                    // It may have been taken out while its site was answering.
+                    guard let i = kept.links.firstIndex(where: { $0.id == link.id }) else { return }
+                    kept.links[i].read = now()
+                    read[link.id] = made
+                    keep(data, of: link.id)
+                    silent.remove(link.id)
+                }
                 arrange()
             } catch {
                 silent.insert(link.id)
@@ -356,6 +349,8 @@ final class LessonDesk {
 
     // ponytail: two weeks ahead, planned again each time the app opens; the iPad holds 64 for an app.
     private func plan() {
+        // What was planned by a list that does not open now stays planned.
+        guard list.found != .unopened else { return }
         guard wantsBell else { return bell.set([]) }
         let from = now()
         let all = lessons(in: DateInterval(start: from, duration: 14 * 86_400)).compactMap { lesson -> Reminder? in
