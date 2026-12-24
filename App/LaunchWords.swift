@@ -86,36 +86,41 @@ extension Launch {
 
     /// Capital letters of straight lines, as a careful hand writes them.
     static func writing(_ words: String, at start: CGPoint, size: CGFloat = 50) -> [PKStroke] {
-        let shapes: [Character: [[(CGFloat, CGFloat)]]] = [
-            "C": [arc(60, 300)], "O": [arc(0, 360)],
-            "E": [[(0.6, 0), (0, 0), (0, 1), (0.6, 1)], [(0, 0.5), (0.5, 0.5)]],
-            "H": [[(0, 0), (0, 1)], [(0.6, 0), (0.6, 1)], [(0, 0.5), (0.6, 0.5)]],
-            "L": [[(0, 0), (0, 1), (0.6, 1)]],
-            "S": [[(0.6, 0.1), (0.4, 0), (0.15, 0.05), (0.05, 0.25), (0.2, 0.45), (0.45, 0.55), (0.6, 0.75), (0.5, 0.95), (0.25, 1), (0, 0.9)]],
-            "T": [[(0, 0), (0.7, 0)], [(0.35, 0), (0.35, 1)]],
-            "X": [[(0, 0), (0.6, 1)], [(0.6, 0), (0, 1)]],
-            "Y": [[(0, 0), (0.3, 0.5)], [(0.6, 0), (0.3, 0.5), (0.3, 1)]],
-            "=": [[(0.05, 0.4), (0.6, 0.4)], [(0.05, 0.65), (0.6, 0.65)]],
-            "+": [[(0.05, 0.55), (0.6, 0.55)], [(0.32, 0.28), (0.32, 0.82)]],
-            "2": [[(0.02, 0.25), (0.12, 0.05), (0.35, 0), (0.55, 0.12), (0.55, 0.35), (0.3, 0.65), (0, 1), (0.6, 1)]],
-            "3": [[(0.05, 0.08), (0.35, 0), (0.55, 0.15), (0.5, 0.38), (0.25, 0.47), (0.5, 0.55), (0.6, 0.75), (0.45, 0.96), (0.2, 1), (0, 0.9)]],
+        // Lines of a letter, each as its corners "across,down" in hundredths of its size.
+        let shapes: [Character: String] = [
+            "C": arc(60, 300), "O": arc(0, 360), "L": "0,0 0,100 60,100", "T": "0,0 70,0 / 35,0 35,100",
+            "E": "60,0 0,0 0,100 60,100 / 0,50 50,50", "H": "0,0 0,100 / 60,0 60,100 / 0,50 60,50",
+            "S": "60,10 40,0 15,5 5,25 20,45 45,55 60,75 50,95 25,100 0,90",
+            "X": "0,0 60,100 / 60,0 0,100", "Y": "0,0 30,50 / 60,0 30,50 30,100",
+            "=": "5,40 60,40 / 5,65 60,65", "+": "5,55 60,55 / 32,28 32,82",
+            "2": "2,25 12,5 35,0 55,12 55,35 30,65 0,100 60,100",
+            "3": "5,8 35,0 55,15 50,38 25,47 50,55 60,75 45,96 20,100 0,90",
         ]
-        return words.enumerated().flatMap { i, letter in
-            (shapes[letter] ?? []).map { line in
-                let corners = line.map { CGPoint(x: start.x + (CGFloat(i) + $0.0) * size, y: start.y + $0.1 * size) }
-                // Each side in many points: a path through its corners alone would round them.
-                let points = zip(corners, corners.dropFirst()).flatMap { a, b in
-                    (0...8).map { CGPoint(x: a.x + (b.x - a.x) * CGFloat($0) / 8, y: a.y + (b.y - a.y) * CGFloat($0) / 8) }
+        var strokes: [PKStroke] = []
+        for (i, letter) in words.enumerated() {
+            for line in (shapes[letter] ?? "").split(separator: "/") {
+                let corners = line.split(separator: " ").map { corner -> CGPoint in
+                    let at = corner.split(separator: ",").map { CGFloat(Double($0) ?? 0) / 100 }
+                    return CGPoint(x: start.x + (CGFloat(i) + at[0]) * size, y: start.y + at[1] * size)
                 }
-                return stroke(points, PKInk(.pen, color: blue), width: 4)
+                // Each side in many points: a path through its corners alone would round them.
+                var points: [CGPoint] = []
+                for (a, b) in zip(corners, corners.dropFirst()) {
+                    for step in 0...8 {
+                        let part = CGFloat(step) / 8
+                        points.append(CGPoint(x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part))
+                    }
+                }
+                strokes.append(stroke(points, PKInk(.pen, color: blue), width: 4))
             }
         }
+        return strokes
     }
 
-    private static func arc(_ from: CGFloat, _ to: CGFloat) -> [(CGFloat, CGFloat)] {
-        (0...24).map { step in
-            let angle = (from + (to - from) * CGFloat(step) / 24) * .pi / 180
-            return (0.35 + 0.35 * cos(angle), 0.5 - 0.5 * sin(angle))
-        }
+    private static func arc(_ from: Double, _ to: Double) -> String {
+        (0...24).map { step -> String in
+            let angle = (from + (to - from) * Double(step) / 24) * .pi / 180
+            return "\(35 + 35 * cos(angle)),\(50 - 50 * sin(angle))"
+        }.joined(separator: " ")
     }
 }
