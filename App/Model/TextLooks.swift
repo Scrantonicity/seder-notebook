@@ -149,6 +149,19 @@ nonisolated extension TextBody {
         return body
     }
 
+    /// The text with all its letters in one colour, those that had their own too.
+    func coloured(_ colour: [CGFloat]) -> TextBody {
+        var body = self
+        body.colour = colour
+        body.take(runs.compactMap { run in
+            var run = run
+            run.look.colour = nil
+            return run.look == Look() ? nil : run
+        })
+        if let table { body.set(.table(table.coloured(colour))) }
+        return body
+    }
+
     /// The text with all its letters made larger or smaller.
     func scaled(by part: CGFloat) -> TextBody {
         var body = self

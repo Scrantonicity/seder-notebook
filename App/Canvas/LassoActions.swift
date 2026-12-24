@@ -227,13 +227,13 @@ private extension PageElement {
     mutating func colour(_ colour: [CGFloat]) {
         switch kind {
         case .text(var text):
-            text.colour = colour
+            text = text.coloured(colour)
             kind = .text(text)
         case .shape(var shape):
             // The colour inside stays as clear as it was.
             if !shape.outlined, let fill = shape.fill { shape.fill = Array(colour.prefix(3)) + fill.dropFirst(3) }
             shape.colour = colour
-            shape.text?.colour = colour
+            shape.text = shape.text?.coloured(colour)
             kind = .shape(shape)
         case .tape(var tape):
             tape.colour = colour
