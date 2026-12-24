@@ -99,6 +99,10 @@ nonisolated enum PageImage {
             let whole = ElementGeometry.whole(frame, crop: picture.crop)
             if let media, let image = Self.picture(named: picture.file, in: media) {
                 if picture.crop != nil { ctx.clip(to: frame) }
+                if picture.mirrored == true {
+                    ctx.translateBy(x: 2 * frame.midX, y: 0)
+                    ctx.scaleBy(x: -1, y: 1)
+                }
                 (packing?.pack(image, at: whole.size, weight: Self.weight(of: picture.file, in: media)) ?? image).draw(in: whole)
             } else {
                 // The file is not there: its place is shown, so that it is not taken for nothing.

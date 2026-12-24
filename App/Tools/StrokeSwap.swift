@@ -108,15 +108,12 @@ extension PKCanvasView {
         // Two steps, also within one turn of the run loop, where the manager makes one of both.
         func step(and more: (@MainActor () -> Void)? = nil, _ back: @escaping @MainActor (PKCanvasView, UndoManager) -> Void) {
             guard let manager else { return more?() ?? () }
-            let byEvent = manager.groupsByEvent
-            if manager.groupingLevel == 0 { manager.groupsByEvent = false }
-            manager.beginUndoGrouping()
-            manager.registerUndo(withTarget: manager) { [weak self] manager in
-                if let self { back(self, manager) }
+            manager.asOneStep {
+                manager.registerUndo(withTarget: manager) { [weak self] manager in
+                    if let self { back(self, manager) }
+                }
+                more?()
             }
-            more?()
-            manager.endUndoGrouping()
-            if manager.groupingLevel == 0 { manager.groupsByEvent = byEvent }
         }
         step { $0.exchange([drawn], for: [], at: at, manager: $1) }
         step(and: more) { $0.exchange(new, for: [drawn], at: at, manager: $1) }
@@ -143,10 +140,34 @@ extension PKCanvasView {
         drawing = PKDrawing(strokes: strokes)
     }
 
+    /// Takes strokes out and puts others in, in one go and as one step back, with `more`, what
+    /// changes on the page with it and is no ink. `whole` is the drawing the change is of, when what
+    /// the canvas shows is not all of it. False, and nothing changes, when a stroke that has to go
+    /// is not there.
+    @discardableResult
+    func change(_ change: InkChange, of whole: PKDrawing? = nil, undoManager manager: UndoManager?, and more: (@MainActor () -> Void)? = nil) -> Bool {
+        guard let (strokes, back) = change.made(on: (whole ?? drawing).strokes) else { return false }
+        func make() {
+            if !change.isEmpty { drawing = PKDrawing(strokes: strokes) }
+            more?()
+        }
+        guard let manager else {
+            make()
+            return true
+        }
+        manager.asOneStep {
+            if !change.isEmpty {
+                manager.registerUndo(withTarget: manager) { [weak self] manager in self?.change(back, undoManager: manager) }
+            }
+            make()
+        }
+        return true
+    }
+
     /// Whether these are the same strokes in the same order, by what tells one stroke from
     /// another here: when it was drawn and how many points it has.
     private static func same(_ a: some Collection<PKStroke>, _ b: some Collection<PKStroke>) -> Bool {
-        a.count == b.count && zip(a, b).allSatisfy { $0.path.creationDate == $1.path.creationDate && $0.path.count == $1.path.count }
+        a.count == b.count && zip(a, b).allSatisfy { InkChange.same($0, $1) }
     }
 }
 #endif
