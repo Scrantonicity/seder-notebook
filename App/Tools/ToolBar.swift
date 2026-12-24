@@ -148,8 +148,9 @@ extension ToolStyle {
 /// What stands open in the box of tools: the choices of the tool in hand, a panel over them, and which
 /// of the box's pages is shown.
 struct ToolBarOpen: Equatable {
-    /// All that a tool has to choose, or its colours alone.
-    enum Panel { case colours, all }
+    /// All that a tool has to choose; its colours, from the key after them or from the one in hand;
+    /// and how wide the chosen one of its widths is.
+    enum Panel { case all, colours, colour, width }
 
     /// The tool whose choices are open, in a row of the box.
     var options: ToolSlot?
@@ -220,8 +221,8 @@ extension ToolKind {
     var options: [ToolOption] {
         switch self {
         case .ballPen, .fountainPen: [.width, .colour, .line, .smoothing, .save]
-        case .pencil: [.width, .colour]
-        case .highlighter: [.width, .colour, .opacity, .line, .alwaysStraight, .followsText]
+        case .pencil: [.width, .colour, .smoothing]
+        case .highlighter: [.width, .colour, .opacity, .line, .smoothing, .alwaysStraight, .followsText]
         case .eraser: [.eraserMode, .width, .onlyMarker, .backToPen]
         case .shapes: [.figure, .sides, .route, .heads, .width, .colour, .line, .fill]
         case .tape: [.cover, .width, .colour, .pattern, .alwaysStraight]
@@ -333,6 +334,40 @@ extension TapeBody.Pattern {
     }
 }
 
+/// A pen's four lines, as the student chooses between them.
+enum PenLine: CaseIterable {
+    case pressed, even, dashed, dotted
+
+    var name: String {
+        switch self {
+        case .pressed: "לפי לחץ"
+        case .even: "אחיד"
+        case .dashed: LineStyle.dashed.name
+        case .dotted: LineStyle.dotted.name
+        }
+    }
+}
+
+extension ToolStyle {
+    var penLine: PenLine {
+        get {
+            switch line {
+            case .solid: even ? .even : .pressed
+            case .dashed: .dashed
+            case .dotted: .dotted
+            }
+        }
+        set {
+            switch newValue {
+            case .pressed: (line, even) = (.solid, false)
+            case .even: (line, even) = (.solid, true)
+            case .dashed: line = .dashed
+            case .dotted: line = .dotted
+            }
+        }
+    }
+}
+
 extension LineStyle {
     var name: String {
         switch self {
@@ -405,8 +440,12 @@ enum ToolWords {
     static let coverAll = "כיסוי הכול"
     static let openAll = "חשיפת הכול"
     static let otherWidths = "עוד על הכלי"
-    static let addColour = "הוספת צבע לשורה"
+    static let addColour = "עוד צבע בשורה"
     static let editColour = "שינוי הצבע"
+    static let readyColours = "צבעים"
+    static let myColours = "הצבעים שלי"
+    static let newColour = "צבע חדש"
+    static let ownWidths = "חזרה לעוביים הרגילים"
     static let ownColours = "חזרה לצבעים הרגילים"
     static let arrange = "סידור הכלים"
     static let arrangeHint = "גוררים כדי לסדר. הסימן עם הפלוס מוסיף עוד כלי כמו זה, עם צבע ועובי משלו. כלי שמוסתר נמצא מאחורי החץ."

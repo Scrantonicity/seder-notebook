@@ -113,8 +113,8 @@ enum Launch {
             let pen = PKInkingTool.InkType.pen.rawValue
             Favourites.save([
                 FavouritePen(inkType: pen, colour: ToolKind.penColours[0], width: 2.7),
-                FavouritePen(inkType: pen, colour: ToolKind.penColours[2], width: 2.7),
-                FavouritePen(inkType: pen, colour: ToolKind.penColours[3], width: 1.3),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[1], width: 2.7),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[2], width: 1.3),
                 FavouritePen(inkType: PKInkingTool.InkType.fountainPen.rawValue, colour: ToolKind.penColours[6], width: 4),
                 FavouritePen(inkType: PKInkingTool.InkType.marker.rawValue, colour: ToolKind.highlighterColours[0], width: 20),
             ], to: toolDefaults)

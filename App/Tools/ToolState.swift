@@ -10,8 +10,8 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     /// The ink the tool writes with. Nil for a tool that is no pen.
     var inkType: PKInk.InkType? {
         switch self {
-        // ponytail: the ball pen is PencilKit's pen, the ink every notebook so far is written
-        // in. It thickens a little under pressure; `.monoline` is the one with no pressure at all.
+        // The ink every notebook so far is written in. It thickens a little under pressure; with
+        // `ToolStyle.even` the ball pen writes in `.monoline`, which does not at all.
         case .ballPen: .pen
         case .fountainPen: .fountainPen
         case .pencil: .pencil
@@ -51,11 +51,12 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// All the widths the tool's choices offer, thin to thick; the three quick ones are among them.
+    /// All the widths one of the three can be set to, thin to thick: twelve steps for a pen, from
+    /// the thinnest its ink has to the thickest. The three as they come are among them.
     var allWidths: [CGFloat] {
-        switch self {
-        case .ballPen: [0.9, 1.3, 2, 2.7, 4, 5.4, 8, 12]
-        case .fountainPen: [2, 3, 4, 6, 8, 11, 15, 20]
+        let steps: [CGFloat] = switch self {
+        case .ballPen: [0.9, 1.3, 2, 2.7, 4, 5.4, 7, 9, 12, 16, 20, 25]
+        case .fountainPen: [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25]
         case .pencil: [2.5, 3.2, 4, 5.5, 7, 10, 13, 16]
         case .highlighter: [5, 8, 12, 16, 20, 26, 32, 40]
         case .shapes: [1, 1.5, 2, 3, 4, 6, 9, 14]
@@ -63,9 +64,10 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         case .laser: [2, 3, 4, 6, 9, 13]
         case .eraser, .lasso, .hand: widths
         }
+        return steps.filter(widthRange.contains) // the ends of an ink are PencilKit's to say
     }
 
-    /// The widths the tool can have at all: the ends of its slider.
+    /// The widths the tool can have at all.
     var widthRange: ClosedRange<CGFloat> {
         switch self {
         case .eraser: PKEraserTool.EraserType.fixedWidthBitmap.validWidthRange
@@ -88,14 +90,21 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// Black, graphite, blue, red, green, orange, purple, brown.
+    /// Black, blue, red, green, graphite, orange, purple, brown. The first three stand in the box of tools.
     static let penColours: [[CGFloat]] = [
-        [0, 0, 0, 1], [0.35, 0.36, 0.38, 1], [0.05, 0.33, 0.8, 1], [0.84, 0.15, 0.16, 1],
-        [0.1, 0.55, 0.26, 1], [0.95, 0.5, 0.05, 1], [0.48, 0.25, 0.7, 1], [0.5, 0.32, 0.18, 1],
+        [0, 0, 0, 1], [0.05, 0.33, 0.8, 1], [0.84, 0.15, 0.16, 1], [0.1, 0.55, 0.26, 1],
+        [0.35, 0.36, 0.38, 1], [0.95, 0.5, 0.05, 1], [0.48, 0.25, 0.7, 1], [0.5, 0.32, 0.18, 1],
     ]
-    /// Yellow, green, pink, blue, orange, purple.
+    /// Where each of them stood when they were kept under `version` 1: black, graphite, blue, red, green.
+    static let penColoursBefore = [0, 4, 1, 2, 3, 5, 6, 7]
+    /// Yellow, green, pink, blue, orange, purple, blue-violet, grey.
     static let highlighterColours: [[CGFloat]] = [
-        [1, 0.9, 0.1, 1], [0.45, 0.9, 0.4, 1], [1, 0.5, 0.75, 1], [0.4, 0.75, 1, 1], [1, 0.65, 0.2, 1], [0.75, 0.55, 1, 1],
+        [1, 0.9, 0.1, 1], [0.45, 0.9, 0.4, 1], [1, 0.5, 0.75, 1], [0.4, 0.75, 1, 1], [1, 0.65, 0.2, 1], [0.75, 0.55, 1, 1], [0.5, 0.5, 1, 1], [0.6, 0.6, 0.62, 1],
+    ]
+    /// The colours every tool can take for its row, two rows of eight.
+    static let readyColours: [[CGFloat]] = [
+        [1, 0.95, 0.1, 1], [1, 0.62, 0.04, 1], [0.92, 0.2, 0.18, 1], [0.98, 0.06, 0.82, 1], [0.66, 0.96, 0.16, 1], [0.4, 0.72, 0.3, 1], [0.03, 0.46, 0.25, 1], [0.04, 0.44, 0.98, 1],
+        [0.12, 0.28, 0.72, 1], [0.08, 0.04, 0.44, 1], [0.62, 0.04, 0.76, 1], [0.41, 0.18, 0.58, 1], [1, 1, 1, 1], [0.58, 0.58, 0.6, 1], [0, 0, 0, 1], [0.59, 0.4, 0.23, 1],
     ]
 
     /// Light blue, pink, green, orange.
@@ -107,12 +116,12 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
 
     /// The tool as it is before the student changes anything: a black ball pen and a black
     /// fountain pen of middle width, a thin graphite pencil, a yellow highlighter, an eraser of
-    /// middle size that takes whole strokes. No tool is steadied until the student turns that
+    /// middle size that takes whole strokes and then gives the pen back. No tool is steadied until the student turns that
     /// on in its choices: a stroke stays exactly as PencilKit drew it, and nothing is put in
     /// its place when the pencil lifts.
     var defaultStyle: ToolStyle {
         switch self {
-        case .pencil: ToolStyle(width: 0, colour: 1)
+        case .pencil: ToolStyle(width: 0, colour: 4)
         case .ballPen, .fountainPen, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand: ToolStyle()
         }
     }
@@ -163,19 +172,25 @@ nonisolated enum Measuring: Sendable {
 nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     /// Which of the tool's three widths.
     var width = 1
-    /// A width set on the slider. While it is set, none of the three is the chosen one.
+    /// The three as the student set them, in any order; nil while they are the tool's own.
+    var sizes: [CGFloat]?
+    /// The width of a saved pen that is none of the three. While it is set, none of them is the chosen one.
     var customWidth: CGFloat?
     /// Which colour of the tool's row.
     var colour = 0
-    /// A colour from the colour picker. While it is set, none of the row is the chosen one.
+    /// The colour of a saved pen that is not in the row. While it is set, none of the row is the chosen one.
     var customColour: [CGFloat]?
     /// From 0.1 (faint) to 1 (the ink as PencilKit draws it).
     var opacity: CGFloat = 1
     var line = LineStyle.solid
+    /// The ball pen's line has one width from end to end, however hard the pencil is pressed.
+    var even = false
     var smoothing = Smoothing.off
     var eraser = EraserMode.whole
-    /// After erasing, the tool that was in hand before the eraser comes back when the pencil lifts.
-    var backToPen = false
+    /// The eraser stays in hand when the pencil lifts. Without it the tool that was in hand before
+    /// the eraser comes back.
+    var keepsErasing = false
+    var backToPen: Bool { get { !keepsErasing } set { keepsErasing = !newValue } }
     /// The eraser takes the marker alone. Without it the marker goes first, and the ink under it
     /// with another pass.
     var onlyMarker = false
@@ -202,12 +217,18 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     /// The colours to choose from.
     func colours(of kind: ToolKind) -> [[CGFloat]] { row ?? kind.colours }
 
+    /// The three widths to choose from.
+    func widths(of kind: ToolKind) -> [CGFloat] { sizes ?? kind.widths }
+
     /// The width the tool draws with.
     func width(of kind: ToolKind) -> CGFloat {
-        let range = kind.widthRange
-        let width = customWidth ?? (kind.widths.indices.contains(self.width) ? kind.widths[self.width] : range.lowerBound)
+        let range = kind.widthRange, widths = widths(of: kind)
+        let width = customWidth ?? (widths.indices.contains(self.width) ? widths[self.width] : range.lowerBound)
         return min(max(width, range.lowerBound), range.upperBound)
     }
+
+    /// The ink the tool draws with, by PencilKit's name for it. Nil for a tool that is no pen.
+    func ink(for kind: ToolKind) -> PKInk.InkType? { kind == .ballPen && even && line == .solid ? .monoline : kind.inkType }
 
     /// The colour the tool draws with, its opacity in the alpha.
     func ink(of kind: ToolKind) -> [CGFloat] {
@@ -221,6 +242,7 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     func fitted(to kind: ToolKind) -> ToolStyle {
         var style = self
         if !kind.widths.isEmpty { style.width = min(max(width, 0), kind.widths.count - 1) }
+        if let sizes, sizes.count != kind.widths.count || sizes == kind.widths || !sizes.allSatisfy({ $0.isFinite && $0 > 0 }) { style.sizes = nil }
         if let row {
             let good = row.filter { $0.count >= 3 && $0.allSatisfy(\.isFinite) }.prefix(ToolKind.mostColours)
             style.row = good.isEmpty || Array(good) == kind.colours ? nil : Array(good)
@@ -264,8 +286,8 @@ nonisolated struct ToolSlot: Hashable, Sendable {
 }
 
 extension ToolKind {
-    /// The bar can hold it more than once: the pens and the eraser.
-    nonisolated var canBeCopied: Bool { isCanvasTool }
+    /// The bar can hold it more than once: the pens, the eraser, and the lasso, a loop beside a box.
+    nonisolated var canBeCopied: Bool { isCanvasTool || self == .lasso }
 }
 
 /// The writing tools as the student left them: the tool in hand and the one before it, each
@@ -280,14 +302,15 @@ final class ToolState {
     static let stylesKey = "tools.styles"
     static let copiesKey = "tools.copies"
     static let notebooksKey = "tools.notebooks"
-    static let recentColoursKey = "tools.recentColours"
+    static let ownColoursKey = "tools.recentColours"
     static let holdKey = "tools.hold"
     static let barKey = "tools.bar"
     static let arcKey = "tools.arc"
     /// The version written with every value. A build that changes a value's shape raises it
     /// and reads the lower ones.
-    static let version = 1
-    static let recentLimit = 8
+    static let version = 2
+    /// So many colours of the student's own are kept.
+    static let mostOwnColours = 48
     /// The shortest and the longest the pencil must rest for a stroke to be straightened.
     static let dwellRange: ClosedRange<TimeInterval> = 0.3...1
 
@@ -301,8 +324,8 @@ final class ToolState {
     private(set) var styles: [ToolSlot: ToolStyle]
     /// Which tool of a kind was in hand last, where there is more than one.
     private var recent: [ToolKind: ToolSlot] = [:]
-    /// The colours picked outside the rows, the last one first.
-    private(set) var recentColours: [[CGFloat]]
+    /// The colours the student made, for every tool, in the order they were made.
+    private(set) var ownColours: [[CGFloat]]
     private(set) var savedPens: [FavouritePen]
     /// The tools that stand in the bar, in their order. The others are behind its last key.
     private(set) var bar: [ToolSlot]
@@ -317,6 +340,8 @@ final class ToolState {
     private(set) var measuring: Measuring?
     /// The tool that comes back when the measuring is over.
     @ObservationIgnored private var beforeMeasuring: ToolKind?
+    /// How many times the eraser gave the pen back by itself. Not kept.
+    private(set) var returns = 0
     /// The page is dark: PencilKit draws each ink in the colour that reads there (`shown`). The
     /// canvas tells; it is not kept.
     var darkPaper = false
@@ -340,6 +365,7 @@ final class ToolState {
     /// was never written in starts with the ball pen.
     init(defaults: UserDefaults = .standard, notebook: UUID? = nil) {
         (self.defaults, self.notebook) = (defaults, notebook)
+        Self.bringForward(defaults)
         let stored = Self.read(Self.stylesKey, from: defaults) as? [String: Any] ?? [:]
         let copies = Self.read(Self.copiesKey, from: defaults) as? [String: Any] ?? [:]
         var styles: [ToolSlot: ToolStyle] = [:]
@@ -352,8 +378,8 @@ final class ToolState {
             styles[slot] = (Self.decode(ToolStyle.self, merged) ?? kind.defaultStyle).fitted(to: kind)
         }
         self.styles = styles
-        recentColours = Array(((Self.read(Self.recentColoursKey, from: defaults) as? [[Double]]) ?? [])
-            .map { $0.map { CGFloat($0) } }.filter { $0.count >= 3 && $0.allSatisfy(\.isFinite) }.prefix(Self.recentLimit))
+        ownColours = Array(((Self.read(Self.ownColoursKey, from: defaults) as? [[Double]]) ?? [])
+            .map { $0.map { CGFloat($0) } }.filter { $0.count >= 3 && $0.allSatisfy(\.isFinite) }.prefix(Self.mostOwnColours))
         savedPens = Favourites.load(from: defaults)
         let hold = Self.read(Self.holdKey, from: defaults) as? [String: Any] ?? [:]
         snapsOnHold = hold["on"] as? Bool ?? true
@@ -467,7 +493,7 @@ final class ToolState {
     func startOver() {
         let new = ToolState(defaults: defaults, notebook: notebook)
         (hand, last, styles, recent) = (new.hand, new.last, new.styles, [:])
-        (recentColours, savedPens, dwell) = (new.recentColours, new.savedPens, new.dwell)
+        (ownColours, savedPens, dwell) = (new.ownColours, new.savedPens, new.dwell)
         (bar, guest) = (new.bar, new.guest)
         (snapsOnHold, arc) = (new.snapsOnHold, new.arc)
     }
@@ -497,7 +523,7 @@ final class ToolState {
 
     /// The tool in hand as a pen to save: nil for the eraser and the lasso.
     var pen: FavouritePen? {
-        guard let ink = tool.inkType else { return nil }
+        guard let ink = style.ink(for: tool) else { return nil }
         return FavouritePen(inkType: ink.rawValue, colour: style.ink(of: tool), width: style.width(of: tool), line: style.line, smoothing: style.smoothing)
     }
 
@@ -546,10 +572,18 @@ final class ToolState {
         self.style = style
     }
 
-    /// A width from the slider, within `tool.widthRange`.
+    /// The chosen one of the three widths becomes another, within `tool.widthRange`, and stays so.
     func setWidth(_ width: CGFloat) {
         guard width.isFinite, !tool.widths.isEmpty else { return }
-        style.customWidth = min(max(width, tool.widthRange.lowerBound), tool.widthRange.upperBound)
+        var style = style, sizes = style.widths(of: tool)
+        sizes[style.width] = min(max(width, tool.widthRange.lowerBound), tool.widthRange.upperBound)
+        (style.sizes, style.customWidth) = (sizes, nil)
+        self.style = style
+    }
+
+    /// The three widths as they came.
+    func resetWidths() {
+        style.sizes = nil
     }
 
     /// One of the row of colours of the tool in hand.
@@ -560,13 +594,43 @@ final class ToolState {
         self.style = style
     }
 
-    /// A colour from the colour picker or from the recent ones: red, green, blue and, if
-    /// given, alpha. It joins the recent colours, the last one first.
+    /// A colour from the page of colours: red, green, blue and, if given, alpha. It takes the place
+    /// of the chosen one in the tool's row; one that stands there already is chosen.
     func setColour(_ colour: [CGFloat]) {
         guard !tool.colours.isEmpty, colour.count >= 3, colour.allSatisfy(\.isFinite) else { return }
-        style.customColour = colour
-        recentColours = Array(([colour] + recentColours.filter { !Self.same($0, colour) }).prefix(Self.recentLimit))
-        Self.write(recentColours.map { $0.map { Double($0) } }, Self.recentColoursKey, to: defaults)
+        var style = style, row = style.colours(of: tool)
+        if let there = row.firstIndex(where: { Self.same($0, colour) }) { return chooseColour(there) }
+        row[min(max(style.colour, 0), row.count - 1)] = colour
+        (style.row, style.customColour) = (row, nil)
+        self.style = style
+    }
+
+    /// A colour the student made joins their own, after the others; with 48 of them the first goes.
+    /// `place`: the one it is instead of.
+    func keepColour(_ colour: [CGFloat], at place: Int? = nil) {
+        guard colour.count >= 3, colour.allSatisfy(\.isFinite) else { return }
+        if let place, ownColours.indices.contains(place) { ownColours[place] = colour } else {
+            guard !ownColours.contains(where: { Self.same($0, colour) }) else { return }
+            ownColours = Array((ownColours + [colour]).suffix(Self.mostOwnColours))
+        }
+        keepOwnColours()
+    }
+
+    func forgetColour(at place: Int) {
+        guard ownColours.indices.contains(place) else { return }
+        ownColours.remove(at: place)
+        keepOwnColours()
+    }
+
+    private func keepOwnColours() {
+        Self.write(ownColours.map { $0.map { Double($0) } }, Self.ownColoursKey, to: defaults)
+    }
+
+    /// One more colour at the end of the tool's row, to be made the one the student wants: the first
+    /// of the ready ones that is not in it.
+    func addColour() {
+        let row = style.colours(of: tool)
+        if let new = ToolKind.readyColours.first(where: { ready in !row.contains { Self.same($0, ready) } }) { addColour(new) }
     }
 
     /// A colour joins the end of the tool's row and is the one in hand. False when the row is full.
@@ -617,6 +681,7 @@ final class ToolState {
     func liftedAfterErasing() -> ToolKind? {
         guard tool == .eraser, style.backToPen, before != .eraser else { return nil }
         tap(before == .lasso || before == .hand ? slot(of: .ballPen) : last)
+        returns += 1
         return tool
     }
 
@@ -656,7 +721,7 @@ final class ToolState {
         let kind = ToolKind(inkType: pen.inkType)
         tap(kind)
         var style = style(of: kind)
-        if let index = kind.widths.firstIndex(where: { abs($0 - pen.width) < 0.01 }) {
+        if let index = style.widths(of: kind).firstIndex(where: { abs($0 - pen.width) < 0.01 }) {
             (style.width, style.customWidth) = (index, nil)
         } else {
             style.customWidth = pen.width
@@ -667,7 +732,7 @@ final class ToolState {
             style.customColour = Array(pen.colour.prefix(3)) + [1]
         }
         style.opacity = pen.colour.count > 3 ? pen.colour[3] : 1
-        (style.line, style.smoothing) = (pen.line, pen.smoothing)
+        (style.line, style.smoothing, style.even) = (pen.line, pen.smoothing, pen.inkType == PKInk.InkType.monoline.rawValue)
         self.style = style
     }
 
@@ -719,7 +784,30 @@ final class ToolState {
         a.count >= 3 && b.count >= 3 && zip(a.prefix(3), b.prefix(3)).allSatisfy { abs($0 - $1) < 0.002 }
     }
 
-    // A value is kept as JSON: {"version": 1, "value": …}.
+    // A value is kept as JSON: {"version": 2, "value": …}.
+
+    /// What an earlier build kept, brought to the shape of this one: until version 2 the row of the
+    /// pens' colours stood in another order, and a colour is kept by its place.
+    private static func bringForward(_ defaults: UserDefaults) {
+        let pens = Set(ToolKind.allCases.filter { $0.colours == ToolKind.penColours }.map(\.rawValue))
+        // A row the student made stands as it was, and so do the places in it.
+        let own = Set((read(stylesKey, from: defaults) as? [String: [String: Any]] ?? [:]).filter { $1["row"] != nil }.keys)
+        func moved(_ choice: [String: Any]) -> [String: Any] {
+            guard choice["row"] == nil, let place = choice["colour"] as? Int, ToolKind.penColoursBefore.indices.contains(place) else { return choice }
+            return choice.merging(["colour": ToolKind.penColoursBefore[place]]) { $1 }
+        }
+        for key in [stylesKey, copiesKey, notebooksKey] {
+            guard let data = defaults.data(forKey: key), let kept = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let version = kept["version"] as? Int, version < 2, var value = kept["value"] as? [String: Any] else { continue }
+            for (name, choice) in value {
+                guard let choice = choice as? [String: Any] else { continue }
+                // A notebook's own line names the tool; a tool's own is under its name.
+                let kind = key == notebooksKey ? choice["tool"] as? String : name.split(separator: ".").first.map(String.init)
+                if let kind, pens.contains(kind), key != notebooksKey || !own.contains(kind) { value[name] = moved(choice) }
+            }
+            write(value, key, to: defaults)
+        }
+    }
 
     private static func read(_ key: String, from defaults: UserDefaults) -> Any? {
         guard let data = defaults.data(forKey: key) else { return nil }
@@ -774,7 +862,7 @@ extension ToolState {
     /// A pen in its colour and width; an eraser that takes whole strokes, or one of the chosen
     /// size that takes what is under it; the lasso.
     static func canvasTool(_ kind: ToolKind, _ style: ToolStyle) -> any PKTool {
-        if let ink = kind.inkType {
+        if let ink = style.ink(for: kind) {
             let colour = style.ink(of: kind)
             return PKInkingTool(ink, color: UIColor(red: colour[0], green: colour[1], blue: colour[2], alpha: colour[3]), width: style.width(of: kind))
         }

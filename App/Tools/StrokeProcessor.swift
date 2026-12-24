@@ -25,10 +25,9 @@ nonisolated enum StrokeProcessor {
     // ponytail: every number here was set on strokes made by rule, not under a hand; tune them
     // with a real Pencil.
 
-    /// The inks a held stroke is straightened in. The clean stroke has one width and one
-    /// pressure all along, which is how a pen and a highlighter draw anyway; a pencil's and a
-    /// fountain pen's line lives from both, so they wait until the result was seen on an iPad.
-    static func straightens(_ ink: PKInk.InkType) -> Bool { ink == .pen || ink == .monoline || ink == .marker }
+    /// The inks a held stroke is straightened in: every one the tools write with. The clean stroke
+    /// has one width and one pressure all along, also in the pencil and the fountain pen.
+    static func straightens(_ ink: PKInk.InkType) -> Bool { [.pen, .monoline, .marker, .pencil, .fountainPen].contains(ink) }
     /// A highlighter line this close to level is made level.
     static let level: CGFloat = 5 * .pi / 180
     /// A point moved by less than this, on the screen, is not moved at all: the stroke stays

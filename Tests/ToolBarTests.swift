@@ -67,8 +67,8 @@ struct ToolBarTests {
         tools.chooseColour(3)
         #expect(tools.style.usesOtherColour(of: .ballPen))
         tools.chooseColour(0)
-        tools.setColour([0.2, 0.4, 0.6, 1])
-        #expect(tools.style.usesOtherColour(of: .ballPen))
+        tools.setColour([0.2, 0.4, 0.6, 1]) // in the place of the first
+        #expect(!tools.style.usesOtherColour(of: .ballPen))
     }
 
     /// The pencil's double tap takes another tool while a panel is open: the options of the
@@ -184,8 +184,8 @@ struct ToolBarTests {
     @Test func eachToolsPanelHoldsItsOwnChoices() {
         #expect(ToolKind.ballPen.options == [.width, .colour, .line, .smoothing, .save])
         #expect(ToolKind.fountainPen.options == ToolKind.ballPen.options)
-        #expect(ToolKind.pencil.options == [.width, .colour])
-        #expect(ToolKind.highlighter.options == [.width, .colour, .opacity, .line, .alwaysStraight, .followsText])
+        #expect(ToolKind.pencil.options == [.width, .colour, .smoothing])
+        #expect(ToolKind.highlighter.options == [.width, .colour, .opacity, .line, .smoothing, .alwaysStraight, .followsText])
         #expect(ToolKind.eraser.options == [.eraserMode, .width, .onlyMarker, .backToPen])
         #expect(ToolKind.lasso.options == [.loop] && ToolKind.hand.options.isEmpty)
         // A choice that has nothing to choose for the figure in hand is not shown.
@@ -244,7 +244,8 @@ struct ToolBarTests {
                                                       ToolWords.more, ToolWords.undo, ToolWords.redo, ToolWords.otherColour, ToolWords.size, ToolWords.eraserMode, ToolWords.savedPen,
                                                       ToolWords.figure, ToolWords.sides, ToolWords.route, ToolWords.start, ToolWords.end, ToolWords.swap, ToolWords.fill,
                                                       ToolWords.noFill, ToolWords.outlined, ToolWords.pattern, ToolWords.trail, ToolWords.dot, ToolWords.coverAll,
-                                                      ToolWords.openAll, ToolWords.otherWidths, ToolWords.addColour, ToolWords.editColour, ToolWords.ownColours, ToolWords.arrange]
+                                                      ToolWords.openAll, ToolWords.otherWidths, ToolWords.addColour, ToolWords.editColour, ToolWords.ownColours, ToolWords.arrange,
+                                                      ToolWords.readyColours, ToolWords.myColours, ToolWords.newColour, ToolWords.ownWidths] + PenLine.allCases.prefix(2).map(\.name)
         for label in labels {
             #expect(!label.isEmpty && label.count <= 24, "\(label)")
             #expect(!label.hasSuffix(".") && !label.contains("!"), "\(label)")

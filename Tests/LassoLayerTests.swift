@@ -40,6 +40,7 @@ struct LassoLayerTests {
     /// The canvas follows the tool in hand a turn later.
     private func take(_ tool: ToolKind) async throws {
         tools.tap(tool)
+        if tool == .eraser { tools.style.backToPen = false } // it goes over the page again and again here
         try await Task.sleep(for: .milliseconds(30))
     }
 

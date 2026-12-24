@@ -312,7 +312,7 @@ struct ToolStrip: View {
             switch kind {
             case .ballPen, .fountainPen, .pencil, .highlighter, .tape, .laser:
                 group {
-                    ColourKeys(tools: tools, first: style.quickColours(of: kind))
+                    ColourKeys(tools: tools, first: style.quickColours(of: kind), changes: opens(.colour))
                     Button { open.panel = .colours } label: { PlusMark(chosen: style.usesOtherColour(of: kind)) }
                         .buttonStyle(PressStyle(isKey: true))
                         .accessibilityLabel(ToolWords.otherColour)
@@ -320,7 +320,7 @@ struct ToolStrip: View {
                         .modifier(StripPanel(panel: .colours, tools: tools, canvas: canvas, open: $open))
                 }
                 divide
-                group { WidthDots(tools: tools, upright: upright) }
+                group { WidthDots(tools: tools, upright: upright, setting: opens(.width)) }
             case .eraser:
                 group { WidthDots(tools: tools, upright: upright) }
                 divide
@@ -350,6 +350,10 @@ struct ToolStrip: View {
         .frame(minWidth: upright ? ToolBarLayout.stripHeight : nil, minHeight: upright ? nil : ToolBarLayout.stripHeight)
     }
 
+    private func opens(_ panel: ToolBarOpen.Panel) -> Binding<Bool> {
+        Binding(get: { open.panel == panel }, set: { if $0 { open.panel = panel } else if open.panel == panel { open.panel = nil } })
+    }
+
     private func group(@ViewBuilder _ keys: () -> some View) -> some View {
         let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return along { keys() }.padding(upright ? .vertical : .horizontal, Space.s2)
@@ -365,7 +369,7 @@ struct ToolStrip: View {
         Group {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
-            case .ballPen, .fountainPen, .pencil, .highlighter: LineMark(line: style.line)
+            case .ballPen, .fountainPen, .pencil, .highlighter: LineMark(line: style.line, even: style.even || kind != .ballPen && kind != .fountainPen)
             default: Image(systemName: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
@@ -405,31 +409,46 @@ private struct StripPanel: ViewModifier {
 
     func body(content: Content) -> some View {
         content.popover(isPresented: Binding(get: { open.panel == panel }, set: { if !$0, open.panel == panel { open.panel = nil } })) {
-            ToolOptions(tools: tools, canvas: canvas, coloursOnly: panel == .colours)
+            ToolOptions(tools: tools, canvas: canvas, only: panel == .colours ? .colour : nil)
                 .presentationCompactAdaptation(.popover)
                 .environment(\.layoutDirection, .rightToLeft)
         }
     }
 }
 
-/// A short wave drawn as the tool draws its lines: whole, in dashes or in dots.
+/// A short wave drawn as the tool draws its lines: thick and thin by the hand, of one width, in dashes or in dots.
 struct LineMark: View {
     let line: LineStyle
+    var even = false
 
     var body: some View {
-        var wave = Path()
-        wave.move(to: CGPoint(x: 3, y: 13))
-        wave.addCurve(to: CGPoint(x: 30, y: 10), control1: CGPoint(x: 14, y: 1), control2: CGPoint(x: 24, y: 5))
-        wave.addCurve(to: CGPoint(x: 49, y: 7), control1: CGPoint(x: 36, y: 15), control2: CGPoint(x: 44, y: 15))
         let dash: [CGFloat] = switch line {
         case .solid: []
         case .dashed: [8, 7]
         case .dotted: [0.1, 7]
         }
-        return wave.stroke(Color.icon, style: StrokeStyle(lineWidth: 3.4, lineCap: .round, dash: dash))
+        let pressed = line == .solid && !even
+        return ZStack {
+            // Pressed in its middle: the same wave twice, a little apart, and what is between them.
+            if pressed { wave(1.7).fill(Color.icon) }
+            wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 1.6 : 3.4, lineCap: .round, lineJoin: .round, dash: dash))
+        }
             .frame(width: 52, height: 20)
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
+    }
+
+    /// The wave, or the band around it that is `by` wide to each side between its ends.
+    private func wave(_ by: CGFloat) -> Path {
+        let (a, b, c) = (CGPoint(x: 3, y: 13), CGPoint(x: 30, y: 10), CGPoint(x: 49, y: 7))
+        var wave = Path()
+        wave.move(to: a)
+        wave.addCurve(to: CGPoint(x: b.x, y: b.y - by), control1: CGPoint(x: 14, y: 1 - by), control2: CGPoint(x: 24, y: 5 - by))
+        wave.addCurve(to: c, control1: CGPoint(x: 36, y: 15 - by), control2: CGPoint(x: 44, y: 15 - by))
+        guard by > 0 else { return wave }
+        wave.addCurve(to: CGPoint(x: b.x, y: b.y + by), control1: CGPoint(x: 44, y: 15 + by), control2: CGPoint(x: 36, y: 15 + by))
+        wave.addCurve(to: a, control1: CGPoint(x: 24, y: 5 + by), control2: CGPoint(x: 14, y: 1 + by))
+        return wave
     }
 }
 

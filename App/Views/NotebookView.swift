@@ -48,6 +48,8 @@ struct NotebookView: View {
     @AppStorage(InputSettings.pageNight) private var pageNight = false
     @Environment(\.colorScheme) private var look
     @AppStorage(InputSettings.pageCounter) private var countsPages = true
+    @AppStorage("told.text") private var toldOfText = false
+    @AppStorage("told.return") private var toldOfReturn = false
     /// What just happened, over the page for a few seconds.
     @State private var passing: String?
 
@@ -167,9 +169,12 @@ struct NotebookView: View {
                 canvas.view?.things.letGo()
                 canvas.objects.mode = .ink
             }
-            // The tool that types says once what a tap does now.
+            // What a hand could not guess is said the first time, and never again.
             .onChange(of: canvas.objects.mode) { _, mode in
-                if mode == .text { passing = "הקשה על הדף פותחת שם טקסט." }
+                if mode == .text, !toldOfText { (toldOfText, passing) = (true, "הקשה על הדף פותחת שם טקסט.") }
+            }
+            .onChange(of: tools.returns) {
+                if !toldOfReturn { (toldOfReturn, passing) = (true, "העט חזר לבד אחרי המחיקה. אפשר לשנות את זה באפשרויות של המחק.") }
             }
             .onChange(of: canvas.objects.asking) { _, asked in
                 if asked == nil { canvas.view?.showTools() }
