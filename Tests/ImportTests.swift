@@ -61,7 +61,11 @@ struct ImportTests {
         // A 16:9 slide on a page 768 wide: the slide's place, and the page's height.
         let expected: [(Margin, CGRect, CGFloat)] = [
             (.none, CGRect(x: 0, y: 0, width: 768, height: 432), 432),
-            // 62% of the width, at the right; the page is never shorter than 432.
+            // The page is as high as its slide, and wider than it by half a slide, or by three tenths at each side.
+            (.left, CGRect(x: 256, y: 0, width: 512, height: 288), 288),
+            (.right, CGRect(x: 0, y: 0, width: 512, height: 288), 288),
+            (.both, CGRect(x: 144, y: 0, width: 480, height: 270), 270),
+            // As an earlier build began it: 62% of the width, at the right, never shorter than 432.
             (.side, CGRect(x: 291.84, y: 0, width: 476.16, height: 267.84), 432),
             (.bottom, CGRect(x: 0, y: 0, width: 768, height: 432), 864),
         ]
@@ -84,10 +88,10 @@ struct ImportTests {
                 #expect(PDFDocument(url: store.sourceURL(notebook: notebook.id, source: background.source))?.pageCount == 3)
             }
         }
-        #expect(store.liveNotebooks.count == 3)
+        #expect(store.liveNotebooks.count == expected.count)
         // A relaunch finds the same notebooks, and no import left to go on with.
         let relaunched = NotebookStore(directory: dir)
-        #expect(relaunched.liveNotebooks.map(\.pages.count) == [3, 3, 3])
+        #expect(relaunched.liveNotebooks.map(\.pages.count) == expected.map { _ in 3 })
         #expect(relaunched.resumeImports().isEmpty)
     }
 
@@ -369,10 +373,10 @@ struct ImportTests {
         #expect(file.details.hasPrefix("קובץ PDF · 3 עמודים · "))
         #expect(file.details.hasSuffix(" ק״ב"))
         // The first slide on its page, for each place the writing room can go.
-        #expect(Set(file.previews.keys) == Set(Margin.allCases))
-        let side = try #require(file.previews[.side]), below = try #require(file.previews[.bottom])
-        #expect(abs(side.size.height / side.size.width - 432.0 / 768) < 0.01)
-        #expect(abs(below.size.height / below.size.width - 864.0 / 768) < 0.01)
+        #expect(Set(file.previews.keys) == Set(Margin.choices))
+        let alone = try #require(file.previews[Margin.none]), left = try #require(file.previews[.left])
+        #expect(abs(alone.size.height / alone.size.width - 432.0 / 768) < 0.01)
+        #expect(abs(left.size.height / left.size.width - 288.0 / 768) < 0.01) // half as wide again, and as high
         #expect(try PickedFile(pdf([Self.slide], name: "אחד.pdf")).details.hasPrefix("קובץ PDF · עמוד אחד · "))
 
         let garbage = files.appending(path: "garbage.pdf")

@@ -26,12 +26,12 @@ struct ImportSheet: View {
     @State private var partly: Bool
     @State private var range = ""
     /// The choice is kept for the next import.
-    @AppStorage("import.margin") private var margin = Margin.side
+    @AppStorage("import.room") private var margin = Margin.none
     @State private var blankAfterEach = false
     @State private var working: Task<Void, Never>?
     @State private var failure: String?
 
-    private static let names: [Margin: String] = [.none: "בלי", .side: "בצד", .bottom: "למטה"]
+    private static let names: [Margin: String] = [.none: "בלי", .right: "מימין", .left: "משמאל", .both: "משני הצדדים"]
 
     init(picked: PickedFiles, target: Target = .one, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
         unread = picked.unread
@@ -121,7 +121,7 @@ struct ImportSheet: View {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     FormLabel("מקום לכתוב ליד כל עמוד · כך ייראה העמוד הראשון")
                     HStack(spacing: Space.s4) {
-                        ForEach(Margin.allCases, id: \.self) { card($0) }
+                        ForEach(Margin.choices, id: \.self) { card($0) }
                     }
                 }
             }

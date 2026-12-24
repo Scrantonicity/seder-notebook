@@ -92,7 +92,7 @@ struct PickedFile: Identifiable {
     /// The first page as it will look, for each place the writing room can go.
     var previews: [Margin: UIImage] {
         var previews: [Margin: UIImage] = [:]
-        for option in Margin.allCases {
+        for option in Margin.choices {
             guard let page = PDFImportJob.page(forSlide: 0, of: document, source: "", margin: option) else { continue }
             previews[option] = PageImage.image(page, ink: PKDrawing(), source: document, width: 160, scale: 2)
         }
