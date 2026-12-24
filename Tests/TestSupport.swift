@@ -15,8 +15,12 @@ nonisolated func tempDirectory() -> URL {
 
 /// Waits until it is so, at most ten seconds, or half a minute: a machine that runs every test at once is slow.
 @MainActor func until(_ done: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
-    for _ in 0..<(pace > 1 ? 4000 : 1000) where !done() { try await Task.sleep(for: .milliseconds(10)) }
-    try #require(done(), sourceLocation: place)
+    // By the clock: what is asked may itself take a second on a slow machine.
+    let end = ContinuousClock.now + .seconds(pace > 1 ? 60 : 10)
+    while !done() {
+        try #require(ContinuousClock.now < end, sourceLocation: place)
+        try await Task.sleep(for: .milliseconds(10))
+    }
 }
 
 /// A drawing with one pen stroke, from `origin` to `end` (200 across and 40 down when nil).
