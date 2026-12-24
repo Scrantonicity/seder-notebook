@@ -707,8 +707,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             return
         }
         if chosen.element.text?.table != nil { return type(in: point.map(cell) ?? TableBody.Place(row: 0, column: 0), at: point) }
+        // A box wider than its letters was made so by hand, for every other one ends where they do.
+        let drawn = drawn || from == nil && chosen.element.frame.width > trimmed(chosen.element).frame.width + 1
         let before = elements(on: chosen.page)
-        let element = from == nil ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
+        let element = from == nil && !drawn ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
         guard let text = element.text else { return }
         let view = ElementTextView(text, width: element.frame.width - 2 * text.padding, dark: isDark(chosen.page))
         view.delegate = self

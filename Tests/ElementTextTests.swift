@@ -315,6 +315,12 @@ struct BlocksOnThePageTests {
         try await turn()
         let frame = try #require(onPage().first).frame
         #expect(abs(frame.minX - 200) < 1 && abs(frame.width - 220) < 1 && abs(frame.minY - 300) < 1)
+        things.tap(at: things.onScreen(CGPoint(x: 210, y: 306), of: page))
+        try type(" curve")
+        things.letGo()
+        try await turn()
+        #expect(onPage().first?.frame.width == frame.width, "also when it is typed in again")
+        things.letGo()
         #expect(things.take(at: from, draws: true))
         things.drag(to: CGPoint(x: from.x + 60, y: from.y + 40))
         things.drop(keeps: false) // something took the touch
