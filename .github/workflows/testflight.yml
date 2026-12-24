@@ -10,11 +10,14 @@ on:
       runner:
         description: The machine. macos-26-intel is slower, and often free when the others are all taken.
         default: macos-26
+      reports:
+        description: Uploads nothing. Brings the crash reports of testers, encrypted for this certificate (PEM, in base64).
+        default: ""
   push:
     tags: ["v*"]
 
 concurrency:
-  group: testflight
+  group: ${{ inputs.reports && 'reports' || 'testflight' }}
   cancel-in-progress: false
 
 permissions:
@@ -23,6 +26,7 @@ permissions:
 jobs:
   upload:
     name: Archive and upload
+    if: ${{ !inputs.reports }}
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     env:
@@ -108,3 +112,32 @@ jobs:
           tail -1 state.txt >> "$GITHUB_STEP_SUMMARY"
           # 1: refused. 2: still processing when the time was up, which is not a failure.
           [ "$code" -ne 1 ]
+
+  # The logs and files of this repository are public: only the encrypted file leaves the machine.
+  reports:
+    name: Crash reports
+    if: ${{ inputs.reports }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Ask App Store Connect
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc.p8
+          READER: ${{ inputs.reports }}
+        run: |
+          umask 077
+          trap 'rm -f "$ASC_KEY_PATH" "$RUNNER_TEMP/reports.json"' EXIT
+          printf '%s\n' "$ASC_KEY_P8" > "$ASC_KEY_PATH"
+          printf '%s' "$READER" | base64 -d > "$RUNNER_TEMP/reader.pem"
+          ci/crash-reports.py study.seder.notebook "$RUNNER_TEMP/reports.json"
+          openssl cms -encrypt -aes256 -binary -outform DER -in "$RUNNER_TEMP/reports.json" -out reports.cms "$RUNNER_TEMP/reader.pem"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: reports.cms
+          retention-days: 1
