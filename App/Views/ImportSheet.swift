@@ -218,7 +218,7 @@ struct ImportSheet: View {
             .padding(.top, Space.s4)
             .padding(.bottom, Space.s3)
             .frame(maxWidth: .infinity, minHeight: Size.control)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.key).strokeBorder(chosen ? Color.text2 : Color.edge)
             }
@@ -337,7 +337,7 @@ private struct FileRow: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, Space.s4)
                         .frame(minHeight: Size.control)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.small))
+                        .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.small))
                         .submitLabel(.go)
                         .onSubmit(open)
                         .accessibilityIdentifier("import.password")

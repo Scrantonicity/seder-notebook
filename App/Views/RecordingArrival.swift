@@ -52,7 +52,7 @@ struct ArrivedSound: View {
                 .overlay { if busy { ProgressView("מוסיפים את הקובץ").font(.app(.label)) } }
             }
         }
-        .background(Color(.systemBackground))
+        .background(Color.box)
         .interactiveDismissDisabled(busy)
     }
 

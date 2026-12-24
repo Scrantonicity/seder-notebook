@@ -20,17 +20,19 @@ struct LessonsRow: View {
             // Drawn again each minute, for what is about to begin.
             TimelineView(.everyMinute) { time in
                 VStack(alignment: .leading, spacing: Space.s3) {
-                    Text("היום").font(.app(.label, .medium)).foregroundStyle(Color.text2).padding(.horizontal, LibraryView.margin)
+                    Text("השיעורים של היום").font(.appTitle(.heading)).foregroundStyle(Color.text).padding(.horizontal, LibraryView.margin)
+                        .accessibilityAddTraits(.isHeader)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: Space.s3) {
                             ForEach(desk.today) { card($0, now: time.date) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, LibraryView.margin)
+                        .padding(.vertical, Space.s2) // for the shadows
                     }
                 }
             }
-            .padding(.bottom, Space.s6)
+            .padding(.bottom, Space.steps(9))
             .sheet(item: $changing) { OwnLessonSheet(desk: desk, lesson: $0).presented(with: store, thumbnails) }
         }
     }
@@ -39,9 +41,11 @@ struct LessonsRow: View {
         let notebook = desk.notebook(of: lesson), isOver = lesson.standing(at: now) == .over
         // Not on a lesson that ended, nor on something to hand in.
         let canRecord = !isOver && !lesson.isMoment
+        let subject = notebook.flatMap { store.notebook($0) }.flatMap { Library.subject(of: $0, in: store.subjects) }
         return Button { open(desk.open(lesson, style: style)) } label: {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(spacing: Space.s2) {
+                    if let subject { SubjectMark(subject: subject) }
                     Text(Words.hours(lesson)).monospacedDigit().foregroundStyle(Color.text2)
                     if let said = Words.standing(lesson, now: now) {
                         Text(said).foregroundStyle(isOver ? Color.text3 : Color.text)
@@ -59,7 +63,7 @@ struct LessonsRow: View {
             .padding(Space.s4)
             .frame(width: Space.steps(52), alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+            .background { RoundedRectangle(cornerRadius: Radius.surface, style: .continuous).fill(Color.box).modifier(Lifted(high: false)) }
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -77,7 +81,7 @@ struct LessonsRow: View {
         .accessibilityIdentifier("library.lesson")
         .overlay(alignment: .bottomTrailing) {
             if canRecord {
-                RoundKey("הקלטת השיעור \(lesson.title)", "mic", raised: true) { record(desk.open(lesson, style: style)) }
+                RoundKey("הקלטת השיעור \(lesson.title)", "mic") { record(desk.open(lesson, style: style)) }
                     .disabled(isRecording)
                     .padding(Space.s2)
                     .accessibilityIdentifier("library.lesson.record")

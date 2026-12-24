@@ -160,7 +160,7 @@ struct TemplatePicker: View {
                     .font(.iconSmall)
                     .foregroundStyle(starred ? Color.text : Color.text3)
                     .frame(width: Size.mark, height: Size.mark)
-                    .background(Color(.systemBackground), in: Circle())
+                    .background(Color.box, in: Circle())
                     .overlay { Circle().strokeBorder(Color.edge) }
                     .modifier(TapTarget())
             }
@@ -204,7 +204,7 @@ struct TemplatePicker: View {
         }
         .padding(.horizontal, Space.s6)
         .padding(.vertical, Space.s4)
-        .background(Color(.systemBackground))
+        .background(Color.box)
         .overlay(alignment: .top) { Color.hair.frame(height: Size.hair) }
     }
 

@@ -283,7 +283,7 @@ struct WatchPanel: View {
                 }
             }
             .frame(width: size.width, height: size.height)
-            .background(Color(.systemBackground))
+            .background(Color.box)
             .clipShape(.rect(cornerRadius: Radius.surface))
             .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
             .modifier(Lifted())

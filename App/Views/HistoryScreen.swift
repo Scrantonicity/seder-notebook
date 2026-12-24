@@ -231,7 +231,7 @@ struct VersionPage: View {
     @State private var image: UIImage?
 
     var body: some View {
-        Color(.systemBackground)
+        Color.box
             .aspectRatio(leaf.page.size.width / leaf.page.size.height, contentMode: .fit)
             .overlay { if let image { Image(uiImage: image).resizable() } }
             .clipShape(RoundedRectangle(cornerRadius: Radius.small))

@@ -88,7 +88,7 @@ struct LockScreen: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(Color(.systemBackground))
+        .background(Color.box)
         .task {
             // Face ID asks by itself, once; a picture of this screen does not.
             if face != nil, Launch.isOrdinary { await askFace() } else { typing = true }
@@ -187,7 +187,7 @@ struct LockGate<Content: View>: View {
             content().overlay {
                 // What the iPad shows of the app among the open ones says nothing of what is in it.
                 if phase != .active, store.locks.hasPassword, let record = store.notebook(notebook), store.hasLock(record) {
-                    Color(.systemBackground).ignoresSafeArea().overlay { Image(icon: "lock").font(.largeTitle).foregroundStyle(Color.text3) }
+                    Color.box.ignoresSafeArea().overlay { Image(icon: "lock").font(.largeTitle).foregroundStyle(Color.text3) }
                 }
             }
         }

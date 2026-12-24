@@ -29,7 +29,7 @@ struct ColourGrid: View {
                 Spacer()
                 Button { picking = Picking() } label: {
                     Circle().fill(AngularGradient(colors: [.red, .yellow, .green, .cyan, .blue, .purple, .red], center: .center))
-                        .overlay { Circle().fill(Color(.systemBackground)).padding(Space.s2 - 1) }
+                        .overlay { Circle().fill(Color.box).padding(Space.s2 - 1) }
                         .frame(width: Size.swatch, height: Size.swatch)
                         .frame(width: Size.control, height: Size.control)
                         .contentShape(Rectangle())
