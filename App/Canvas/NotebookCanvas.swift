@@ -300,9 +300,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The tool a squeeze of the pencil took, the one before it, and since when.
     private var lent: (took: ToolKind, was: ToolKind, since: TimeInterval)?
     /// The choices of the pen the stroke under way is drawn with. The stroke was begun after
-    /// `strokeSince`: one that says it is older is another stroke.
+    /// `strokeSince`: one that says it is older is another stroke. Before any was begun, all are.
     private var strokeStyle = ToolStyle()
-    private var strokeSince = Date.distantPast
+    private var strokeSince = Date.distantFuture
     /// Waits for a pen that rests where it came down; and whether it filled a place, until it lifts.
     private var filling: Task<Void, Never>?
     private var filled = false
