@@ -122,6 +122,20 @@ final class EveryToolTests: XCTestCase {
         }
     }
 
+    /// A page's menu opens, by a long press and by its key, and the app is at rest while it stands open.
+    @MainActor func testTheMenuOfAPageComesToRest() {
+        open(pages: 2)
+        for way in ["strip.page.2", "strip.pageMenu"] {
+            let from = Date()
+            if way == "strip.pageMenu" { element(way).tap() } else { element(way).press(forDuration: 1.2) }
+            XCTAssertTrue(app.buttons["העברה לסל"].firstMatch.waitForExistence(timeout: 5), "\(way): no menu")
+            print("MEASURE \(way): at rest after \(Date().timeIntervalSince(from)) s")
+            sleep(12) // for the record of what the app does meanwhile
+            element("canvas").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+            sleep(2)
+        }
+    }
+
     /// What is said of a page that went is thrown away with a finger, and the page is still gone.
     @MainActor func testAMessageIsFlickedAway() {
         open(pages: 2)
