@@ -216,3 +216,4 @@ export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/summary.md"
 shoot 182-markdown-in 10 import-files
 shoot 183-text-out 7 export -export.kind text
 shoot 184-pdf-with-a-border 7 export -export.kind pdf -export.edges YES
+shoot 185-copies-kept 8 copies -copy.place Notes

@@ -33,6 +33,12 @@ struct CopyScreen: View {
                     if let failure = desk.failure {
                         Text(failure).foregroundStyle(Color.caution).accessibilityIdentifier("copies.failure")
                     }
+                    if !store.subjects.isEmpty {
+                        NavigationLink { SubjectsToCopy(desk: desk) } label: {
+                            LabeledContent("נושאים לגיבוי", value: taken == store.subjects.count ? "כולם" : "\(taken) מתוך \(store.subjects.count)")
+                        }
+                        .accessibilityIdentifier("copies.subjects")
+                    }
                     Button("לגבות עכשיו") { Task { await desk.run() } }.disabled(desk.progress != nil)
                     Button("בחירת תיקייה אחרת") { pick(.keep) }
                     Button("להפסיק את הגיבוי", role: .destructive) { desk.stop() }
@@ -95,6 +101,9 @@ struct CopyScreen: View {
         }
     }
 
+    /// How many subjects the automatic copy takes.
+    private var taken: Int { store.subjects.count { desk.keeps($0.id) } }
+
     private func takes(_ extra: CopyExtra) -> Binding<Bool> {
         Binding(get: { desk.extras.contains(extra) }, set: { on in
             if on { desk.extras.insert(extra) } else { desk.extras.remove(extra) }
@@ -124,6 +133,32 @@ struct CopyScreen: View {
         } catch {
             said = NotebookStore.isOutOfSpace(error) ? "אין מספיק מקום בתיקייה שנבחרה. עותק שלא הושלם נשאר שם." : error.localizedDescription
         }
+    }
+}
+
+/// Which subjects the automatic copy takes. One that is out takes those inside it with it.
+struct SubjectsToCopy: View {
+    let desk: CopyDesk
+    @Environment(NotebookStore.self) private var store
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(Library.tree(store.subjects)) { branch in
+                    Toggle(branch.subject.name, isOn: Binding(get: { desk.keeps(branch.id) }, set: { on in
+                        if on { desk.leaving.remove(branch.id) } else { desk.leaving.insert(branch.id) }
+                        if on { Task { await desk.run() } }
+                    }))
+                    .padding(.leading, CGFloat(branch.level) * Space.s6)
+                    .disabled(!desk.keeps(branch.subject.parent))
+                }
+            } footer: {
+                Text("נושא כבוי לא מתעדכן בגיבוי, וגם לא הנושאים שבתוכו. מה שכבר הועתק נשאר שם. נושאים חדשים ומחברות בלי נושא מגובים תמיד.")
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("נושאים לגיבוי")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

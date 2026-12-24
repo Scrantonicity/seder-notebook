@@ -120,6 +120,35 @@ struct HistoryTests {
         #expect(again.elements(notebook: id, page: again.notebook(id)!.livePages[0].id).first?.pictureFile == name)
     }
 
+    #if canImport(UIKit)
+    /// What a loop takes from an old page is what the lasso would have copied there, after the
+    /// page itself lost it.
+    @Test func aPartOfAnOldPageIsCopied() async throws {
+        let store = NotebookStore(directory: directory)
+        let id = store.create(title: "טיוטה").id, page = store.notebook(id)!.livePages[0].id
+        try FileManager.default.createDirectory(at: store.mediaFolder(id), withIntermediateDirectories: true)
+        let name = String(repeating: "a", count: 64) + ".png"
+        try Data([1, 2, 3]).write(to: store.mediaFolder(id).appending(path: name))
+        let low = testInk(at: CGPoint(x: 100, y: 800)), high = testInk(at: CGPoint(x: 100, y: 100))
+        #expect(store.save(PKDrawing(strokes: high.strokes + low.strokes), notebook: id, page: page))
+        #expect(store.save([PageElement(frame: CGRect(x: 100, y: 200, width: 80, height: 50), kind: .picture(PictureBody(file: name))),
+                            PageElement(frame: CGRect(x: 100, y: 300, width: 200, height: 40), kind: .text(TextBody(string: "ממוצע"))),
+                            PageElement(frame: CGRect(x: 100, y: 900, width: 200, height: 40), kind: .text(TextBody(string: "שונות")))], notebook: id, page: page))
+        let version = try #require(try await store.keepVersion(of: id)), leaf = try #require(version.pages.first)
+        #expect(store.save(PKDrawing(), notebook: id, page: page))
+
+        let loop = [CGPoint(x: 50, y: 50), CGPoint(x: 500, y: 50), CGPoint(x: 500, y: 500), CGPoint(x: 50, y: 500)]
+        let item = try #require(VersionPart(in: loop, of: leaf, folder: store.folder(id))?.item)
+        let copied = try PropertyListDecoder().decode(LassoLayer.Copied.self, from: try #require(item[LassoLayer.Copied.type] as? Data))
+        #expect(try PKDrawing(data: copied.ink).strokes.map(\.renderBounds.midY).allSatisfy { $0 < 200 })
+        #expect(try PKDrawing(data: copied.ink).strokes.count == 1)
+        #expect(PageElements.decode(copied.things)?.count == 2)
+        #expect(copied.media == [name: Data([1, 2, 3])])
+        #expect(item["public.utf8-plain-text"] as? String == "ממוצע" && item["public.png"] is Data)
+        #expect(VersionPart(in: loop.map { CGPoint(x: $0.x / 100, y: $0.y) }, of: leaf, folder: store.folder(id)) == nil)
+    }
+    #endif
+
     @Test func oldVersionsThinOutAndGo() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         func version(_ days: Double, restore: Bool = false) -> Version {

@@ -175,6 +175,32 @@ struct CopiesTests {
         #expect(CopyDesk(store: store, defaults: defaults).extras == [.text, .sound])
     }
 
+    @Test func aSubjectThatIsLeftOutIsNotCopiedAndNeitherIsWhatIsInsideIt() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store), above = try #require(notebook.subject)
+        let inner = store.createSubject(name: "תרגולים", in: above), inside = store.create(title: "תרגיל 1"), alone = store.create(title: "בלי נושא")
+        store.setSubject(inner.id, notebooks: [inside.id])
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        func copied() async throws -> Set<UUID> { Set(try await desk.copier.find(in: place).map(\.record.notebook.id)) }
+
+        desk.leaving = [above]
+        await desk.keep(in: place)
+        #expect(!desk.keeps(inner.id) && desk.keeps(nil))
+        #expect(try await copied() == [alone.id])
+        // The next run of the app remembers it.
+        #expect(CopyDesk(store: store, defaults: defaults).leaving == [above])
+
+        desk.leaving = [inner.id]
+        await desk.run()
+        #expect(try await copied() == [alone.id, notebook.id])
+        // Left out later on, it stays in the copy as it was.
+        desk.leaving = [above, inner.id]
+        await desk.run()
+        #expect(try await copied() == [alone.id, notebook.id])
+    }
+
     @Test func nothingIsCopiedUntilAFolderIsChosen() async throws {
         let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

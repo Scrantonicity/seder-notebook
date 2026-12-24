@@ -340,6 +340,14 @@ final class CopyDesk {
     /// Locked notebooks go to the copies too, where nothing hides them.
     var takesLocked: Bool { didSet { defaults.set(takesLocked, forKey: "copy.locked") } }
 
+    /// The subjects the automatic copy leaves out, each with all that is inside it. Those are
+    /// written down and not the others: a new subject is copied without being asked about.
+    var leaving: Set<UUID> { didSet { defaults.set(leaving.map(\.uuidString), forKey: "copy.without") } }
+
+    /// Whether the automatic copy takes what is in the subject: neither it nor one it is inside of
+    /// was left out.
+    func keeps(_ subject: UUID?) -> Bool { !store.chain(to: subject).contains { leaving.contains($0.id) } }
+
     /// What goes along with the copy of each notebook.
     var extras: Set<CopyExtra> {
         didSet {
@@ -370,6 +378,7 @@ final class CopyDesk {
         last = defaults.object(forKey: "copy.last") as? Date
         failure = defaults.string(forKey: "copy.failure")
         takesLocked = defaults.bool(forKey: "copy.locked")
+        leaving = Set((defaults.stringArray(forKey: "copy.without") ?? []).compactMap(UUID.init))
         extras = Set(CopyExtra.allCases.filter { defaults.bool(forKey: "copy.\($0.rawValue)") })
     }
 
@@ -463,7 +472,7 @@ final class CopyDesk {
         do {
             repeat {
                 again = false
-                let changed = going.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
+                let changed = going.filter { keeps($0.subject) }.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
                 try await copy(changed, to: folder.appending(path: Self.folder, directoryHint: .isDirectory)) { copied[$0.id] = ($0, sound($0.id)) }
             } while again
             end(with: nil)

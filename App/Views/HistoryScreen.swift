@@ -1,6 +1,7 @@
 import PDFKit
 import PencilKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The earlier versions of a notebook: the list of them at the side, the pages of the chosen
 /// one beside it, and the ways to bring it back. Nothing here changes a version.
@@ -16,6 +17,10 @@ struct HistoryScreen: View {
     @State private var weight = 0
     @State private var working = false
     @State private var failure: String?
+    /// A line drawn round a part of a page copies it, and the pages stand still meanwhile.
+    @State private var picking = false
+    /// What is said of the part, on a strip over the pages.
+    @State private var said: String?
 
     private var version: Version? { versions?.first { $0.id == chosen } }
     /// The newest version is the notebook as it is now: one is kept as the screen opens.
@@ -27,7 +32,15 @@ struct HistoryScreen: View {
                 Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
                     .accessibilityIdentifier("history.done")
             } trailing: {
-                if let version, !isNow { restoring(version) }
+                HStack(spacing: Space.s4) {
+                    if version != nil {
+                        Button { (picking, said) = (!picking, picking ? nil : "מקיפים בקו את מה שרוצים להעתיק") } label: {
+                            Text(picking ? "ביטול" : "העתקת חלק").modifier(LinkLook())
+                        }
+                        .accessibilityIdentifier("history.part")
+                    }
+                    if let version, !isNow { restoring(version) }
+                }
             }
             if let versions, !versions.isEmpty {
                 HStack(spacing: 0) {
@@ -116,6 +129,9 @@ struct HistoryScreen: View {
                     ForEach(Array(version.pages.enumerated()), id: \.element.id) { index, leaf in
                         VStack(spacing: Space.s2) {
                             VersionPage(leaf: leaf, folder: store.folder(notebookID), number: index + 1)
+                                .overlay { if picking { PartPicker(page: leaf.page.size) { copy($0, of: leaf) } } }
+                                // Who cannot draw round a part copies the page.
+                                .accessibilityAction(named: "העתקת הכתב שבעמוד") { copy(PartPicker.all(leaf.page.size), of: leaf) }
                             HStack {
                                 Text("עמוד \(index + 1)").font(.app(.note)).foregroundStyle(Color.text2).monospacedDigit()
                                 Spacer()
@@ -134,9 +150,41 @@ struct HistoryScreen: View {
                 .padding(Space.s6)
                 .frame(maxWidth: .infinity)
             }
+            .scrollDisabled(picking)
             .background(Color.desk)
             .id(version.id)
+            .overlay(alignment: .bottom) {
+                if let said {
+                    Text(said)
+                        .font(.app(.label, .medium))
+                        .foregroundStyle(Color.text)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, Space.s6)
+                        .padding(.vertical, Space.s4)
+                        .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.surface))
+                        .modifier(Lifted())
+                        .padding(Space.s6)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("history.said")
+                        .task(id: said) {
+                            AccessibilityNotification.Announcement(said).post()
+                            guard !picking, (try? await Task.sleep(for: .seconds(8))) != nil else { return }
+                            self.said = nil
+                        }
+                }
+            }
         }
+    }
+
+    /// The part goes on the clipboard as the lasso puts it there, so it comes out on a page the
+    /// same way: strokes as strokes, text as text.
+    private func copy(_ loop: [CGPoint], of leaf: Version.Leaf) {
+        guard let part = VersionPart(in: loop, of: leaf, folder: store.folder(notebookID)) else {
+            said = "אין כתב בתוך הקו. אפשר להקיף שוב"
+            return
+        }
+        UIPasteboard.general.setItems([part.item])
+        (picking, said) = (false, "הועתק. במחברת, לחיצה ארוכה על הדף ואז „הדבקה”")
     }
 
     // MARK: Bringing back
@@ -201,6 +249,68 @@ struct VersionPage: View {
         let source = leaf.page.background.flatMap { PDFDocument(url: files.appending(path: $0.source)) }
         return PageImage.image(leaf.page, ink: ink, source: source, elements: data(.elements).flatMap(PageElements.decode) ?? [],
                                media: files, width: 720, scale: scale)
+    }
+}
+
+/// The line that is drawn round a part of a page.
+private struct PartPicker: View {
+    /// The size of the page, in its own points.
+    let page: CGSize
+    let done: ([CGPoint]) -> Void
+    @State private var line: [CGPoint] = []
+
+    static func all(_ page: CGSize) -> [CGPoint] {
+        [.zero, CGPoint(x: page.width, y: 0), CGPoint(x: page.width, y: page.height), CGPoint(x: 0, y: page.height)]
+    }
+
+    var body: some View {
+        GeometryReader { space in
+            Path { $0.addLines(line) }
+                .stroke(Color.link, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [6, 5]))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { line.append($0.location) }
+                    .onEnded { _ in
+                        let scale = page.width / max(space.size.width, 1)
+                        done(line.map { CGPoint(x: $0.x * scale, y: $0.y * scale) })
+                        line = []
+                    })
+        }
+        // A page is measured from its left edge in every language.
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What a loop on a page of a version takes, ready for the clipboard. Nil: nothing is in it.
+struct VersionPart {
+    let item: [String: Any]
+
+    init?(in loop: [CGPoint], of leaf: Version.Leaf, folder: URL) {
+        let files = History.files(folder)
+        func data(_ part: PageFiles.Part) -> Data? { leaf.files[part.rawValue].flatMap { try? Data(contentsOf: files.appending(path: $0)) } }
+        let strokes = data(.ink).flatMap { try? PKDrawing(data: $0) }?.strokes ?? []
+        let ink = PKDrawing(strokes: InkPick.touched(by: loop, in: strokes).map { strokes[$0] })
+        var media: [String: Data] = [:]
+        let things = PageSelection.things(in: loop, of: data(.elements).flatMap(PageElements.decode) ?? []).filter { thing in
+            guard let file = thing.pictureFile else { return true }
+            // Without its file a picture would come out empty.
+            if media[file] == nil { media[file] = try? Data(contentsOf: files.appending(path: file)) }
+            return media[file] != nil
+        }
+        let boxes = things.map { ElementGeometry.bounds(of: $0).insetBy(dx: -Thing.turnStem, dy: -Thing.turnStem) }
+            + (ink.strokes.isEmpty ? [] : [ink.bounds.insetBy(dx: -2, dy: -2)])
+        guard let first = boxes.first, let elements = try? PageElements.encode(things),
+              let copied = try? PropertyListEncoder().encode(LassoLayer.Copied(ink: ink.dataRepresentation(), things: elements, media: media)) else { return nil }
+        var item: [String: Any] = [LassoLayer.Copied.type: copied]
+        let bounds = boxes.dropFirst().reduce(first) { $0.union($1) }.integral
+        let look = LassoLayer.Look(ink: ink, things: things, paper: leaf.page.paperColor, media: files, bounds: bounds, scale: 2,
+                                   traits: UITraitCollection(userInterfaceStyle: .light))
+        if let png = look.image().pngData() { item[UTType.png.identifier] = png }
+        let words = PageElements.pile(things).compactMap { $0.letters?.string }.filter { !ElementLayer.isBlank($0) }
+        if !words.isEmpty { item[UTType.utf8PlainText.identifier] = words.joined(separator: "\n") }
+        self.item = item
     }
 }
 
