@@ -22,10 +22,13 @@ struct WelcomeCard: View {
                 .lineSpacing(5)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            Button(action: open) { Text("לדף לדוגמה").lineLimit(1) }
-                .buttonStyle(KeyStyle(filled: true))
-                .padding(.top, Space.s2)
-                .accessibilityIdentifier("welcome.open")
+            HStack(spacing: Space.s4) {
+                Button(action: open) { Text("לדף לדוגמה").lineLimit(1) }
+                    .buttonStyle(KeyStyle(filled: true))
+                    .accessibilityIdentifier("welcome.open")
+                RestoreLink()
+            }
+            .padding(.top, Space.s2)
         }
         .padding(Space.s5)
         .frame(maxWidth: 420, alignment: .leading)

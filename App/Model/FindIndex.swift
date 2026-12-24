@@ -326,7 +326,7 @@ actor Finder {
     func close() { open = nil }
 
     private static func url(_ source: String, in folder: URL) -> URL {
-        folder.appending(path: "sources", directoryHint: .isDirectory).appending(path: source)
+        folder.appending(path: "sources", directoryHint: .isDirectory).appending(path: URL(fileURLWithPath: source).lastPathComponent)
     }
 
     private func slide(of page: FindPage, in folder: URL) async -> FoldedText? {

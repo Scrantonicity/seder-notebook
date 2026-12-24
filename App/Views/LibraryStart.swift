@@ -30,6 +30,7 @@ struct EmptyLibrary: View {
                 Button(action: bring) { Text("בחירת קבצים או תיקייה").modifier(LinkLook()) }
                     .buttonStyle(PressStyle())
                     .accessibilityIdentifier("library.bring")
+                RestoreLink()
             }
             .frame(maxWidth: 420)
             .padding(.top, Space.s5)

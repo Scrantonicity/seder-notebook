@@ -268,4 +268,82 @@ struct RecoveryTests {
         #expect(store.notebook(board.id)?.livePages.map(\.id) == board.pages.map(\.id))
         #expect(store.trashedPages.map { $0.page.id } == [beside])
     }
+
+    // MARK: An index that is lost, and an earlier one that knew the notebooks
+
+    /// A notebook with a name, two pages of a paper of their own in an order of their own, and one in the trash.
+    private func known(_ store: NotebookStore) throws -> Notebook {
+        let made = store.create(title: "סטטיסטיקה א", paper: .grid, paperColor: .cream)
+        store.addPage(to: made.id)
+        for page in try #require(store.notebook(made.id)).livePages { store.save(testInk(), notebook: made.id, page: page.id) }
+        store.movePages([made.pages[0].id], in: made.id, toLiveIndex: 2)
+        let trashed = store.create(title: "ישנה")
+        store.save(testInk(), notebook: trashed.id, page: trashed.pages[0].id)
+        store.trashNotebook(trashed.id)
+        return try #require(store.notebook(made.id))
+    }
+
+    /// Damaged, gone, or one record in it that this build cannot read: the names, the paper and the
+    /// order come back from what knew them, and what was in the trash is still there.
+    @Test(arguments: ["damaged", "gone", "one record"]) func aLostIndexGivesBackNamesAndOrder(_ how: String) throws {
+        var clock = start
+        let store = NotebookStore(directory: dir, now: { clock })
+        let notebook = try known(store)
+        clock += 2 * 3600 // so that the earlier index is written again, with all of it
+        store.setPinned(true, notebook: notebook.id)
+        switch how {
+        case "damaged": try Data("not json".utf8).write(to: indexURL)
+        case "gone": try fm.removeItem(at: indexURL)
+        default:
+            let index = try String(contentsOf: indexURL, encoding: .utf8)
+            #expect(index.contains("\"grid\""))
+            try Data(index.replacingOccurrences(of: "\"grid\"", with: "\"a later paper\"").utf8).write(to: indexURL)
+        }
+        let again = NotebookStore(directory: dir, now: { clock })
+        let back = try #require(again.notebook(notebook.id))
+        #expect(back.title == "סטטיסטיקה א" && back.pages.map(\.id) == notebook.pages.map(\.id) && back.pages.allSatisfy { $0.paper == .grid })
+        #expect(again.trashedNotebooks.map(\.title) == ["ישנה"])
+        #expect(again.trashedNotebooks.first?.deletedAt == clock)
+        // And the next launch has it from the index.
+        #expect(NotebookStore(directory: dir, now: { clock }).notebook(notebook.id)?.title == "סטטיסטיקה א")
+    }
+
+    /// A page made after the earlier index was written comes back too, at the notebook's end.
+    @Test func whatWasWrittenAfterTheEarlierIndexIsStillThere() throws {
+        let store = NotebookStore(directory: dir, now: { start })
+        let notebook = store.create(title: "כלכלה")
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
+        store.addPage(to: notebook.id)
+        let late = try #require(store.notebook(notebook.id)?.livePages.last?.id)
+        store.save(testInk(), notebook: notebook.id, page: late)
+        try fm.removeItem(at: indexURL)
+        let back = try #require(NotebookStore(directory: dir, now: { start }).notebook(notebook.id))
+        #expect(back.title == "כלכלה" && back.pages.map(\.id) == [notebook.pages[0].id, late])
+    }
+
+    /// An index that could not be opened is not a damaged one: nothing is moved or written on its
+    /// account, and the next launch finds everything. If something is written before that, it is set
+    /// aside, and what it knew comes back at the next launch beside what was made since.
+    @Test func anIndexThatCannotBeOpenedIsLeftAlone() throws {
+        let first = NotebookStore(directory: dir, now: { start }), notebook = try known(first)
+        let subject = first.createSubject(name: "סטטיסטיקה").id
+        first.setSubject(subject, notebooks: [notebook.id])
+        func close(_ closed: Bool, _ url: URL) throws { try fm.setAttributes([.posixPermissions: closed ? 0o000 : 0o644], ofItemAtPath: url.path(percentEncoded: false)) }
+        try close(true, indexURL)
+        let blind = NotebookStore(directory: dir, now: { start })
+        #expect(blind.notebooks.isEmpty && blind.lastError != nil)
+        try close(false, indexURL)
+        #expect(NotebookStore(directory: dir, now: { start }).notebook(notebook.id)?.pages.map(\.id) == notebook.pages.map(\.id))
+
+        try close(true, indexURL)
+        let writes = NotebookStore(directory: dir, now: { start })
+        let since = writes.create(title: "חדשה"), more = writes.create(title: "עוד אחת")
+        writes.setSubject(writes.createSubject(name: "כלכלה").id, notebooks: [since.id])
+        let aside = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("notebooks.json.corrupt-") }
+        #expect(aside.count == 1) // once, and not at every write
+        try close(false, aside[0])
+        let again = NotebookStore(directory: dir, now: { start })
+        #expect(again.notebook(notebook.id)?.title == "סטטיסטיקה א" && again.notebook(since.id) != nil && again.notebook(more.id) != nil)
+        #expect(again.notebook(notebook.id)?.subject == subject && Set(again.subjects.map(\.name)) == ["סטטיסטיקה", "כלכלה"])
+    }
 }

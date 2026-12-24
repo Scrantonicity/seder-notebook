@@ -9,13 +9,14 @@ struct AboutScreen: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("גרסה", value: Self.version).accessibilityIdentifier("about.version")
+                LabeledContent("גרסה", value: Troubles.version).accessibilityIdentifier("about.version")
                 LabeledContent("פועלת על", value: "iPad עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {
-                Text("המחברות, ההקלטות והתמלול נשמרים באייפד הזה בלבד. האפליקציה לא אוספת מידע ולא שולחת אותו לאף אחד. משהו יוצא מהאייפד רק כשמייצאים, משתפים או בוחרים תיקייה לגיבוי. אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו.")
+                Text("המחברות, ההקלטות והתמלול נשמרים באייפד הזה בלבד. האפליקציה לא אוספת מידע ולא שולחת אותו לאף אחד. משהו יוצא מהאייפד רק כשמייצאים, משתפים, שולחים דיווח או בוחרים תיקייה לגיבוי. אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו.")
             }
             Section {
+                let details = Self.details(store, room: room)
                 ForEach(details, id: \.0) { LabeledContent($0.0, value: $0.1) }
                 ShareLink(item: details.map { "\($0.0): \($0.1)" }.joined(separator: "\n")) { Text("שיתוף הפרטים") }
                     .accessibilityIdentifier("about.share")
@@ -46,14 +47,9 @@ struct AboutScreen: View {
         .task { room = await Storage.room(at: store.directory) }
     }
 
-    /// "0.4.0 (128)"
-    static var version: String {
-        let info = Bundle.main.infoDictionary ?? [:]
-        return "\(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))"
-    }
-
-    private var details: [(String, String)] {
-        [("גרסת האפליקציה", Self.version), ("iPadOS", UIDevice.current.systemVersion), ("דגם", Self.model),
+    /// What helps to understand a fault, with no name and nothing of what is written.
+    static func details(_ store: NotebookStore, room: Int?) -> [(String, String)] {
+        [("גרסת האפליקציה", Troubles.version), ("iPadOS", UIDevice.current.systemVersion), ("דגם", Self.model),
          ("פנוי באייפד", room.map(Words.weight) ?? "לא ידוע"),
          ("מחברות", "\(store.liveNotebooks.count)"), ("דפים", "\(store.liveNotebooks.reduce(0) { $0 + $1.livePages.count })")]
     }

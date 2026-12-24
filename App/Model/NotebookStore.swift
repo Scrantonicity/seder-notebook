@@ -140,6 +140,7 @@ struct PageClipboard: Equatable {
 ///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
 ///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}
 ///     <directory>/notebooks.v1.json         the index build 0.1 wrote, kept when it was migrated
+///     <directory>/notebooks.earlier.json    the index as it was up to an hour ago, for a day the index is lost
 ///     <directory>/<notebook>/<page>.drawing PencilKit data per page (the files of a page: `PageFiles`)
 ///     <directory>/<notebook>/<page>.elements.json  the page's typed text and pictures (`PageElement`)
 ///     <directory>/<notebook>/<page>.<…>.corrupt-<time>  a page file that could not be read, set aside
@@ -167,7 +168,8 @@ struct PageClipboard: Equatable {
 /// Opening the store writes nothing, with one exception: a notebook's folder that holds ink and
 /// that the index does not list is put back in the list (`recoverUnlisted`), and so is a page of
 /// a listed notebook (`recoverUnlistedPages`), and the index is then written. Build 0.1 could drop
-/// a notebook from its index and leave its ink on disk.
+/// a notebook from its index and leave its ink on disk. Its name, order and slides come from an
+/// earlier index that knew it, when there is one (`earlierRecords`).
 /// It removes what went to the trash more than 30 days ago (`purge`), and the pictures that no
 /// page names any more (`removeUnusedPictures`).
 ///
@@ -229,6 +231,8 @@ final class NotebookStore {
     /// Page files known to hold what this build can read (or to be absent). Any other file is
     /// checked before it is written over.
     @ObservationIgnored private var readable: Set<PagePart> = []
+    /// Those that could not be read and were noted (`Troubles`): a page is asked for many times.
+    @ObservationIgnored private var unreadSeen: Set<PagePart> = []
 
     nonisolated static let noSpace = "אין מספיק מקום פנוי באייפד."
     /// Said of a picture whose file could not be written. It is not tried again.
@@ -247,6 +251,16 @@ final class NotebookStore {
     /// The clock, injected so tests can move it.
     private let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
+    private var earlierURL: URL { directory.appending(path: "notebooks.earlier.json") }
+    /// How long the earlier index stands before a newer one takes its place.
+    private static let earlierLasts: TimeInterval = 3600
+    /// When this run last wrote it. Nil: not yet.
+    @ObservationIgnored private var earlierWritten: Date?
+    /// The index is there and could not be opened, which says nothing of what it holds. It stays where
+    /// it is, so that the next launch can read it, and is set aside only when this run has to write one.
+    @ObservationIgnored private var indexUnopened = false
+    /// False in a run that began with an index it could not open: it knows of no notebook but its own.
+    @ObservationIgnored private var knowsAll = true
     private var subjectsURL: URL { directory.appending(path: "subjects.json") }
     /// True while subjects that were read from the index are not in their own file yet. Until
     /// they are, the index is written with them, so that no write of it can lose them.
@@ -277,8 +291,18 @@ final class NotebookStore {
             return
         }
         if fm.fileExists(atPath: indexURL.path(percentEncoded: false)) {
+            let data: Data
             do {
-                let data = try Data(contentsOf: indexURL)
+                data = try Data(contentsOf: indexURL)
+            } catch {
+                // Not damaged, as far as anyone knows: nothing is moved, recovered or removed on its account.
+                (indexUnopened, knowsAll) = (true, false)
+                lastError = "רשימת המחברות לא נפתחה, והמחברות עצמן במקומן. כדאי לסגור את האפליקציה ולפתוח אותה שוב."
+                Troubles.shared.note(.indexUnopened, error)
+                subjects = readSubjects()?.subjects ?? []
+                return
+            }
+            do {
                 if let index = try? Self.decoder.decode(Index.self, from: data), index.schemaVersion == Index.current {
                     notebooks = index.notebooks
                     subjects = index.subjects ?? []
@@ -294,8 +318,8 @@ final class NotebookStore {
             } catch {
                 // Keep the unreadable index for recovery; the drawings next to it stay untouched.
                 // An index from a newer schema lands here too, so this build never rewrites it.
-                let aside = directory.appending(path: "notebooks.json.corrupt-\(Int(now().timeIntervalSince1970))")
-                try? fm.moveItem(at: indexURL, to: aside)
+                try? setIndexAside()
+                Troubles.shared.note(.indexUnreadable, error)
                 lastError = "רשימת המחברות לא נקראה ונשמרה בצד. הדפים עצמם לא נמחקו."
             }
         }
@@ -318,10 +342,36 @@ final class NotebookStore {
     /// The title of a notebook that was found on disk and not in the index.
     static let recoveredTitle = "מחברת ששוחזרה"
 
-    /// Puts back every notebook whose pages are on disk and that the index does not list, live or
-    /// in the trash: a folder named by a notebook's id that holds at least one file of a page
-    /// (`PageFiles`). The index kept the title, the paper and the order of the pages, so those
-    /// are gone: the notebook comes back under `recoveredTitle`, with a lined white A4 page for
+    private func setIndexAside() throws {
+        try FileManager.default.moveItem(at: indexURL, to: directory.appending(path: "notebooks.json.corrupt-\(Int(now().timeIntervalSince1970))"))
+    }
+
+    /// What earlier indexes say of each notebook: the one kept from up to an hour ago and those that
+    /// were set aside, the one written last over the others. Each notebook is read by itself, so one record this
+    /// build cannot read takes no other with it.
+    private func earlierRecords() -> [UUID: Notebook] {
+        struct One: Decodable {
+            let notebook: Notebook?
+            init(from decoder: any Decoder) { notebook = try? Notebook(from: decoder) }
+        }
+        struct Earlier: Decodable { let notebooks: [One] }
+        func written(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        let files = ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+            .filter { $0.lastPathComponent == earlierURL.lastPathComponent || $0.lastPathComponent.hasPrefix("notebooks.json.corrupt-") }
+        var records: [UUID: Notebook] = [:]
+        for url in files.sorted(by: { written($0) < written($1) }) {
+            guard let data = try? Data(contentsOf: url),
+                  let earlier = try? Self.decoder.decode(Earlier.self, from: data) else { continue }
+            for case let notebook? in earlier.notebooks.map(\.notebook) { records[notebook.id] = notebook }
+        }
+        return records
+    }
+
+    /// Puts back every notebook whose folder is on disk and that the index does not list, live or
+    /// in the trash. One that an earlier index knew comes back as it was there: its name, its slides
+    /// and the order of its pages (`earlierRecords`); what it has in the trash gets its 30 days anew.
+    /// Of any other only the pages are known, a folder that holds at least one file of a page
+    /// (`PageFiles`): it comes back under `recoveredTitle`, with a lined white A4 page for
     /// each page that has a file, in the order the files were made. A file's date of making is
     /// that of its last save (a save replaces the file), so the pages come in the order they
     /// were last written on.
@@ -337,8 +387,16 @@ final class NotebookStore {
         func id(_ name: String) -> UUID? { UUID(uuidString: name).flatMap { $0.uuidString == name ? $0 : nil } }
 
         var found: [Notebook] = []
-        for folder in contents(directory) {
-            guard let notebook = id(folder.lastPathComponent), self.notebook(notebook) == nil else { continue }
+        let unlisted = contents(directory).filter { id($0.lastPathComponent).map { self.notebook($0) == nil } ?? false }
+        let earlier = unlisted.isEmpty ? [:] : earlierRecords()
+        for folder in unlisted {
+            guard let notebook = id(folder.lastPathComponent) else { continue }
+            if var record = earlier[notebook] {
+                if record.deletedAt != nil { record.deletedAt = now() }
+                for i in record.pages.indices where record.pages[i].deletedAt != nil { record.pages[i].deletedAt = now() }
+                found.append(record)
+                continue
+            }
             let pages = pagesOnDisk(in: folder)
             guard let first = pages.first else { continue }
             var records = pages.map { Page(id: $0.id, paper: .lined, paperColor: .white) }
@@ -356,6 +414,7 @@ final class NotebookStore {
         }
         guard !found.isEmpty else { return }
         notebooks += found.sorted { ($0.created, $0.id.uuidString) < ($1.created, $1.id.uuidString) }
+        Troubles.shared.note(.notebooksRecovered, count: found.count)
         persistIndex()
     }
 
@@ -398,7 +457,10 @@ final class NotebookStore {
             notebooks[i].pages.insert(contentsOf: pages, at: notebook.end)
             found = true
         }
-        if found { persistIndex() }
+        if found {
+            Troubles.shared.note(.pagesRecovered)
+            persistIndex()
+        }
     }
 
     // MARK: Boards
@@ -1524,7 +1586,7 @@ final class NotebookStore {
             readable.insert(part) // never written on
             return PKDrawing()
         }
-        readable.remove(part)
+        if readable.remove(part) != nil || unreadSeen.insert(part).inserted { Troubles.shared.note(.pageUnreadable) }
         lastError = "דף אחד לא נקרא. הקובץ שלו נשאר במקומו."
         return PKDrawing()
     }
@@ -1646,7 +1708,10 @@ final class NotebookStore {
             try item.data().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             // Said once, with the system's reason, when it starts; after that the top bar keeps saying it.
-            if case .failed = saveState {} else { lastError = "הדף לא נשמר: \(error.localizedDescription)" }
+            if case .failed = saveState {} else {
+                lastError = "הדף לא נשמר: \(error.localizedDescription)"
+                Troubles.shared.note(.saveFailed, error)
+            }
             saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
             return false
         }
@@ -1697,7 +1762,7 @@ final class NotebookStore {
             readable.insert(part) // never had any
             return []
         }
-        readable.remove(part)
+        if readable.remove(part) != nil || unreadSeen.insert(part).inserted { Troubles.shared.note(.pageUnreadable) }
         return nil
     }
 
@@ -1882,16 +1947,33 @@ final class NotebookStore {
     private func persistIndex(_ made: Data? = nil) {
         indexOnDisk = indexChanges // or `indexWaits` says that it is not, and sees to it
         do {
-            try (made ?? Self.encoder.encode(index)).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            if indexUnopened {
+                try setIndexAside()
+                indexUnopened = false
+            }
+            let data = try made ?? Self.encoder.encode(index)
+            try data.write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            keepEarlier(data)
             guard indexWaits else { return }
             indexWaits = false
             if unsaved.isEmpty { saveState = .saved(lastSaved) }
         } catch {
-            if !indexWaits { lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)" }
+            if !indexWaits {
+                lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)"
+                Troubles.shared.note(.indexNotSaved, error)
+            }
             indexWaits = true
             saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
             keepTrying()
         }
+    }
+
+    /// Keeps what was just written as the earlier index too, once an hour. Not in a run that does not
+    /// know of all the notebooks: the earlier one still does.
+    private func keepEarlier(_ data: Data) {
+        guard knowsAll, earlierWritten.map({ abs(now().timeIntervalSince($0)) >= Self.earlierLasts }) ?? true else { return }
+        guard (try? data.write(to: earlierURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return }
+        earlierWritten = now()
     }
 
     /// Without the subjects, which have their own file; with them, as they were read from the
@@ -1956,6 +2038,7 @@ final class NotebookStore {
         guard FileManager.default.fileExists(atPath: subjectsURL.path(percentEncoded: false)) else { return nil }
         if let file = (try? Data(contentsOf: subjectsURL)).flatMap(Self.subjectsFile) { return file }
         lastError = "הנושאים לא נקראו. הקובץ שלהם נשאר במקומו, והמחברות לא נפגעו."
+        Troubles.shared.note(.subjectsUnreadable)
         return nil
     }
 
@@ -1965,20 +2048,23 @@ final class NotebookStore {
 
     /// Writes the subjects and each notebook's subject to their file, whole and atomically.
     /// A file there that this build cannot read is first moved aside; if it cannot be moved,
-    /// nothing is written.
+    /// nothing is written. Where this run does not know of all the notebooks, what the file says
+    /// of the others stays in it.
     private func persistSubjects() {
         let fm = FileManager.default
         var written = true
         do {
-            if fm.fileExists(atPath: subjectsURL.path(percentEncoded: false)),
-               (try? Data(contentsOf: subjectsURL)).flatMap(Self.subjectsFile) == nil {
+            let there = (try? Data(contentsOf: subjectsURL)).flatMap(Self.subjectsFile)
+            if fm.fileExists(atPath: subjectsURL.path(percentEncoded: false)), there == nil {
                 try fm.moveItem(at: subjectsURL, to: subjectsURL.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
             }
             let of = Dictionary(notebooks.compactMap { notebook in notebook.subject.map { (notebook.id.uuidString, $0) } }) { first, _ in first }
+                .merging(knowsAll ? [:] : there?.of ?? [:]) { here, _ in here }
             try Self.encoder.encode(SubjectsFile(subjects: subjects, of: of))
                 .write(to: subjectsURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             lastError = "הנושאים לא נשמרו: \(error.localizedDescription)"
+            Troubles.shared.note(.saveFailed, error)
             written = false
         }
         // Subjects that came from the index: once in the file they leave the index, and until
