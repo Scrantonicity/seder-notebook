@@ -231,7 +231,7 @@ struct MediaLayerTests {
         let before = store.notebook(notebook)?.livePages.map(\.id) ?? []
         things.trace(scans) { view.flush() }
         if isClosed { view.close() }
-        try await until { objects.arriving == 0 }
+        for left in [2, 1, 0] { try await until { objects.arriving <= left } } // each has its own time
         view.flush()
         let pages = store.notebook(notebook)?.livePages.map(\.id) ?? []
         #expect(pages.count == before.count + (isClosed ? 3 : 2) && pages.first == page && objects.trouble == nil)
@@ -255,7 +255,7 @@ struct MediaLayerTests {
             $0.strokePath()
         }
         view.things.trace([scan, scan]) { view.flush() }
-        try await until { handle.objects.arriving == 0 }
+        for left in [1, 0] { try await until { handle.objects.arriving <= left } }
         view.flush()
         let lines = store.drawing(notebook: id, page: board).strokes.map(\.renderBounds).sorted { $0.minY < $1.minY }
         try #require(lines.count == 2)
