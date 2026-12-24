@@ -60,7 +60,8 @@ extension ElementLayer: UIDropInteractionDelegate {
         if case .picture(var picture) = copied.kind {
             // The other notebook's file becomes this one's.
             guard let media, let file = try? store.addPicture(media, notebook: notebookID) else {
-                (objects?.trouble, store.lastError) = (store.lastError ?? PictureError.unreadable.localizedDescription, nil)
+                objects?.trouble = store.lastError ?? PictureError.unreadable.localizedDescription
+                store.lastError = nil
                 return
             }
             picture.file = file
