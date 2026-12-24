@@ -631,6 +631,34 @@ final class NotebookStore {
         }
     }
 
+    /// Puts a cover at the front of the notebook, or gives the one that is there another look; one
+    /// step takes it back. `picture`: a PDF whose first page fills the cover. The cover has the
+    /// colour family of the notebook, which says how ink on it is shown, and the paper of the
+    /// first page, for the page that is added after it. A notebook opens on its first page of
+    /// writing, not on the cover that was just added.
+    func setCover(_ design: Cover, tint: String?, picture: URL? = nil, in id: UUID) throws {
+        guard let first = notebook(id)?.livePages.first else { return }
+        let there = first.isCover
+        var cover = there ? first : PageStyle(of: first).page()
+        (cover.form, cover.tint, cover.background) = (design.name, tint, nil)
+        if let picture {
+            guard let size = TemplateShelf.size(of: picture) else { throw ImportError.unreadable }
+            // All of the cover is filled, and what is over is cut.
+            let scale = max(cover.size.width / size.width, cover.size.height / size.height)
+            let drawn = CGSize(width: size.width * scale, height: size.height * scale)
+            let place = CGRect(x: (cover.size.width - drawn.width) / 2, y: (cover.size.height - drawn.height) / 2, width: drawn.width, height: drawn.height)
+            cover.background = PageBackground(source: try keepSource(picture, in: id), pageIndex: 0, slideRect: place)
+        }
+        if there { cover.revision += 1 }
+        mutate(id) { [cover] notebook in
+            guard let at = notebook.pages.firstIndex(where: { $0.id == first.id }) else { return }
+            if there { notebook.pages[at] = cover } else { notebook.pages.insert(cover, at: at) }
+            if notebook.lastPage == nil, !there { notebook.lastPage = first.id }
+        }
+        lastTrashed = .changed(there ? PageChange(notebook: id, message: "הכריכה הוחלפה", looks: [first.id: first])
+            : PageChange(notebook: id, message: "נוספה כריכה", made: [cover.id: cover.revision]))
+    }
+
     /// The background that was copied last (`copyLook`). For as long as the app runs.
     struct PageLook {
         let notebook: UUID

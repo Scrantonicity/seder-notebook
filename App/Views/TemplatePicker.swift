@@ -298,6 +298,8 @@ enum TemplateAsk: Equatable {
     case after(UUID)
     /// This page as a template.
     case keep(UUID)
+    /// The notebook's cover.
+    case cover
 }
 
 /// The lines of a page's menu that are about its paper: a page from a template after it, the
@@ -317,6 +319,14 @@ struct PaperButtons: View {
             Button("דף מתבנית אחרי", systemImage: "square.grid.2x2") { ask = .after(page) }
             Button("שמירה כתבנית", systemImage: "square.and.arrow.down") { ask = .keep(page) }
             Button("העתקת הרקע בלבד", systemImage: "square.on.square.dashed") { store.copyLook(of: page, in: notebookID) }
+            Button("כריכת המחברת", systemImage: "book.closed") { ask = .cover }
+            if store.notebook(notebookID)?.livePages.first?.id != page {
+                // The first page is what the library shows.
+                Button("הדף הזה ככריכה", systemImage: "book.closed") {
+                    store.movePages([page], in: notebookID, toLiveIndex: 0)
+                    changed()
+                }
+            }
             if store.look != nil {
                 Button("הדבקת הרקע על הדף", systemImage: "square.on.square.dashed") {
                     store.pasteLook(on: on, in: notebookID)
@@ -348,6 +358,14 @@ struct AnsweringTemplates: ViewModifier {
                     }
                     .presented(with: store, thumbnails)
                 }
+            }
+            .sheet(isPresented: open { $0 == .cover }) {
+                let cover = store.cover(of: notebookID)
+                CoverPicker(design: Cover(name: cover?.form), tint: cover?.tint) { choice in
+                    canvas.view?.flush()
+                    store.setCover(choice, in: notebookID)
+                }
+                .presented(with: store, thumbnails)
             }
             .alert("שמירה כתבנית", isPresented: open { if case .keep = $0 { true } else { false } }) {
                 TextField("שם התבנית", text: $name)

@@ -74,7 +74,7 @@ extension Library {
 
     /// What a long press on a notebook offers.
     nonisolated enum CardAction: Hashable, Sendable {
-        case rename, duplicate, pin, unpin, move, export, trash
+        case rename, duplicate, pin, unpin, move, cover, export, trash
 
         var title: String {
             switch self {
@@ -83,6 +83,7 @@ extension Library {
             case .pin: "הצמדה"
             case .unpin: "ביטול הצמדה"
             case .move: "העברה לנושא"
+            case .cover: "כריכה"
             case .export: "ייצוא"
             case .trash: "העברה לסל"
             }
@@ -96,6 +97,7 @@ extension Library {
             case .pin: "pin"
             case .unpin: "pin.slash"
             case .move: "folder"
+            case .cover: "book.closed"
             case .export: "square.and.arrow.up"
             case .trash: "trash"
             }
@@ -104,7 +106,7 @@ extension Library {
 
     /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
     static func cardMenu(for notebook: Notebook) -> [CardAction] {
-        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .export, .trash]
+        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .cover, .export, .trash]
     }
 
     /// What the pin does to several notebooks at once: lets go only when all of them are pinned.

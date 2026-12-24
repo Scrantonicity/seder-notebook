@@ -28,6 +28,8 @@ struct LibraryView: View {
     @State private var renaming = Renaming()
     @State private var naming = SubjectNaming()
     @State private var creating = false
+    /// The notebook a cover is chosen for.
+    @State private var covering: Notebook?
     /// The templates are open, to start a notebook from one.
     @State private var fromTemplate = false
     @State private var settingsOpen = false
@@ -109,6 +111,11 @@ struct LibraryView: View {
             }
             .sheet(isPresented: $creating) {
                 NewNotebookSheet(title: freeTitle, style: firstPage) { land($0) }
+                    .presented(with: store, thumbnails)
+            }
+            .sheet(item: $covering) { notebook in
+                let cover = store.cover(of: notebook.id)
+                CoverPicker(design: Cover(name: cover?.form), tint: cover?.tint) { store.setCover($0, in: notebook.id) }
                     .presented(with: store, thumbnails)
             }
             .sheet(isPresented: $fromTemplate) {
@@ -596,6 +603,7 @@ struct LibraryView: View {
         case .pin: store.setPinned(true, notebook: notebook.id)
         case .unpin: store.setPinned(false, notebook: notebook.id)
         case .export: export = ExportRequest(notebooks: [notebook.id])
+        case .cover: covering = notebook
         case .move, .trash: break // a menu and a key of their own
         }
     }

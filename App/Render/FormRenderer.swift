@@ -6,6 +6,10 @@ import UIKit
 nonisolated enum FormRenderer {
     /// False for a name this build does not know: the page then shows the paper beside it.
     static func draw(_ name: String, page: Page, in ctx: CGContext, coarse: CGFloat, weight: CGFloat) -> Bool {
+        if let cover = Cover(name: name) {
+            CoverRenderer.draw(cover, page: page, in: ctx)
+            return true
+        }
         guard let form = PaperForm(rawValue: name) else { return false }
         if form.isRuling {
             rule(form, page: page, in: ctx, coarse: coarse, weight: weight)
