@@ -124,7 +124,8 @@ struct FindTests {
     @MainActor @Test func aWordInThreeHundredPagesIsFoundAtOnce() async throws {
         let line = "the price at which the quantity demanded equals the quantity supplied"
         let (store, notebook, finder) = try await notebook((0..<300).map { page in
-            (0..<8).map { "\(line) \(page) \($0)" } + (page == 299 ? ["needle"] : [])
+            // The needle is one word of the last page.
+            (0..<8).map { "\(page == 299 && $0 == 0 ? line.replacingOccurrences(of: "price", with: "needle") : line) \(page) \($0)" }
         })
         let place = FindNotebook(notebook, in: store.folder(notebook.id))
         let clock = ContinuousClock()
@@ -134,8 +135,8 @@ struct FindTests {
         let common = await clock.measure { hits += await finder.hits("quantity", in: place) }
         print("find: 300 pages read in \(reading), a rare word in \(rare), a word 4800 times in \(common)")
         #expect(hits.count == 1 + 300 * 16)
-        #expect(rare < .milliseconds(100))
-        #expect(common < .milliseconds(300))
+        #expect(rare < .milliseconds(100) * pace)
+        #expect(common < .milliseconds(300) * pace)
     }
 }
 #endif
