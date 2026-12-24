@@ -231,6 +231,9 @@ struct LibraryView: View {
                         LessonSettings(desk: lessons)
                     }
                     .background(Color.ground)
+                    // As high as the settings: the exams under the lessons are in sight.
+                    .frame(idealWidth: Space.steps(145), idealHeight: Space.steps(215))
+                    .fittedSheet()
                     .presented(with: store, thumbnails)
                 }
             }

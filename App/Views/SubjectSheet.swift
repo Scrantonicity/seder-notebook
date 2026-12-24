@@ -124,6 +124,9 @@ struct SubjectSheet: View {
         .frame(idealWidth: Size.smallSheet)
         .frame(maxHeight: across == .compact ? .infinity : nil, alignment: .top)
         .background(Color.box)
+        // The iPad lifts the sheet over the keyboard by itself. When what is in it made room too, the
+        // sheet lost half its height, and the name that is typed was cut.
+        .ignoresSafeArea(across == .compact ? [] : .keyboard)
         .fittedSheet()
         // In a narrow window the sheet comes from the bottom, and is no taller than it has to be.
         .presentationDetents(across == .compact && !more ? [.medium, .large] : [.large])
