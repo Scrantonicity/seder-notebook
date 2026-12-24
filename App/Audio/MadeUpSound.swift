@@ -49,7 +49,7 @@ extension Speaker {
             pause: { (from, rate) = (second(), 0) },
             seek: { (from, began) = ($0, Date()) },
             second: second,
-            boost: { _ in },
+            tune: { _ in },
             close: { (from, rate) = (0, 0) })
     }
 }
