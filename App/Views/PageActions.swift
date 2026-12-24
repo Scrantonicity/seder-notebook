@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What is done to pages as pages, from the strip, the page manager or the keyboard. The ink
 /// on the canvas goes to disk first: a page's files are what is copied, cleared and turned.

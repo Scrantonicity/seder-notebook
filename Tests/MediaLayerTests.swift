@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import ImageIO
 import PencilKit
+import SwiftUI
 import Testing
 import UIKit
 import UniformTypeIdentifiers

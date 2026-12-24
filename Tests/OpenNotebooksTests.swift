@@ -5,7 +5,9 @@ import Testing
 
 /// The notebooks open in a window: tabs, two sides, and the line between them.
 struct OpenNotebooksTests {
-    private let (a, b, c) = (UUID(), UUID(), UUID())
+    private let a = UUID()
+    private let b = UUID()
+    private let c = UUID()
 
     private func two() -> OpenNotebooks {
         var open = OpenNotebooks()

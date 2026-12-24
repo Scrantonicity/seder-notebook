@@ -319,7 +319,9 @@ struct RenameAlert: ViewModifier {
                 if let id { asked = id }
             }
     }
+}
 
+extension View {
     /// A sheet as large as a page, for what needs the room; the system's own is smaller since iPadOS 18.
     @ViewBuilder func pageSheet() -> some View {
         if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }

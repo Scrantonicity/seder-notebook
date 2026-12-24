@@ -33,7 +33,7 @@ enum Radius {
 }
 
 /// The sizes controls share.
-enum Size {
+nonisolated enum Size {
     /// A line that offers one notebook to go on with, at its widest, and the page drawn in it.
     static let lastNotebook: CGFloat = 480
     static let facePicture = CGSize(width: 44, height: 56)
@@ -401,8 +401,11 @@ nonisolated extension UIColor {
     }
 
     /// The stickers the app comes with: colours white letters are read on.
-    static let stickers: [UIColor] = [0xB3372F, 0x9A4A00, 0x8A6400, 0x2F6B3A, 0x2B5C9E, 0x6A4398].map {
-        UIColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1)
+    static let stickers: [UIColor] = [0xB3372F, 0x9A4A00, 0x8A6400, 0x2F6B3A, 0x2B5C9E, 0x6A4398].map { hex(UInt32($0)) }
+
+    private static func hex(_ code: UInt32) -> UIColor {
+        let red = CGFloat((code >> 16) & 255), green = CGFloat((code >> 8) & 255), blue = CGFloat(code & 255)
+        return UIColor(red: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
     }
 
     /// The line around a note, so it stands out from a page of nearly its colour.

@@ -145,13 +145,13 @@ struct TwoPlacesTests {
         let other = store.create(title: "כלכלה")
         store.save(testInk(at: CGPoint(x: 50, y: 50)), notebook: other.id, page: other.pages[0].id)
         store.copyPages([pages[0]], in: notebook) // what the student copied before stays copied
-        let kept = store.clipboard?.pages.map(\.id)
+        let kept = store.clipboard?.pages
         store.bringPages([other.pages[0].id], from: other.id, after: pages[0], in: notebook)
         let now = try #require(store.notebook(notebook)?.livePages.map(\.id))
         #expect(now.count == 3 && now[0] == pages[0] && now[2] == pages[1])
         #expect(store.drawing(notebook: notebook, page: now[1]).strokes.count == 1)
         #expect(store.drawing(notebook: other.id, page: other.pages[0].id).strokes.count == 1)
-        #expect(store.clipboard?.pages.map(\.id) == kept)
+        #expect(store.clipboard?.pages == kept)
         store.bringPages([now[1]], from: notebook, after: pages[1], in: notebook)
         #expect(store.notebook(notebook)?.livePages.map(\.id) == [pages[0], pages[1], now[1]])
     }

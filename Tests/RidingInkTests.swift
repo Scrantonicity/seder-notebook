@@ -55,7 +55,8 @@ struct RidingInkTests {
     private func screen(_ place: CGPoint) -> CGPoint { things.onScreen(place, of: page) }
 
     private func drag(_ from: CGPoint, by: CGPoint, lifts: Bool = true) throws {
-        try #require(things.take(at: screen(from)))
+        let took = things.take(at: screen(from))
+        try #require(took)
         for part in [0.3, 0.7, 1] { things.drag(to: screen(CGPoint(x: from.x + by.x * part, y: from.y + by.y * part))) }
         if lifts { things.drop() }
     }

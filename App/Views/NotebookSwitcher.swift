@@ -20,7 +20,7 @@ struct NotebookSwitcher: View {
         let live = store.liveNotebooks
         let recent = Library.notebooks(inDrag: openedLast).compactMap { id in live.first { $0.id == id } }
         let known = Set(recent.map(\.id))
-        return recent + live.filter { !known.contains($0.id) }.sorted { $0.updatedAt > $1.updatedAt }
+        return recent + live.filter { !known.contains($0.id) }.sorted { $0.modified > $1.modified }
     }
 
     var body: some View {

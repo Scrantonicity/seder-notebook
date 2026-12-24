@@ -32,7 +32,7 @@ struct NoteGroundTests {
             var text = TextBody(string: "", note: .orange)
             text.ground = pattern.map { TextBody.Ground(pattern: $0) }
             let note = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 200), kind: .text(text))
-            return PageImage.image(Page(id: UUID(), paper: .blank), ink: PKDrawing(), source: nil, elements: [note], width: 768, scale: 1)
+            return PageImage.image(Page(id: UUID(), paper: .blank, paperColor: .white), ink: PKDrawing(), source: nil, elements: [note], width: 768, scale: 1)
         }
         let plain = try #require(picture(nil).pngData())
         let ruled = try TextBody.Ground.Pattern.allCases.map { try #require(picture($0).pngData()) }
