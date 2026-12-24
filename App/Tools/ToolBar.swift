@@ -75,9 +75,9 @@ struct ToolBarLayout: Equatable {
     init(width: CGFloat, savedPens: Int) {
         let room = width - 2 * Self.margin
         let bare = ToolBarLayout(undo: false, strip: .row, pens: 0, saves: false, pensFolded: false)
-        let padding: CGFloat = bare.width(strip: true) <= room ? 8 : 4
+        let padding: CGFloat = bare.width <= room ? 8 : 4
         let strip: Strip = width >= Self.wide ? .inRow : 2 * padding + Self.fullStrip <= room ? .row : .short
-        let base = ToolBarLayout(undo: true, strip: strip, pens: 0, saves: false, pensFolded: false, padding: padding).width(strip: true)
+        let base = ToolBarLayout(undo: true, strip: strip, pens: 0, saves: false, pensFolded: false, padding: padding).width
         let undo = base <= room
         // The saved pens and the key that saves one, after a line: as many pens as fit.
         let left = room - base - Self.divider - Self.key
@@ -87,14 +87,14 @@ struct ToolBarLayout: Equatable {
     }
 
     /// How wide the bar's own row is: its keys, the lines between its groups and the room at
-    /// its ends. `strip`: the tool in hand has a quick strip (the lasso has none, and it then
-    /// takes no room).
-    func width(strip shown: Bool) -> CGFloat {
+    /// its ends. The same with every tool in hand, so no key moves under the hand: the lasso
+    /// has no quick strip, and the strip's room is then empty.
+    var width: CGFloat {
         let tools = CGFloat(ToolKind.allCases.count)
         // The six tools and the last key always; in a sliver they stand with no line between them.
         var width = 2 * padding + (tools + 1) * Self.key
         if undo { width += 2 * Self.key + 2 * Self.divider }
-        if strip == .inRow, shown { width += Self.divider + Self.fullStrip }
+        if strip == .inRow { width += Self.divider + Self.fullStrip }
         if saves { width += Self.divider + CGFloat(pens + 1) * Self.key }
         return width
     }
@@ -161,6 +161,12 @@ struct ToolBarOpen: Equatable {
     mutating func showOptions(in tools: ToolState) {
         close()
         if tools.tool.hasOptions { options = tools.tool }
+    }
+
+    /// Another tool came to hand, and not by a tap on the bar (the pencil's double tap): the
+    /// options of the tool before it close. They would show this one's.
+    mutating func toolChanged(to tool: ToolKind) {
+        if let options, options != tool { close() }
     }
 
     mutating func close() {

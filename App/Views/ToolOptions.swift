@@ -37,7 +37,7 @@ struct ToolOptions: View {
         .padding(Space.s4)
         .frame(minWidth: 6 * Size.control + 2 * Space.s4, idealWidth: Self.width, maxWidth: Self.width)
         .sheet(isPresented: $picking) {
-            ColourPicker(colour: tools.style.ink(of: kind)) { tools.setColour($0) }
+            ColourPicker(colour: tools.shown(tools.style.ink(of: kind))) { tools.setColour(tools.kept($0)) }
                 .presentationDetents([.medium, .large])
         }
         .accessibilityIdentifier("tools.options")
@@ -81,7 +81,7 @@ struct ToolOptions: View {
                 .accessibilityIdentifier("tools.colour.other")
                 ForEach(Array(tools.recentColours.enumerated()), id: \.offset) { _, colour in
                     let chosen = style.customColour.map { Color(ink: Array($0.prefix(3))) == Color(ink: Array(colour.prefix(3))) } ?? false
-                    Button { tools.setColour(colour) } label: { Swatch(colour: Color(ink: Array(colour.prefix(3))), chosen: chosen) }
+                    Button { tools.setColour(colour) } label: { Swatch(colour: Color(ink: tools.shown(Array(colour.prefix(3)))), chosen: chosen) }
                         .buttonStyle(PressStyle())
                         .accessibilityLabel(ToolWords.otherColour)
                         .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -159,7 +159,7 @@ struct ColourKeys: View {
         let (kind, style) = (tools.tool, tools.style)
         ForEach(kind.colours.indices.prefix(first ?? kind.colours.count), id: \.self) { index in
             let chosen = style.customColour == nil && style.colour == index
-            Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: kind.colours[index]), chosen: chosen) }
+            Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: tools.shown(kind.colours[index])), chosen: chosen) }
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("\(ToolWords.colour) \(index + 1)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
@@ -179,7 +179,7 @@ struct PencilPalette: View {
             HStack(spacing: 0) {
                 ForEach(ToolKind.allCases, id: \.self) { kind in
                     ToolKey(kind: kind, inHand: tools.tool == kind,
-                            colour: kind.inkType == nil ? nil : Color(ink: tools.style(of: kind).ink(of: kind))) { tools.tap(kind) }
+                            colour: kind.inkType == nil ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) { tools.tap(kind) }
                 }
             }
             if !kind.widths.isEmpty { WidthDots(tools: tools) }

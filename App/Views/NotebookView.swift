@@ -31,7 +31,7 @@ struct NotebookView: View {
 
     init(notebookID: UUID) {
         self.notebookID = notebookID
-        _tools = State(initialValue: ToolState(defaults: Launch.toolDefaults, notebook: notebookID))
+        _tools = State(initialValue: ToolState.held(defaults: Launch.toolDefaults, notebook: notebookID))
     }
 
     var body: some View {

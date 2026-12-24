@@ -28,10 +28,10 @@ struct ToolBar: View {
             row
             if stripRow, dock == .top { strip }
         }
-        // The whole bar takes a touch: none falls through between its keys onto the page.
-        .contentShape(Rectangle())
         .offset(y: dragged)
-        .simultaneousGesture(drag)
+        // Before the keys': a drag that starts on a key moves the bar and is no tap on the key.
+        .highPriorityGesture(drag)
+        .onChange(of: tools.tool) { _, tool in open.toolChanged(to: tool) }
         .padding(.vertical, ToolBarLayout.margin)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.bar")
@@ -50,7 +50,7 @@ struct ToolBar: View {
             }
             ForEach(ToolKind.allCases, id: \.self) { kind in
                 ToolKey(kind: kind, inHand: tools.tool == kind,
-                        colour: kind.inkType == nil ? nil : Color(ink: tools.style(of: kind).ink(of: kind))) {
+                        colour: kind.inkType == nil ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) {
                     open.tap(kind, in: tools)
                 }
                 .popover(isPresented: Binding(get: { open.options == kind }, set: { if !$0, open.options == kind { open.options = nil } })) {
@@ -59,10 +59,14 @@ struct ToolBar: View {
                         .environment(\.layoutDirection, .rightToLeft)
                 }
             }
-            if layout.strip == .inRow, tools.tool.hasStrip {
-                divider
-                ToolStrip(tools: tools) { open.showOptions(in: tools) }
-                    .frame(width: ToolBarLayout.fullStrip, alignment: .leading)
+            if layout.strip == .inRow {
+                // With the lasso in hand its room stays, empty: no key moves under the hand.
+                divider.opacity(tools.tool.hasStrip ? 1 : 0)
+                ZStack(alignment: .leading) {
+                    Color.clear
+                    if tools.tool.hasStrip { ToolStrip(tools: tools) { open.showOptions(in: tools) } }
+                }
+                .frame(width: ToolBarLayout.fullStrip)
             }
             if layout.saves {
                 divider
@@ -92,6 +96,9 @@ struct ToolBar: View {
         .padding(.horizontal, layout.padding)
         .frame(height: ToolBarLayout.height)
         .modifier(BarSurface())
+        // The whole row takes a touch: none falls through between its keys onto the page. Beside
+        // a strip that is narrower than the bar the page shows, and the pencil writes there.
+        .contentShape(Rectangle())
         // What the bar is held by.
         .overlay(alignment: .top) {
             Capsule().fill(Color.outline)
@@ -107,6 +114,7 @@ struct ToolBar: View {
             .padding(.horizontal, layout.padding)
             .frame(height: ToolBarLayout.stripHeight)
             .modifier(BarSurface())
+            .contentShape(Rectangle().inset(by: -ToolBarLayout.gap)) // and the gap between it and the bar
     }
 
     private var divider: some View {
@@ -296,7 +304,7 @@ struct PenKey: View {
             taken()
         } label: {
             if tip {
-                ToolPicture(kind: kind, colour: Color(ink: pen.colour))
+                ToolPicture(kind: kind, colour: Color(ink: tools.shown(pen.colour)))
                     .opacity(inHand ? 1 : 0.7)
                     .offset(y: Size.tool.height - Size.penTip - (inHand ? Size.toolRise : 0))
                     .frame(width: ToolBarLayout.key, height: ToolBarLayout.height, alignment: .bottom)
@@ -304,7 +312,7 @@ struct PenKey: View {
                     .contentShape(Rectangle())
                     .animation(Motion.quick, value: inHand)
             } else {
-                Swatch(colour: Color(ink: pen.colour), chosen: inHand)
+                Swatch(colour: Color(ink: tools.shown(pen.colour)), chosen: inHand)
             }
         }
         .buttonStyle(PressStyle())
