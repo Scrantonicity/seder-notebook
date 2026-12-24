@@ -272,7 +272,8 @@ struct PageDrawingTests {
     // MARK: The laser and the hand
 
     @Test func theLaserLeavesNothing() async throws {
-        for dot in [false, true] {
+        // The dot first: a trail is still in sight when the next one is drawn.
+        for dot in [true, false] {
             try await take(.laser) { $0.dot = dot }
             drag(CGPoint(x: 100, y: 300), CGPoint(x: 200, y: 360), lifts: false)
             #expect(drawing.isLit)
