@@ -24,9 +24,9 @@ final class HeldFigure {
     private let preview = CAShapeLayer()
     private var watching: Task<Void, Never>?
     private var figure: (shape: RecognizedShape, from: CGPoint, now: RecognizedShape, drawn: PKStroke, pages: [CGRect])?
-    /// The pencil lifted from a figure: the stroke as it was drawn, and the figure. Whoever is
-    /// told lets PencilKit draw again.
-    var onMade: (PKStroke, PKStroke) -> Void = { _, _ in }
+    /// The pencil lifted from a figure: the stroke as it was drawn, the figure as a stroke, and
+    /// what it is. Whoever is told lets PencilKit draw again.
+    var onMade: (PKStroke, PKStroke, RecognizedShape) -> Void = { _, _, _ in }
 
     init(canvas: PKCanvasView, over view: UIView, feeler: Feeler) {
         (self.canvas, self.feeler) = (canvas, feeler)
@@ -94,7 +94,7 @@ final class HeldFigure {
         guard let figure else { return }
         self.figure = nil
         preview.isHidden = true
-        onMade(figure.drawn, ShapeRecognizer.stroke(for: figure.now, like: figure.drawn))
+        onMade(figure.drawn, ShapeRecognizer.stroke(for: figure.now, like: figure.drawn), figure.now)
     }
 
     /// Draws the figure where it is now, also after the page moved under it.

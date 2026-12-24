@@ -272,6 +272,9 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         var new = body(style)
         var element = element
         new.text = old.text // what is written stays
+        // So do the corners and the bend that are its own, as long as it is the same figure.
+        if new.form == old.form { new.points = old.points }
+        if new.route == old.route { new.bend = old.bend }
         if old.isLine {
             (new.start.hold, new.end.hold) = (old.start.hold, old.end.hold)
             let ends = old.ends(in: element.frame)

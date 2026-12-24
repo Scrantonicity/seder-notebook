@@ -50,16 +50,20 @@ extension PKCanvasView {
     /// that the steps are the ones described above whenever it is called. If the drawing has
     /// changed by then, or `busy` says the pencil is writing again, the stroke stays as drawn:
     /// the drawing is never set under a stroke that is being written.
+    ///
+    /// `more` is what is put on the page in the stroke's place and is no ink, in the same step;
+    /// it registers its own way back. With it `strokes` may be empty.
     @discardableResult
     func swapStroke(at index: Int, for strokes: [PKStroke], joined: Bool = false, undoManager manager: UndoManager? = nil,
-                    unless busy: @escaping @MainActor () -> Bool = { false }) -> Bool {
+                    unless busy: @escaping @MainActor () -> Bool = { false }, and more: (@MainActor () -> Void)? = nil) -> Bool {
         let before = drawing.strokes
-        guard let manager = manager ?? undoManager, before.indices.contains(index), !strokes.isEmpty, !busy() else { return false }
+        guard let manager = manager ?? undoManager, before.indices.contains(index), !strokes.isEmpty || more != nil, !busy() else { return false }
         // A stroke that undo or redo has just put back is not swapped again: it could never be reached.
         guard !manager.isUndoing, !manager.isRedoing else { return false }
         let (drawn, asked) = (before[index], before.count)
         guard manager.groupingLevel > 0 else {
             swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
+            more?()
             return true
         }
         nonisolated(unsafe) var waiting: (any NSObjectProtocol)?
@@ -69,6 +73,7 @@ extension PKCanvasView {
                 if let waiting { NotificationCenter.default.removeObserver(waiting) }
                 guard let self, let manager, !manager.isUndoing, !manager.isRedoing, self.drawing.strokes.count == asked, !busy() else { return }
                 self.swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
+                more?()
             }
         }
         return true
@@ -97,24 +102,26 @@ extension PKCanvasView {
 
     /// Puts `new` in for `drawn`, a stroke that became a figure before the pencil lifted and so
     /// never was in the drawing. The steps are those of a stroke that was drawn and then swapped:
-    /// one undo brings the stroke as it was drawn, a second takes it away.
-    func add(_ drawn: PKStroke, as new: [PKStroke], undoManager manager: UndoManager?) {
+    /// one undo brings the stroke as it was drawn, a second takes it away. `more` as in `swapStroke`.
+    func add(_ drawn: PKStroke, as new: [PKStroke], undoManager manager: UndoManager?, and more: (@MainActor () -> Void)? = nil) {
         let at = drawing.strokes.count
         // Two steps, also within one turn of the run loop, where the manager makes one of both.
-        func step(_ back: @escaping @MainActor (PKCanvasView, UndoManager) -> Void) {
-            guard let manager else { return }
+        func step(and more: (@MainActor () -> Void)? = nil, _ back: @escaping @MainActor (PKCanvasView, UndoManager) -> Void) {
+            guard let manager else { return more?() ?? () }
             let byEvent = manager.groupsByEvent
             if manager.groupingLevel == 0 { manager.groupsByEvent = false }
             manager.beginUndoGrouping()
             manager.registerUndo(withTarget: manager) { [weak self] manager in
                 if let self { back(self, manager) }
             }
+            more?()
             manager.endUndoGrouping()
             if manager.groupingLevel == 0 { manager.groupsByEvent = byEvent }
         }
         step { $0.exchange([drawn], for: [], at: at, manager: $1) }
-        step { $0.exchange(new, for: [drawn], at: at, manager: $1) }
-        drawing = PKDrawing(strokes: drawing.strokes + new)
+        step(and: more) { $0.exchange(new, for: [drawn], at: at, manager: $1) }
+        // The drawing is not set for nothing: the pencil may be on its way down again.
+        if !new.isEmpty { drawing = PKDrawing(strokes: drawing.strokes + new) }
     }
 
     /// Puts the strokes `new` where the strokes `old` are, from `index` on, and registers the

@@ -135,6 +135,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var penDown = false
     /// The pencil came down on a strip that covers the page.
     private var opensTape = false
+    /// The pencil that writes came down on a handle of the chosen thing.
+    private var pencilHolds = false
+    private var chosenAt: TimeInterval = -.infinity
     private var penLiftedAt: TimeInterval = -.infinity
     private var coverAfterPen: CGFloat?
     private var startedHistory = false
@@ -296,6 +299,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func choose(_ element: PageElement, on page: UUID) {
         letGo()
         chosen = Chosen(page: page, element: element)
+        chosenAt = ProcessInfo.processInfo.systemUptime
         arrange()
         tell()
         UIAccessibility.post(notification: .layoutChanged, argument: bar)
@@ -638,7 +642,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if touch.type == .pencil {
             // It writes, whatever lies under it; but where a strip covers the page its tap opens it.
             opensTape = gesture === tap && covers(at: point)
-            if mode == .ink, toolWrites { return opensTape }
+            pencilHolds = gesture === pan && mode == .ink && toolWrites && pencilMayHold(at: point) && take(at: point)
+            if mode == .ink, toolWrites { return opensTape || pencilHolds }
         } else if isPalm(touch) {
             return false
         }
@@ -665,6 +670,16 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return element(at: spot) != nil
     }
 
+    /// A pencil that writes takes hold of a handle only, never of the thing itself, and not at
+    /// once: who writes on fast beside a figure just made writes, whatever handle lies there.
+    func pencilMayHold(at point: CGPoint) -> Bool {
+        guard ProcessInfo.processInfo.systemUptime - chosenAt >= Self.settled, let grip = grip(at: point) else { return false }
+        return grip != .body
+    }
+
+    /// How long a thing is chosen before the pencil that writes can take its handles.
+    static let settled: TimeInterval = 0.8
+
     /// A hand that rests on the page while its pencil writes, or has just written, chooses and
     /// moves nothing.
     /// ponytail: the radius is read off a finger's and a palm's usual size; set it from a real iPad.
@@ -680,7 +695,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// A finger on the chosen element moves it and does not scroll; where a finger or the pencil
     /// could write, it writes only once it is no tap and no drag of an element.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        if other === canvas.drawingGestureRecognizer { return mode != .ink || canvas.drawingPolicy == .anyInput || opensTape }
+        if other === canvas.drawingGestureRecognizer { return mode != .ink || canvas.drawingPolicy == .anyInput || opensTape || pencilHolds }
         return gesture === pan && other === canvas.panGestureRecognizer
     }
 

@@ -60,8 +60,15 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     var route = Route.straight
     /// What is written inside it, or on the middle of a line.
     var text: TextBody?
+    /// Of a closed figure with corners of its own: where they are, as parts of its box, in
+    /// order around. `form` is then the one nearest to it.
+    var points: [CGPoint]?
+    /// Of a curved line: where it is pulled to, along the way between its ends and aside from
+    /// it, as parts of that way. Nil when its ends alone bend it.
+    var bend: CGPoint?
 
     static let polygonSides = 5...8
+    static let mostPoints = 200
 
     init(form: Form, sides: Int = 6, colour: [CGFloat] = TextBody.black, width: CGFloat = 2, line: LineStyle = .solid,
          outlined: Bool = true, fill: [CGFloat]? = nil) {
@@ -69,7 +76,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         (self.line, self.outlined, self.fill) = (line, outlined, fill)
     }
 
-    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route, text }
+    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route, text, points, bend }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,6 +91,10 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         end = try values.decodeIfPresent(End.self, forKey: .end) ?? end
         route = try values.decodeIfPresent(Route.self, forKey: .route) ?? route
         text = try values.decodeIfPresent(TextBody.self, forKey: .text)
+        // A corner that is no place is no corner: the form is drawn without them.
+        if let kept = try? values.decodeIfPresent([CGPoint].self, forKey: .points), !isLine, (3...Self.mostPoints).contains(kept.count),
+           kept.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) { points = kept }
+        if let kept = try? values.decodeIfPresent(CGPoint.self, forKey: .bend), isLine, kept.x.isFinite, kept.y.isFinite { bend = kept }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -96,7 +107,9 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         if !outlined { try values.encode(outlined, forKey: .outlined) }
         try values.encodeIfPresent(fill, forKey: .fill)
         try values.encodeIfPresent(text, forKey: .text)
-        guard form == .line else { return }
+        if !isLine { try values.encodeIfPresent(points, forKey: .points) }
+        guard isLine else { return }
+        try values.encodeIfPresent(bend, forKey: .bend)
         try values.encode(start, forKey: .start)
         try values.encode(end, forKey: .end)
         if route != .straight { try values.encode(route, forKey: .route) }
@@ -106,26 +119,34 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
 
     // MARK: The outline
 
+    static let starInner: CGFloat = 0.42
+
+    /// The corners of an even figure of `count` sides, or of a star, about their middle and one away from it.
+    static func around(_ count: Int, inner: CGFloat? = nil, of form: Form) -> [CGPoint] {
+        // An even one stands on a side, an odd one points up.
+        let start = form == .polygon && count.isMultiple(of: 2) ? -.pi / 2 + .pi / CGFloat(count) : -CGFloat.pi / 2
+        let steps = inner == nil ? count : 2 * count
+        return (0..<steps).map { i in
+            let (angle, reach) = (start + 2 * .pi * CGFloat(i) / CGFloat(steps), i % 2 == 1 ? inner ?? 1 : 1)
+            return CGPoint(x: cos(angle) * reach, y: sin(angle) * reach)
+        }
+    }
+
     /// The corners of a figure with straight sides, as parts of its box, all the box filled.
-    private var corners: [CGPoint] {
-        func around(_ count: Int, inner: CGFloat? = nil, from start: CGFloat = -.pi / 2) -> [CGPoint] {
-            let steps = inner == nil ? count : 2 * count
-            let points = (0..<steps).map { i in
-                let (angle, reach) = (start + 2 * .pi * CGFloat(i) / CGFloat(steps), i % 2 == 1 ? inner ?? 1 : 1)
-                return CGPoint(x: cos(angle) * reach, y: sin(angle) * reach)
-            }
+    var corners: [CGPoint] {
+        func filled(_ points: [CGPoint]) -> [CGPoint] {
             let (xs, ys) = (points.map(\.x), points.map(\.y))
             let (left, top) = (xs.min()!, ys.min()!), (wide, high) = (xs.max()! - left, ys.max()! - top)
             return points.map { CGPoint(x: ($0.x - left) / wide, y: ($0.y - top) / high) }
         }
+        if let points, !isLine, form != .ellipse { return points }
         switch form {
         case .line, .ellipse: return []
         case .rectangle: return [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]
         case .triangle: return [CGPoint(x: 0.5, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)]
         case .diamond: return [CGPoint(x: 0.5, y: 0), CGPoint(x: 1, y: 0.5), CGPoint(x: 0.5, y: 1), CGPoint(x: 0, y: 0.5)]
-        case .star: return around(5, inner: 0.42)
-        // An even one stands on a side, an odd one points up.
-        case .polygon: return around(sides, from: sides.isMultiple(of: 2) ? -.pi / 2 + .pi / CGFloat(sides) : -.pi / 2)
+        case .star: return filled(Self.around(5, inner: Self.starInner, of: .star))
+        case .polygon: return filled(Self.around(sides, of: .polygon))
         }
     }
 
@@ -143,7 +164,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
             let at = middle(in: frame)
             return CGRect(x: at.x, y: at.y, width: 0, height: 0).insetBy(dx: -Self.labelSize.width / 2, dy: -Self.labelSize.height / 2)
         }
-        let part: CGRect = switch form {
+        let part: CGRect = points != nil ? CGRect(x: 0.2, y: 0.25, width: 0.6, height: 0.5) : switch form {
         case .line, .rectangle: CGRect(x: 0, y: 0, width: 1, height: 1)
         case .ellipse: CGRect(x: 0.15, y: 0.15, width: 0.7, height: 0.7)
         case .triangle: CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.5)
@@ -227,23 +248,35 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     /// The points a line goes through; for a curve, its two ends and the two points that bend it.
     func way(in frame: CGRect) -> [CGPoint] {
         let (a, b) = ends(in: frame)
-        return Self.way(from: a, to: b, route: route, leaving: start.hold?.way, reaching: end.hold?.way)
+        return Self.way(from: a, to: b, route: route, bend: bend, leaving: start.hold?.way, reaching: end.hold?.way)
     }
 
     /// How far a line goes straight out of what it holds before it turns.
     static let stub: CGFloat = 24
 
-    static func way(from a: CGPoint, to b: CGPoint, route: Route, leaving: Side?, reaching: Side?) -> [CGPoint] {
+    static func way(from a: CGPoint, to b: CGPoint, route: Route, bend: CGPoint? = nil, leaving: Side?, reaching: Side?) -> [CGPoint] {
         let across = CGPoint(x: b.x - a.x, y: b.y - a.y)
         // An end that holds nothing leaves towards the other one.
         let (out, back) = ((leaving ?? Side(towards: across)).way, (reaching ?? Side(towards: CGPoint(x: -across.x, y: -across.y))).way)
         switch route {
         case .straight: return [a, b]
         case .curved:
+            if let bend {
+                let to = CGPoint(x: a.x + across.x * bend.x - across.y * bend.y, y: a.y + across.y * bend.x + across.x * bend.y)
+                return [a, CGPoint(x: a.x + (to.x - a.x) * 2 / 3, y: a.y + (to.y - a.y) * 2 / 3), CGPoint(x: b.x + (to.x - b.x) * 2 / 3, y: b.y + (to.y - b.y) * 2 / 3), b]
+            }
             let pull = max(stub, hypot(across.x, across.y) / 2)
             return [a, CGPoint(x: a.x + out.x * pull, y: a.y + out.y * pull), CGPoint(x: b.x + back.x * pull, y: b.y + back.y * pull), b]
         case .elbow: return elbow(a, out, b, back)
         }
+    }
+
+    /// The place a curve is pulled to, said by the way between its ends, so that it goes with them.
+    static func bend(of pull: CGPoint, from a: CGPoint, to b: CGPoint) -> CGPoint? {
+        let (across, aside) = (CGPoint(x: b.x - a.x, y: b.y - a.y), CGPoint(x: pull.x - a.x, y: pull.y - a.y))
+        let long = across.x * across.x + across.y * across.y
+        guard long > 0 else { return nil }
+        return CGPoint(x: (aside.x * across.x + aside.y * across.y) / long, y: (aside.y * across.x - aside.x * across.y) / long)
     }
 
     /// Level and upright pieces only, leaving each end the way it faces.
@@ -279,7 +312,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     /// The line laid between two places of the page: the frame that holds all of it, and itself
     /// with its ends where they are in that frame.
     func laid(from a: CGPoint, to b: CGPoint) -> (frame: CGRect, body: ShapeBody) {
-        let points = Self.way(from: a, to: b, route: route, leaving: start.hold?.way, reaching: end.hold?.way)
+        let points = Self.way(from: a, to: b, route: route, bend: bend, leaving: start.hold?.way, reaching: end.hold?.way)
         let (xs, ys) = (points.map(\.x), points.map(\.y))
         let pad = max(start.head == .none && end.head == .none ? 0 : headSize, width) / 2 + 1
         let frame = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!).insetBy(dx: -pad, dy: -pad)

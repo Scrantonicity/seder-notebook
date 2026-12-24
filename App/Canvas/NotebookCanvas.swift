@@ -297,7 +297,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         drawing = PageDrawing(things: things, canvas: canvas, media: store.mediaFolder(notebookID), settings: settings)
         held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         super.init(frame: .zero)
-        held.onMade = { [weak self] in self?.put($1, for: $0) }
+        held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
@@ -1190,26 +1190,44 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         penStroke = false
         // If the swap has to wait and the pencil is down again by then, the stroke stays as
         // drawn: the drawing is never set under a stroke that is being written.
-        canvas.finishLastStroke(style: strokeStyle, rested: rested, hold: hold, pages: ledger.layout.slots.map(\.frame),
+        let pages = ledger.layout.slots.map(\.frame)
+        if let hold, rested >= hold, StrokeProcessor.snapped(last, zoom: canvas.zoomScale, pages: pages) != nil,
+           let add = ShapeRecognizer.recognize(last, zoom: canvas.zoomScale).flatMap({ thing($0, like: last) }) {
+            canvas.swapStroke(at: canvas.drawing.strokes.count - 1, for: [], undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }, and: add)
+            return
+        }
+        canvas.finishLastStroke(style: strokeStyle, rested: rested, hold: hold, pages: pages,
                                 undoManager: history(canvas)) { [weak self] in self?.writing ?? true }
     }
 
     /// The pencil lifted from a figure it had made by resting (`HeldFigure`).
-    private func put(_ figure: PKStroke, for drawn: PKStroke) {
+    private func put(_ figure: PKStroke, of shape: RecognizedShape, for drawn: PKStroke) {
         penStroke = false
         if penDown {
             penDown = false
             things.penLifted()
         }
         things.gate()
-        let new = StrokeProcessor.dashed(figure, line: strokeStyle.line) ?? [figure]
+        // A thing on the page, as one from the figures' tool. A highlighter's stays ink, which lies under the writing.
+        let add = thing(shape, like: drawn)
+        let new = add == nil ? StrokeProcessor.dashed(figure, line: strokeStyle.line) ?? [figure] : []
         let strokes = canvas.drawing.strokes
         // PencilKit was told to let go of the stroke. When it kept it all the same, that is the one.
         if let last = strokes.last, last.path.creationDate > strokeSince {
-            canvas.swapStroke(at: strokes.count - 1, for: new, undoManager: history(canvas))
+            canvas.swapStroke(at: strokes.count - 1, for: new, undoManager: history(canvas), and: add)
         } else {
-            canvas.add(drawn, as: new, undoManager: history(canvas))
+            canvas.add(drawn, as: new, undoManager: history(canvas), and: add)
         }
+    }
+
+    /// Puts the figure a stroke was meant as on its page, as the thing it is, and chooses it.
+    /// Nil when it stays ink.
+    private func thing(_ shape: RecognizedShape, like stroke: PKStroke) -> (@MainActor () -> Void)? {
+        guard stroke.ink.inkType != .marker, let kind = tools?.tool, kind.inkType != nil, var element = shape.element(style: strokeStyle, of: kind),
+              let slot = ledger.layout.slots.first(where: { $0.frame.contains(CGPoint(x: element.frame.midX, y: element.frame.midY)) }) else { return nil }
+        element.frame.origin.x -= slot.frame.minX
+        element.frame.origin.y -= slot.frame.minY
+        return { [weak self] in self?.things.put([element], on: slot.id) }
     }
 
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
