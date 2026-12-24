@@ -142,7 +142,7 @@ struct LibraryScreenTests {
         // A notebook that was pinned once and let go is offered the pin again.
         #expect(Library.cardMenu(for: notebook("הסתברות", pinned: false)).contains(.pin))
         #expect([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.title)
-            == ["שינוי שם", "שכפול", "הצמדה", "ביטול הצמדה", "העברה לנושא", "כריכה", "ייצוא", "העברה לסל"])
+            == ["שינוי שם", "שכפול", "הוספה למועדפות", "הסרה מהמועדפות", "העברה לנושא", "כריכה", "ייצוא", "העברה לסל"])
         // Each has a picture of its own.
         #expect(Set([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.icon)).count == 8)
     }

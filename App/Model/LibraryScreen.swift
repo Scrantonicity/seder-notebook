@@ -80,8 +80,8 @@ extension Library {
             switch self {
             case .rename: "שינוי שם"
             case .duplicate: "שכפול"
-            case .pin: "הצמדה"
-            case .unpin: "ביטול הצמדה"
+            case .pin: "הוספה למועדפות"
+            case .unpin: "הסרה מהמועדפות"
             case .move: "העברה לנושא"
             case .cover: "כריכה"
             case .export: "ייצוא"
@@ -97,8 +97,8 @@ extension Library {
             switch self {
             case .rename: "pencil"
             case .duplicate: "plus.square.on.square"
-            case .pin: "pin"
-            case .unpin: "pin.slash"
+            case .pin: "star"
+            case .unpin: "star.slash"
             case .move: "folder"
             case .cover: "book.closed"
             case .export: "square.and.arrow.up"

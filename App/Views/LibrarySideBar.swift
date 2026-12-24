@@ -1,90 +1,133 @@
 import SwiftUI
 
-/// The library's side bar: every notebook and the subjects in the student's order, with the
-/// settings, which hold the trash, in its corner.
+/// The library's side bar: the settings alone at its top, the field that finds, every notebook, and
+/// the subjects in the student's order.
 struct LibrarySideBar: View {
     @Environment(NotebookStore.self) private var store
     let rows: [Library.Row]
-    /// Between everything and the subjects: opened last, pinned.
+    /// Between everything and the subjects: opened last, favourites.
     let quick: [Library.Row]
     let shelf: Library.Shelf
     let inTrash: Bool
+    @Binding var query: String
     @Binding var naming: SubjectNaming
     let acts: SubjectActs
     let show: (Library.Shelf) -> Void
     let openSettings: () -> Void
     /// The subject the student asked to delete, while they are asked whether to.
     @State private var deleting: UUID?
-    /// The row that dragged notebooks are over.
-    @State private var target: Library.Shelf?
+    /// The subject whose row something dragged is over, and the subject that is dragged.
+    @State private var target: UUID?
+    @State private var dragged: UUID?
     /// The subjects whose own subjects are not listed, by their ids.
     @AppStorage("library.closedSubjects") private var closed = ""
+    @Namespace private var places
 
     var body: some View {
         let tree = Library.tree(store.subjects, closed: Set(Library.notebooks(inDrag: closed)))
+        let subjects = tree.compactMap { branch in rows.first { $0.shelf == .subject(branch.id) }.map { (branch: branch, row: $0) } }
+        let top = rows.filter { $0.shelf == .all } + quick
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                Text("מחברות")
-                    .font(.appTitle(.title))
-                    .foregroundStyle(Color.text)
-                Spacer(minLength: Space.s2)
-                Button(action: openSettings) {
-                    Image(systemName: "gearshape").font(.iconBar).foregroundStyle(Color.text2).modifier(TapTarget())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("הגדרות")
-                .accessibilityIdentifier("sideBar.settings")
+            Button(action: openSettings) {
+                Image(systemName: "gearshape").font(.iconBar).foregroundStyle(Color.icon).modifier(TapTarget())
             }
-                .padding(.leading, Space.s2)
-                .padding(.top, Space.s4)
-                .padding(.bottom, Space.s4)
-            // A list, so that the subjects scroll when they are many, and are put in order by dragging.
-            List {
-                ForEach(rows.filter { $0.shelf == .all }) { shelfRow($0, .icon("square.grid.2x2")) }
-                ForEach(quick) { shelfRow($0, .icon($0.shelf == .pinned ? "pin" : "clock")) }
-                ForEach(tree) { branch in
-                    if let row = rows.first(where: { $0.shelf == .subject(branch.id) }) {
-                        HStack(spacing: 0) {
-                            shelfRow(row, .subject(branch.subject))
-                                .contextMenu { SubjectMenu(store: store, subject: branch.subject, acts: acts, deleting: $deleting) }
-                            if branch.opens { opening(branch) }
-                        }
-                        .padding(.leading, CGFloat(branch.level) * Space.s4)
-                        .modifier(SideBarRow())
-                        .modifier(SubjectDeletion(subject: branch.subject, asked: $deleting))
+            .buttonStyle(PressStyle(isKey: true))
+            .accessibilityLabel("הגדרות")
+            .accessibilityIdentifier("sideBar.settings")
+            .padding(.leading, Space.s1)
+            SearchField(query: $query, hint: "חיפוש", isOnSide: true)
+                .padding(.horizontal, Space.s4)
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    ForEach(top) { shelfRow($0, .icon($0.shelf == .all ? "book.closed" : $0.shelf == .pinned ? "star" : "clock")) }
+                    heading
+                    ForEach(subjects, id: \.branch.id) { subject in
+                        subjectRow(subject.branch, subject.row, among: tree.map(\.subject)).transition(Motion.grown)
                     }
                 }
-                .onMove { store.moveSubject(fromOffsets: $0, toOffset: $1, among: tree.map(\.subject)) }
-                ForEach(rows.filter { $0.shelf == .noSubject }) { shelfRow($0, .icon("tray")) }
-                Button {
-                    naming = SubjectNaming(open: true)
-                } label: {
-                    sideBarLabel("נושא", .icon("plus"), quiet: true)
-                }
-                .buttonStyle(PressStyle())
-                .modifier(SideBarRow())
-                .accessibilityLabel("נושא חדש")
-                .accessibilityIdentifier("sideBar.addSubject")
+                .background { ground(in: top.map(\.shelf) + subjects.map(\.row.shelf)) }
+                .animation(Motion.move, value: tree.map(\.id))
+                .padding(.horizontal, Space.s4)
+                .padding(.vertical, Space.s4)
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, Size.control)
+            .scrollBounceBehavior(.basedOnSize)
             SaveLine()
-                .padding(.horizontal, Space.s3)
-                .padding(.top, Space.s4)
-                .padding(.bottom, Space.s1)
+                .padding(.horizontal, Space.s6)
+                .padding(.vertical, Space.s3)
         }
-        .padding(.horizontal, Space.s4)
-        .padding(.top, Space.s4)
-        .padding(.bottom, Space.s4)
+        .padding(.top, Space.s1)
         .frame(maxHeight: .infinity)
         .background(Color.side.ignoresSafeArea())
+    }
+
+    /// The one ground behind the shelf that is shown. It slides from row to row; without motion it
+    /// goes out in one row and comes in in the other.
+    @ViewBuilder private func ground(in shelves: [Library.Shelf]) -> some View {
+        ZStack {
+            if !inTrash, shelves.contains(shelf) {
+                RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                    .fill(Color.chosen)
+                    .matchedGeometryEffect(id: shelf, in: places, isSource: false)
+                    .id(Motion.isStill ? AnyHashable(shelf) : AnyHashable(true))
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.move, value: shelf)
+    }
+
+    private var heading: some View {
+        HStack(spacing: 0) {
+            Text("נושאים")
+                .font(.app(.note, .medium))
+                .foregroundStyle(Color.text2)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Space.s2)
+            Button { naming = SubjectNaming(open: true) } label: {
+                Image(systemName: "plus").font(.iconRow).foregroundStyle(Color.icon).modifier(TapTarget())
+            }
+            .buttonStyle(PressStyle(isKey: true))
+            .accessibilityLabel("נושא חדש")
+            .accessibilityIdentifier("sideBar.addSubject")
+        }
+        .padding(.leading, Space.s3)
+        .padding(.top, Space.s2)
     }
 
     /// What stands at the start of a side-bar row: a picture, or the dot of a subject's colour.
     private enum SideMark {
         case icon(String)
         case subject(Subject)
+    }
+
+    /// A subject, its long press, and the key that lists the subjects in it. Notebooks let go on it
+    /// go under it, and a subject let go on it takes its place in the order.
+    private func subjectRow(_ branch: Library.Branch, _ row: Library.Row, among shown: [Subject]) -> some View {
+        let line = target == branch.id ? dragged.flatMap { PageLayout.drop([$0], on: branch.id, in: shown.map(\.id)) } : nil
+        return HStack(spacing: 0) {
+            shelfRow(row, .subject(branch.subject))
+                // The menu inside and the drag around it: the other way round, the menu keeps the
+                // press to itself and nothing can be dragged.
+                .contextMenu { SubjectMenu(store: store, subject: branch.subject, acts: acts, deleting: $deleting) }
+                .onDrag {
+                    dragged = branch.id
+                    return SubjectDrag.provider()
+                }
+            if branch.opens { opening(branch) }
+        }
+        .background(target == branch.id && dragged == nil ? Color.landing : .clear,
+                    in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+        .overlay(alignment: line?.after == true ? .bottom : .top) {
+            if line != nil { Capsule().fill(Color.accent).frame(height: Size.ring) }
+        }
+        .onDrop(of: [NotebookDrag.type], delegate: SubjectDrop(subject: branch.id, dragged: $dragged, target: $target, move: { subject in
+            guard let from = shown.firstIndex(where: { $0.id == subject }),
+                  let to = PageLayout.drop([subject], on: branch.id, in: shown.map(\.id))?.index else { return }
+            store.moveSubject(fromOffsets: [from], toOffset: to, among: shown)
+        }) { ids in
+            acts.unlocked(ids, []) { store.setSubject(branch.id, notebooks: ids) }
+        })
+        .padding(.leading, CGFloat(branch.level) * Space.s4)
+        .modifier(SubjectDeletion(subject: branch.subject, asked: $deleting))
     }
 
     /// Lists the subjects in a subject under it, or not.
@@ -95,70 +138,115 @@ struct LibrarySideBar: View {
             if isClosed { ids.removeAll { $0 == branch.id } } else { ids.append(branch.id) }
             closed = Library.dragText(ids)
         } label: {
-            Image(systemName: isClosed ? "chevron.backward" : "chevron.down").font(.iconTiny).foregroundStyle(Color.text3).modifier(TapTarget())
+            // Closed it points on, which is to the left here, and it turns down as it opens.
+            Image(systemName: "chevron.down")
+                .font(.iconTiny)
+                .foregroundStyle(Color.text3)
+                .rotationEffect(.degrees(isClosed ? 90 : 0))
+                .animation(Motion.isStill ? nil : Motion.move, value: isClosed)
+                .modifier(TapTarget())
         }
-        .buttonStyle(.borderless) // in a list, each button of a row answers for itself
+        .buttonStyle(PressStyle(isKey: true))
         .accessibilityLabel("הנושאים שבתוך \(branch.subject.name)")
         .accessibilityValue(isClosed ? "סגור" : "פתוח")
     }
 
-    /// A shelf of notebooks in the side bar: everything, a subject, or the notebooks under none.
-    /// Notebooks let go on a subject go under it, and on the last line under none.
+    /// A shelf of notebooks in the side bar: everything, those opened last, the favourites, a subject.
     private func shelfRow(_ row: Library.Row, _ mark: SideMark) -> some View {
         let on = !inTrash && shelf == row.shelf
-        let (takes, name): (Bool, String) = switch row.shelf {
-        case .all: (false, "sideBar.all")
-        case .opened: (false, "sideBar.opened")
-        case .pinned: (false, "sideBar.pinned")
-        case .noSubject: (true, "sideBar.noSubject")
-        case .subject: (true, "sideBar.subject")
+        let name = switch row.shelf {
+        case .all: "sideBar.all"
+        case .opened: "sideBar.opened"
+        case .pinned: "sideBar.pinned"
+        case .noSubject: "sideBar.noSubject"
+        case .subject: "sideBar.subject"
         }
         return Button {
             show(row.shelf)
         } label: {
-            sideBarLabel(row.title, mark, count: row.count, on: on)
-                .background(target == row.shelf ? Color.landing : .clear, in: RoundedRectangle(cornerRadius: Radius.key))
+            HStack(spacing: Space.s3) {
+                Group {
+                    switch mark {
+                    case .icon(let name):
+                        Image(systemName: name)
+                            .symbolVariant(on ? .fill : .none)
+                            .font(.iconBar)
+                            .foregroundStyle(on ? Color.accent : Color.icon)
+                    case .subject(let subject): SubjectMark(subject: subject, dot: Size.rowDot)
+                    }
+                }
+                .frame(width: Size.iconColumn)
+                Text(row.title)
+                    .font(.app(.body, on ? .medium : .regular))
+                    .foregroundStyle(Color.text)
+                    .lineLimit(1)
+                if case .subject(let subject) = mark, store.locks.isOn(subject.id) {
+                    Image(systemName: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול")
+                }
+                Spacer(minLength: 0)
+                if on {
+                    Text("\(row.count)").font(.app(.body, .medium)).foregroundStyle(Color.text).monospacedDigit()
+                }
+            }
+            .padding(.horizontal, Space.s3)
+            .frame(minHeight: Size.control)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .onDrop(of: takes ? [NotebookDrag.type] : [],
-                isTargeted: Binding(get: { target == row.shelf }, set: { target = $0 ? row.shelf : target == row.shelf ? nil : target })) { providers in
-            NotebookDrag.take(providers) { ids in
-                acts.unlocked(ids, []) { store.setSubject(Library.landing(on: row.shelf), notebooks: ids) }
-            }
-        }
-        .modifier(SideBarRow())
+        .contentShape([.dragPreview, .contextMenuPreview], RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+        .matchedGeometryEffect(id: row.shelf, in: places)
         .accessibilityLabel(row.label)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier(name)
     }
+}
 
-    /// `count` nil: no number. `quiet`: a row that offers to add, not a place to go.
-    private func sideBarLabel(_ title: String, _ mark: SideMark, count: Int? = nil, on: Bool = false, quiet: Bool = false) -> some View {
-        HStack(spacing: Space.s3) {
-            Group {
-                switch mark {
-                case .icon(let name):
-                    Image(systemName: name).font(quiet ? .iconSmall : .iconBar).foregroundStyle(quiet ? Color.text3 : Color.text2)
-                case .subject(let subject): SubjectMark(subject: subject)
-                }
-            }
-            .frame(width: Size.iconColumn)
-            if quiet {
-                Text(title).font(.app(.body)).foregroundStyle(Color.text3)
-            } else {
-                Text(title).marked(on).lineLimit(1)
-            }
-            if case .subject(let subject) = mark, store.locks.isOn(subject.id) {
-                Image(systemName: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול")
-            }
-            Spacer()
-            if let count {
-                Text("\(count)").font(.app(.label)).foregroundStyle(Color.text3).monospacedDigit()
+/// A subject on its way to another place in the order. It carries nothing but its mark, as text, so
+/// that a place that takes notebooks can be asked about it and finds none.
+enum SubjectDrag {
+    private static let mark = "study.seder.notebook.subject"
+
+    static func provider() -> NSItemProvider {
+        let provider = NSItemProvider()
+        for type in [NotebookDrag.type.identifier, mark] {
+            provider.registerDataRepresentation(forTypeIdentifier: type, visibility: .ownProcess) { done in
+                done(Data(), nil)
+                return nil
             }
         }
-        .padding(.horizontal, Space.s3)
-        .frame(minHeight: Size.control)
-        .contentShape(Rectangle())
+        return provider
+    }
+
+    static func holds(_ providers: [NSItemProvider]) -> Bool { providers.contains { $0.registeredTypeIdentifiers.contains(mark) } }
+}
+
+/// A subject's row as a place to let go on.
+private struct SubjectDrop: DropDelegate {
+    let subject: UUID
+    @Binding var dragged: UUID?
+    @Binding var target: UUID?
+    /// Puts the dragged subject where this one is.
+    let move: (UUID) -> Void
+    /// Puts notebooks under this one.
+    let take: @MainActor ([UUID]) -> Void
+
+    func dropEntered(info: DropInfo) {
+        // A subject that was let go outside the side bar is still written down as dragged.
+        if !SubjectDrag.holds(info.itemProviders(for: [NotebookDrag.type])) { dragged = nil }
+        target = subject
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: dragged == nil ? .copy : .move) }
+
+    func dropExited(info: DropInfo) {
+        if target == subject { target = nil }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { (dragged, target) = (nil, nil) }
+        guard let dragged else { return NotebookDrag.take(info.itemProviders(for: [NotebookDrag.type]), then: take) }
+        move(dragged)
+        return true
     }
 }
 
@@ -199,16 +287,6 @@ struct SubjectNaming: Equatable {
     var parent: UUID?
     /// The notebooks to put under the new subject once it has its name.
     var moving: [UUID] = []
-}
-
-/// A row of the side bar's list, laid out by the side bar and not by the list.
-private struct SideBarRow: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-    }
 }
 
 /// Asks before a subject is deleted, and whether its notebooks go with it.

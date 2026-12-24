@@ -3,13 +3,14 @@ import SwiftUI
 /// How a subject is told apart: its small picture, or a dot of its colour.
 struct SubjectMark: View {
     let subject: Subject
+    var dot = Size.subjectDot
 
     var body: some View {
         Group {
             if let emoji = subject.emoji {
                 Text(emoji).font(.app(.body))
             } else {
-                Circle().fill(Color.subject(subject.colour, shade: subject.shade)).frame(width: Size.subjectDot, height: Size.subjectDot)
+                Circle().fill(Color.subject(subject.colour, shade: subject.shade)).frame(width: dot, height: dot)
             }
         }
         .accessibilityHidden(true)

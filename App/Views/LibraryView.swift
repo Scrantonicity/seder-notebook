@@ -99,22 +99,24 @@ struct LibraryView: View {
     var body: some View {
         NavigationStack(path: Binding(get: { open.sides.isEmpty ? [] : [Notebooks()] }, set: { if $0.isEmpty { open.leave() } })) {
             GeometryReader { window in
-                // The side bar stays open where it leaves room for four notebooks in a row.
-                let wide = window.size.width >= 1000
+                // The side bar stays open where it leaves room for three notebooks in a row.
+                let wide = window.size.width >= 800
                 HStack(spacing: 0) {
                     if wide {
                         sideBar.frame(width: LibraryGrid.sideBar)
-                        Color.hair.frame(width: Size.hair).ignoresSafeArea()
                     }
-                    pane(wide: wide, width: window.size.width - (wide ? LibraryGrid.sideBar + Size.hair : 0))
+                    pane(wide: wide, width: window.size.width - (wide ? LibraryGrid.sideBar : 0))
                 }
                 .overlay(alignment: .leading) {
-                    if !wide && sideBarOpen {
-                        ZStack(alignment: .leading) {
-                            Color.scrim.ignoresSafeArea().onTapGesture { sideBarOpen = false }
+                    ZStack(alignment: .leading) {
+                        if !wide && sideBarOpen {
+                            Color.scrim.ignoresSafeArea().onTapGesture { sideBarOpen = false }.transition(.opacity)
                             sideBar.frame(width: LibraryGrid.sideBar)
+                                .onSubmit { sideBarOpen = false } // what was found is under it
+                                .transition(Motion.isStill ? .opacity : .move(edge: .leading))
                         }
                     }
+                    .animation(Motion.calm, value: sideBarOpen)
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -360,7 +362,7 @@ struct LibraryView: View {
 
     private var sideBar: some View {
         LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), quick: Library.quickRows(store.notebooks, opened: opened),
-                       shelf: shelf, inTrash: inTrash, naming: $naming, acts: subjectActs,
+                       shelf: shelf, inTrash: inTrash, query: $query, naming: $naming, acts: subjectActs,
                        show: { open($0) }) {
             settingsOpen = true
             sideBarOpen = false

@@ -120,6 +120,9 @@ struct SearchField: View {
     var hint = "חיפוש לפי שם או נושא"
     /// Whose field it is, for the tests.
     var name = "library"
+    /// On the side bar's grey the field is white with a line around it, and a little lower.
+    var isOnSide = false
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         HStack(spacing: Space.s2) {
@@ -127,6 +130,7 @@ struct SearchField: View {
             // The words that say what the field is for are drawn here: the system's own
             // do not always start at the side the typing starts at.
             TextField("", text: $query)
+                .focused($isTyping)
                 .font(.app(.body))
                 .foregroundStyle(Color.text)
                 .multilineTextAlignment(.leading)
@@ -151,7 +155,19 @@ struct SearchField: View {
         .padding(.leading, Space.s3)
         .padding(.trailing, query.isEmpty ? Space.s3 : 0)
         .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
-        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+        .background {
+            if isOnSide {
+                RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                    .fill(Color.box)
+                    .strokeBorder(isTyping ? Color.accent : Color.hair, lineWidth: Size.hair)
+                    .padding(.vertical, (Size.control - Size.capsule) / 2)
+            } else {
+                RoundedRectangle(cornerRadius: Radius.key).fill(Color.field)
+            }
+        }
+        // The whole of it is the field, and not only the line the words stand on.
+        .contentShape(Rectangle())
+        .onTapGesture { isTyping = true }
     }
 }
 
