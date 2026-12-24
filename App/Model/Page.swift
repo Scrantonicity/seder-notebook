@@ -71,8 +71,6 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     var sheet: String?
     /// True for a page whose lines begin close to its edge.
     var narrow: Bool?
-    /// True for the empty page the app keeps at the notebook's end, until it is written on.
-    var waiting: Bool?
     /// True only for the copy of a page that the screen shows at night (`shown`): its slide is
     /// drawn with light and dark changed over. Never on a page of the store, so in no file.
     var night: Bool?
