@@ -301,9 +301,12 @@ struct StrokeSwapTests {
     /// A page of writing with a steadied pen is hundreds of steps, in a notebook of thousands
     /// of strokes. A step holds the strokes it exchanges and not the notebook.
     @Test func aStepHoldsTheStrokesItExchangesAndNotTheDrawing() throws {
-        canvas.drawing = PKDrawing(strokes: (0..<3000).map { i in
-            Hand.stroke(Hand.path([CGPoint(x: 60 + i % 50 * 12, y: 40 + i / 50 * 16), CGPoint(x: 70 + i % 50 * 12, y: 48 + i / 50 * 16)]))
-        })
+        let page: [PKStroke] = (0..<3000).map { i in
+            let start = CGPoint(x: CGFloat(60 + (i % 50) * 12), y: CGFloat(40 + (i / 50) * 16))
+            let end = CGPoint(x: start.x + 10, y: start.y + 8)
+            return Hand.stroke(Hand.path([start, end]))
+        }
+        canvas.drawing = PKDrawing(strokes: page)
         let clean = try #require(StrokeProcessor.snapped(drawn, zoom: 1, pages: pages))
         let (before, steps) = (Memory.used, 60)
         for _ in 0..<steps {
