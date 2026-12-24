@@ -55,7 +55,7 @@ struct BoardMenu: View {
     private var ground: Binding<Paper> {
         Binding(get: { notebook.livePages.first?.paper ?? .dotted }, set: { paper in
             guard let page = notebook.livePages.first, page.paper != paper else { return }
-            store.setPaper(paper, color: page.color, pages: nil, in: notebook.id)
+            store.setPaper(paper, color: page.paperColor, pages: nil, in: notebook.id)
         })
     }
 }
