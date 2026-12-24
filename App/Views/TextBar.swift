@@ -273,7 +273,7 @@ struct TextBar: View {
             }
             Section("רווח בין שורות") {
                 ForEach(TextBody.Line.spacings, id: \.self) { spacing in
-                    chosen(spacing.formatted(.number.precision(.fractionLength(1))), nil, on: (caret.line.spacing ?? 1) == spacing) {
+                    chosen(Double(spacing).formatted(.number.precision(.fractionLength(1))), nil, on: (caret.line.spacing ?? 1) == spacing) {
                         objects.write { $0.dressLines { $0.spacing = spacing == 1 ? nil : spacing } }
                     }
                 }
