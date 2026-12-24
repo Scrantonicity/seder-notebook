@@ -127,7 +127,7 @@ struct NotebookView: View {
                 if place.isActive {
                     Color.clear.focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID, side: place.side) { answer($0) })
                         // A recording began or ended, by whatever key: felt once, where the hand is.
-                        .felt(.success, sound?.recorder.isOn)
+                        .felt(.success, sound?.recorder.isOn) { $0 != nil && $1 != nil }
                     // The key that records is a menu too, and a menu takes no shortcut of its own.
                     if let sound, !covered {
                         Button("") { Task { await sound.record(in: notebookID) } }.keyboardShortcut("r").opacity(0).accessibilityHidden(true)
