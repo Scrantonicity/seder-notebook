@@ -9,9 +9,9 @@ struct ToolOrderSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: ToolWords.arrange) {
-                Button { change { ToolState.ownBar } } label: { Text(ToolWords.ownOrder).modifier(LinkLook()) }
+                Button { change { tools.barAsItCame } } label: { Text(ToolWords.ownOrder).modifier(LinkLook()) }
                     .padding(.leading, -Space.s2)
-                    .disabled(tools.bar == ToolState.ownBar)
+                    .disabled(tools.bar == tools.barAsItCame)
                     .accessibilityIdentifier("order.reset")
             } trailing: {
                 Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }

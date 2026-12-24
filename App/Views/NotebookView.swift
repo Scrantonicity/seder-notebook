@@ -59,13 +59,14 @@ struct NotebookView: View {
             VStack(spacing: 0) {
                 if !focused {
                     GeometryReader { row in
-                        bar(PageBar(width: row.size.width - (sound == nil ? 0 : RecordingKeys.room)), notebook, pages: pages, index: index)
+                        let layout = PageBar(width: row.size.width - (sound == nil ? 0 : RecordingKeys.room))
+                        bar(notebook.isBoard ? layout.ofBoard : layout, notebook, pages: pages, index: index)
                     }
                     .frame(height: Size.control)
                     .padding(.top, Space.s2)
                     .padding(.bottom, Space.s3)
                 }
-                if let sound { RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings) }
+                if let sound { RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard) }
                 // The strip is first: at the side where a right-to-left page starts.
                 HStack(spacing: 0) {
                     if stripOpen {
@@ -84,7 +85,7 @@ struct NotebookView: View {
                     let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
-                                       focused: focused || trayAway, onePage: notebook.onePage ?? onePage, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
+                                       focused: focused || trayAway, onePage: !notebook.isBoard && (notebook.onePage ?? onePage), bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
                                        onPencilOptions: {
                                            // In focus there is no bar to open them from.
                                            guard barShown else { return false }
@@ -115,6 +116,7 @@ struct NotebookView: View {
                                     .animation(Motion.calm, value: store.imports[notebook.id]?.state)
                                 if canvas.objects.arriving > 0 { arriving }
                                 wayBack(pages)
+                                if notebook.isBoard { BoardChips(canvas: canvas) }
                             }
                             // Under the bar of tools, when it is docked over the page.
                             .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
@@ -149,7 +151,7 @@ struct NotebookView: View {
                                 .transition(.move(edge: .bottom))
                         }
                     }
-                    if let sound, recordings.words {
+                    if let sound, recordings.words, !notebook.isBoard {
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                         TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.words = false }
                             .containerRelativeFrame(.horizontal) { width, _ in min(Size.transcript, width * 0.45) }
@@ -175,6 +177,7 @@ struct NotebookView: View {
             .modifier(RecordingScreens(desk: sound, notebookID: notebook.id, canvas: canvas, focused: focused, open: $recordings))
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
             .modifier(WhileOpen())
+            .modifier(OnBoard(notebook: notebook, tools: tools, canvas: canvas, covered: covered))
             .focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID) { answer($0) })
             // Over the bar of tools, when it lies at the bottom.
             .overlay(alignment: .bottom) {
@@ -265,6 +268,7 @@ struct NotebookView: View {
                         .disabled(pages.isEmpty && key.needsPage)
                         .accessibilityIdentifier("notebook.\(key.rawValue)")
                 }
+                if notebook.isBoard { BoardMenu(notebook: notebook, canvas: canvas) { focused = true } }
                 InsertKey(objects: canvas.objects).disabled(pages.isEmpty)
                 if !layout.more.isEmpty {
                     Menu {
@@ -303,15 +307,15 @@ struct NotebookView: View {
     private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
         let page = pages.indices.contains(index) ? pages[index] : nil
         return Menu {
-            Button("חיפוש במחברת", systemImage: "magnifyingglass") { openFind() }
-            Button("תוכן וסימניות", systemImage: "list.bullet.indent") { contentsOpen = true }
+            Button(notebook.isBoard ? "חיפוש בלוח" : "חיפוש במחברת", systemImage: "magnifyingglass") { openFind() }
+            if !notebook.isBoard { Button("תוכן וסימניות", systemImage: "list.bullet.indent") { contentsOpen = true } }
             Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
             // The page on screen is marked to find again, or loses its mark.
-            if let page {
+            if let page, !notebook.isBoard {
                 let key = Words.bookmark(on: page.isBookmarked)
                 Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
             }
-            ViewMenu(notebook: notebook, canvas: canvas) { focused = true }
+            if !notebook.isBoard { ViewMenu(notebook: notebook, canvas: canvas) { focused = true } }
             Button("היסטוריה", systemImage: "clock.arrow.circlepath") {
                 canvas.view?.flush() // the version of now is read from disk
                 historyOpen = true
@@ -332,7 +336,7 @@ struct NotebookView: View {
                 }
                 // Quiet while the student writes; in full while the pages are open beside the page.
                 HStack(spacing: Space.s1) {
-                    Text(Words.pageCount(index + 1, of: pages.isEmpty ? 0 : max(notebook.pageCount, index + 1)))
+                    Text(notebook.isBoard ? Words.board : Words.pageCount(index + 1, of: pages.isEmpty ? 0 : max(notebook.pageCount, index + 1)))
                         .font(.app(.small))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -415,10 +419,10 @@ struct NotebookView: View {
         case .previousPage: canvas.view?.turn(-1)
         case .firstPage: canvas.view?.jump(toEnd: false)
         case .lastPage: canvas.view?.jump(toEnd: true)
-        case .manager: managing = true
+        case .manager: managing = !notebook.isBoard
         case .zoomIn: canvas.view?.zoom(up: true)
         case .zoomOut: canvas.view?.zoom(up: false)
-        case .fit: canvas.view?.zoom(to: 1)
+        case .fit: if notebook.isBoard { canvas.view?.showAllAsked() } else { canvas.view?.zoom(to: 1) }
         case .focus: focused.toggle()
         case .share:
             if let page {

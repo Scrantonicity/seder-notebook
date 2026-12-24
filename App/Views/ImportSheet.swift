@@ -57,7 +57,7 @@ struct ImportSheet: View {
 
     /// The one the student chose, or the one that was open; until then the last one worked in.
     private var joinedNotebook: Notebook? {
-        let live = store.liveNotebooks
+        let live = store.liveNotebooks.filter { !$0.isBoard } // a file is pages, and a board has none
         return live.first { $0.id == joined } ?? live.max { $0.modified < $1.modified }
     }
 
@@ -143,7 +143,7 @@ struct ImportSheet: View {
     /// library there is nothing to join.
     private var targets: [(Target, String)] {
         var targets: [(Target, String)] = files.count == 1 ? [(.one, "מחברת חדשה")] : [(.one, "מחברת אחת"), (.each, "מחברת לכל קובץ")]
-        if !store.liveNotebooks.isEmpty { targets.append((.existing, "מחברת קיימת")) }
+        if joinedNotebook != nil { targets.append((.existing, "מחברת קיימת")) }
         return targets
     }
 
@@ -359,7 +359,7 @@ struct NotebookChooser: View {
     @State private var query = ""
 
     var body: some View {
-        let shown = Library.shown(store.notebooks, on: .all, subjects: store.subjects, query: query, sort: .recent)
+        let shown = Library.shown(store.notebooks.filter { !$0.isBoard }, on: .all, subjects: store.subjects, query: query, sort: .recent)
         VStack(alignment: .leading, spacing: Space.s2) {
             SearchField(query: $query)
             if shown.isEmpty {

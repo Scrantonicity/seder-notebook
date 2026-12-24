@@ -92,7 +92,8 @@ struct HistoryScreen: View {
         return Button { chosen = version.id } label: {
             VStack(alignment: .leading, spacing: Space.nudge) {
                 Text(isFirst ? "עכשיו" : SaveState.time(version.date)).monospacedDigit().marked(isChosen)
-                Text(version.beforeRestore == true ? "\(Words.pages(version.pages.count)), לפני שחזור" : Words.pages(version.pages.count))
+                let length = version.pages.first?.isBoard == true ? Words.board : Words.pages(version.pages.count)
+                Text(version.beforeRestore == true ? "\(length), לפני שחזור" : length)
                     .font(.app(.note))
                     .foregroundStyle(Color.text2)
                     .padding(.horizontal, Space.nudge)

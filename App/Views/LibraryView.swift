@@ -647,6 +647,7 @@ struct LibraryView: View {
                 Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
                 Button("מחברת מתבנית", systemImage: "square.grid.2x2") { fromTemplate = true }
                 Button("יומן חדש", systemImage: "calendar") { newDiary = true }
+                Button(Words.newBoard, systemImage: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) }
                 if sound != nil {
                     Button(Self.recording, systemImage: "mic") { recordAtOnce() }.disabled(sound?.recorder.isOn ?? true)
                 }

@@ -50,8 +50,13 @@ enum Words {
 
     /// Under a notebook in the library: "לפני שעה · 4 עמודים".
     static func card(_ notebook: Notebook, now: Date) -> String {
-        "\(age(of: notebook.modified, now: now)) · \(pages(notebook.pageCount))"
+        "\(age(of: notebook.modified, now: now)) · \(length(of: notebook))"
     }
+
+    /// How much there is in it: "4 עמודים". A board has no pages to count.
+    static func length(of notebook: Notebook) -> String { notebook.isBoard ? board : pages(notebook.pageCount) }
+
+    static let board = "לוח"
 
     /// The name a copy of a notebook starts with: "סטטיסטיקה א (עותק)".
     static func copy(of title: String) -> String {

@@ -261,7 +261,7 @@ extension NotebookStore {
     /// into the notebook; the notebook is then as it was.
     @discardableResult
     func importPDF(at url: URL, joining id: UUID, options: ImportOptions) throws -> PDFImportJob {
-        guard let notebook = notebook(id) else { throw ImportError.unreadable }
+        guard let notebook = notebook(id), !notebook.isBoard else { throw ImportError.unreadable }
         // A marker belongs to one import. Another one must not take its place.
         if case .running = imports[id]?.state { throw ImportError.busy }
         guard PDFImportJob.Marker(at: importMarker(id)) == nil else { throw ImportError.busy }

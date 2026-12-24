@@ -237,6 +237,7 @@ final class ToolState {
     static let recentColoursKey = "tools.recentColours"
     static let holdKey = "tools.hold"
     static let barKey = "tools.bar"
+    static let boardBarKey = "tools.boardBar"
     /// The version written with every value. A build that changes a value's shape raises it
     /// and reads the lower ones.
     static let version = 1
@@ -255,6 +256,8 @@ final class ToolState {
     private(set) var bar: [ToolKind]
     /// The tool last taken from behind the last key: it stands in the bar beside that key.
     private(set) var guest: ToolKind?
+    /// The tools are over a board, which has a bar of its own.
+    private(set) var onBoard = false
     /// Whether resting the pencil at the end of a stroke straightens it or makes it a figure.
     var snapsOnHold: Bool { didSet { keepHold() } }
     private(set) var dwell: TimeInterval
@@ -314,11 +317,25 @@ final class ToolState {
     // MARK: Which tools stand in the bar
 
     static let ownBar: [ToolKind] = [.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape]
+    /// The bar over a board. The other tools are behind its last key.
+    static let ownBoardBar: [ToolKind] = [.ballPen, .pencil, .highlighter, .eraser, .lasso, .shapes]
+
+    /// The bar as it came, before the student arranged it.
+    var barAsItCame: [ToolKind] { onBoard ? Self.ownBoardBar : Self.ownBar }
+
+    /// The tools stand over a board, or over a notebook again: each has its bar, and what is
+    /// arranged in one is not in the other.
+    func stand(onBoard: Bool) {
+        guard onBoard != self.onBoard else { return }
+        self.onBoard = onBoard
+        bar = Self.keptBar(in: defaults, onBoard: onBoard)
+        guest = bar.contains(tool) ? nil : tool
+    }
 
     /// The bar as it was left.
-    static func keptBar(in defaults: UserDefaults = .standard) -> [ToolKind] {
-        let kept = (read(barKey, from: defaults) as? [String])?.compactMap(ToolKind.init(rawValue:)) ?? []
-        return kept.isEmpty ? ownBar : kept.enumerated().filter { kept.firstIndex(of: $1) == $0 }.map(\.element)
+    static func keptBar(in defaults: UserDefaults = .standard, onBoard: Bool = false) -> [ToolKind] {
+        let kept = (read(onBoard ? boardBarKey : barKey, from: defaults) as? [String])?.compactMap(ToolKind.init(rawValue:)) ?? []
+        return kept.isEmpty ? (onBoard ? ownBoardBar : ownBar) : kept.enumerated().filter { kept.firstIndex(of: $1) == $0 }.map(\.element)
     }
 
     /// The tools that are behind the last key when `most` fit in the bar.
@@ -343,12 +360,13 @@ final class ToolState {
         guard !new.isEmpty, Set(new).count == new.count else { return }
         bar = new
         guest = guest.flatMap { new.contains($0) ? nil : $0 } ?? (new.contains(tool) ? nil : tool)
-        Self.write(new.map(\.rawValue), Self.barKey, to: defaults)
+        Self.write(new.map(\.rawValue), onBoard ? Self.boardBarKey : Self.barKey, to: defaults)
     }
 
     /// The tools as on a new iPad, once what was kept of them was cleared (`StartOver`).
     func startOver() {
         let new = ToolState(defaults: defaults, notebook: notebook)
+        new.stand(onBoard: onBoard)
         (tool, before, styles) = (new.tool, new.before, new.styles)
         (recentColours, savedPens, dwell) = (new.recentColours, new.savedPens, new.dwell)
         (bar, guest) = (new.bar, new.guest)

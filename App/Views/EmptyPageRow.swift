@@ -16,7 +16,7 @@ struct EmptyPageRow: View {
 
     /// `saveState` turns to "saving" with the end of the first line, before the page's file is there.
     static func shows(_ page: Page, in id: UUID, store: NotebookStore) -> Bool {
-        page.background == nil && !page.isCover && !page.isDiary && store.saveState != .saving && !store.isWritten(page.id, in: id)
+        page.background == nil && !page.isCover && !page.isDiary && !page.isBoard && store.saveState != .saving && !store.isWritten(page.id, in: id)
     }
 
     var body: some View {
@@ -60,6 +60,12 @@ struct EmptyPageRow: View {
             key("ייבוא", "square.and.arrow.down", "import") { pickingFile = true }
             if DocumentScanner.isSupported { key("סריקה", "doc.viewfinder", "scan") { scanning = true } }
             key("תבניות", "square.grid.2x2", "templates") { choosing = true }
+            if store.canBecomeBoard(notebookID) {
+                key(Words.board, Words.boardIcon, "board") {
+                    canvas.view?.flush() // a line that is not on disk yet keeps the notebook what it is
+                    store.becomeBoard(notebookID)
+                }
+            }
         }
         .modifier(BarBox())
         .fixedSize()

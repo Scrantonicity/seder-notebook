@@ -7,6 +7,8 @@ struct PlayerBar: View {
     /// Asks for the list of recordings.
     let list: () -> Void
     @Binding var wordsOpen: Bool
+    /// Words of a recording stand beside a page, which a board has none of.
+    var hasWords = true
 
     private var player: Player { desk.player }
 
@@ -93,8 +95,10 @@ struct PlayerBar: View {
             .accessibilityIdentifier("player.speed")
             BarKey("הגברת קול רחוק", "waveform.badge.plus", on: player.boost) { player.setBoost(!player.boost) }
                 .accessibilityIdentifier("player.boost")
-            BarKey("תמלול", "text.quote", on: wordsOpen) { wordsOpen.toggle() }
-                .accessibilityIdentifier("player.words")
+            if hasWords {
+                BarKey("תמלול", "text.quote", on: wordsOpen) { wordsOpen.toggle() }
+                    .accessibilityIdentifier("player.words")
+            }
             BarKey("סגירת הנגן", "xmark") { player.close() }
                 .accessibilityIdentifier("player.close")
         }

@@ -1515,6 +1515,14 @@ extension NotebookCanvasView {
 
     /// The pages, with where writing starts on the paper of each.
     var sheets: [WritingWindowFrame.Sheet] {
+        if layout.isBoard, let board = pages.first {
+            // A line on a board starts at the sides of what is in view: it has none of its own.
+            let here = visible, frame = CGRect(x: 0, y: 0, width: Board.side, height: Board.side)
+            let row = board.rows ?? 0
+            let line = row > 0 ? Board.middle.y.truncatingRemainder(dividingBy: row) + 8 * row : 0 // as the lines are drawn
+            return [WritingWindowFrame.Sheet(id: board.id, frame: frame, firstLine: line, spacing: board.rows,
+                                             right: Board.side - here.maxX + Space.s6, left: here.minX + Space.s6)]
+        }
         pages.compactMap { page in
             guard let frame = layout.frame(of: page.id) else { return nil }
             return WritingWindowFrame.Sheet(id: page.id, frame: frame, firstLine: page.topMargin, spacing: page.rows,
