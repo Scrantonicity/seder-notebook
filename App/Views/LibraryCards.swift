@@ -91,6 +91,8 @@ struct NotebookCard: View {
                 .font(.app(.name, .medium))
                 .foregroundStyle(Color.text)
                 .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                // Two lectures of one course are told apart by how their names end.
+                .truncationMode(.middle)
                 .multilineTextAlignment(.leading)
             // Side by side, and one under the other where the reader's words are very large.
             let details = textSize.isAccessibilitySize

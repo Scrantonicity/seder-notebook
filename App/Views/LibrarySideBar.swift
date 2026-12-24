@@ -180,6 +180,7 @@ struct LibrarySideBar: View {
                     .font(.app(.body, on ? .medium : .regular))
                     .foregroundStyle(Color.text)
                     .lineLimit(1)
+                    .truncationMode(.middle) // "א" and "ב" of one course come last
                 if case .subject(let subject) = mark, store.locks.isOn(subject.id) {
                     Image(systemName: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול")
                 }

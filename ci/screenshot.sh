@@ -203,3 +203,19 @@ shoot 158-bar-second-page 8 ruler-bar-page
 shoot 159-two-pens-in-the-order 9 ruler-order
 shoot 179-new-subject 8 new-subject
 shoot 180-settings-writing 7 settings-writing
+# The library with sixty notebooks and the longest names: as it is, in the dark, and with very large
+# words, and then the settings and the new subject with such words.
+shoot 181-library-full 9 many
+xcrun simctl ui "$UDID" appearance dark
+shoot 182-library-full-dark 7 many
+shoot 183-new-subject-dark 8 new-subject
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-large
+shoot 184-library-large-words 7 many
+shoot 185-settings-large-words 7 settings
+shoot 186-new-subject-large-words 8 new-subject
+xcrun simctl ui "$UDID" content_size large
+# A new install again, with nothing in it.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 187-library-empty 6 none

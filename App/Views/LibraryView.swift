@@ -255,11 +255,13 @@ struct LibraryView: View {
                 path = Array(store.liveNotebooks.filter(\.isSample).map(\.id).prefix(1))
                 return
             }
+            if screen == "none" { return } // a library that nothing was made in
             guard let lecture = Launch.seedSample(store) else { return }
             try? store.locks.remove() // what the picture of the lock left
             switch screen {
             case "library": break
             case "list": _ = Launch.seedSubjects(store)
+            case "many": Launch.seedMany(store)
             case "subjects":
                 // One subject chosen: its notebooks, and the side bar with every subject.
                 if let subject = Launch.seedSubjects(store) { chosenShelf = .subject(subject) }
