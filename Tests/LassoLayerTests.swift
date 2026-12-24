@@ -418,6 +418,17 @@ struct LassoLayerTests {
         #expect(elements().isEmpty && saved().count == 4)
     }
 
+    @Test func aFillLiesOverTheNoteItWasDrawnOnAndUnderWhatIsInIt() async throws {
+        let note = PageElement(frame: CGRect(x: 60, y: 60, width: 300, height: 300), kind: .text(TextBody(string: "", note: .yellow)), z: 4)
+        let inside = PageElement(frame: CGRect(x: 150, y: 140, width: 60, height: 40), kind: .shape(ShapeBody(form: .rectangle, width: 3)), z: 7)
+        put(note, inside)
+        fence(CGRect(x: 100, y: 100, width: 200, height: 120))
+        try await take(.ballPen)
+        #expect(fill(280, 200))
+        let pile = PageElements.pile(elements())
+        #expect(pile.count == 3 && pile.first?.id == note.id && pile.last?.id == inside.id && pile[1].shape?.outlined == false)
+    }
+
     @Test func anOpenPlaceOrTheInkItselfIsNotFilled() async throws {
         fence(CGRect(x: 100, y: 100, width: 200, height: 120), open: true)
         try await take(.ballPen)

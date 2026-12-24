@@ -1352,7 +1352,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func fill(at place: CGPoint) -> Bool {
         guard let tools, tools.tool.inkType != nil, let slot = ledger.layout.slots.first(where: { $0.frame.contains(place) }) else { return false }
         let at = CGPoint(x: place.x - slot.frame.minX, y: place.y - slot.frame.minY), colour = tools.style.ink(of: tools.tool)
-        var all = things.elements(on: slot.id)
+        // As they lie on each other, the lowest first.
+        var all = PageElements.pile(things.elements(on: slot.id))
         let around = InkFill.outline(around: at, on: slot.frame.size, walls: walls(on: slot.frame) + all.flatMap(InkFill.walls(of:)))
         let new = around.flatMap { InkFill.element($0, colour: colour) }
         // One that is there: what fills all of the place, or, where the ink around it is open, what is already filled.
@@ -1367,6 +1368,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             // Over the pictures and the notes it was drawn on, and under all that stands in it.
             let below = all.lastIndex { $0.text?.note != nil || $0.pictureFile != nil ? ElementGeometry.touches(at, $0, slack: 0, inside: true) : false }
             all.insert(new, at: below.map { $0 + 1 } ?? 0)
+            for i in all.indices { all[i].z = i }
         } else { return false }
         things.set(all, on: slot.id)
         drawing.feeler.made(at: CGPoint(x: place.x * canvas.zoomScale, y: place.y * canvas.zoomScale))
