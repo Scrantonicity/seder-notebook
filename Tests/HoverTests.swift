@@ -51,7 +51,8 @@ struct HoverLayerTests {
         let points = stride(from: CGFloat(100), through: 300, by: 10).map {
             PKStrokePoint(location: CGPoint(x: $0, y: 200), timeOffset: 0, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
         }
-        view.canvas.drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))])
+        let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        canvas.drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))])
         view.hover.inkChanged()
         tools.tap(.eraser)
         view.showTools()
