@@ -27,6 +27,11 @@ struct Notebook: Codable, Identifiable, Hashable {
     var onePage: Bool?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
+    /// How many pages the student is told of. The empty one that waits at the end is not one yet.
+    var pageCount: Int {
+        let live = livePages
+        return max(live.count { $0.waiting != true }, min(1, live.count))
+    }
     var isPinned: Bool { pinned ?? false }
 }
 
@@ -381,6 +386,7 @@ final class NotebookStore {
             for page in original.livePages {
                 var copied = page.copy()
                 (copied.elementsRevision, copied.bookmarked, copied.bookmarkName) = (page.elementsRevision, page.bookmarked, page.bookmarkName)
+                copied.waiting = page.waiting
                 try files(notebook: id, page: page.id).copy(to: files(notebook: copy, page: copied.id))
                 pages.append(copied)
             }
@@ -487,8 +493,43 @@ final class NotebookStore {
         }
         if let size { (style.size, style.sideways) = (size.sheet, size.sideways) }
         let newPage = self.page(of: style, in: id, sized: size != nil)
-        mutate(id) { $0.pages.insert(newPage, at: before.map { $0 + 1 } ?? $0.pages.endIndex) }
+        mutate(id) { $0.pages.insert(newPage, at: Self.place(after: page, in: $0)) }
         return newPage.id
+    }
+
+    /// Where pages that are added after `page`, or at the end, go: never after the empty page
+    /// that waits at the end.
+    private static func place(after page: UUID?, in notebook: Notebook) -> Int {
+        let after = notebook.pages.firstIndex { $0.id == page }.map { $0 + 1 } ?? notebook.pages.endIndex
+        return min(after, notebook.pages.firstIndex { $0.waiting == true && $0.deletedAt == nil } ?? after)
+    }
+
+    /// Keeps one empty page at the end, to go on writing on: once something is on the last page,
+    /// or it shows a file, another like it is added. It is no page of the notebook until
+    /// something is on it: it is not counted, not exported and not thrown out. Not a change to
+    /// the notebook. A diary has all the pages it needs, and pages on their way in come first.
+    func keepPageWaiting(in id: UUID) {
+        guard let notebook = notebook(id), let last = notebook.livePages.last, last.waiting != true,
+              !notebook.livePages.contains(where: \.isDiary), !importWaits(in: id) else { return }
+        if case .running = imports[id]?.state { return }
+        if notebook.livePages.contains(where: { $0.waiting == true }) {
+            mutate(id, touch: false) { notebook in
+                guard let i = notebook.pages.firstIndex(where: { $0.waiting == true && $0.deletedAt == nil }) else { return }
+                notebook.pages.append(notebook.pages.remove(at: i))
+            }
+        } else if isWritten(last.id, in: id) || last.isCover || last.background != nil && !last.isOwn {
+            var page = page(of: PageStyle(of: last), in: id)
+            page.waiting = true
+            mutate(id, touch: false) { $0.pages.append(page) }
+        }
+    }
+
+    /// An empty page that pages of a file are about to follow is the one that waits after them.
+    func letWait(_ page: UUID, in id: UUID) {
+        guard notebook(id)?.livePages.last?.id == page, !isWritten(page, in: id) else { return }
+        mutate(id, touch: false) { notebook in
+            if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].waiting = true }
+        }
     }
 
     /// A blank page right after each of `pages`; returns the new ids in the same order.
@@ -817,8 +858,7 @@ final class NotebookStore {
         if let reason { lastError = "דף אחד או יותר לא הודבקו: \(reason)" }
         guard !copies.isEmpty else { return [] }
         mutate(id) { notebook in
-            let at = notebook.pages.firstIndex { $0.id == page }.map { $0 + 1 } ?? notebook.pages.endIndex
-            notebook.pages.insert(contentsOf: copies, at: at)
+            notebook.pages.insert(contentsOf: copies, at: Self.place(after: page, in: notebook))
         }
         lastTrashed = .changed(PageChange(notebook: id, message: copies.count == 1 ? "הדף הודבק" : "\(copies.count) דפים הודבקו",
                                           made: Dictionary(uniqueKeysWithValues: copies.map { ($0.id, $0.revision) })))
@@ -902,10 +942,14 @@ final class NotebookStore {
     // MARK: Trash
 
     /// Marks the pages as deleted. They keep their place in `pages` and their ink. A page
-    /// already in the trash keeps its date, so its 30 days do not start again.
+    /// already in the trash keeps its date, so its 30 days do not start again. The empty page
+    /// that waits at the end stays where it is.
     func trashPages(_ ids: [UUID], in id: UUID) {
         let date = now()
         var trashed: [UUID] = []
+        let waits = notebook(id)?.livePages.filter { $0.waiting == true && !isWritten($0.id, in: id) }.map(\.id) ?? []
+        let ids = ids.filter { !waits.contains($0) }
+        guard !ids.isEmpty else { return }
         mutate(id) { notebook in
             for i in notebook.pages.indices where ids.contains(notebook.pages[i].id) && notebook.pages[i].deletedAt == nil {
                 notebook.pages[i].deletedAt = date
@@ -1221,6 +1265,7 @@ final class NotebookStore {
         mutate(item.notebook) { notebook in
             guard let i = notebook.pages.firstIndex(where: { $0.id == item.page }) else { return }
             notebook.pages[i].revision += 1
+            notebook.pages[i].waiting = nil // something is on it: a page like any other
             if item.part == .elements { notebook.pages[i].elementsRevision = (notebook.pages[i].elementsRevision ?? 0) + 1 }
         }
         return true

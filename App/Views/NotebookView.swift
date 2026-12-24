@@ -135,6 +135,11 @@ struct NotebookView: View {
                             .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                             .transition(.opacity)
                         }
+                        if writing, !focused, !canvas.writing.isOpen, pages.indices.contains(index) {
+                            EmptyPageRow(notebookID: notebook.id, page: pages[index], canvas: canvas)
+                                .padding(.bottom, Space.s4 + (barShown && dock == .bottom ? barHeight + ToolBarLayout.margin : 0))
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                        }
                         if canvas.writing.isOpen {
                             WritingWindowView(writing: canvas.writing, rulerOn: canvas.rulerOn)
                                 .frame(maxHeight: .infinity, alignment: .bottom)
@@ -205,6 +210,8 @@ struct NotebookView: View {
                             chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
                     .presented(with: store, thumbnails)
             }
+            // The page after the last one is there before the student needs it.
+            .onChange(of: Ending(last: pages.last, importing: store.imports[notebook.id]?.state), initial: true) { store.keepPageWaiting(in: notebook.id) }
             .onChange(of: paperOpen) { _, open in
                 if open { paperBefore = notebook.pages } else { store.offerPaperBack(to: paperBefore, in: notebook.id) }
             }
@@ -310,7 +317,7 @@ struct NotebookView: View {
                 }
                 // Quiet while the student writes; in full while the pages are open beside the page.
                 HStack(spacing: Space.s1) {
-                    Text(Words.pageCount(index + 1, of: pages.count))
+                    Text(Words.pageCount(index + 1, of: pages.isEmpty ? 0 : max(notebook.pageCount, index + 1)))
                         .font(.app(.small))
                         .monospacedDigit()
                         .lineLimit(1)
@@ -529,6 +536,12 @@ private extension PageBar.Key {
 
     /// Nothing to choose paper for or to share in a notebook with no page.
     var needsPage: Bool { self == .paper || self == .share }
+}
+
+/// What says that the notebook may need another empty page at its end.
+private struct Ending: Equatable {
+    let last: Page?
+    let importing: PDFImportJob.State?
 }
 
 /// A box of the bar, on the ground around the page.

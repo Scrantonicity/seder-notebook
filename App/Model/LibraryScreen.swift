@@ -178,7 +178,7 @@ extension Words {
     /// whose page is not known, says its age and length.
     static func leftAt(_ notebook: Notebook, now: Date) -> String {
         let pages = notebook.livePages
-        guard pages.count > 1, let at = pages.firstIndex(where: { $0.id == notebook.lastPage }) else { return card(notebook, now: now) }
-        return "\(pageCount(at + 1, of: pages.count)) · \(age(of: notebook.modified, now: now))"
+        guard notebook.pageCount > 1, let at = pages.firstIndex(where: { $0.id == notebook.lastPage }) else { return card(notebook, now: now) }
+        return "\(pageCount(at + 1, of: max(notebook.pageCount, at + 1))) · \(age(of: notebook.modified, now: now))"
     }
 }

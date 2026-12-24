@@ -82,15 +82,17 @@ nonisolated struct ExportJob: Sendable {
     @MainActor
     init(_ notebooks: [Notebook], pages: [UUID]? = nil, options: ExportOptions = ExportOptions(), store: NotebookStore) {
         // Only a store that could not write holds ink that is not in the files.
-        let waits = if case .saved = store.saveState { false } else { true }
+        let unsaved = if case .saved = store.saveState { false } else { true }
         let asked = pages.map(Set.init)
         parts = notebooks.map { notebook in
             Part(title: notebook.title, media: store.mediaFolder(notebook.id), sheets: notebook.livePages.enumerated().compactMap { place, page in
                 // The empty page at the end is there to write on, and is no page of the notebook yet.
-                guard asked?.contains(page.id) ?? (page.waiting != true) else { return nil }
+                // Asked for alone, it is what the student wants.
+                let waits = page.waiting == true && !store.isWritten(page.id, in: notebook.id)
+                guard asked.map({ $0.contains(page.id) && (!waits || $0.count == 1) }) ?? !waits else { return nil }
                 return Sheet(page: page, number: place + 1, files: store.files(notebook: notebook.id, page: page.id),
                              source: page.background.map { store.sourceURL(notebook: notebook.id, source: $0.source) },
-                             waiting: waits ? (store.drawing(notebook: notebook.id, page: page.id).dataRepresentation(),
+                             waiting: unsaved ? (store.drawing(notebook: notebook.id, page: page.id).dataRepresentation(),
                                                store.elements(notebook: notebook.id, page: page.id)) : nil)
             })
         }
