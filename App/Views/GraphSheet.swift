@@ -246,7 +246,7 @@ struct GraphSheet: View {
     }
 }
 
-private extension View {
+extension View {
     /// A field for what is read from the left and letter by letter.
     func sourceLetters() -> some View {
         font(.system(.body, design: .monospaced))
