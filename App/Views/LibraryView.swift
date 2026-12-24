@@ -133,6 +133,7 @@ struct LibraryView: View {
         .focusedSceneValue(\.libraryKeys, isCovered ? nil : KeyAnswer(notebook: nil) { key in
             switch key {
             case .newNotebook: createAtOnce()
+            case .choosePage: creating = true
             case .settings: settingsOpen = true
             default: break
             }

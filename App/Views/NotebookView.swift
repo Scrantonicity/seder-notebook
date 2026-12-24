@@ -355,6 +355,7 @@ struct NotebookView: View {
         case .library: dismiss()
         case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
         case .newNotebook: newNotebook()
+        case .choosePage: break // the library's
         }
     }
 
