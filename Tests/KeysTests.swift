@@ -15,6 +15,11 @@ struct KeysTests {
         #expect(AppKey.tools.compactMap(\.keys?.key.character) == Array("123456789"))
     }
 
+    @Test func eachOrderOfTheLibraryHasAKeyOfItsOwn() {
+        #expect(AppKey.sorts.map(\.ask) == Library.Sort.allCases.map(KeyAsk.sort))
+        #expect(AppKey.sorts.compactMap(\.keys?.key.character) == ["1", "2", "3"])
+    }
+
     @Test func theKeysOfTheToolsDoWhatTheBarDoes() throws {
         let tools = ToolState(defaults: try #require(UserDefaults(suiteName: "keys.\(UUID().uuidString)")))
         tools.answer(.tool(1))

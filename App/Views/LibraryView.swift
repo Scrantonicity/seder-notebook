@@ -71,6 +71,7 @@ struct LibraryView: View {
     @State private var asking: UnlockAsk?
     /// What will be locked once there is a password.
     @State private var locking: LockTarget?
+    @State private var sweep = LibrarySweep()
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
     @State private var welcome: UUID?
 
@@ -85,7 +86,6 @@ struct LibraryView: View {
         Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort, opened: opened)
     }
 
-    /// The notebooks as the search sees them.
     /// The notebook in use, if one is open. Setting it opens that one in the side in use, and
     /// setting it to nothing goes back to the library.
     private var path: [UUID] {
@@ -96,6 +96,7 @@ struct LibraryView: View {
     /// The one screen over the library: all the open notebooks are in it.
     private struct Notebooks: Hashable {}
 
+    /// The notebooks as the search sees them.
     private var searched: [FindNotebook] {
         store.liveNotebooks.filter { !store.isLocked($0) }.map { FindNotebook($0, in: store.folder($0.id)) }
     }
@@ -219,6 +220,7 @@ struct LibraryView: View {
             case .newNotebook: createAtOnce()
             case .choosePage: creating = true
             case .settings: settingsOpen = true
+            case .sort(let order): sort = order
             default: break
             }
         })
@@ -515,7 +517,7 @@ struct LibraryView: View {
             if !wide, !inTrash, !sideBarOpen, !query.isEmpty {
                 SearchField(query: $query).padding(.horizontal, Self.margin).padding(.bottom, Space.s4)
             }
-            if !inTrash, chosen == nil { LowRoomLine { storageOpen = true } }
+            if !inTrash, !isChoosing { LowRoomLine { storageOpen = true } }
             if inTrash {
                 TrashView()
             } else if store.liveNotebooks.isEmpty {
@@ -539,17 +541,12 @@ struct LibraryView: View {
                 .padding(.horizontal, Self.margin)
                 .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                ScrollView {
-                    lessonsRow
-                    innerSubjects
-                    items(shown, width: width - 2 * Self.margin)
-                        // A new notebook grows into its place and the others make room. What the
-                        // keyboard finds is there at once.
-                        .animation(query.isEmpty ? Motion.move : nil, value: shown.map(\.id))
-                        .padding(.horizontal, Self.margin)
-                        // The last row clears the bar of what can be done to the chosen ones.
-                        .padding(.bottom, chosen == nil ? Space.s9 : Space.steps(30))
-                }
+                items(shown, width: width - 2 * Self.margin)
+                // A new notebook grows into its place and the others make room. What the keyboard
+                // finds is there at once.
+                .animation(query.isEmpty ? Motion.move : nil, value: shown.map(\.id))
+                // The last row clears the bar of what can be done to the chosen ones.
+                .contentMargins(.bottom, chosen == nil ? Space.s9 : Space.steps(30), for: .scrollContent)
                 // Another shelf is another list: its cards are there, and do not travel from this one.
                 .id(shelf)
                 .overlay(alignment: .bottom) {
@@ -595,9 +592,12 @@ struct LibraryView: View {
         .animation(Motion.calm, value: welcome)
     }
 
+    /// Notebooks are being chosen, and what else stands over them is put away.
+    private var isChoosing: Bool { chosen != nil && !sweep.isOn }
+
     /// Today's lessons, over all the notebooks.
     @ViewBuilder private var lessonsRow: some View {
-        if let lessons, shelf == .all, query.isEmpty, chosen == nil {
+        if let lessons, shelf == .all, query.isEmpty, !isChoosing {
             LessonsRow(desk: lessons, style: firstPage) { path = [$0] }
         }
     }
@@ -618,7 +618,7 @@ struct LibraryView: View {
 
     /// The subjects in the one on screen, over its notebooks.
     @ViewBuilder private var innerSubjects: some View {
-        if let id = Library.landing(on: shelf), query.isEmpty, chosen == nil {
+        if let id = Library.landing(on: shelf), query.isEmpty, !isChoosing {
             let inner = store.subjects.filter { $0.parent == id }
             if !inner.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: LibraryGrid.leastInWide), spacing: Space.s3)], alignment: .leading, spacing: Space.s3) {
@@ -647,33 +647,66 @@ struct LibraryView: View {
         .accessibilityIdentifier("library.sideBar")
     }
 
-    /// The notebooks, as pictures or as lines.
+    /// The notebooks, as pictures or as lines, under what stands over them.
     @ViewBuilder private func items(_ shown: [Notebook], width: CGFloat) -> some View {
         let order = shown.map(\.id)
         switch layout {
         case .grid:
             let grid = LibraryGrid(width: width)
             let here = Library.landing(on: shelf)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: LibraryGrid.gap, alignment: .top), count: grid.columns),
-                      alignment: .leading, spacing: Space.s5) {
-                ForEach(shown) { notebook in
-                    let subject = Library.subject(of: notebook, in: store.subjects)
-                    item(notebook, order: order) {
-                        NotebookCard(notebook: notebook, subject: subject?.id == here ? nil : subject, width: grid.card, chosen: $0)
+            ScrollView {
+                lessonsRow
+                innerSubjects
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: LibraryGrid.gap, alignment: .top), count: grid.columns),
+                          alignment: .leading, spacing: Space.s5) {
+                    ForEach(shown) { notebook in
+                        let subject = Library.subject(of: notebook, in: store.subjects)
+                        item(notebook, order: order) {
+                            NotebookCard(notebook: notebook, subject: subject?.id == here ? nil : subject, width: grid.card, chosen: $0)
+                        }
+                        .transition(Motion.grown)
                     }
-                    .transition(Motion.grown)
                 }
+                .padding(.horizontal, Self.margin)
             }
         case .list:
-            LazyVStack(spacing: 0) {
-                ForEach(shown) { notebook in
-                    item(notebook, order: order) {
-                        NotebookLine(notebook: notebook, subject: Library.subject(of: notebook, in: store.subjects), chosen: $0, width: width)
-                    }
-                    Color.hair.frame(height: Size.hair)
+            // The system's own list, for the swipe that puts a notebook in the trash.
+            List {
+                Group {
+                    lessonsRow
+                    innerSubjects
                 }
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                ForEach(shown) { notebook in
+                    VStack(spacing: 0) {
+                        item(notebook, order: order) {
+                            NotebookLine(notebook: notebook, subject: Library.subject(of: notebook, in: store.subjects), chosen: $0, width: width)
+                        }
+                        Color.hair.frame(height: Size.hair)
+                    }
+                    // Not a "destructive" key: the row would go before the password of a locked one.
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        if chosen == nil {
+                            Button { trash(notebook) } label: { Label(Library.CardAction.trash.title, systemImage: Library.CardAction.trash.icon) }
+                                .tint(.danger)
+                        }
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 0, leading: Self.margin, bottom: 0, trailing: Self.margin))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 0)
         }
+    }
+
+    /// No question first: it goes to the trash, and a line offers the way back.
+    private func trash(_ notebook: Notebook) {
+        unlocked([notebook.id]) { store.trashNotebook(notebook.id) }
     }
 
     private var title: String {
@@ -850,7 +883,9 @@ struct LibraryView: View {
     private func item(_ notebook: Notebook, order: [UUID], look: (_ chosen: Bool?) -> some View) -> some View {
         let isChosen = chosen?.contains(notebook.id) ?? false
         return Button {
-            if chosen == nil {
+            if sweep.isOn {
+                return // two fingers that were drawn over it, and no tap
+            } else if chosen == nil {
                 path = [notebook.id]
             } else if isChosen {
                 chosen?.remove(notebook.id)
@@ -861,6 +896,7 @@ struct LibraryView: View {
             look(chosen == nil ? nil : isChosen)
         }
         .buttonStyle(PressStyle())
+        .background { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen) }
         // Under the menu and the drag, so that the card alone grows into the screen.
         .opens(notebook.id, in: cards)
         .contentShape([.dragPreview, .contextMenuPreview],
@@ -879,8 +915,7 @@ struct LibraryView: View {
                     } label: {
                         Label(action.title, systemImage: action.icon)
                     }
-                // No question first: it goes to the trash, and a line offers the way back.
-                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { unlocked([notebook.id]) { store.trashNotebook(notebook.id) } }
+                case .trash: Button(action.title, systemImage: action.icon, role: .destructive) { trash(notebook) }
                 default: Button(action.title, systemImage: action.icon) { act(action, on: notebook) }
                 }
             }

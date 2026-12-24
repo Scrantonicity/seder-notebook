@@ -233,4 +233,21 @@ struct LibraryScreenTests {
         #expect(Library.notebooks(inDrag: Library.dragText([ids[1], ids[2]])) == [ids[1], ids[2]])
         #expect(Library.notebooks(inDrag: "שלום\nעולם").isEmpty)
     }
+
+    @Test func twoFingersChooseAllThatIsBetweenThem() {
+        let order = (0..<5).map { _ in UUID() }
+        func swept(_ first: Int, _ last: Int, _ chosen: Set<UUID> = []) -> Set<UUID> {
+            Library.swept(from: order[first], to: order[last], order: order, chosen: chosen)
+        }
+        #expect(swept(1, 3) == Set(order[1...3]))
+        // Up the list as well as down it, and on one notebook alone.
+        #expect(swept(3, 1) == Set(order[1...3]))
+        #expect(swept(2, 2) == [order[2]])
+        // What was chosen before stays.
+        #expect(swept(1, 2, [order[4]]) == [order[1], order[2], order[4]])
+        // From a notebook that is chosen, they are taken out of the choice.
+        #expect(swept(1, 2, Set(order)) == [order[0], order[3], order[4]])
+        // One that is not on screen changes nothing.
+        #expect(Library.swept(from: UUID(), to: order[0], order: order, chosen: [order[4]]) == [order[4]])
+    }
 }

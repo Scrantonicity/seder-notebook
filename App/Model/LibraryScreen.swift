@@ -128,6 +128,14 @@ extension Library {
         return order.filter(chosen.contains)
     }
 
+    /// What is chosen once two fingers went from one notebook to another: all of those between
+    /// them, in the order on screen, join the choice. When the first was chosen already, they leave it.
+    nonisolated static func swept(from first: UUID, to last: UUID, order: [UUID], chosen: Set<UUID>) -> Set<UUID> {
+        guard let a = order.firstIndex(of: first), let b = order.firstIndex(of: last) else { return chosen }
+        let between = order[min(a, b)...max(a, b)]
+        return chosen.contains(first) ? chosen.subtracting(between) : chosen.union(between)
+    }
+
     /// Notebooks as a drag carries them, inside the app only, and read back where they are let go.
     nonisolated static func dragText(_ ids: [UUID]) -> String { ids.map(\.uuidString).joined(separator: "\n") }
     nonisolated static func notebooks(inDrag text: String) -> [UUID] {
