@@ -107,6 +107,24 @@ struct RecordingBookTests {
         #expect(book.spans.map(\.sound) == [b])
     }
 
+    /// A part that is cut out whole waits in the trash its days, and comes back from it with its ink.
+    @Test func aPartThatIsCutOutWholeGoesToTheTrashAndNotFromTheDisk() throws {
+        var book = paused
+        book.trim(book.recordings[0].id, from: 0, to: 60, at: start) // all of the second file is cut
+        #expect(book.live.count == 1 && book.trashed.count == 1)
+        let early = book.purge(before: start) // the next launch
+        #expect(early.isEmpty && book.sounds.count == 2)
+        let cut = try #require(book.trashed.first)
+        #expect(cut.clips == [.init(sound: b, from: 0, to: 60)])
+        book.restore(cut.id)
+        #expect(second(book, after: 160, in: 1) == 10)
+
+        var old = paused
+        old.trim(old.recordings[0].id, from: 0, to: 60, at: start)
+        let gone = old.purge(before: start.addingTimeInterval(1))
+        #expect(gone == ["b.aac"])
+    }
+
     @Test func namesAreCountedAndNeverEmpty() {
         var book = Book()
         book.recordings = [.init(title: book.nextTitle, made: start)]

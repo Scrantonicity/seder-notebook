@@ -195,12 +195,17 @@ nonisolated extension RecordingBook {
         change(id) { $0.deleted = nil }
     }
 
-    /// Keeps only what is heard from second `from` to `to`.
-    mutating func trim(_ id: UUID, from: Double, to: Double) {
-        change(id) {
-            let kept = $0.part(from: from, to: to)
-            if !kept.isEmpty { $0.clips = kept }
-        }
+    /// Keeps only what is heard from second `from` to `to`. A file that nothing is heard of any more, as
+    /// one of several that were joined, would go at the next launch (`purge`): what was heard of it goes
+    /// to the trash as a recording of its own, for the days the trash keeps it.
+    mutating func trim(_ id: UUID, from: Double, to: Double, at date: Date = .now) {
+        guard let whole = recording(id) else { return }
+        let kept = whole.part(from: from, to: to)
+        guard !kept.isEmpty else { return }
+        change(id) { $0.clips = kept }
+        let used = Set(recordings.flatMap { $0.clips.map(\.sound) })
+        let cut = whole.clips.filter { !used.contains($0.sound) }
+        if !cut.isEmpty { recordings.append(Recording(title: "\(whole.title), מה שנחתך", made: whole.made, clips: cut, deleted: date)) }
     }
 
     /// Two recordings where there was one, cut at `second`. Returns the second one.
