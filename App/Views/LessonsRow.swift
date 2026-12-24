@@ -41,7 +41,7 @@ struct LessonsRow: View {
         let notebook = desk.notebook(of: lesson), isOver = lesson.standing(at: now) == .over
         // Not on a lesson that ended, nor on something to hand in.
         let canRecord = !isOver && !lesson.isMoment
-        let subject = notebook.flatMap { store.notebook($0) }.flatMap { Library.subject(of: $0, in: store.subjects) }
+        let subject = notebook.flatMap { Library.subject(of: $0, in: store.subjects) }
         return Button { open(desk.open(lesson, style: style)) } label: {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(spacing: Space.s2) {
