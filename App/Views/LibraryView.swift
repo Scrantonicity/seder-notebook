@@ -710,7 +710,7 @@ struct LibraryView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, Space.s4)
                     .frame(minHeight: Size.capsule)
-                    .background(Color.accent, in: Capsule())
+                    .background(Color.keyFill, in: Capsule())
                     .frame(minHeight: Size.control)
                     .contentShape(Rectangle())
                 } primaryAction: {

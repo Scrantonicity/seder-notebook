@@ -164,7 +164,7 @@ extension Color {
     /// The ground of the chosen row of a list.
     static let chosen = Color(UIColor.pair(0xE8EBEF, 0x3A3A3E))
     /// The ground of the one key that acts on a screen; what is written on it is white.
-    static let keyFill = accent
+    static let keyFill = Color(red: 0.247, green: 0.42, blue: 0.933)
     /// For what can be taken back but is worth a second look: moving to the trash.
     static let caution = Color(UIColor { $0.userInterfaceStyle == .dark
         ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1) : UIColor(red: 0.478, green: 0.306, blue: 0, alpha: 1) })
