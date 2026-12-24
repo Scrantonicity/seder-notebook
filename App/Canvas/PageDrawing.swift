@@ -116,7 +116,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
 
     func go(on places: [CGPoint]) {
         if kind == .laser { return shine(places) }
-        guard let page = stroke?.page else { return }
+        guard let page = stroke?.page, things.layout.frame(of: page) != nil else { return }
         stroke?.places += places.map { things.point(here($0), on: page) }
         show()
     }
@@ -402,6 +402,14 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
 
     /// The canvas scrolled or zoomed: what the laser showed is no longer where it was.
     func pageMoved(to offset: CGPoint, zoom: CGFloat) {
+        // Its page went from under the hand: what was drawn so far stays with it (`end`), and is not
+        // seen over another one.
+        if let known, things.layout.frame(of: known.page) == nil { forgetKnown() }
+        if let stroke, preview != nil, things.layout.frame(of: stroke.page) == nil {
+            preview?.removeFromSuperview()
+            preview = nil
+            things.showHolds(nil)
+        }
         guard seen.offset != offset || seen.zoom != zoom else { return }
         seen = (offset, zoom)
         if let known { place(known.line, on: known.page) }
