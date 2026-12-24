@@ -28,6 +28,8 @@ struct NotebookView: View {
     @AppStorage(ToolBarDock.key) private var dock = ToolBarDock.bottom
     /// Apple's tray of tools in the place of the app's bar.
     @AppStorage(InputSettings.systemTools) private var systemTools = false
+    /// One page at a time, for a notebook with no choice of its own.
+    @AppStorage(InputSettings.onePage) private var onePage = false
 
     /// The search in this notebook.
     @State private var find: FindSession
@@ -64,7 +66,7 @@ struct NotebookView: View {
                     let barShown = !focused && !systemTools && !pages.isEmpty
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
-                                       focused: focused, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
+                                       focused: focused, onePage: notebook.onePage ?? onePage, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
                                        onPencilOptions: {
                                            // In focus there is no bar to open them from.
                                            guard barShown else { return false }
@@ -129,6 +131,11 @@ struct NotebookView: View {
                 if focused { focusChip }
             }
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
+            .modifier(WhileOpen())
+            // Only the page means only the page: what stood open beside it closes too.
+            .onChange(of: focused) { _, on in
+                if on { stripOpen = false }
+            }
             .task { await showSampleScreen(pages) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
@@ -212,6 +219,7 @@ struct NotebookView: View {
                 let key = Words.bookmark(on: page.isBookmarked)
                 Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
             }
+            ViewMenu(notebook: notebook, canvas: canvas) { focused = true }
             Button("עט ואצבע", systemImage: "hand.draw") { settingsOpen = true }
         } label: {
             VStack(alignment: .leading, spacing: Space.nudge) {

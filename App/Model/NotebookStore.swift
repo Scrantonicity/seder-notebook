@@ -22,6 +22,9 @@ struct Notebook: Codable, Identifiable, Hashable {
     /// is no longer among the subjects counts as none, and is left as it is.
     /// Kept with the subjects in `subjects.json`, not in the index (`NotebookStore`).
     var subject: UUID?
+    /// How this notebook shows its pages: one at a time, or as one scroll. Absent: as the
+    /// settings say for every notebook.
+    var onePage: Bool?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     var isPinned: Bool { pinned ?? false }
@@ -350,7 +353,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject)
+                              subject: original.subject, onePage: original.onePage)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
@@ -518,6 +521,12 @@ final class NotebookStore {
     func setLastPage(_ page: UUID, in id: UUID) {
         guard notebook(id)?.lastPage != page else { return }
         mutate(id, touch: false) { $0.lastPage = page }
+    }
+
+    /// One page at a time or one scroll, for this notebook alone. Not a change to the notebook.
+    func setOnePage(_ on: Bool, in id: UUID) {
+        guard notebook(id)?.onePage != on else { return }
+        mutate(id, touch: false) { $0.onePage = on }
     }
 
     // MARK: Trash

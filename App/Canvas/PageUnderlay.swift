@@ -33,6 +33,8 @@ final class PageUnderlay: UIView {
     }
 
     private var layout = NotebookLayout(pages: [])
+    /// With one page at a time: the pages before and after the one shown, whose pictures are made ready.
+    private var beside: [Page] = []
     private var pages: [UUID: Page] = [:]
     private var contentOffset: CGPoint = .zero
     private var zoomScale: CGFloat = 1
@@ -73,9 +75,11 @@ final class PageUnderlay: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    /// The live pages and where each sits.
-    func show(_ pages: [Page], layout: NotebookLayout) {
-        self.pages = Dictionary(pages.map { ($0.id, $0) }) { first, _ in first }
+    /// The pages on the canvas and where each sits. `beside` are pages not on it that the
+    /// student may turn to, the most likely first.
+    func show(_ pages: [Page], layout: NotebookLayout, beside: [Page] = []) {
+        self.beside = beside
+        self.pages = Dictionary((pages + beside).map { ($0.id, $0) }) { first, _ in first }
         self.layout = layout
         // A page that is gone, or whose paper, slide, text or pictures changed, has no use for its picture.
         pictures = pictures.filter { self.pages[$0.key.page]?.look == $0.value.look }
@@ -169,10 +173,11 @@ final class PageUnderlay: UIView {
         guard fit > 0 else { return }
         let scale = max(1, traitCollection.displayScale)
         var sizes: [UUID: (width: Int, height: Int)] = [:]
-        let weights = layout.slots.map { slot -> (id: UUID, bytes: Int) in
-            let size = BackgroundCache.pixels(slot.frame.size, fit: fit, bucket: step, screenScale: scale)
-            sizes[slot.id] = size
-            return (slot.id, BackgroundCache.bytes(width: size.width, height: size.height))
+        let shown = layout.slots.map { (id: $0.id, size: $0.frame.size) } + beside.map { (id: $0.id, size: $0.size) }
+        let weights = shown.map { page -> (id: UUID, bytes: Int) in
+            let size = BackgroundCache.pixels(page.size, fit: fit, bucket: step, screenScale: scale)
+            sizes[page.id] = size
+            return (page.id, BackgroundCache.bytes(width: size.width, height: size.height))
         }
         wanted = BackgroundCache.wanted(weights, visible: visible, reach: reach)
         let ready = Set(pictures.keys.filter { $0.bucket == step }.map(\.page))

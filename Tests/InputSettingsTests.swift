@@ -22,6 +22,13 @@ struct InputSettingsTests {
         #expect(InputSettings.isOn(InputSettings.showTips, in: defaults))
         // The tools are the app's own bar; Apple's tray is there for whoever asks for it.
         #expect(!InputSettings.isOn(InputSettings.systemTools, in: defaults))
+        // The pages are one scroll, a pinch zooms, and the iPad locks as it is set to.
+        #expect(!InputSettings.isOn(InputSettings.onePage, in: defaults))
+        #expect(!InputSettings.isOn(InputSettings.stayAwake, in: defaults))
+        #expect(InputSettings.isOn(InputSettings.pinchZoom, in: defaults))
+        #expect(InputSettings.isOn(InputSettings.fourFingerFocus, in: defaults))
+        #expect(InputSettings.isOn(InputSettings.turnAnimation, in: defaults))
+        #expect(InputSettings.isOn(InputSettings.statusBar, in: defaults))
     }
 
     @Test func aChoiceIsKeptUnderItsKey() throws {
