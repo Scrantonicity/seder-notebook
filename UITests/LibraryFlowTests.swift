@@ -111,8 +111,8 @@ final class LibraryFlowTests: XCTestCase {
         waitFor("manager.page.1", value: "שורות", in: app)
 
         // Dragged onto the first page, it takes its place and the others move on.
-        element("manager.page.3", in: app).press(forDuration: 1, thenDragTo: element("manager.page.1", in: app),
-                                               withVelocity: .slow, thenHoldForDuration: 0.5)
+        element("manager.page.3", in: app).press(forDuration: 3, thenDragTo: element("manager.page.1", in: app),
+                                               withVelocity: .slow, thenHoldForDuration: 3)
         waitFor("manager.page.1", value: "משבצות", in: app)
         waitFor("manager.page.2", value: "שורות", in: app)
         waitFor("manager.page.3", value: "שורות", in: app)
