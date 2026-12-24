@@ -555,7 +555,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         if crop != nil { return finish() }
         guard let spot = spot(point) else { return letGo() }
-        if toggleTape(at: spot) || isHand { return }
+        if toggleTape(at: spot) || isHand || addJoined(at: spot) { return }
         let hit = element(at: spot)
         if let hit, tick(hit, at: spot) || follow(hit, at: spot) { return }
         if mode == .text {
@@ -569,6 +569,26 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         } else {
             choose(hit, on: spot.page)
         }
+    }
+
+    /// On a board, a tap on the handle at a chosen thing's side puts one like it beside it, and a
+    /// line that joins the two. The new one is then the chosen one, and the next tap goes on from it.
+    func addJoined(at spot: Spot) -> Bool {
+        guard size(of: spot.page).isEndless, typing == nil, crop == nil, let chosen, chosen.page == spot.page,
+              !chosen.element.locked, chosen.element.canBeHeld else { return false }
+        let centre = ElementGeometry.centre(of: chosen.element.frame)
+        let reach = Thing.handleReach / 2 / zoom
+        guard let held = PageElements.hold(at: spot.at, in: [chosen.element], reach: reach) else { return false }
+        let far = hypot(held.at.x - spot.at.x, held.at.y - spot.at.y)
+        // In the middle of a small thing its letters are meant, and no handle.
+        guard far <= reach, far < hypot(centre.x - spot.at.x, centre.y - spot.at.y) else { return false }
+        var style = ToolStyle()
+        style.figure = .connector
+        var line = PageDrawing.body(style)
+        if let shape = chosen.element.shape { (line.colour, line.width) = (shape.colour, shape.width) }
+        let new = PageElements.joined(chosen.element, by: held.hold, line: line, page: size(of: spot.page))
+        put(new, on: spot.page)
+        return !new.isEmpty
     }
 
     func element(at spot: Spot) -> PageElement? {

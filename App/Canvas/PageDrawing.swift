@@ -135,6 +135,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         if things.toggleTape(at: spot) { return }
         guard kind == .shapes, let style = tools?.style else { return }
         if style.figure == .connector, addCopy(at: spot, style) { return }
+        if things.addJoined(at: spot) { return }
         // A tap on a figure takes it; on the bare page it puts one there.
         if things.doing == .chosen { return things.letGo() }
         if let there = things.element(at: spot) { return things.choose(there, on: spot.page) }
