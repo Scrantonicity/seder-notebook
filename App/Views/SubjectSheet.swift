@@ -72,6 +72,8 @@ struct SubjectSheet: View {
     /// A picture that is typed or chosen; kept while the colours are looked at.
     @State private var emoji: String
     @FocusState private var isTyping: Bool
+    /// How tall what it holds is.
+    @State private var tall: CGFloat = 480
 
     /// Changes a subject.
     init(subject: Subject, more: Bool = false, save: @escaping (Subject) -> Void) {
@@ -111,11 +113,12 @@ struct SubjectSheet: View {
                     .disabled(!isReady)
                     .accessibilityIdentifier("subject.save")
             }
-            if more {
-                ScrollView { content }
-            } else {
-                content
+            // As tall as what it holds; while the keyboard leaves less room, it scrolls.
+            ScrollView {
+                content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(idealHeight: tall, maxHeight: across == .compact ? .infinity : tall)
         }
         .animation(Motion.calm, value: more)
         .frame(idealWidth: Size.smallSheet)

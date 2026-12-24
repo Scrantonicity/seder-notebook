@@ -66,7 +66,7 @@ shoot() {
   [[ -z ${SHOTS:-} || $1 =~ $SHOTS ]] || return 0
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
   SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE" "${@:4}"
-  sleep "$2"
+  sleep "$(($2 < 9 ? 9 : $2))" # a slow machine is still opening the app after five
   xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
 }
 

@@ -94,7 +94,7 @@ targets:
         NSSpeechRecognitionUsageDescription: זיהוי הדיבור משמש לתמלול הקלטות, באייפד עצמו. השמע לא נשלח לשום מקום.
         NSUserActivityTypes: [study.seder.notebook.open]
         UIBackgroundModes: [audio] # a recording goes on behind another app and with the screen locked
-        UILaunchScreen: {}
+        UILaunchScreen: { UIColorName: LaunchGround }
         UIAppFonts: [Assistant-Regular.ttf, Assistant-SemiBold.ttf, Assistant-Bold.ttf]
         UIApplicationSupportsIndirectInputEvents: true
         # Several windows, and what an outside screen shows (App/Views/Showing.swift).
