@@ -55,6 +55,7 @@ enum Launch {
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
     /// "words-graph", "words-formula", "words-table" and "words-hand" open the screen of each.
     /// "lasso-" and "figures-lasso": the loop, a choice of many things, a figure's points, a fill, the eraser's ring.
+    /// "board" and what begins with it: a board (`LaunchBoards.swift`); "board-library" is the library that holds it.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -202,6 +203,7 @@ enum Launch {
         let lecture = seedLecture(store)
         if sample?.hasPrefix("things") == true { return seedThings(store) }
         if sample?.hasPrefix("words") == true { return seedWords(store) }
+        if let sample, sample.hasPrefix("board") { return seedBoard(store, for: sample) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
@@ -482,12 +484,12 @@ enum Launch {
     }
 
     /// Words of joined-up loops from `start` leftwards, as a right-to-left line is written.
-    private static func scribble(from start: CGPoint, length: CGFloat, height: CGFloat = 13,
-                                 color: UIColor = blue, width: CGFloat = 2.2) -> [PKStroke] {
+    static func scribble(from start: CGPoint, length: CGFloat, height: CGFloat = 13,
+                         color: UIColor = blue, width: CGFloat = 2.2) -> [PKStroke] {
         var strokes: [PKStroke] = [], x = start.x, word = 0
         while start.x - x < length {
             // Word lengths that repeat only after a while, so the lines do not look ruled.
-            let letters = 4 + (word * 7 + Int(start.y)) % 6
+            let letters = 4 + abs(word * 7 + Int(start.y)) % 6
             let points = (0...(letters * 6)).map { i -> CGPoint in
                 let t = CGFloat(i) / 6
                 return CGPoint(x: x - t * height * 0.9 + sin(t * 5) * 2,

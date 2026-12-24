@@ -64,7 +64,10 @@ extension NotebookCanvasView {
     /// Back to what is on the board, at the zoom of now: to its middle when all of it fits the
     /// screen, else to the thing closest to where the student is.
     func backToContent() {
-        guard let box = written else { return _ = showAll() }
+        guard let box = written else {
+            showAll()
+            return
+        }
         let here = visible
         var place = box
         if box.width > here.width || box.height > here.height {

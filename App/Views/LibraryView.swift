@@ -227,7 +227,7 @@ struct LibraryView: View {
             guard let lecture = Launch.seedSample(store) else { return }
             try? store.locks.remove() // what the picture of the lock left
             switch screen {
-            case "library": break
+            case "library", "board-library": break
             case "list": _ = Launch.seedSubjects(store)
             case "subjects":
                 // One subject chosen: its notebooks, and the side bar with every subject.

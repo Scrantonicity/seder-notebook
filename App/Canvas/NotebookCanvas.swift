@@ -1523,7 +1523,7 @@ extension NotebookCanvasView {
             return [WritingWindowFrame.Sheet(id: board.id, frame: frame, firstLine: line, spacing: board.rows,
                                              right: Board.side - here.maxX + Space.s6, left: here.minX + Space.s6)]
         }
-        pages.compactMap { page in
+        return pages.compactMap { page in
             guard let frame = layout.frame(of: page.id) else { return nil }
             return WritingWindowFrame.Sheet(id: page.id, frame: frame, firstLine: page.topMargin, spacing: page.rows,
                          right: page.printedMargin.map { $0 + Space.s2 } ?? Space.s6, left: Space.s6)

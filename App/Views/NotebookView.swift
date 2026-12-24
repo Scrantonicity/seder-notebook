@@ -168,7 +168,7 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "board-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -458,6 +458,8 @@ struct NotebookView: View {
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
         case "bookmarks": stripOpen = true // two pages wear a ribbon
+        case _ where screen.hasPrefix("board"):
+            if let view = canvas.view, let page = pages.first?.id { await Launch.showBoard(screen, on: view, page: page) }
         case "things-strip", "figures-strip", "forms": stripOpen = true
         case "figures-open": canvas.view?.things.setAllTapes(open: true)
         // The page that waits at the notebook's end, with the papers at its foot.

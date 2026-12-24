@@ -36,6 +36,10 @@
 # After it, taking hold of things: a loop around figures and writing, held at its end and once it
 # chose, also half an iPad wide; ink alone chosen; a figure's points; a box drawn in ink and
 # filled; and the ring of the eraser.
+# Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
+# back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
+# spread too far for a screen; an empty one; the row of a new notebook, which offers a board; and the
+# library with the boards in it.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -169,3 +173,13 @@ shoot 133-lasso-ink 8 lasso-ink
 shoot 134-figure-points 8 figures-lasso-points
 shoot 135-ink-filled 8 lasso-fill
 shoot 136-eraser-ring 8 lasso-eraser
+shoot 160-board 9 board
+shoot 161-board-away 9 board-away
+shoot 162-board-lines 9 board-lines
+shoot 163-board-plain 9 board-plain
+shoot 164-board-half-width 9 board-half
+shoot 165-board-box-joined 9 board-joined
+shoot 166-board-spread 10 board-spread
+shoot 167-board-new 8 board-new
+shoot 168-board-from-new-notebook 8 board-row
+shoot 169-board-in-library 8 board-library
