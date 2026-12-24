@@ -224,7 +224,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     }
 
     func perform(_ act: RulerHand.Act) {
-        guard let ruler else { return }
+        guard var ruler else { return }
         switch act {
         case .close:
             // Slid out of view it comes back to the middle of the page, and not to where nobody sees it.
@@ -238,6 +238,9 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
             UIAccessibility.post(notification: .announcement, argument: angle == nil ? ToolWords.ruler : RulerWords.angleHint)
         case .complete: angle?.completes.toggle()
         case .reference: angle = RulerAngle(reference: ruler.turn)
+        case .turn(let turn):
+            ruler.turn = turn
+            self.ruler = ruler
         }
         face.accessibilityCustomActions = actions()
         feeler.made(at: canvas.convert(shown?.middle ?? .zero, from: self))

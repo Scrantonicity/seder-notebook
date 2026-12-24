@@ -40,6 +40,9 @@ nonisolated struct Ruler: Equatable {
 
     static func whole(_ turn: CGFloat) -> Int { (Int(turn.rounded()) % 180 + 180) % 180 }
 
+    /// The next half of a right angle against the clock.
+    static func next(after turn: CGFloat) -> CGFloat { ((turn / 45 + 0.01).rounded(.down) + 1) * 45 }
+
     /// The same ruler with its points made larger and moved: from the page to the screen, and back.
     func shown(zoom: CGFloat, offset: CGPoint) -> Ruler {
         Ruler(middle: CGPoint(x: middle.x * zoom - offset.x, y: middle.y * zoom - offset.y), turn: turn,
@@ -136,13 +139,13 @@ nonisolated struct Ruler: Equatable {
 /// An angle that is measured by turning the ruler: from `reference` to where it is now.
 nonisolated struct RulerAngle: Equatable {
     var reference: CGFloat
-    /// What is left up to a straight line is shown.
+    /// It is counted the other way around: what is left of the whole circle.
     var completes = false
 
-    /// From 0 up to 180.
+    /// From 0 up to 360, against the clock from the reference.
     func degrees(at turn: CGFloat) -> Int {
-        let whole = Ruler.whole(turn - reference)
-        return completes ? 180 - whole : whole
+        let by = Int((turn - reference).rounded()) % 360
+        return ((completes ? -by : by) + 360) % 360
     }
 }
 

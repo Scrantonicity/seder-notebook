@@ -80,9 +80,9 @@ struct RulerTests {
 
     @Test func anAngleIsCountedFromWhereItBegan() {
         var angle = RulerAngle(reference: 10)
-        #expect(angle.degrees(at: 55) == 45 && angle.degrees(at: 10) == 0 && angle.degrees(at: -20) == 150)
+        #expect(angle.degrees(at: 55) == 45 && angle.degrees(at: 10) == 0 && angle.degrees(at: -20) == 330 && angle.degrees(at: 200) == 190)
         angle.completes = true
-        #expect(angle.degrees(at: 55) == 135)
+        #expect(angle.degrees(at: 101) == 269 && angle.degrees(at: 10) == 0 && angle.degrees(at: -350) == 0)
     }
 
     // MARK: Marks
@@ -205,13 +205,28 @@ struct RulerHandTests {
         #expect(hand.up(1, time: 0.8, ruler: ruler, room: room, measures: true) == nil)
         #expect(tap(CGPoint(x: 400, y: 300), at: 2, measures: true) == .complete)
         #expect(tap(CGPoint(x: 400, y: 300), at: 2.2, measures: true) == .reference)
-        // Out of that mode two taps on it stamp, as anywhere on the ruler.
-        #expect(tap(CGPoint(x: 400, y: 300), at: 5) == nil)
-        #expect(tap(CGPoint(x: 400, y: 300), at: 5.2) == .stamp)
         // A finger that moves the ruler by its compass does not measure.
         hand.down(1, on: .compass, at: CGPoint(x: 400, y: 300), time: 9, ruler: ruler)
         _ = hand.move(1, to: CGPoint(x: 420, y: 300), ruler: &ruler)
         #expect(hand.rested(until: 20) == nil)
+    }
+
+    @Test mutating func theCompassTurnsTheRuler() {
+        // A tap goes on to the next round angle, and two add a right angle to where it was.
+        for (turn, next) in [(10, 45), (45, 90), (44.9, 90), (-20, 0), (0, 45)] as [(CGFloat, CGFloat)] { #expect(Ruler.next(after: turn) == next) }
+        ruler.turn = 10
+        #expect(tap(CGPoint(x: 400, y: 300), at: 2) == .turn(45))
+        ruler.turn = 45
+        #expect(tap(CGPoint(x: 400, y: 300), at: 2.2) == .turn(100))
+        // A finger that slides up it turns the ruler in its place, with a light hold at the round angles.
+        ruler.turn = 0
+        hand.down(1, on: .compass, at: CGPoint(x: 400, y: 300), time: 9, ruler: ruler)
+        _ = hand.move(1, to: CGPoint(x: 400, y: 290), ruler: &ruler)
+        let away = hand.move(1, to: CGPoint(x: 405, y: 250), ruler: &ruler)
+        #expect(!away.round && ruler.turn == 20)
+        let near = hand.move(1, to: CGPoint(x: 405, y: 201), ruler: &ruler)
+        #expect(near.round && ruler.turn == 45)
+        #expect(ruler.middle == CGPoint(x: 400, y: 300) && hand.up(1, time: 10, ruler: ruler, room: room, measures: false) == nil)
     }
 
     @Test mutating func itIsPutAwayByAHoldAPinchOrASlide() {
@@ -223,9 +238,11 @@ struct RulerHandTests {
 
         hand.down(1, on: .body, at: CGPoint(x: 200, y: 300), time: 2, ruler: ruler)
         hand.down(2, on: .body, at: CGPoint(x: 600, y: 300), time: 2, ruler: ruler)
-        #expect(hand.move(2, to: CGPoint(x: 450, y: 300), ruler: &ruler).act == nil)
+        let nearer = hand.move(2, to: CGPoint(x: 450, y: 300), ruler: &ruler).act
+        #expect(nearer == nil)
         // It is measured from where the fingers were when the ruler began to move.
-        #expect(hand.move(2, to: CGPoint(x: 310, y: 300), ruler: &ruler).act == .close)
+        let pinched = hand.move(2, to: CGPoint(x: 310, y: 300), ruler: &ruler).act
+        #expect(pinched == .close)
         hand.stop()
 
         hand.down(1, on: .body, at: CGPoint(x: 400, y: 300), time: 4, ruler: ruler)
@@ -349,7 +366,7 @@ struct RulerLayerTests {
         view.ruler.up(1, time: 2)
         #expect(view.ruler.angle?.reference == 0)
         view.ruler.perform(.complete)
-        #expect(view.ruler.angle?.degrees(at: 30) == 150)
+        #expect(view.ruler.angle?.degrees(at: 30) == 330)
         view.ruler.perform(.measure)
         #expect(view.ruler.angle == nil)
     }
