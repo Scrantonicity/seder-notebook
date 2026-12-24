@@ -98,7 +98,9 @@ struct RecoveryTests {
         // On disk: every file as it was, the index written in this build's form, and what 0.1 wrote beside it.
         var after = try disk()
         #expect(after.removeValue(forKey: "notebooks.v1.json") == Data(Self.v1Index.utf8))
-        #expect(after.removeValue(forKey: "notebooks.json") != before["notebooks.json"])
+        let written = after.removeValue(forKey: "notebooks.json")
+        #expect(written != before["notebooks.json"])
+        #expect(after.removeValue(forKey: "notebooks.earlier.json") == written) // and once more, for a day it is lost
         #expect(after == before.filter { $0.key != "notebooks.json" })
 
         // The next launch reads it from the index, as any notebook.
@@ -191,14 +193,15 @@ struct RecoveryTests {
         #expect(store.notebooks.map(\.id) == [lost])
         #expect(store.notebooks.first?.pages.map(\.id) == [good, unreadable])
         var after = try disk()
-        #expect(after.removeValue(forKey: "notebooks.json") != nil)
+        let written = after.removeValue(forKey: "notebooks.json")
+        #expect(written != nil && after.removeValue(forKey: "notebooks.earlier.json") == written)
         #expect(after == before)
 
         // The page that cannot be read is met as it is in any notebook: said, shown empty, and kept.
         #expect(store.drawing(notebook: lost, page: good).strokes.count == 1)
         #expect(store.drawing(notebook: lost, page: unreadable).strokes.isEmpty)
         #expect(store.lastError != nil)
-        #expect(try disk().filter { $0.key != "notebooks.json" } == before)
+        #expect(try disk().filter { !["notebooks.json", "notebooks.earlier.json"].contains($0.key) } == before)
     }
 
     // MARK: A page that a listed notebook does not name
