@@ -1,8 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// What the fingers on the ruler do with it. One finger moves it, two carry and turn it; a finger
-/// on a triangle moves that end of the line, and the line is shown while it is held.
+/// What the fingers on the ruler do with it. One finger moves it, two carry and turn it, and one that
+/// slides up or down its compass turns it in its place; a finger on a triangle moves that end of the
+/// line, and the line is shown while it is held.
 nonisolated struct RulerHand {
     enum Part: Equatable { case body, compass, from, to }
     /// What the fingers asked for, beyond moving the ruler.
@@ -12,8 +13,10 @@ nonisolated struct RulerHand {
         case close
         /// The compass was held: measuring an angle begins, or is over.
         case measure
-        /// The compass was tapped, and tapped twice.
+        /// The compass was tapped, and tapped twice, while an angle is measured.
         case complete, reference
+        /// And while none is: the ruler is turned to there.
+        case turn(CGFloat)
     }
 
     private struct Finger {
@@ -34,14 +37,19 @@ nonisolated struct RulerHand {
     static let pinch: CGFloat = 0.5
     /// How far around a triangle's middle a finger takes it.
     static let triangle: CGFloat = 24
+    /// What a point up the compass turns the ruler by, against the clock.
+    static let slide: CGFloat = 0.5
 
     private var fingers: [Finger] = []
     /// The ruler as it was when the fingers now on it came down.
     private var base: Ruler?
     private var still = true
+    /// The finger went up or down on the compass: it turns the ruler and does not move it.
+    private var turns = false
     /// The fingers have done what they came for: nothing more until they are gone.
     private var spent = false
-    private var tapped: (part: Part, at: CGPoint, time: TimeInterval)?
+    /// The last tap, and how the ruler was turned before it.
+    private var tapped: (part: Part, at: CGPoint, time: TimeInterval, turn: CGFloat)?
 
     var isOn: Bool { !fingers.isEmpty }
     /// A triangle is held: the line between them is shown.
@@ -58,6 +66,7 @@ nonisolated struct RulerHand {
     mutating func down(_ id: Int, on part: Part, at place: CGPoint, time: TimeInterval, ruler: Ruler) {
         if fingers.isEmpty { (still, spent) = (true, false) }
         guard fingers.count < 2 else { return }
+        turns = false
         fingers.append(Finger(id: id, part: part, start: place, at: place, since: time))
         rebase(ruler)
     }
@@ -67,8 +76,10 @@ nonisolated struct RulerHand {
         guard let index = fingers.firstIndex(where: { $0.id == id }), !spent else { return (nil, false) }
         fingers[index].at = place
         if still {
-            guard hypot(place.x - fingers[index].start.x, place.y - fingers[index].start.y) > Self.slack else { return (nil, false) }
+            let went = CGSize(width: place.x - fingers[index].start.x, height: place.y - fingers[index].start.y)
+            guard hypot(went.width, went.height) > Self.slack else { return (nil, false) }
             still = false
+            turns = fingers.count == 1 && fingers[0].part == .compass && abs(went.height) > abs(went.width)
             tapped = nil
             rebase(ruler)
         }
@@ -80,6 +91,11 @@ nonisolated struct RulerHand {
                 if end.part == .from { ruler.from = min(max(base.from + by, -base.reach), ruler.to - Ruler.least) } else { ruler.to = max(min(base.to + by, base.reach), ruler.from + Ruler.least) }
             }
             return (nil, false)
+        }
+        if turns {
+            let (turn, round) = Ruler.held(base.turn + (fingers[0].start.y - place.y) * Self.slide, from: reference)
+            ruler.turn = turn
+            return (nil, round)
         }
         guard fingers.count == 2 else {
             ruler.middle = CGPoint(x: base.middle.x + place.x - fingers[0].start.x, y: base.middle.y + place.y - fingers[0].start.y)
@@ -104,14 +120,15 @@ nonisolated struct RulerHand {
         guard fingers.isEmpty, !spent else { return nil }
         guard still else { return room.contains(ruler.middle) ? nil : .close }
         guard time - finger.since < Self.double.time else { return nil }
-        // Not measuring, the compass is a part of the ruler like any other.
-        let part: Part = finger.part == .compass && measures ? .compass : .body
+        let part: Part = finger.part == .compass ? .compass : .body
         if let last = tapped, last.part == part, time - last.time < Self.double.time * 2, hypot(last.at.x - finger.at.x, last.at.y - finger.at.y) < Self.double.reach {
             tapped = nil
-            return part == .compass ? .reference : .stamp
+            guard part == .compass else { return .stamp }
+            return measures ? .reference : .turn(last.turn + 90)
         }
-        tapped = (part, finger.at, time)
-        return part == .compass ? .complete : nil
+        tapped = (part, finger.at, time, ruler.turn)
+        guard part == .compass else { return nil }
+        return measures ? .complete : .turn(Ruler.next(after: ruler.turn))
     }
 
     /// Time went by with the fingers where they are.

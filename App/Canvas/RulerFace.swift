@@ -198,8 +198,7 @@ final class RulerCompass: UIView {
         slice.isHidden = angle == nil
         guard let angle else { return }
         // From where the angle began to where the ruler is; the completing one goes on from there.
-        let whole = CGFloat(Ruler.whole(ruler.turn - angle.reference))
-        let (from, by) = angle.completes ? (angle.reference + whole, 180 - whole) : (angle.reference, whole)
+        let from = angle.completes ? ruler.turn : angle.reference, by = CGFloat(degrees)
         let path = CGMutablePath()
         path.move(to: middle)
         path.addArc(center: middle, radius: radius, startAngle: -from * .pi / 180, endAngle: -(from + by) * .pi / 180, clockwise: true)
