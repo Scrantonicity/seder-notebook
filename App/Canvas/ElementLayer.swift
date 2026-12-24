@@ -87,7 +87,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var typing: Typing?
     private var crop: Crop?
     /// The one that is not drawn with its page now, because a view shows it.
-    private var hidden: Spot?
+    private var lifted: Spot?
     private var hiddenID: UUID?
     /// The mode came with one text to put: after it the pen is back in hand.
     private var onlyOne = false
@@ -172,7 +172,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// What of it is drawn with the page.
     func shown(on page: UUID) -> [PageElement] {
-        hidden?.page == page ? elements(on: page).filter { $0.id != hiddenID } : elements(on: page)
+        lifted?.page == page ? elements(on: page).filter { $0.id != hiddenID } : elements(on: page)
     }
 
     func page(_ id: UUID) -> Page? { store.notebook(notebookID)?.pages.first { $0.id == id } }
@@ -284,9 +284,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// What was chosen is no longer there.
     private func forget() {
-        let page = hidden?.page
+        let page = lifted?.page
         if let typing { close(typing) }
-        (chosen, drag, typing, crop, hidden, hiddenID, held) = (nil, nil, nil, nil, nil, nil, nil)
+        (chosen, drag, typing, crop, lifted, hiddenID, held) = (nil, nil, nil, nil, nil, nil, nil)
         putDown()
         if page != nil { underlay.refresh() }
         arrange()
@@ -865,7 +865,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The page is drawn without the chosen element from now.
     private func hide() {
         guard let chosen else { return }
-        (hidden, hiddenID) = (Spot(page: chosen.page, at: .zero), chosen.element.id)
+        (lifted, hiddenID) = (Spot(page: chosen.page, at: .zero), chosen.element.id)
         underlay.refresh()
     }
 
@@ -887,14 +887,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// The element lies on its page again. It is shown here until the page's picture has it.
     private func settleDown() {
-        guard let page = hidden?.page else { return }
-        (hidden, hiddenID) = (nil, nil)
+        guard let page = lifted?.page else { return }
+        (lifted, hiddenID) = (nil, nil)
         underlay.refresh()
         settle(page)
     }
 
     private func settle(_ page: UUID) {
-        if hidden == nil, liftedPage == page, underlay.isCurrent(page) { putDown() }
+        if lifted == nil, liftedPage == page, underlay.isCurrent(page) { putDown() }
     }
 
     private func putDown() {
