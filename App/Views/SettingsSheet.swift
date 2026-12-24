@@ -22,6 +22,8 @@ struct SettingsSheet: View {
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
     @State private var startingOver = false
+    /// The screen behind a row that the screenshot script asked for.
+    @State private var behind: String?
     @Environment(NotebookStore.self) private var store
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
@@ -73,6 +75,11 @@ struct SettingsSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .task { if ["copies", "lessons-settings"].contains(Launch.sample) { behind = Launch.sample } }
+            .navigationDestination(item: $behind) { screen in
+                if screen == "copies", let copies { CopyScreen(desk: copies) }
+                if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
+            }
             .alert("לאפס את ההגדרות?", isPresented: $startingOver) {
                 Button("איפוס", role: .destructive) { startOver() }
                 Button("ביטול", role: .cancel) {}

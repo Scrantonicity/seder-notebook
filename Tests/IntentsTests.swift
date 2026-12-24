@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import Foundation
 import Testing
 @testable import SederNotebook
@@ -49,3 +50,4 @@ struct IntentsTests {
         #expect(throws: AskProblem.gone) { try store.answering(NotebookEntity(gone, in: store)) }
     }
 }
+#endif

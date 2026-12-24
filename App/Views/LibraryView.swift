@@ -210,6 +210,7 @@ struct LibraryView: View {
                 return
             }
             guard let lecture = Launch.seedSample(store) else { return }
+            try? store.locks.remove() // what the picture of the lock left
             switch screen {
             case "library": break
             case "list": _ = Launch.seedSubjects(store)
@@ -232,7 +233,23 @@ struct LibraryView: View {
             case "new":
                 try? await Task.sleep(for: .seconds(1)) // a sheet asked for before the window is up is not shown
                 creating = true
-            case "settings":
+            case "locked":
+                Launch.seedLock(store, on: lecture)
+                path = [lecture]
+            case "lessons", "low-room": _ = Launch.seedSubjects(store)
+            case "inner": if let subject = Launch.seedInnerSubjects(store) { chosenShelf = .subject(subject) }
+            case "subject-sheet":
+                _ = Launch.seedInnerSubjects(store)
+                try? await Task.sleep(for: .seconds(1))
+                editing = store.subjects.first { $0.parent != nil }
+            case "storage":
+                try? await Task.sleep(for: .seconds(1))
+                storageOpen = true
+            case "details":
+                _ = Launch.seedSubjects(store)
+                try? await Task.sleep(for: .seconds(1))
+                detailed = store.notebook(lecture)
+            case "settings", "copies", "lessons-settings":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into":

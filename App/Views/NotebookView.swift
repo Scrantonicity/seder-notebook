@@ -453,6 +453,9 @@ struct NotebookView: View {
                 canvas.view?.scroll(to: first, animated: false)
             }
         case "manager": managing = true
+        case "history":
+            await Launch.seedVersions(store, of: notebookID)
+            historyOpen = true
         case "find", "find-none":
             find.query = screen == "find" ? "מחיר" : "אינטגרל"
             openFind()

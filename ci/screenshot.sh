@@ -21,6 +21,10 @@
 # Then a page with typed text, a picture and a note among the writing: as it is; with the
 # picture chosen, cropped, and chosen in a window half an iPad wide; with the list being typed;
 # with the note chosen; while things are arranged; and with the page strip.
+# Pictures 120 to 129 are of what keeps the notebooks and of the library's later parts: earlier
+# versions, the copy of everything, subjects inside a subject, a subject's colour and picture,
+# today's lessons and their settings, what takes room, little room left, what is known of a
+# notebook, and one behind its password.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -105,3 +109,13 @@ shoot 70-window 8 window
 shoot 72-window-half-width 8 window-half
 shoot 73-window-left-to-right 8 window-right
 shoot 74-window-next-line 8 window-on
+shoot 120-history 8 history
+shoot 121-copies 8 copies
+shoot 122-inner-subjects 7 inner
+shoot 123-subject-sheet 8 subject-sheet
+shoot 124-lessons 7 lessons
+shoot 125-lessons-settings 8 lessons-settings
+shoot 126-storage 8 storage
+shoot 127-low-room 7 low-room
+shoot 128-notebook-details 8 details
+shoot 129-locked-notebook 7 locked
