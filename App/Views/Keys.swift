@@ -146,7 +146,7 @@ extension NotebookCanvasView {
     /// The keys with no ⌘, which are the page's only while nothing is typed: Space and the arrows
     /// move through it. ⌘ with the key of + zooms in with no need of Shift.
     static let pageKeys: [UIKeyCommand] = {
-        func key(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags = []) -> UIKeyCommand {
+        @MainActor func key(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags = []) -> UIKeyCommand {
             let key = UIKeyCommand(title: title, action: #selector(pageKey), input: input, modifierFlags: modifiers)
             key.wantsPriorityOverSystemBehavior = true
             return key

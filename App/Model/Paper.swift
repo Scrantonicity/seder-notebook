@@ -52,53 +52,85 @@ nonisolated enum PaperColor: String, Codable, CaseIterable, Identifiable {
     #endif
 }
 
-/// How far apart the lines, squares or dots of a paper are.
+/// How far apart the lines, squares or dots of a paper are, from close to far: the paper's own
+/// distance, or a distance that a ruler measures on the printed sheet.
 nonisolated enum LineSpacing: String, Codable, CaseIterable, Identifiable {
-    case narrow, regular, wide
+    case mm5, quarterInch, regular, mm10, halfInch, mm15, threeQuarterInch, mm20, inch, mm30, inchAndHalf
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .narrow: "צפוף"
         case .regular: "רגיל"
-        case .wide: "מרווח"
+        case .mm5: "5 מ״מ"
+        case .quarterInch: "¼ אינץ׳"
+        case .mm10: "10 מ״מ"
+        case .halfInch: "½ אינץ׳"
+        case .mm15: "15 מ״מ"
+        case .threeQuarterInch: "¾ אינץ׳"
+        case .mm20: "20 מ״מ"
+        case .inch: "אינץ׳"
+        case .mm30: "30 מ״מ"
+        case .inchAndHalf: "1½ אינץ׳"
         }
     }
 
-    /// Of the regular distance. A page is 210 mm wide, so the lines are 6.5, 8.75 and 13 mm
-    /// apart, and the squares 5, 6.5 and 10.
-    var factor: CGFloat {
+    /// Nil for the paper's own distance.
+    var millimetres: CGFloat? {
         switch self {
-        case .narrow: 0.75
-        case .regular: 1
-        case .wide: 1.5
+        case .regular: nil
+        case .mm5: 5
+        case .quarterInch: 25.4 / 4
+        case .mm10: 10
+        case .halfInch: 25.4 / 2
+        case .mm15: 15
+        case .threeQuarterInch: 25.4 * 3 / 4
+        case .mm20: 20
+        case .inch: 25.4
+        case .mm30: 30
+        case .inchAndHalf: 25.4 * 3 / 2
         }
+    }
+
+    /// The distance in canvas points on a page of this size. A slide's own size counts as an upright A4.
+    func points(own: CGFloat, on size: CGSize) -> CGFloat {
+        guard let millimetres else { return own }
+        let sheet = PaperSize.of(size).map { $0.sheet.millimetres(sideways: $0.sideways) } ?? PaperSize.a4.millimetres(sideways: false)
+        return millimetres * PageGeometry.size.width / sheet.width
     }
 }
 
 /// The sheet a new page is. Every page is as wide as the canvas counts, and the sheet gives its
 /// height, so pages of every size lie one under the other.
 nonisolated enum PaperSize: String, Codable, CaseIterable, Identifiable {
-    case a4, letter, wide
+    case a4, letter, legal, tabloid, wide
     var id: Self { self }
 
     var title: String {
         switch self {
         case .a4: "A4"
         case .letter: "Letter"
+        case .legal: "Legal"
+        case .tabloid: "Tabloid"
         case .wide: "16:9"
         }
     }
 
+    /// The sheet itself. The wide one is as long as an A4.
+    func millimetres(sideways: Bool) -> CGSize {
+        let upright = switch self {
+        case .a4: CGSize(width: 210, height: 297)
+        case .letter: CGSize(width: 215.9, height: 279.4)
+        case .legal: CGSize(width: 215.9, height: 355.6)
+        case .tabloid: CGSize(width: 279.4, height: 431.8)
+        case .wide: CGSize(width: 297.0 * 9 / 16, height: 297)
+        }
+        return sideways ? CGSize(width: upright.height, height: upright.width) : upright
+    }
+
     /// The page's size in canvas points.
     func points(sideways: Bool) -> CGSize {
-        let upright: CGFloat = switch self {
-        case .a4: PageGeometry.size.height / PageGeometry.size.width
-        case .letter: 11 / 8.5
-        case .wide: 16 / 9
-        }
-        let width = PageGeometry.size.width
-        return CGSize(width: width, height: (width * (sideways ? 1 / upright : upright)).rounded())
+        let sheet = millimetres(sideways: sideways), width = PageGeometry.size.width
+        return CGSize(width: width, height: (width * sheet.height / sheet.width).rounded())
     }
 
     /// The sheet a page of this size is, and which way it lies. Nil for a slide's own size.
@@ -156,7 +188,8 @@ nonisolated enum PaperRenderer {
         ctx.setStrokeColor(color.rule.cgColor)
         ctx.setFillColor(color.rule.cgColor)
         ctx.setLineWidth(weight)
-        let lineSpacing = Self.lineSpacing * coarse * spacing.factor, gridSpacing = Self.gridSpacing * coarse * spacing.factor
+        let lineSpacing = spacing.points(own: Self.lineSpacing, on: size) * coarse
+        let gridSpacing = spacing.points(own: Self.gridSpacing, on: size) * coarse
 
         switch paper {
         case .blank:
