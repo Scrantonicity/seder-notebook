@@ -57,7 +57,9 @@ xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
 # shoot <file> <seconds to wait> [screen] [settings as launch arguments...]
+# With SHOTS set, a pattern of names, the others are passed over.
 shoot() {
+  [[ -z ${SHOTS:-} || $1 =~ $SHOTS ]] || return 0
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
   SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE" "${@:4}"
   sleep "$2"

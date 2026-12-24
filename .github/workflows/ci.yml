@@ -11,9 +11,12 @@ on:
       runner:
         description: The machine. macos-26-intel is slower, and often free when the others are all taken.
         default: macos-26
+      pictures:
+        description: Only these pictures and no tests, by a pattern of their names, such as ^(2|3|179)-. Empty is everything.
+        default: ""
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.pictures }}
   cancel-in-progress: true
 
 permissions:
@@ -36,7 +39,14 @@ jobs:
         id: sim
         run: echo "udid=$(ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"
 
+      - name: Build for the pictures alone
+        if: ${{ inputs.pictures }}
+        run: |
+          xcodebuild build -project SederNotebook.xcodeproj -scheme SederNotebook \
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+
       - name: Test
+        if: ${{ !inputs.pictures }}
         run: |
           set -o pipefail
           xcodebuild test \
@@ -73,6 +83,8 @@ jobs:
       # Also when a test failed: the pictures show what was built, and a failure is easier to read beside them.
       - name: Screenshot the app
         if: ${{ !cancelled() }}
+        env:
+          SHOTS: ${{ inputs.pictures }}
         run: ci/screenshot.sh "${{ steps.sim.outputs.udid }}"
 
       - uses: actions/upload-artifact@v7
