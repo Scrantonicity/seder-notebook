@@ -111,22 +111,23 @@ struct CopiesTests {
         let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
         let notebook = try full(store), page = notebook.livePages[0].id
         var made = 0, reads = true
-        desk.makePDF = { _ in
+        desk.make = { extra, _ in
+            #expect(extra == .pdf)
             made += 1
-            guard reads else { return nil }
+            guard reads else { return .unread }
             let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
             try Data("pdf \(made)".utf8).write(to: file)
-            return file
+            return .file(file)
         }
         func pdf() async throws -> String? {
             let folder = try await desk.copier.find(in: place)[0].folder
-            return (try? Data(contentsOf: folder.appending(path: Copier.pages))).map { String(decoding: $0, as: UTF8.self) }
+            return (try? Data(contentsOf: folder.appending(path: CopyExtra.pdf.file))).map { String(decoding: $0, as: UTF8.self) }
         }
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         await desk.keep(in: place)
         #expect(made == 0)
         #expect(try await pdf() == nil)
-        desk.takesPDF = true
+        desk.extras = [.pdf]
         await desk.run()
         await desk.run()
         #expect(made == 1)
@@ -144,6 +145,34 @@ struct CopiesTests {
         let other = NotebookStore(directory: tempDirectory())
         try await other.bringBack(try await desk.copier.find(in: place)[0], with: desk.copier)
         #expect(files(other.folder(notebook.id)) == files(store.folder(notebook.id)))
+    }
+
+    @Test func theTextAndTheRecordingsGoAlongWhereThereAreAny() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store)
+        var made: [CopyExtra: Int] = [:]
+        desk.make = { extra, _ in
+            made[extra, default: 0] += 1
+            guard extra == .sound else { return .nothing }
+            let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).zip")
+            try Data("sound".utf8).write(to: file)
+            return .file(file)
+        }
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        desk.extras = [.text, .sound]
+        await desk.keep(in: place)
+        let folder = try await desk.copier.find(in: place)[0].folder
+        func has(_ extra: CopyExtra) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: extra.file).path(percentEncoded: false)) }
+        #expect(!has(.pdf) && !has(.text) && has(.sound))
+        #expect(desk.failure == nil && made == [.text: 1, .sound: 1])
+        // The recordings are made again when their list changes, not when the ink does.
+        store.save(testInk(at: 40, to: 500), notebook: notebook.id, page: notebook.livePages[0].id)
+        await desk.run()
+        #expect(made == [.text: 2, .sound: 1])
+        // And the next run of the app remembers what was asked for.
+        #expect(CopyDesk(store: store, defaults: defaults).extras == [.text, .sound])
     }
 
     @Test func nothingIsCopiedUntilAFolderIsChosen() async throws {

@@ -5,15 +5,24 @@ import UIKit
 /// How notebooks go out of the app. Kept from one time to the next; which pages go is not.
 nonisolated struct ExportOptions: Hashable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
-        case pdf, notebook, png, jpeg
+        case pdf, notebook, text, png, jpeg
 
-        var title: String { self == .notebook ? "מחברת" : rawValue.uppercased() }
+        var title: String {
+            switch self {
+            case .notebook: "מחברת"
+            case .text: "טקסט"
+            case .pdf, .png, .jpeg: rawValue.uppercased()
+            }
+        }
         /// The pages are drawn for it, so how they look can be chosen.
-        var isDrawn: Bool { self != .notebook }
+        var isDrawn: Bool { self != .notebook && self != .text }
+        /// The recordings can go along: inside a notebook, and in one ZIP with a PDF or a text.
+        var takesRecordings: Bool { self == .notebook || isPacked }
+        fileprivate var isPacked: Bool { self == .pdf || self == .text }
     }
 
-    /// How heavy a PDF may be. Words and slides stay sharp in all three: only pictures, and the
-    /// ink, which is one, are packed tighter.
+    /// How heavy a PDF may be. The writing, the words and the slides are as sharp in all three:
+    /// only the pictures the student put on the pages are packed tighter.
     enum Weight: String, CaseIterable, Sendable {
         case small, medium, full
 
@@ -25,11 +34,10 @@ nonisolated struct ExportOptions: Hashable, Sendable {
             }
         }
 
-        /// The pictures the student put on the page, and the ink. A slide goes out as it came in.
         var packing: PageImage.Packing? {
             switch self {
-            case .small: PageImage.Packing(pictures: 1, quality: 0.5, ink: 1.5)
-            case .medium: PageImage.Packing(pictures: 2, quality: 0.75, ink: 2)
+            case .small: PageImage.Packing(pictures: 1, quality: 0.5)
+            case .medium: PageImage.Packing(pictures: 2, quality: 0.75)
             case .full: nil
             }
         }
@@ -57,6 +65,8 @@ nonisolated struct ExportOptions: Hashable, Sendable {
     /// The lines, squares and dots of the paper. Its colour goes out either way.
     var lines = true
     var tapes = Tapes.asIs
+    /// Each page of a PDF a little smaller, in a white border: for a printer, for a binder's holes.
+    var edges = false
     /// What opens the PDF. Empty: it opens without one. Never kept for the next time.
     var password = ""
     /// The recordings go along. Nothing in a notebook that has none.
@@ -72,6 +82,7 @@ nonisolated struct ExportOptions: Hashable, Sendable {
         if kind == .pdf { parts.append("גודל \(weight.title)") }
         if kind.isDrawn, !lines { parts.append("בלי שורות הדף") }
         if kind.isDrawn, tapes != .asIs { parts.append("סרטי כיסוי \(tapes.title)") }
+        if kind == .pdf, edges { parts.append("עם שוליים") }
         if kind == .pdf, !password.isEmpty { parts.append("עם סיסמה") }
         return parts.joined(separator: " · ")
     }
@@ -105,6 +116,8 @@ nonisolated struct ExportJob: Sendable {
         var unread: [Int] = []
         /// A strip of tape is on one of the pages.
         var taped = false
+        /// The notebooks without a typed word, which made no file of text.
+        var untyped: [UUID] = []
     }
 
     var parts: [Part]
@@ -138,7 +151,12 @@ nonisolated struct ExportJob: Sendable {
     /// Writes the files off the main actor. `wrote` is told how many sheets are done.
     @concurrent
     func files(wrote: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> Files {
-        try write(wrote: wrote)
+        var made = try write(wrote: wrote)
+        guard options.recordings, options.kind.isPacked else { return made }
+        for (place, part) in parts.filter({ !made.untyped.contains($0.notebook.id) }).enumerated() {
+            made.urls[place] = try await SoundExport.pack(made.urls[place], withSoundOf: part.folder.appending(path: "audio"))
+        }
+        return made
     }
 
     /// The files in a folder of their own, so that two notebooks of one name, or one that is
@@ -190,6 +208,11 @@ nonisolated struct ExportJob: Sendable {
                             let zoom = real ? page.printedWidth / page.size.width : 1
                             context.beginPage(withBounds: CGRect(x: 0, y: 0, width: page.size.width * zoom, height: page.size.height * zoom), pageInfo: [:])
                             context.cgContext.scaleBy(x: zoom, y: zoom)
+                            if options.edges {
+                                let edge = (1 - Self.insideEdges) / 2
+                                context.cgContext.translateBy(x: page.size.width * edge, y: page.size.height * edge)
+                                context.cgContext.scaleBy(x: Self.insideEdges, y: Self.insideEdges)
+                            }
                             PageImage.draw(page, ink: ink, source: source, elements: elements, media: part.media,
                                            packing: options.weight.packing, in: context.cgContext)
                         }
@@ -209,6 +232,22 @@ nonisolated struct ExportJob: Sendable {
                 try NotebookFile.write(notebook, from: part.folder, waiting: waiting, recordings: options.recordings, to: url)
                 done += part.sheets.count
                 wrote(done)
+                made.urls.append(url)
+            case .text:
+                var pages: [[PageElement]] = []
+                for sheet in part.sheets {
+                    let elements = Self.elements(of: sheet)
+                    if elements == nil { made.unread.append(sheet.number) }
+                    pages.append(elements ?? [])
+                    done += 1
+                    wrote(done)
+                }
+                guard let data = try TypedText.rtf(pages) else {
+                    made.untyped.append(part.notebook.id)
+                    continue
+                }
+                let url = folder.appending(path: "\(name).rtf")
+                try data.write(to: url)
                 made.urls.append(url)
             case .png, .jpeg:
                 for sheet in part.sheets {
@@ -232,6 +271,9 @@ nonisolated struct ExportJob: Sendable {
 
     /// Pixels for each point of a page in a picture: enough to print a page of notes.
     private static let pixels: CGFloat = 3
+    /// How much of a sheet its page takes when it has a border: some 10 mm at each side of an A4,
+    /// more than a printer leaves white by itself.
+    private static let insideEdges: CGFloat = 0.9
 
     /// The page's ink. Nil when its file is there and does not read, also when it holds more
     /// than it shows.

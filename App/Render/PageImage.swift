@@ -15,13 +15,13 @@ nonisolated enum PageImage {
     /// `packing` is for a file that has to be light: how its pictures are packed.
     static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
                      packing: Packing? = nil, in ctx: CGContext) {
-        draw(page, ink: ink, source: source, elements: elements, media: media, packing: packing, in: ctx, inkScale: packing?.ink ?? 2)
+        draw(page, ink: ink, source: source, elements: elements, media: media, packing: packing, in: ctx, inkScale: 2)
     }
 
-    /// Pixels for each point of the page, in the page's pictures and in its ink, and how
-    /// tightly the pictures are packed.
+    /// Pixels for each point of the page in the page's pictures, and how tightly they are packed.
+    /// The ink is never packed.
     struct Packing: Sendable {
-        let pictures: CGFloat, quality: CGFloat, ink: CGFloat
+        let pictures: CGFloat, quality: CGFloat
 
         /// The picture with no more pixels than it needs at `size`, as a JPEG, which a PDF keeps
         /// as it is. One that can be seen through stays so, and only loses pixels. `weight` is what

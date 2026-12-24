@@ -82,7 +82,7 @@ struct TextOnly: View {
     /// From the top down, and from the right where two begin at one height.
     /// ponytail: heights in steps of a line; two columns of long texts are read across. Read them
     /// column by column if students type that way.
-    static func read(_ texts: [PageElement]) -> [PageElement] {
+    nonisolated static func read(_ texts: [PageElement]) -> [PageElement] {
         let row = { (element: PageElement) in (element.frame.minY / 32).rounded() }
         return texts.sorted { (row($0), -$0.frame.maxX) < (row($1), -$1.frame.maxX) }
     }

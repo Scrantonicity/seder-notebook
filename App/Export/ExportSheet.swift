@@ -24,6 +24,9 @@ struct ExportSheet: View {
     @AppStorage("export.lines") private var lines = true
     @AppStorage("export.tapes") private var tapes = ExportOptions.Tapes.asIs
     @AppStorage("export.recordings") private var recordings = true
+    /// The same beside a PDF or a text, where they make a ZIP of the file.
+    @AppStorage("export.sound") private var sound = false
+    @AppStorage("export.edges") private var edges = false
     /// One of the notebooks has recordings, so whether they go along is asked.
     @State private var recorded = false
     /// The files made last had strips of tape in them, so what becomes of those is asked.
@@ -57,8 +60,9 @@ struct ExportSheet: View {
     private var notebooks: [Notebook] { request.notebooks.compactMap { store.notebook($0) } }
     /// The one notebook, when only one goes out: then its pages can be chosen.
     private var single: Notebook? { notebooks.count == 1 ? notebooks[0] : nil }
-    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, tapes: tapes, password: locks && kind == .pdf ? password : "",
-                                                               recordings: kind == .notebook && recordings) }
+    private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, tapes: tapes, edges: kind == .pdf && edges,
+                                                               password: locks && kind == .pdf ? password : "", recordings: kind.takesRecordings && takesSound.wrappedValue) }
+    private var takesSound: Binding<Bool> { kind == .notebook ? $recordings : $sound }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -132,9 +136,12 @@ struct ExportSheet: View {
                     .font(.app(.body, .medium))
                     .foregroundStyle(Color.text)
                     .lineLimit(2)
-                Text(recorded && kind == .notebook ? "\(options.summary) · \(recordings ? "עם" : "בלי") ההקלטות" : options.summary).font(.app(.note)).foregroundStyle(Color.text2)
+                Text(recorded && kind.takesRecordings ? "\(options.summary) · \(options.recordings ? "עם" : "בלי") ההקלטות" : options.summary).font(.app(.note)).foregroundStyle(Color.text2)
                 if let unread = made?.unread, !unread.isEmpty {
                     Text(Words.unread(unread, ofOne: single != nil)).font(.app(.note)).foregroundStyle(Color.caution)
+                }
+                if let made, !made.untyped.isEmpty, !made.urls.isEmpty {
+                    Text("בלי טקסט מוקלד, ולכן בלי קובץ: \(Words.notebooks(made.untyped.count))").font(.app(.note)).foregroundStyle(Color.text2)
                 }
             }
             .monospacedDigit()
@@ -149,7 +156,11 @@ struct ExportSheet: View {
     }
 
     @ViewBuilder private var result: some View {
-        if let made {
+        if made?.urls.isEmpty == true {
+            Text("אין כאן טקסט מוקלד. כתב היד והתמונות יוצאים בקובץ PDF.")
+                .font(.app(.body)).foregroundStyle(Color.text).multilineTextAlignment(.center)
+                .padding(Space.s7)
+        } else if let made {
             ShareFiles(urls: made.urls).id(made.urls)
         } else if let failure {
             VStack(spacing: Space.s4) {
@@ -190,8 +201,8 @@ struct ExportSheet: View {
                 ChoiceRow(options: ExportOptions.Kind.allCases.map { ($0, $0.title) }, choice: $kind)
                 Text(about).font(.app(.note)).foregroundStyle(Color.text2)
             }
-            if recorded, kind == .notebook {
-                Toggle(isOn: $recordings) { Text("עם ההקלטות").font(.app(.body, .medium)).foregroundStyle(Color.text) }
+            if recorded, kind.takesRecordings {
+                Toggle(isOn: takesSound) { Text(kind == .notebook ? "עם ההקלטות" : "עם ההקלטות, בקובץ ZIP אחד").font(.app(.body, .medium)).foregroundStyle(Color.text) }
                     .tint(Color.keyFill)
                     .frame(minHeight: Size.control)
                     .accessibilityIdentifier("export.recordings")
@@ -229,6 +240,12 @@ struct ExportSheet: View {
                     }
                 }
             }
+            if kind == .pdf {
+                Toggle(isOn: $edges) { Text("עם שוליים לבנים להדפסה ולתיוק").font(.app(.body, .medium)).foregroundStyle(Color.text) }
+                    .tint(Color.keyFill)
+                    .frame(minHeight: Size.control)
+                    .accessibilityIdentifier("export.edges")
+            }
             // Asked only where there is something to leave out.
             if kind.isDrawn, notebooks.contains(where: { $0.ownPages.contains { $0.paper != .blank } }) {
                 Toggle(isOn: $lines) {
@@ -254,6 +271,7 @@ struct ExportSheet: View {
         switch kind {
         case .pdf: "קובץ אחד עם כל העמודים. טקסט מוקלד נשאר טקסט."
         case .notebook: "נפתח באפליקציה הזאת כמחברת חדשה, ואפשר להמשיך לכתוב בה."
+        case .text: "רק מה שהוקלד, לעריכה בתוכנת מסמכים (קובץ RTF). כתב יד ותמונות לא נכללים."
         case .png, .jpeg: "תמונה לכל עמוד."
         }
     }

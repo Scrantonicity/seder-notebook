@@ -61,13 +61,14 @@ struct CopyScreen: View {
                 Text("בוחרים את תיקיית הגיבוי, תיקייה של עותק או תיקייה של מחברת אחת. מה שכבר נמצא כאן לא משתנה.")
             }
             Section {
-                Toggle("גם PDF של כל מחברת", isOn: Binding(get: { desk.takesPDF }, set: { on in
-                    desk.takesPDF = on
-                    if on { Task { await desk.run() } }
-                }))
-                .accessibilityIdentifier("copies.pdf")
+                Toggle("גם PDF של כל מחברת", isOn: takes(.pdf))
+                    .accessibilityIdentifier("copies.pdf")
+                Toggle("גם הטקסט המוקלד, כקובץ RTF", isOn: takes(.text))
+                    .accessibilityIdentifier("copies.text")
+                Toggle("גם ההקלטות כקובצי שמע, ב־ZIP אחד", isOn: takes(.sound))
+                    .accessibilityIdentifier("copies.sound")
             } footer: {
-                Text("קובץ שנפתח בכל מכשיר, בתוך התיקייה של המחברת. הגיבוי נמשך יותר ותופס יותר מקום.")
+                Text("קבצים שנפתחים בכל מכשיר, בתוך התיקייה של המחברת. הגיבוי נמשך יותר ותופס יותר מקום.")
             }
             if store.locks.hasPassword {
                 Section {
@@ -78,7 +79,7 @@ struct CopyScreen: View {
             }
             if let progress = desk.progress {
                 ProgressView(value: Double(progress.done), total: Double(max(progress.of, 1))) {
-                    Text("\(progress.making ? "נוצרים קובצי PDF" : "מועתקות מחברות"): \(progress.done) מתוך \(progress.of)")
+                    Text("\(progress.making ? "נוצרים הקבצים הנוספים" : "מועתקות מחברות"): \(progress.done) מתוך \(progress.of)")
                 }
             }
             if let said { Text(said).accessibilityIdentifier("copies.said") }
@@ -94,6 +95,13 @@ struct CopyScreen: View {
         }
     }
 
+    private func takes(_ extra: CopyExtra) -> Binding<Bool> {
+        Binding(get: { desk.extras.contains(extra) }, set: { on in
+            if on { desk.extras.insert(extra) } else { desk.extras.remove(extra) }
+            if on { Task { await desk.run() } }
+        })
+    }
+
     private func pick(_ purpose: Purpose) {
         (self.purpose, said) = (purpose, nil)
         picking = true
@@ -107,7 +115,7 @@ struct CopyScreen: View {
             case .keep: await desk.keep(in: folder)
             case .copy:
                 let name = try await desk.copyNow(to: folder)
-                said = ["העותק נשמר בתיקייה „\(name)”.", desk.pdfTrouble].compactMap(\.self).joined(separator: " ")
+                said = ["העותק נשמר בתיקייה „\(name)”.", desk.trouble].compactMap(\.self).joined(separator: " ")
             case .bring:
                 let inside = folder.startAccessingSecurityScopedResource()
                 defer { if inside { folder.stopAccessingSecurityScopedResource() } }
@@ -210,9 +218,16 @@ struct KeepsCopy: ViewModifier {
         content
             .task {
                 let store = desk.store
-                desk.makePDF = { notebook in
-                    let made = try await ExportJob([notebook], store: store).files()
-                    return made.unread.isEmpty ? made.urls.first : nil
+                desk.make = { extra, notebook in
+                    guard extra != .sound else {
+                        do {
+                            return try await SoundExport.zip(soundOf: store.audioFolder(notebook.id)).map { CopyExtra.Made.file($0) } ?? .nothing
+                        } catch where !(error is CancellationError) && !NotebookStore.isOutOfSpace(error) {
+                            return .unread
+                        }
+                    }
+                    let made = try await ExportJob([notebook], options: ExportOptions(kind: extra == .text ? .text : .pdf), store: store).files()
+                    return made.unread.isEmpty ? made.urls.first.map { CopyExtra.Made.file($0) } ?? .nothing : .unread
                 }
                 await desk.run()
             }

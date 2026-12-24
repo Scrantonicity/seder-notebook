@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 extension UTType {
     /// A notebook as one file (`NotebookFile`), as `Info.plist` tells the system of it.
     static let notebook = UTType(exportedAs: "study.seder.notebook.file")
+    static let markdown = UTType(importedAs: "net.daringfireball.markdown")
 }
 
 /// A file the student brought: a PDF, a picture, or a file of an office suite. Open, checked, and
@@ -15,7 +16,7 @@ struct PickedFile: Identifiable {
     /// What the library takes: from the files, from another app, and dropped on it.
     static let types: [UTType] = files + [.folder]
     /// What it takes out of a folder.
-    static let files: [UTType] = pages + [.notebook]
+    static let files: [UTType] = pages + [.notebook, .markdown]
     /// What can come into a notebook as pages.
     static let pages: [UTType] = papers + OfficeFile.allCases.flatMap(\.types)
     /// What can be the paper of a page.
@@ -154,7 +155,7 @@ struct PickedFiles: Identifiable {
     /// lay in, and the copies made for the app.
     private var notebooks: [(copy: CopyFound, folders: [String])] = []
     private var copies: [URL] = []
-    /// Why the last file that is a notebook could not be opened.
+    /// Why the last file that comes in as a notebook could not be opened.
     private(set) var refusal: String?
 
     /// Opens the files, and those in the folders. One that has nothing to show is counted and left out.
@@ -180,11 +181,11 @@ struct PickedFiles: Identifiable {
     }
 
     private mutating func take(_ url: URL, ours: Bool, in folder: OpenFolder? = nil, _ folders: [String] = []) async {
-        if NotebookFile.reads(url) {
+        if NotebookFile.reads(url) || MarkdownFile.reads(url) {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
-                notebooks.append((try await NotebookFile.open(url), folders))
+                notebooks.append((try await NotebookFile.reads(url) ? NotebookFile.open(url) : MarkdownFile.open(url), folders))
                 if ours { copies.append(url) }
             } catch {
                 if ours, !(error is CancellationError) { try? FileManager.default.removeItem(at: url) }

@@ -212,3 +212,7 @@ cp Tests/Files/slides.pptx "$folder/הרצאה 2.pptx"
 for n in 1 2 3 4 5 6; do cp Tests/Files/notes.rtf "$folder/תרגולים/תרגול $n.rtf"; done
 export SIMCTL_CHILD_SEDER_FILES="$folder"
 shoot 181-folder-in 15 import-files
+export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/summary.md"
+shoot 182-markdown-in 10 import-files
+shoot 183-text-out 7 export -export.kind text
+shoot 184-pdf-with-a-border 7 export -export.kind pdf -export.edges YES
