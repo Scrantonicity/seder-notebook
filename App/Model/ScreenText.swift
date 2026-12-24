@@ -12,6 +12,15 @@ enum Words {
         }
     }
 
+    /// Under an export of which some pages did not read: "עמוד 3 לא נקרא, והוא בקובץ בלי הכתב".
+    /// `places` are the pages' numbers, said where they are of one notebook.
+    static func unread(_ places: [Int], ofOne: Bool) -> String {
+        let kept = "במחברת לא השתנה כלום."
+        if places.count == 1 { return (ofOne ? "עמוד \(places[0])" : "עמוד אחד") + " לא נקרא, והוא בקובץ בלי הכתב. " + kept }
+        let which = ofOne ? "עמודים \(places.map(String.init).joined(separator: ", "))" : "\(places.count) עמודים"
+        return which + " לא נקראו, והם בקובץ בלי הכתב. " + kept
+    }
+
     /// How long ago, the way it is said: "עכשיו", "לפני שעה", "אתמול", "לפני 3 ימים", "לפני שבוע".
     /// Written out here: the system's relative formatter says "השבוע שעבר" for a week and, on
     /// some versions, numbers its singular forms ("לפני שעה (1)").
@@ -307,6 +316,8 @@ struct LibraryGrid: Equatable {
     static let search: CGFloat = 320
     /// A pane narrower than this has no room for the words of the keys beside "N מחברות נבחרו".
     static let wordless: CGFloat = 640
+    /// Narrower than this, the main key is its picture alone as well.
+    static let tight: CGFloat = 420
     /// The least and the most between two cards, in whole steps of four points.
     static let gaps: ClosedRange<CGFloat> = 20...32
     let columns: Int

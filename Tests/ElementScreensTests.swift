@@ -1,0 +1,112 @@
+#if canImport(UIKit)
+import PencilKit
+import SwiftUI
+import Testing
+import UIKit
+@testable import SederNotebook
+
+/// The bars over a page, at the widths an iPad gives them: every key is there, large enough, and
+/// inside the page. With `SEDER_LOOKS` set each is left as a picture to be looked at.
+@MainActor
+struct ElementScreensTests {
+    static let widths: [CGFloat] = [590, 820, 1180]
+
+    /// `view` as it is on a screen, without one: the window it is in is never shown.
+    private func host(_ view: some View, _ size: CGSize, dark: Bool = false, large: Bool = false) async throws -> UIView {
+        let controller = UIHostingController(rootView: view
+            .environment(\.layoutDirection, .rightToLeft)
+            .environment(\.locale, Locale(identifier: "he"))
+            .dynamicTypeSize(large ? .accessibility2 : .large))
+        controller.overrideUserInterfaceStyle = dark ? .dark : .light
+        if large { controller.traitOverrides.preferredContentSizeCategory = .accessibilityLarge }
+        controller.view.frame = CGRect(origin: .zero, size: size)
+        controller.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(60))
+        controller.view.layoutIfNeeded()
+        holder.controllers.append(controller)
+        return controller.view
+    }
+    private final class Holder { var controllers: [UIViewController] = [] }
+    private let holder = Holder()
+
+    private func look(_ view: UIView, _ name: String) {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        leave(UIGraphicsImageRenderer(bounds: view.bounds, format: format).image { view.layer.render(in: $0.cgContext) }, as: name)
+    }
+
+    @Test func theBarsAtEachWidth() async throws {
+        let objects = PageObjects()
+        var body = TextBody(string: "ממוצע", size: 22)
+        body.rightToLeft = true
+        objects.chosen = PageElement(frame: CGRect(x: 0, y: 0, width: 100, height: 40), kind: .text(body))
+        objects.doing = .typing
+        objects.caret = PageObjects.Caret(bold: true, underlined: false, list: .bullets)
+        for width in Self.widths {
+            for (dark, large) in [(false, false), (true, false), (false, true)] {
+                let name = "\(Int(width))\(dark ? "-dark" : "")\(large ? "-large" : "")"
+                let ground = Color.desk
+                look(try await host(VStack(spacing: 20) {
+                    TextBar(objects: objects)
+                    TextBar(objects: objects, choosingColour: true)
+                    ModeBar(objects: objects)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(ground), CGSize(width: width, height: 280), dark: dark, large: large), "bars-" + name)
+            }
+        }
+    }
+
+    @Test func theKeysOfAChosenThing() async throws {
+        let objects = PageObjects()
+        objects.doing = .chosen
+        objects.rises = true
+        let text = PageElement(frame: CGRect(x: 0, y: 0, width: 100, height: 40), kind: .text(TextBody(string: "ממוצע")))
+        let picture = PageElement(frame: CGRect(x: 0, y: 0, width: 100, height: 40), kind: .picture(PictureBody(file: "a.png")))
+        var locked = picture
+        locked.locked = true
+        for (name, element, doing) in [("text", text, PageObjects.Doing.chosen), ("picture", picture, .chosen), ("locked", locked, .chosen), ("crop", picture, .cropping)] {
+            objects.chosen = element
+            objects.doing = doing
+            let keys = ElementAction.keys(for: element, cropping: doing == .cropping)
+            for (room, dark, large) in [(CGFloat(800), false, false), (430, false, false), (800, true, false), (800, false, true)] {
+                let traits = UITraitCollection(preferredContentSizeCategory: large ? .accessibilityLarge : .large)
+                let size = ElementBar.size(keys, room: room, traits: traits)
+                #expect(size.width <= room && size.height >= Size.control)
+                look(try await host(ElementBar(objects: objects), size, dark: dark, large: large), "keys-\(name)-\(Int(room))\(dark ? "-dark" : "")\(large ? "-large" : "")")
+            }
+        }
+    }
+
+    /// The whole notebook, with each thing of the sample page as the screenshots show it.
+    @Test func theNotebookWithThingsOnItsPage() async throws {
+        let store = NotebookStore(directory: tempDirectory())
+        let notebook = try #require(Launch.seedThings(store))
+        let page = try #require(store.notebook(notebook)?.livePages.first)
+        #expect(Launch.seedThings(store) == notebook) // once
+        let source = store.elements(notebook: notebook, page: page.id)
+        #expect(source.count == 4)
+        leave(PageImage.image(page, ink: store.drawing(notebook: notebook, page: page.id), source: nil, elements: source,
+                              media: store.mediaFolder(notebook), width: 768, scale: 1.5), as: "things-page")
+
+        for (width, height) in [(CGFloat(1180), CGFloat(750)), (820, 1100), (590, 750)] {
+            for screen in ["things-picture", "things-note", "things-crop", "things-text"] {
+                let handle = CanvasHandle()
+                let canvas = NotebookCanvasView(store: store, notebookID: notebook, settings: .init())
+                canvas.handle = handle
+                canvas.frame = CGRect(x: 0, y: 0, width: width, height: height)
+                canvas.layoutIfNeeded()
+                let element = try #require(Launch.thing(screen, among: source))
+                canvas.things.choose(element, on: page.id)
+                if screen == "things-text" { canvas.things.perform(.edit) }
+                if screen == "things-crop" { canvas.things.perform(.crop) }
+                canvas.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(400)) // the page's picture is made
+                canvas.layoutIfNeeded()
+                look(canvas, "\(screen)-\(Int(width))")
+                let bars = canvas.things.subviews.filter { $0.bounds.height > 40 && $0.bounds.width > 40 }
+                #expect(!bars.isEmpty)
+                canvas.things.letGo()
+            }
+        }
+    }
+}
+#endif

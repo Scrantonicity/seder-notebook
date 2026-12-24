@@ -8,7 +8,7 @@ struct NotebookView: View {
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
-    @State private var export: ExportFile?
+    @State private var export: ExportRequest?
     @State private var stripOpen = false
     @State private var managing = false
     @State private var paperOpen = false
@@ -60,6 +60,9 @@ struct NotebookView: View {
                     // Another screen over the page puts Apple's tray away: it floats over every
                     // screen, and would lie on that screen's own keys.
                     let covered = managing || settingsOpen || export != nil
+                    // While a text is typed, or the page is in another mode than the pen's, the
+                    // bar of that stands in its place, and the page keeps the room it had.
+                    let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
                                        focused: focused || covered, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
@@ -90,12 +93,19 @@ struct NotebookView: View {
                                 // Slides are added in the middle of the notebook only after the ink is written.
                                 ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
                                     .animation(Motion.calm, value: store.imports[notebook.id]?.state)
+                                if canvas.objects.arriving > 0 { arriving }
                                 wayBack(pages)
                             }
                             // Under the bar of tools, when it is docked over the page.
                             .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
                         }
-                        if barShown {
+                        if !writing {
+                            Group {
+                                if canvas.objects.doing == .typing { TextBar(objects: canvas.objects) } else { ModeBar(objects: canvas.objects) }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                            .transition(.opacity)
+                        } else if barShown {
                             GeometryReader { area in
                                 let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count)
                                 ToolBar(tools: tools, canvas: canvas, layout: layout,
@@ -119,21 +129,25 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: Launch.sample == "tools-half" || Launch.sample == "tools-more" ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
-                if focused { focusChip }
+                if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusChip }
             }
             .task { await showSampleScreen(pages) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
             .modifier(RenameAlert(renaming: $renaming))
+            .modifier(PictureSources(objects: canvas.objects))
+            .onChange(of: canvas.objects.asking) { _, asked in
+                if asked == nil { canvas.view?.showTools() }
+            }
             .onChange(of: renaming.notebook) { _, asked in
                 if asked == nil { canvas.view?.showTools() }
             }
             // The pen tools belong to the canvas: back to it when what covered it is closed.
-            .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ShareSheet(url: $0.url) }
+            .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ExportSheet(request: $0).presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
                 SettingsSheet(tools: tools).presented(with: store, thumbnails)
             }
@@ -170,6 +184,7 @@ struct NotebookView: View {
                         .disabled(pages.isEmpty && key.needsPage)
                         .accessibilityIdentifier("notebook.\(key.rawValue)")
                 }
+                InsertKey(objects: canvas.objects).disabled(pages.isEmpty)
                 if !layout.more.isEmpty {
                     Menu {
                         ForEach(layout.more, id: \.self) { key in
@@ -249,11 +264,7 @@ struct NotebookView: View {
         case .paper: paperOpen = true
         case .share:
             canvas.view?.flush() // the export reads the ink from disk
-            do {
-                export = ExportFile(url: try PDFExport.write(notebook, store: store))
-            } catch {
-                store.lastError = "ה־PDF לא נוצר: \(error.localizedDescription)"
-            }
+            export = ExportRequest(notebooks: [notebook.id], page: pages.indices.contains(index) ? pages[index].id : nil)
         }
     }
 
@@ -296,6 +307,14 @@ struct NotebookView: View {
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
         case "bookmarks": stripOpen = true // two pages wear a ribbon
+        case "things-strip": stripOpen = true
+        case "things-mode": canvas.objects.mode = .objects
+        case "things-picture", "things-half", "things-note", "things-text", "things-crop":
+            guard let page = pages.first?.id, let things = canvas.view?.things,
+                  let element = Launch.thing(screen, among: things.elements(on: page)) else { return }
+            things.choose(element, on: page)
+            if screen == "things-text" { things.perform(.edit) }
+            if screen == "things-crop" { things.perform(.crop) }
         case "strip":
             stripOpen = true
             // As after a tap on the first page in the strip: a way back to the page left.
@@ -318,6 +337,19 @@ struct NotebookView: View {
             // "hand-eraser": that tool in hand, and nothing open.
             if screen.hasPrefix("hand-"), let kind = ToolKind(rawValue: String(screen.dropFirst(5))) { tools.tap(kind) }
         }
+    }
+
+    /// Pictures that are read before they are on the page.
+    private var arriving: some View {
+        HStack(spacing: Space.s2) {
+            ProgressView()
+            Text("מוסיפים תמונות…").font(.app(.label)).foregroundStyle(Color.text)
+        }
+        .padding(.horizontal, Space.s4)
+        .frame(height: Size.control)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(Lifted())
     }
 
     /// After a jump through the strip: one tap back to where the student was.
@@ -359,7 +391,7 @@ private extension PageBar.Key {
     var icon: String {
         switch self {
         case .pages: "square.grid.2x2"
-        case .addPage: "plus"
+        case .addPage: "doc.badge.plus"
         case .paper: "doc.text"
         case .share: "square.and.arrow.up"
         }

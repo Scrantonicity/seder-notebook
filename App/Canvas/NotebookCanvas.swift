@@ -71,6 +71,8 @@ final class CanvasHandle {
     fileprivate(set) var canUndo = false
     fileprivate(set) var canRedo = false
     fileprivate(set) var rulerOn = false
+    /// The text, the pictures and the notes on the pages.
+    @ObservationIgnored let objects = PageObjects()
 }
 
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
@@ -148,7 +150,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
     /// Where the bar reads whether there is something to take back.
     weak var handle: CanvasHandle? {
-        didSet { reportHistory() }
+        didSet {
+            things.objects = handle?.objects
+            reportHistory()
+        }
     }
     /// The pencil asked for the choices of the tool in hand: the bar opens them, and says
     /// whether it could (in focus there is no bar).
@@ -167,6 +172,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private let settings: UserDefaults
     private let canvas = PKCanvasView()
     private let underlay = PageUnderlay()
+    /// What lies on the pages with the ink, over the canvas while a hand works on it.
+    let things: ElementLayer
     private let rest = RestWatcher(target: nil, action: nil)
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
@@ -217,13 +224,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         self.store = store
         self.notebookID = notebookID
         self.settings = settings
+        things = ElementLayer(store: store, notebookID: notebookID, canvas: canvas, underlay: underlay, settings: settings)
         super.init(frame: .zero)
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
         underlay.sourceURL = { [store, notebookID] in store.sourceURL(notebook: notebookID, source: $0) }
-        underlay.elements = { [store, notebookID] in store.elements(notebook: notebookID, page: $0) }
+        underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
+        things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
+        addSubview(things)
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
         backgroundColor = .desk
         // The underlay is put inside the canvas, whose look follows the paper (`applyStyle`); its own stays the screen's.
@@ -475,11 +485,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// Takes back the last step, as the bar's key and a tap with two fingers do.
     func undo() {
+        if things.undoTyping() { return }
         guard let history = history(canvas), history.canUndo else { return }
         history.undo()
     }
 
     func redo() {
+        if things.redoTyping() { return }
         guard let history = history(canvas), history.canRedo else { return }
         history.redo()
     }
@@ -524,6 +536,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// them; a page it cannot write it keeps, shows as not saved, and tries again every few
     /// seconds, also after this view is gone.
     func flush() {
+        things.flush()
         saveTask?.cancel()
         saveDue = nil
         unsavedSince = nil
@@ -597,6 +610,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         super.layoutSubviews()
         let grown = bounds.height - canvas.frame.height
         canvas.frame = bounds
+        things.frame = bounds
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
         // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
@@ -606,7 +620,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let scale = (bounds.width - 2 * side) / layout.contentSize.width
         // And room for the bar of tools, over the first page or under the last.
         let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
-        let inset = UIEdgeInsets(top: room.top, left: side, bottom: room.bottom, right: side)
+        let inset = UIEdgeInsets(top: room.top, left: side, bottom: max(room.bottom, things.covered), right: side)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         if scale != fitScale {
@@ -654,6 +668,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func syncUnderlay() {
         hostUnderlay()
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
+        things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
     }
 
     /// Keeps the paper inside the view the canvas zooms, under the ink, the size of the screen
@@ -765,6 +780,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         opened = nil
         penDown = true
+        things.penCameDown()
         // The pen stroke before this one lifted, and nothing was told of it: PencilKit cancelled
         // it, or tells of it only now that the pencil is down again.
         let owed = penStroke && lifted && !added
@@ -780,6 +796,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         penDown = false
+        things.penLifted()
         // After erasing, the pen comes back to hand when the student set it so.
         if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
         (lifted, liftedAt) = (true, Date())

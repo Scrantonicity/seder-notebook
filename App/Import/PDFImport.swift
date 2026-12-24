@@ -18,11 +18,17 @@ nonisolated enum ImportError: LocalizedError {
     /// Not a PDF, damaged, locked with a password, or without pages.
     case unreadable
     case noSpace
+    /// Pages are still coming into the notebook that was to be joined.
+    case busy
+    /// The chosen pages could not be written as one file.
+    case notPrepared
 
     var errorDescription: String? {
         switch self {
         case .unreadable: "הקובץ לא נפתח"
         case .noSpace: NotebookStore.noSpace
+        case .busy: "עוד נכנסים עמודים למחברת הזאת. אפשר לייבא אליה שוב כשהם יגיעו כולם."
+        case .notPrepared: "הקובץ לא מוכן לייבוא. כדאי לבדוק שיש מקום פנוי באייפד ולנסות שוב."
         }
     }
 }
@@ -59,6 +65,8 @@ final class PDFImportJob {
     /// The file's name in the notebook's sources.
     private let source: String
     private let options: ImportOptions
+    /// Pages that showed the same file before this import began, in a notebook that was joined.
+    private let before: Set<UUID>
 
     /// Slides added between two turns of everything else on the main actor.
     private static let batch = 5
@@ -66,14 +74,14 @@ final class PDFImportJob {
     /// of an import sets one, to have a middle to close it in (`Launch.importForTest`).
     static var pause = Duration.zero
 
-    /// "מייבא שקפים · 12 מתוך 40"
+    /// "מייבא עמודים · 12 מתוך 40"
     var progress: String {
-        if case .running(let done, let total) = state { "מייבא שקפים · \(done) מתוך \(total)" } else { "" }
+        if case .running(let done, let total) = state { "מייבא עמודים · \(done) מתוך \(total)" } else { "" }
     }
 
-    /// What to tell the student when slides were left out: "38 מתוך 40 שקפים נכנסו · 2 לא נקראו".
+    /// What to tell the student when slides were left out: "38 מתוך 40 עמודים נכנסו · 2 לא נקראו".
     var summary: String {
-        "\(total - skipped.count) מתוך \(total) שקפים נכנסו · " + (skipped.count == 1 ? "אחד לא נקרא" : "\(skipped.count) לא נקראו")
+        "\(total - skipped.count) מתוך \(total) עמודים נכנסו · " + (skipped.count == 1 ? "אחד לא נקרא" : "\(skipped.count) לא נקראו")
     }
 
     /// Opens a PDF whose pages can be shown. Throws for anything else: not a PDF, damaged,
@@ -93,6 +101,7 @@ final class PDFImportJob {
         self.document = document
         source = marker.source
         options = marker.options
+        before = marker.before ?? []
         total = document.pageCount
         let start = min(max(0, marker.nextIndex), total)
         state = .running(done: start, total: total)
@@ -117,7 +126,7 @@ final class PDFImportJob {
     fileprivate init(failed message: String, notebookID: UUID, document: PDFDocument = PDFDocument()) {
         self.notebookID = notebookID
         self.document = document
-        (source, options, total) = ("", ImportOptions(title: "", margin: .none, blankAfterEach: false), 0)
+        (source, options, before, total) = ("", ImportOptions(title: "", margin: .none, blankAfterEach: false), [], 0)
         state = .failed(message)
     }
 
@@ -133,8 +142,9 @@ final class PDFImportJob {
             let pages = self.pages(forSlide: index)
             guard !pages.isEmpty else { continue }
             // After the slide before it, and after the blank page that follows that slide.
-            var at = notebook.pages.lastIndex { ($0.background?.source == source ? $0.background?.pageIndex : nil).map { $0 < index } ?? false }
-                .map { $0 + 1 } ?? 0
+            // With none before it, ahead of the first that came in after it, and else at the end.
+            var at = notebook.pages.lastIndex { slide(on: $0).map { $0 < index } ?? false }.map { $0 + 1 }
+                ?? notebook.pages.firstIndex { slide(on: $0) != nil } ?? notebook.pages.count
             if options.blankAfterEach, at > 0, at < notebook.pages.count, notebook.pages[at].background == nil { at += 1 }
             notebook.pages.insert(contentsOf: pages, at: at)
         }
@@ -149,14 +159,19 @@ final class PDFImportJob {
         let end = min(next + count, total)
         // The marker is written after the pages, so it can be a batch behind what is in the
         // notebook. A slide the notebook holds, in the trash too, is not added again.
-        let held = Set(notebook.pages.compactMap { $0.background?.source == source ? $0.background?.pageIndex : nil })
+        let held = Set(notebook.pages.compactMap(slide(on:)))
         for index in next..<end where !held.contains(index) {
             notebook.pages += pages(forSlide: index)
         }
         store.update(notebook)
-        try? Marker(source: source, options: options, nextIndex: end).write(to: store.importMarker(notebookID))
+        try? Marker(source: source, options: options, nextIndex: end, before: before.isEmpty ? nil : before).write(to: store.importMarker(notebookID))
         state = .running(done: end, total: total)
         return end
+    }
+
+    /// The slide of this import that `page` shows, if it shows one.
+    private func slide(on page: Page) -> Int? {
+        page.background?.source == source && !before.contains(page.id) ? page.background?.pageIndex : nil
     }
 
     /// The page of slide `index`, with a blank page after it when asked for. Empty, and the
@@ -193,14 +208,16 @@ final class PDFImportJob {
     }
 
     /// `<notebook>/import.json`: what an import that did not finish needs to go on.
-    fileprivate struct Marker: Codable {
+    struct Marker: Codable {
         var source: String
         var options: ImportOptions
         /// The first slide not gone through yet.
         var nextIndex: Int
+        /// The pages that showed this file already: they are not slides this import has brought.
+        var before: Set<UUID>?
 
-        init(source: String, options: ImportOptions, nextIndex: Int) {
-            (self.source, self.options, self.nextIndex) = (source, options, nextIndex)
+        init(source: String, options: ImportOptions, nextIndex: Int, before: Set<UUID>? = nil) {
+            (self.source, self.options, self.nextIndex, self.before) = (source, options, nextIndex, before)
         }
 
         init?(at url: URL) {
@@ -237,6 +254,29 @@ extension NotebookStore {
         createEmpty(id: id, title: options.title, isSample: options.isSample)
         // Registered before it starts: a job that has nothing left to say takes itself out.
         return start(PDFImportJob(store: self, notebookID: id, marker: marker, document: document))
+    }
+
+    /// Adds the slides of the PDF at `url` after the last page of a notebook that is there
+    /// already. Throws as `importPDF(at:options:)` does, and while pages are still on their way
+    /// into the notebook; the notebook is then as it was.
+    @discardableResult
+    func importPDF(at url: URL, joining id: UUID, options: ImportOptions) throws -> PDFImportJob {
+        guard let notebook = notebook(id) else { throw ImportError.unreadable }
+        // A marker belongs to one import. Another one must not take its place.
+        if case .running = imports[id]?.state { throw ImportError.busy }
+        guard PDFImportJob.Marker(at: importMarker(id)) == nil else { throw ImportError.busy }
+        _ = try PDFImportJob.open(url)
+        do {
+            let source = try keepSource(url, in: id)
+            let document = try PDFImportJob.open(sourceURL(notebook: id, source: source))
+            let before = Set(notebook.pages.filter { $0.background?.source == source }.map(\.id))
+            let marker = PDFImportJob.Marker(source: source, options: options, nextIndex: 0, before: before.isEmpty ? nil : before)
+            try marker.write(to: importMarker(id))
+            return start(PDFImportJob(store: self, notebookID: id, marker: marker, document: document))
+        } catch {
+            // What was copied stays: it is the notebook's folder, and nothing in it is thrown out here.
+            throw Self.isOutOfSpace(error) ? ImportError.noSpace : ImportError.unreadable
+        }
     }
 
     /// Goes on with every import the app was closed in the middle of, and returns their jobs.
@@ -280,7 +320,7 @@ extension NotebookStore {
         return name
     }
 
-    fileprivate func importMarker(_ notebook: UUID) -> URL {
+    func importMarker(_ notebook: UUID) -> URL {
         folder(notebook).appending(path: "import.json")
     }
 
@@ -296,7 +336,8 @@ import UIKit
 
 /// The pictures a scan of paper pages took, as a file to import: a page for each picture, as
 /// large as the picture, in the order they were taken.
-func scanPDF(_ images: [UIImage]) throws -> URL {
+/// With `asIs` a picture goes in as it came, for one that is packed already.
+func scanPDF(_ images: [UIImage], asIs: Bool = false) throws -> URL {
     guard let first = images.first else { throw ImportError.unreadable }
     let url = FileManager.default.temporaryDirectory.appending(path: "scan-\(UUID().uuidString).pdf")
     try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: first.size)).writePDF(to: url) { context in
@@ -307,7 +348,7 @@ func scanPDF(_ images: [UIImage]) throws -> URL {
                 context.beginPage(withBounds: page, pageInfo: [:])
                 // Packed as a photograph is: drawn as it comes from the camera, a picture is put
                 // into the file pixel by pixel, tens of megabytes a page.
-                (image.jpegData(compressionQuality: 0.8).flatMap { UIImage(data: $0) } ?? image).draw(in: page)
+                ((asIs ? nil : image.jpegData(compressionQuality: 0.8)).flatMap { UIImage(data: $0) } ?? image).draw(in: page)
             }
         }
     }

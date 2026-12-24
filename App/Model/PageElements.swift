@@ -4,51 +4,69 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Something the student put on a page that is not ink: typed text, or a picture. A page's
-/// elements are kept in `<notebook>/<page>.elements.json`, beside its ink, and are drawn with
+/// Something the student put on a page that is not ink: typed text (a sticky note is one, with a
+/// colour under it), or a picture. A page's elements are kept in `<notebook>/<page>.elements.json`, beside its ink, and are drawn with
 /// the page's paper, under the ink, so they can be written on.
 ///
 /// A plain value with no actor of its own, as a page is: pages are also drawn off the main actor.
 nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case text(TextBody), picture(PictureBody)
+        /// A kind this build does not know, as a later one wrote it: never shown, never touched,
+        /// and written back with its page as it was.
+        case unknown([String: JSONValue])
     }
 
     let id: UUID
-    /// Where it sits, in the page's own points.
+    /// Where it sits, in the page's own points, before it is turned.
     var frame: CGRect
     var kind: Kind
     /// Its place in the pile: a higher one is drawn over a lower. All of them lie under the ink.
     var z: Int
+    /// How far it is turned around its middle, clockwise, in degrees.
+    var angle: CGFloat
+    /// It stays as it is until the student unlocks it.
+    var locked: Bool
 
-    init(id: UUID = UUID(), frame: CGRect, kind: Kind, z: Int = 0) {
-        (self.id, self.frame, self.kind, self.z) = (id, frame, kind, z)
+    init(id: UUID = UUID(), frame: CGRect, kind: Kind, z: Int = 0, angle: CGFloat = 0, locked: Bool = false) {
+        (self.id, self.frame, self.kind, self.z, self.angle, self.locked) = (id, frame, kind, z, angle, locked)
     }
 
     /// In the file an element is `{"id", "frame", "z"}` and its body under the name of its
-    /// kind: `"text"` or `"picture"`.
-    private enum CodingKeys: String, CodingKey { case id, frame, z, text, picture }
+    /// kind: `"text"` or `"picture"`. What it is not (turned, locked) is not written.
+    private enum CodingKeys: String, CodingKey { case id, frame, z, angle, locked, text, picture }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(UUID.self, forKey: .id)
         frame = try values.decode(CGRect.self, forKey: .frame)
         z = try values.decodeIfPresent(Int.self, forKey: .z) ?? 0
+        angle = try values.decodeIfPresent(CGFloat.self, forKey: .angle) ?? 0
+        locked = try values.decodeIfPresent(Bool.self, forKey: .locked) ?? false
         if let text = try values.decodeIfPresent(TextBody.self, forKey: .text) {
             kind = .text(text)
-        } else {
+        } else if values.contains(.picture) {
             kind = .picture(try values.decode(PictureBody.self, forKey: .picture))
+        } else {
+            kind = .unknown(try [String: JSONValue](from: decoder))
         }
     }
 
     func encode(to encoder: Encoder) throws {
+        if case .unknown(var whole) = kind {
+            whole[CodingKeys.z.rawValue] = .number(Double(z))
+            return try whole.encode(to: encoder)
+        }
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(id, forKey: .id)
         try values.encode(frame, forKey: .frame)
         try values.encode(z, forKey: .z)
+        if angle != 0 { try values.encode(angle, forKey: .angle) }
+        if locked { try values.encode(locked, forKey: .locked) }
         switch kind {
         case .text(let text): try values.encode(text, forKey: .text)
         case .picture(let picture): try values.encode(picture, forKey: .picture)
+        case .unknown: break
         }
     }
 
@@ -58,12 +76,25 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
         hasher.combine(id)
         hasher.combine(z)
         hasher.combine(kind)
-        for value in [frame.minX, frame.minY, frame.width, frame.height] { hasher.combine(value) }
+        hasher.combine(locked)
+        for value in [frame.minX, frame.minY, frame.width, frame.height, angle] { hasher.combine(value) }
     }
 
     /// The picture's file, when the element is a picture.
     var pictureFile: String? {
         if case .picture(let picture) = kind { picture.file } else { nil }
+    }
+
+    /// The text, when the element is one.
+    var text: TextBody? {
+        if case .text(let text) = kind { text } else { nil }
+    }
+
+    var isNote: Bool { text?.note != nil }
+
+    /// Whether this build knows what it is. What it does not know cannot be tapped or read aloud.
+    var isKnown: Bool {
+        if case .unknown = kind { false } else { true }
     }
 
     /// Where a picture of `size` lands on a page: 0.6 of the page's width, at its own
@@ -84,21 +115,85 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
 
 /// Typed text. `colour` is red, green, blue and alpha as the tool picker gives a colour: as it
 /// looks on light paper. On dark paper it is turned as ink is (`PageImage`).
+///
+/// A list has nothing of its own here: its marks are letters of the string (`TextList`), so a
+/// text copied to another place, or found by a search, still has them.
 nonisolated struct TextBody: Codable, Hashable, Sendable {
+    /// Where the lines lie in their box.
+    enum Alignment: String, Codable, CaseIterable, Sendable { case right, middle, left }
+    /// The ground of a sticky note.
+    enum Note: String, Codable, CaseIterable, Sendable { case yellow, green, blue, pink }
+    /// Some of the letters: from which, and how many, in UTF-16.
+    struct Span: Codable, Hashable, Sendable { var start: Int, length: Int }
+
     var string: String
     /// The letters' size, in the page's points.
     var size: CGFloat
     var colour: [CGFloat]
     /// The side the lines start at. Chosen by the first letter typed, and by the student after.
     var rightToLeft: Bool
+    /// Nil: at the side the lines start at.
+    var alignment: Alignment?
+    var bold: [Span] = []
+    var underlined: [Span] = []
+    /// Nil: letters on the page itself.
+    var note: Note?
 
-    /// The three sizes the student chooses from.
-    static let sizes: [CGFloat] = [16, 22, 32]
+    /// The sizes the student goes through.
+    static let sizes: [CGFloat] = [12, 14, 16, 18, 22, 26, 32, 40, 52]
+    static let size: CGFloat = 22
     static let black: [CGFloat] = [0, 0, 0, 1]
+    /// Between a note's edge and its letters, and how large a new note is.
+    static let notePadding: CGFloat = 14
+    static let noteSide: CGFloat = 200
 
-    init(string: String, size: CGFloat = TextBody.sizes[1], colour: [CGFloat] = TextBody.black, rightToLeft: Bool? = nil) {
-        (self.string, self.size, self.colour) = (string, size, colour)
+    init(string: String, size: CGFloat = TextBody.size, colour: [CGFloat] = TextBody.black, rightToLeft: Bool? = nil, note: Note? = nil) {
+        (self.string, self.size, self.colour, self.note) = (string, size, colour, note)
         self.rightToLeft = rightToLeft ?? TextBody.startsRightToLeft(string) ?? true
+    }
+
+    /// Between the box's edge and the letters.
+    var padding: CGFloat { note == nil ? 0 : Self.notePadding }
+
+    private enum CodingKeys: String, CodingKey { case string, size, colour, rightToLeft, alignment, bold, underlined, note }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        string = try values.decode(String.self, forKey: .string)
+        size = try values.decode(CGFloat.self, forKey: .size)
+        colour = try values.decode([CGFloat].self, forKey: .colour)
+        rightToLeft = try values.decode(Bool.self, forKey: .rightToLeft)
+        alignment = try values.decodeIfPresent(Alignment.self, forKey: .alignment)
+        bold = try values.decodeIfPresent([Span].self, forKey: .bold) ?? []
+        underlined = try values.decodeIfPresent([Span].self, forKey: .underlined) ?? []
+        note = try values.decodeIfPresent(Note.self, forKey: .note)
+    }
+
+    /// What a text does not have is not written.
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(string, forKey: .string)
+        try values.encode(size, forKey: .size)
+        try values.encode(colour, forKey: .colour)
+        try values.encode(rightToLeft, forKey: .rightToLeft)
+        try values.encodeIfPresent(alignment, forKey: .alignment)
+        if !bold.isEmpty { try values.encode(bold, forKey: .bold) }
+        if !underlined.isEmpty { try values.encode(underlined, forKey: .underlined) }
+        try values.encodeIfPresent(note, forKey: .note)
+    }
+
+    /// The next size up or down; nil at the end of the row.
+    func size(_ step: Int) -> CGFloat? {
+        step > 0 ? Self.sizes.first { $0 > size } : Self.sizes.last { $0 < size }
+    }
+
+    /// The parts of `spans` that lie in a text `length` letters long, for whoever draws them: a
+    /// file is not trusted to name only letters that are there.
+    static func ranges(_ spans: [Span], in length: Int) -> [NSRange] {
+        spans.compactMap { span in
+            guard span.start >= 0, span.length > 0, span.start < length else { return nil }
+            return NSRange(location: span.start, length: min(span.length, length - span.start))
+        }
     }
 
     /// The side a text starts at by its first letter that has one: Hebrew and Arabic from the
@@ -115,6 +210,103 @@ nonisolated struct TextBody: Codable, Hashable, Sendable {
 /// A picture: the name of its file in the notebook's `media`, as `NotebookStore.addPicture` gave it.
 nonisolated struct PictureBody: Codable, Hashable, Sendable {
     var file: String
+    /// The part of the picture that is shown, in parts of its width and height from its top
+    /// left. The file keeps the whole picture, so what was cut off can be brought back. Nil: all.
+    var crop: CGRect?
+
+    init(file: String, crop: CGRect? = nil) { (self.file, self.crop) = (file, crop) }
+
+    /// By hand, as an element's is.
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(file)
+        for value in crop.map({ [$0.minX, $0.minY, $0.width, $0.height] }) ?? [] { hasher.combine(value) }
+    }
+}
+
+/// The lists a text can hold. A line belongs to a list by the mark it starts with, which is part
+/// of the text: `•`, a number with a dot, or a box that is empty or ticked.
+nonisolated enum TextList: CaseIterable, Sendable {
+    case bullets, numbers, checks
+
+    static let bullet = "•", box = "☐", ticked = "☑"
+
+    /// A change to a text: these letters, in UTF-16 of the text as it was, become `text`.
+    struct Edit: Equatable, Sendable { var range: NSRange, text: String }
+
+    /// The mark `line` starts with: its list, and its length with the space after it.
+    static func mark(of line: String) -> (list: TextList, length: Int)? {
+        if line.hasPrefix(bullet + " ") { return (.bullets, 2) }
+        if line.hasPrefix(box + " ") || line.hasPrefix(ticked + " ") { return (.checks, 2) }
+        let digits = line.prefix { $0.isASCII && $0.isNumber }
+        if (1...3).contains(digits.count), line.dropFirst(digits.count).hasPrefix(". ") { return (.numbers, digits.count + 2) }
+        return nil
+    }
+
+    private func mark(_ number: Int) -> String {
+        switch self {
+        case .bullets: Self.bullet + " "
+        case .numbers: "\(number). "
+        case .checks: Self.box + " "
+        }
+    }
+
+    /// The lines of `string`, without their ends, and where each one starts.
+    static func lines(of string: String) -> [(start: Int, text: String)] {
+        var start = 0
+        return string.components(separatedBy: "\n").map { line in
+            defer { start += line.utf16.count + 1 }
+            return (start, line)
+        }
+    }
+
+    /// What puts the lines that `selection` touches in `list`, or takes them out of any list
+    /// (nil). In the order to make them: from the last to the first, so none moves another.
+    static func edits(making list: TextList?, of string: String, lines selection: NSRange) -> [Edit] {
+        var edits: [Edit] = [], number = 0
+        for line in lines(of: string) {
+            let mark = mark(of: line.text)
+            guard line.start <= NSMaxRange(selection), line.start + line.text.utf16.count >= selection.location else {
+                // The number goes on from the line over the first one chosen.
+                number = mark?.list == .numbers ? Int(line.text.prefix(mark!.length - 2)) ?? 0 : 0
+                continue
+            }
+            number += 1
+            if mark?.list == list, list != .numbers { continue }
+            edits.append(Edit(range: NSRange(location: line.start, length: mark?.length ?? 0), text: list?.mark(number) ?? ""))
+        }
+        return edits.reversed()
+    }
+
+    /// What a new line does at `location` in a list: it starts with the next mark; in a line
+    /// that holds nothing but its mark, the list ends instead. Nil: an ordinary new line.
+    static func newLine(in string: String, at location: Int) -> Edit? {
+        guard let line = lines(of: string).last(where: { $0.start <= location }), let mark = mark(of: line.text),
+              location >= line.start + mark.length else { return nil }
+        if line.text.utf16.count == mark.length { return Edit(range: NSRange(location: line.start, length: mark.length), text: "") }
+        let number = (Int(line.text.prefix(max(0, mark.length - 2))) ?? 0) + 1
+        return Edit(range: NSRange(location: location, length: 0), text: "\n" + mark.list.mark(number))
+    }
+
+    /// What makes the numbers of each run of numbered lines count up from its first one.
+    static func renumbering(_ string: String) -> [Edit] {
+        var edits: [Edit] = [], last: Int?
+        for line in lines(of: string) {
+            guard let mark = mark(of: line.text), mark.list == .numbers, let number = Int(line.text.prefix(mark.length - 2)) else {
+                last = nil
+                continue
+            }
+            let due = last.map { $0 + 1 } ?? number
+            if number != due { edits.append(Edit(range: NSRange(location: line.start, length: mark.length), text: TextList.numbers.mark(due))) }
+            last = due
+        }
+        return edits.reversed()
+    }
+
+    /// The box of the line at `location` ticked, or its tick taken off. Nil where there is no box.
+    static func tick(_ string: String, at location: Int) -> Edit? {
+        guard let line = lines(of: string).last(where: { $0.start <= location }), mark(of: line.text)?.list == .checks else { return nil }
+        return Edit(range: NSRange(location: line.start, length: 1), text: line.text.hasPrefix(box) ? ticked : box)
+    }
 }
 
 /// The file of a page's elements: `{"version": 1, "elements": [...]}`.
@@ -133,10 +325,8 @@ nonisolated enum PageElements {
     }
 
     /// The elements in a file's bytes, or nil when this build cannot read them: not this
-    /// file, damaged, or written by a later build in another version.
-    /// ponytail: one element of a kind this build does not know makes the whole file
-    /// unreadable to it (kept, never written over). Read element by element and carry the
-    /// unknown ones through if a later build adds a kind without a new version.
+    /// file, damaged, or written by a later build in another version. An element of a kind this
+    /// build does not know is read as `unknown` and hides nothing else.
     static func decode(_ data: Data) -> [PageElement]? {
         guard let file = try? JSONDecoder().decode(File.self, from: data), file.version == version else { return nil }
         return file.elements
@@ -167,6 +357,49 @@ nonisolated enum PictureError: LocalizedError {
     case unreadable
 
     var errorDescription: String? { "התמונה לא נפתחה" }
+}
+
+/// Any value of a JSON file, for carrying what this build does not read.
+nonisolated enum JSONValue: Codable, Hashable, Sendable {
+    case null, flag(Bool), number(Double), text(String), list([JSONValue]), object([String: JSONValue])
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if value.decodeNil() { self = .null }
+        else if let flag = try? value.decode(Bool.self) { self = .flag(flag) }
+        else if let number = try? value.decode(Double.self) { self = .number(number) }
+        else if let text = try? value.decode(String.self) { self = .text(text) }
+        else if let list = try? value.decode([JSONValue].self) { self = .list(list) }
+        else { self = .object(try value.decode([String: JSONValue].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case .null: try value.encodeNil()
+        case .flag(let flag): try value.encode(flag)
+        // A whole number stays one: a later build may read it as such.
+        case .number(let number):
+            if let whole = Int(exactly: number) { try value.encode(whole) } else { try value.encode(number) }
+        case .text(let text): try value.encode(text)
+        case .list(let list): try value.encode(list)
+        case .object(let object): try value.encode(object)
+        }
+    }
+}
+
+nonisolated extension CGImage {
+    /// Whether nothing shows through it. Many a picture has room for that and uses none of it,
+    /// a screenshot for one: it is as opaque as a photo, and packs as well.
+    var isOpaque: Bool {
+        if [.none, .noneSkipFirst, .noneSkipLast].contains(alphaInfo) { return true }
+        // How far each pixel covers what is under it, a byte for each.
+        guard let cover = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return false }
+        cover.draw(self, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let bytes = cover.data else { return false }
+        return UnsafeRawBufferPointer(start: bytes, count: width * height).allSatisfy { $0 > 250 }
+    }
 }
 
 /// A picture ready to be kept in a notebook: the bytes to store and the name to store them
@@ -206,7 +439,7 @@ nonisolated struct PictureFile: Sendable {
                                         kCGImageSourceThumbnailMaxPixelSize: Self.longestSide]
         guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw PictureError.unreadable }
         // A picture that can be seen through stays so; any other becomes a JPEG.
-        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(small.alphaInfo)
+        let opaque = small.isOpaque
         let type = opaque ? UTType.jpeg : UTType.png
         let written = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(written, type.identifier as CFString, 1, nil) else { throw PictureError.unreadable }

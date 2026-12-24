@@ -34,6 +34,17 @@ enum Radius {
 
 /// The sizes controls share.
 enum Size {
+    /// A line that offers one notebook to go on with, at its widest, and the page drawn in it.
+    static let lastNotebook: CGFloat = 480
+    static let facePicture = CGSize(width: 44, height: 56)
+    /// The columns of the library's list, at the usual text size.
+    static let columns = (subject: CGFloat(150), age: CGFloat(100), pages: CGFloat(84))
+    /// The picture that follows the finger while something is dragged.
+    static let dragged: CGFloat = 150
+    /// A sentence that explains a screen, at its widest.
+    static let sentence: CGFloat = 560
+    /// A door of the empty library: narrowest, widest, and least high.
+    static let door = (least: CGFloat(320), most: CGFloat(380), high: CGFloat(184))
     /// The least a control is high or wide to tap.
     static let control: CGFloat = 44
     /// A field to type in, and a key in a bar of actions.
@@ -108,6 +119,8 @@ extension Color {
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.953, green: 0.949, blue: 0.973, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?) -> Color { Color(UIColor.subject(name)) }
+    /// The ground of a row that what is dragged would land on.
+    static let landing = text.opacity(0.12)
     /// The body of a writing tool drawn in the bar, and the wood of a pencil.
     static let toolBody = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .white })
     static let pencilWood = Color(red: 0.91, green: 0.82, blue: 0.67)
@@ -117,9 +130,13 @@ extension Color {
         self.init(.sRGB, red: part(0), green: part(1), blue: part(2), opacity: part(3))
     }
 
-    /// A word that is a key.
-    static let link = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.749, green: 0.639, blue: 1, alpha: 1) : UIColor(red: 0.435, green: 0.133, blue: 0.827, alpha: 1) })
+    /// A word that is a key: as dark as the filled key's ground, and white where the screen is dark.
+    /// Weight and place say that it can be tapped; colour is kept for subjects and for ink.
+    static let link = keyFill
+    /// Over what is behind a bar or a card that was opened over it.
+    static let scrim = Color.black.opacity(0.25)
+    /// The band a slide has at its head, in the small drawing that offers to bring slides in.
+    static let slideHead = Color(red: 0.06, green: 0.23, blue: 0.36)
 }
 
 extension UIColor {
@@ -132,22 +149,23 @@ extension UIColor {
     static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
     static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.1) }
 
-    /// The eight colours a subject can have, a little muted so that a dot of one sits quietly
-    /// beside a name on a light screen and on a dark one. A subject with no colour, or with one
-    /// this build does not know, has a neutral dot.
-    static func subject(_ name: String?) -> UIColor {
-        func colour(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat) -> UIColor { UIColor(red: red, green: green, blue: blue, alpha: 1) }
-        switch name {
-        case "red": return colour(0.784, 0.278, 0.235)
-        case "orange": return colour(0.851, 0.510, 0.169)
-        case "yellow": return colour(0.824, 0.667, 0.157)
-        case "green": return colour(0.306, 0.604, 0.357)
-        case "teal": return colour(0.184, 0.612, 0.584)
-        case "blue": return colour(0.231, 0.435, 0.831)
-        case "purple": return colour(0.478, 0.333, 0.780)
-        case "pink": return colour(0.780, 0.353, 0.557)
-        default: return UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
+    /// The hues of the six colours of a subject, a little muted so that a dot of one sits
+    /// quietly beside a name on a light screen and on a dark one.
+    static func hue(_ colour: SubjectColour) -> UIColor {
+        switch colour {
+        case .red: UIColor(red: 0.784, green: 0.278, blue: 0.235, alpha: 1)
+        case .orange: UIColor(red: 0.851, green: 0.510, blue: 0.169, alpha: 1)
+        case .yellow: UIColor(red: 0.824, green: 0.667, blue: 0.157, alpha: 1)
+        case .green: UIColor(red: 0.306, green: 0.604, blue: 0.357, alpha: 1)
+        case .blue: UIColor(red: 0.231, green: 0.435, blue: 0.831, alpha: 1)
+        case .purple: UIColor(red: 0.478, green: 0.333, blue: 0.780, alpha: 1)
         }
+    }
+
+    /// The colour of a subject by its stored name. A subject with no colour, or with one this
+    /// build does not know, has a neutral dot.
+    static func subject(_ name: String?) -> UIColor {
+        SubjectColour(stored: name).map(hue) ?? UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
     }
 }
 
@@ -277,4 +295,53 @@ struct PressStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.7 : 1)
             .animation(Motion.quick, value: configuration.isPressed)
     }
+}
+
+// MARK: - What stands on a page: typed text, pictures and sticky notes
+
+/// The sizes of the things on a page and of what is shown around the one that is chosen.
+nonisolated enum Thing {
+    /// The corner of a sticky note, in the page's points.
+    static let noteCorner: CGFloat = 6
+    /// A handle as it is drawn, and as a finger finds it.
+    static let handle: CGFloat = 14
+    static let handleReach: CGFloat = 44
+    /// The line around the chosen one, and a line it lies on while it moves.
+    static let line: CGFloat = 1.5
+    /// How far over the chosen one the handle that turns it stands, and its bar.
+    static let turnStem: CGFloat = 32
+    static let barGap: CGFloat = 16
+    /// A key of its bar: a picture over a word, or the picture alone.
+    static let barKey = CGSize(width: 58, height: 52)
+    /// One of two words.
+    static let barKeyWide: CGFloat = 96
+    /// The line around a locked one.
+    static let dash: [NSNumber] = [4, 4]
+    /// How dark the rest of a picture is while it is cropped.
+    static let cropShade: CGFloat = 0.45
+}
+
+nonisolated extension UIColor {
+    /// The ground of a sticky note: a quiet colour that ink is read on, and on dark paper its
+    /// dark sister, since the ink is light there.
+    static func note(_ note: TextBody.Note, dark: Bool) -> UIColor {
+        func colour(_ light: Int, _ night: Int) -> UIColor {
+            let hex = dark ? night : light
+            return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+        return switch note {
+        case .yellow: colour(0xFBF2CB, 0x47412A)
+        case .green: colour(0xE1F0DD, 0x2F4031)
+        case .blue: colour(0xDFEBF7, 0x2C3B4B)
+        case .pink: colour(0xF9E4E6, 0x4A343A)
+        }
+    }
+
+    /// The line around a note, so it stands out from a page of nearly its colour.
+    static func noteEdge(dark: Bool) -> UIColor { UIColor(white: dark ? 1 : 0, alpha: 0.1) }
+
+    /// The line around the chosen element and its handles: the ink of the keys, by the page's
+    /// paper and not by the screen's look, since that is what they lie on.
+    static func objectLine(dark: Bool) -> UIColor { dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) }
+    static func objectHandle(dark: Bool) -> UIColor { dark ? UIColor(white: 0.2, alpha: 1) : .white }
 }

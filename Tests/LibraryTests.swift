@@ -282,34 +282,65 @@ struct LibraryTests {
 
     // MARK: Search
 
+    /// Whether a notebook of this name is among the ones shown for what was typed.
+    private func finds(_ title: String, query: String) -> Bool {
+        !Library.shown(notebooks([title]), query: query).isEmpty
+    }
+
     @Test func searchFindsATitleByItsLettersAlone() {
         // With and without vowel points.
-        #expect(Library.matches("סֵפֶר תַּרְגִּילִים", query: "ספר"))
-        #expect(Library.matches("ספר תרגילים", query: "סֵפֶר"))
-        #expect(Library.matches("סֵפֶר תַּרְגִּילִים", query: "תרגיל"))
+        #expect(finds("סֵפֶר תַּרְגִּילִים", query: "ספר"))
+        #expect(finds("ספר תרגילים", query: "סֵפֶר"))
+        #expect(finds("סֵפֶר תַּרְגִּילִים", query: "תרגיל"))
         // Part of a word, and several words in any order: each must be there.
-        #expect(Library.matches("מבוא לכלכלה", query: "כלכלה"))
-        #expect(Library.matches("מבוא לכלכלה", query: "כלכלה מבוא"))
-        #expect(!Library.matches("מבוא לכלכלה", query: "מבוא סטטיסטיקה"))
-        #expect(!Library.matches("מבוא לכלכלה", query: "סטט"))
+        #expect(finds("מבוא לכלכלה", query: "כלכלה"))
+        #expect(finds("מבוא לכלכלה", query: "כלכלה מבוא"))
+        #expect(!finds("מבוא לכלכלה", query: "מבוא סטטיסטיקה"))
+        #expect(!finds("מבוא לכלכלה", query: "סטט"))
         // Hebrew and English in one title; capitals do not count, nor accents.
-        #expect(Library.matches("Python למתחילים", query: "python"))
-        #expect(Library.matches("Python למתחילים", query: "PYTH מתחיל"))
-        #expect(Library.matches("Résumé drafts", query: "resume"))
-        #expect(Library.matches("מבוא ל-Machine Learning", query: "machine learning"))
-        #expect(Library.matches("מבוא ל-Machine Learning", query: "ל machine"))
+        #expect(finds("Python למתחילים", query: "python"))
+        #expect(finds("Python למתחילים", query: "PYTH מתחיל"))
+        #expect(finds("Résumé drafts", query: "resume"))
+        #expect(finds("מבוא ל-Machine Learning", query: "machine learning"))
+        #expect(finds("מבוא ל-Machine Learning", query: "ל machine"))
         // Short forms, however their mark was typed; signs between words; digits.
-        #expect(Library.matches("חדו״א 2", query: "חדוא"))
-        #expect(Library.matches("חדו\"א 2", query: "חדו״א"))
-        #expect(Library.matches("חדוא 2", query: "חדו\"א 2"))
-        #expect(Library.matches("בית־ספר: שיעור 12", query: "בית ספר 12"))
-        #expect(!Library.matches("שיעור 12", query: "13"))
+        #expect(finds("חדו״א 2", query: "חדוא"))
+        #expect(finds("חדו\"א 2", query: "חדו״א"))
+        #expect(finds("חדוא 2", query: "חדו\"א 2"))
+        #expect(finds("בית־ספר: שיעור 12", query: "בית ספר 12"))
+        #expect(!finds("שיעור 12", query: "13"))
         // Nothing typed, or only spaces and signs, finds everything.
-        #expect(Library.matches("מבוא לכלכלה", query: ""))
-        #expect(Library.matches("מבוא לכלכלה", query: "  "))
-        #expect(Library.matches("", query: " - "))
-        #expect(!Library.matches("", query: "א"))
-        #expect(Library.folded("  סֵפֶר־תַּרְגִּילִים: Ünï 12!") == "ספר תרגילים uni 12")
+        #expect(finds("מבוא לכלכלה", query: ""))
+        #expect(finds("מבוא לכלכלה", query: "  "))
+        #expect(finds("", query: " - "))
+        #expect(!finds("", query: "א"))
+        #expect(Library.folded("  סֵפֶר־תַּרְגִּילִים: Ünï 12!") == "ספר תרגילימ uni 12")
+        // A final letter is the letter it is, in the name and in what was typed.
+        #expect(finds("מבחנים ישנים", query: "מבחנימ"))
+        #expect(finds("לוגיקה: ערך אמת", query: "ערכ"))
+        #expect(finds("חוקי נפץ", query: "נפצ"))
+        #expect(finds("ארכיון", query: "ארכיונ"))
+    }
+
+    @Test func searchFindsANotebookByItsSubjectToo() {
+        let statistics = Subject(id: UUID(), name: "סטטיסטיקה ב׳", colour: nil, created: .now)
+        let gone = UUID()
+        func made(_ title: String, _ subject: UUID?) -> Notebook {
+            Notebook(id: UUID(), title: title, created: .now, modified: .now, pages: [], subject: subject)
+        }
+        let list = [made("הרצאה 4", statistics.id), made("הרצאה 5", nil), made("סטטיסטיקה, סיכום", nil), made("תרגול", gone)]
+        func found(_ query: String, on shelf: Library.Shelf = .all) -> Set<String> {
+            Set(Library.shown(list, on: shelf, subjects: [statistics], query: query).map(\.title))
+        }
+        #expect(found("סטטיסטיקה") == ["הרצאה 4", "סטטיסטיקה, סיכום"])
+        // A word of the name and a word of the subject.
+        #expect(found("הרצאה סטט") == ["הרצאה 4"])
+        #expect(found("סטטיסטיקה ב'") == ["הרצאה 4"])
+        #expect(found("הרצאה", on: .noSubject) == ["הרצאה 5"])
+        // The end of the name and the start of the subject are not one word.
+        #expect(found("4סטט").isEmpty)
+        // A subject that is no longer in the list has no name to find by.
+        #expect(found("תרגול") == ["תרגול"])
     }
 
     // MARK: Order
@@ -328,7 +359,7 @@ struct LibraryTests {
         #expect(before("algebra", "Biology"))
         #expect(before("פרק 2", "פרק 10"))
         #expect(Set(byName) == Set(list.map(\.title)))
-        #expect(Library.nameComesFirst("אבא", "אמא") && !Library.nameComesFirst("אמא", "אבא") && !Library.nameComesFirst("אבא", "אבא"))
+        #expect(Library.nameOrder("אבא", "אמא") == .orderedAscending && Library.nameOrder("אמא", "אבא") == .orderedDescending && Library.nameOrder("אבא", "אבא") == .orderedSame)
 
         // The order is what the student chose, kept by its name.
         #expect(Library.Sort.allCases.map(\.rawValue) == ["recent", "name"])

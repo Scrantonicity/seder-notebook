@@ -35,7 +35,153 @@ struct KeyStyle: ButtonStyle {
     }
 }
 
-/// A word that is a key: no box, the accent colour, 44 points to tap.
+/// A picture and a word on a key; the picture alone where there is no room for the word.
+struct KeyWords: View {
+    let title: String
+    let icon: String
+    var wordless = false
+
+    var body: some View {
+        if wordless { Label(title, systemImage: icon).labelStyle(.iconOnly) } else { Label(title, systemImage: icon).lineLimit(1) }
+    }
+}
+
+/// The bar that floats over what was chosen, with what can be done to it.
+struct ActionBar: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(Space.s2)
+            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+            .modifier(Lifted())
+    }
+}
+
+/// A key of that bar: a picture and a word, or where there is no room for words the picture alone.
+struct ActionLabel: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let title: String
+    let icon: String
+    var tint = Color.text
+    var wordless = false
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Image(systemName: icon).font(.iconRow)
+            if !wordless { Text(title).lineLimit(1) }
+        }
+        .font(.app(.label, .medium))
+        .foregroundStyle(tint)
+        .padding(.horizontal, wordless ? Space.s4 : Space.s5)
+        .frame(minHeight: Size.field)
+        .contentShape(Rectangle())
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+}
+
+/// The name of a group of choices in a sheet.
+struct FormLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.app(.note, .medium)).foregroundStyle(Color.text2).accessibilityAddTraits(.isHeader) }
+}
+
+/// The field that finds notebooks.
+struct SearchField: View {
+    @Binding var query: String
+    private static let hint = "חיפוש לפי שם או נושא"
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
+            // The words that say what the field is for are drawn here: the system's own
+            // do not always start at the side the typing starts at.
+            TextField("", text: $query)
+                .font(.app(.body))
+                .foregroundStyle(Color.text)
+                .multilineTextAlignment(.leading)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .background(alignment: .leading) {
+                    if query.isEmpty { Text(Self.hint).font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
+                }
+                .accessibilityLabel(Self.hint)
+                .accessibilityIdentifier("library.search")
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Label("ניקוי החיפוש", systemImage: "xmark.circle.fill")
+                        .labelStyle(.iconOnly)
+                        .font(.iconRow)
+                        .foregroundStyle(Color.text3)
+                        .modifier(TapTarget())
+                }
+                .accessibilityIdentifier("library.clearSearch")
+            }
+        }
+        .padding(.leading, Space.s3)
+        .padding(.trailing, query.isEmpty ? Space.s3 : 0)
+        .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+    }
+}
+
+/// A few words side by side, one of them chosen.
+struct ChoiceRow<Value: Hashable>: View {
+    let options: [(value: Value, title: String)]
+    @Binding var choice: Value
+
+    init(options: [(Value, String)], choice: Binding<Value>) {
+        self.options = options.map { (value: $0.0, title: $0.1) }
+        _choice = choice
+    }
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            ForEach(options, id: \.value) { option in
+                let chosen = option.value == choice
+                Button { choice = option.value } label: {
+                    Text(option.title)
+                        .font(.app(.label, .medium))
+                        .foregroundStyle(chosen ? Color.text : Color.text2)
+                        .padding(.horizontal, Space.s2)
+                        .frame(maxWidth: .infinity, minHeight: Size.control)
+                        .background(chosen ? Color.field : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+                        .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(chosen ? Color.text2 : Color.edge) }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityAddTraits(chosen ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// One of a few lines to choose from, with a mark at its start and what it comes to at its end.
+struct ChoiceLine: View {
+    let title: String
+    var detail: String?
+    let chosen: Bool
+    let choose: () -> Void
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: Space.s4) {
+                SelectionMark(on: chosen)
+                Text(title).font(.app(.body)).foregroundStyle(Color.text).multilineTextAlignment(.leading)
+                Spacer(minLength: Space.s2)
+                if let detail { Text(detail).font(.app(.note)).foregroundStyle(Color.text2).monospacedDigit() }
+            }
+            .frame(minHeight: Size.field)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// A word that is a key: no box, dark and a little heavier than the words around it, 44 points to tap.
 struct LinkLook: ViewModifier {
     func body(content: Content) -> some View {
         content

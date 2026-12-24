@@ -20,15 +20,19 @@ final class PageUnderlay: UIView {
     var elements: (UUID) -> [PageElement] = { _ in [] }
     /// The folder those pictures are kept in.
     var media: URL?
+    /// Called with a page whose picture just changed on screen.
+    var onPicture: ((UUID) -> Void)?
 
     struct Key: Hashable {
         let page: UUID
         let bucket: Int
     }
 
-    /// A page's background as a picture, with the page as it looked when the picture was made.
+    /// A page's background as a picture, with the page and what lay on it when the picture was
+    /// made. One that shows an older text or picture stays on screen until the next one is made.
     private struct Picture {
         let look: Page
+        let elements: [PageElement]
         let image: CGImage
     }
 
@@ -77,12 +81,31 @@ final class PageUnderlay: UIView {
     func show(_ pages: [Page], layout: NotebookLayout) {
         self.pages = Dictionary(pages.map { ($0.id, $0) }) { first, _ in first }
         self.layout = layout
-        // A page that is gone, or whose paper, slide, text or pictures changed, has no use for its picture.
+        // A page that is gone, or whose paper or slide changed, has no use for its picture.
         pictures = pictures.filter { self.pages[$0.key.page]?.look == $0.value.look }
         failed.removeAll()
         plannedFor = nil
         place()
         setNeedsDisplay()
+    }
+
+    /// What lies on a page changed, or what of it is drawn here: its picture is made again, and
+    /// the one there is stays until then.
+    func refresh() {
+        plannedFor = nil
+        place()
+        setNeedsDisplay()
+    }
+
+    /// Whether the page is on screen as it is now, with everything that lies on it.
+    func isCurrent(_ page: UUID) -> Bool {
+        guard let picture = picture(of: page) else { return true } // drawn as it is
+        return picture.elements == elements(page)
+    }
+
+    /// The sharp picture, or until it is made one from another zoom step.
+    private func picture(of page: UUID) -> Picture? {
+        pictures[Key(page: page, bucket: bucket)] ?? pictures.first { $0.key.page == page }?.value
     }
 
     /// Follows the canvas: its scroll offset, its zoom, and the zoom at which a page fills the width.
@@ -131,9 +154,7 @@ final class PageUnderlay: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true) // a layer of its own would glide to its new place
         for slot in slots {
-            // The sharp picture, or until it is made one from another zoom step.
-            guard let picture = pictures[Key(page: slot.id, bucket: bucket)]
-                ?? pictures.first(where: { $0.key.page == slot.id })?.value else {
+            guard let picture = picture(of: slot.id) else {
                 shown.removeValue(forKey: slot.id)?.removeFromSuperlayer()
                 drawsPages = true
                 continue
@@ -175,7 +196,7 @@ final class PageUnderlay: UIView {
             return (slot.id, BackgroundCache.bytes(width: size.width, height: size.height))
         }
         wanted = BackgroundCache.wanted(weights, visible: visible, reach: reach)
-        let ready = Set(pictures.keys.filter { $0.bucket == step }.map(\.page))
+        let ready = Set(pictures.filter { $0.key.bucket == step && $0.value.elements == elements($0.key.page) }.map(\.key.page))
         pictures = pictures.filter {
             BackgroundCache.keeps(page: $0.key.page, bucket: $0.key.bucket, current: step, wanted: wanted, visible: visible, ready: ready)
         }
@@ -202,13 +223,16 @@ final class PageUnderlay: UIView {
             tasks[key] = nil
             if wants(key), fit == self.fit {
                 switch outcome {
-                case .made(let image) where pages[key.page]?.look == look: pictures[key] = Picture(look: look, image: image)
+                case .made(let image) where pages[key.page]?.look == look: pictures[key] = Picture(look: look, elements: drawn, image: image)
                 case .made, .notWanted: break
-                case .failed: failed.insert(key)
+                case .failed:
+                    failed.insert(key)
+                    pictures = pictures.filter { $0.key.page != key.page } // an old one would stay for good
                 }
             }
             plannedFor = nil // choose again: a picture that stood in for this one can go
             place()
+            onPicture?(key.page)
         }
     }
 
@@ -237,11 +261,12 @@ final class PageUnderlay: UIView {
 }
 
 extension Page {
-    /// The page as far as its background goes: its ink, its place in the trash and its mark
-    /// (which the strip draws, not the page) left out.
+    /// The page as far as its paper and its slide go: its ink, what lies on it, its place in
+    /// the trash and its mark (which the strip draws, not the page) left out.
     nonisolated var look: Page {
         var look = self
         look.revision = 0
+        look.elementsRevision = nil
         look.deletedAt = nil
         look.bookmarked = nil
         return look

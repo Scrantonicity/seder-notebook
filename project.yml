@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: 0.4.0
+    MARKETING_VERSION: 0.5.0
     CURRENT_PROJECT_VERSION: 1 # CI sets the build number to the workflow run number
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -41,7 +41,18 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר אל המחברת.
+        # Offered for these files in the share sheet and in "open in". A copy is handed over.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: תמונה
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image]
+        LSSupportsOpeningDocumentsInPlace: false
+        NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר ולצילום תמונות אל המחברת.
         UILaunchScreen: {}
         UIAppFonts: [Rubik-Regular.ttf, Rubik-Medium.ttf, Rubik-SemiBold.ttf]
         UIApplicationSupportsIndirectInputEvents: true
@@ -72,6 +83,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook.uitests
         TEST_TARGET_NAME: SederNotebook
+        # XCTestCase's own initialisers belong to no actor; the tests say MainActor themselves.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 schemes:
   SederNotebook:
     build:

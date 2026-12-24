@@ -16,15 +16,60 @@ extension Library {
     }
 
     /// The colour a new subject is given, so that two subjects are told apart at a glance: the
-    /// first of the palette that no subject has, and by turn once all are taken.
+    /// first of the six that no subject has, and by turn once all are taken.
     nonisolated static func nextColour(after subjects: [Subject]) -> String {
-        let taken = Set(subjects.compactMap(\.colour))
-        return Subject.palette.first { !taken.contains($0) } ?? Subject.palette[subjects.count % Subject.palette.count]
+        let taken = Set(subjects.compactMap { SubjectColour(stored: $0.colour) })
+        let all = SubjectColour.allCases
+        return (all.first { !taken.contains($0) } ?? all[subjects.count % all.count]).stored
+    }
+
+    /// `name`, or "name 2", "name 3" and on when a notebook has it already: two made on one day
+    /// are told apart.
+    nonisolated static func freeTitle(_ name: String, among titles: [String]) -> String {
+        let taken = Set(titles)
+        guard taken.contains(name) else { return name }
+        return (2...).lazy.map { "\(name) \($0)" }.first { !taken.contains($0) } ?? name
+    }
+
+    /// The paper a new notebook begins with: that of the notebook made last, as the student has
+    /// it now. A notebook that begins with a page of a file says nothing about paper, and neither
+    /// does the sample. White and lined until there is one.
+    static func lastPaper(_ notebooks: [Notebook]) -> (paper: Paper, color: PaperColor) {
+        let made = notebooks.filter { !$0.isSample && ($0.livePages.first.map { $0.background == nil } ?? false) }
+        guard let page = made.max(by: { $0.created < $1.created })?.livePages.first else { return (.lined, .white) }
+        return (page.paper, page.paperColor)
+    }
+
+    /// How the notebooks are laid out. The raw value is what is kept in the iPad's settings.
+    nonisolated enum Layout: String, CaseIterable, Sendable {
+        /// Pictures of first pages.
+        case grid
+        /// A line for each.
+        case list
+
+        var other: Self { self == .grid ? .list : .grid }
+        /// The key that turns to this layout: its words and its picture.
+        var title: String { self == .grid ? "תצוגת תמונות" : "תצוגת רשימה" }
+        var icon: String { self == .grid ? "square.grid.2x2" : "list.bullet" }
+    }
+
+    /// The settings key the chosen layout is kept under.
+    nonisolated static let layoutKey = "library.layout"
+
+    /// The settings key the notebook opened last is kept under, by its id.
+    nonisolated static let lastKey = "library.last"
+
+    /// The notebook the library offers to go on with: the one opened last while it is still
+    /// here, else the one changed last. Nil when there are not two to choose between.
+    static func last(_ notebooks: [Notebook], opened: UUID?) -> Notebook? {
+        let live = notebooks.filter { $0.deletedAt == nil }
+        guard live.count > 1 else { return nil }
+        return live.first { $0.id == opened } ?? live.max { $0.modified < $1.modified }
     }
 
     /// What a long press on a notebook offers.
     nonisolated enum CardAction: Hashable, Sendable {
-        case rename, duplicate, pin, unpin, move, trash
+        case rename, duplicate, pin, unpin, move, export, trash
 
         var title: String {
             switch self {
@@ -33,6 +78,7 @@ extension Library {
             case .pin: "הצמדה"
             case .unpin: "ביטול הצמדה"
             case .move: "העברה לנושא"
+            case .export: "ייצוא"
             case .trash: "העברה לסל"
             }
         }
@@ -45,6 +91,7 @@ extension Library {
             case .pin: "pin"
             case .unpin: "pin.slash"
             case .move: "folder"
+            case .export: "square.and.arrow.up"
             case .trash: "trash"
             }
         }
@@ -52,7 +99,25 @@ extension Library {
 
     /// What a long press on `notebook` offers, in order: a pinned notebook is offered to be let go.
     static func cardMenu(for notebook: Notebook) -> [CardAction] {
-        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .trash]
+        [.rename, .duplicate, notebook.isPinned ? .unpin : .pin, .move, .export, .trash]
+    }
+
+    /// What the pin does to several notebooks at once: lets go only when all of them are pinned.
+    static func pinAction(for notebooks: [Notebook]) -> CardAction {
+        !notebooks.isEmpty && notebooks.allSatisfy(\.isPinned) ? .unpin : .pin
+    }
+
+    /// The notebooks that go when `id` is dragged: all the chosen ones, in the order on screen,
+    /// when it is one of them, else it alone.
+    nonisolated static func dragged(_ id: UUID, chosen: Set<UUID>?, order: [UUID]) -> [UUID] {
+        guard let chosen, chosen.contains(id) else { return [id] }
+        return order.filter(chosen.contains)
+    }
+
+    /// Notebooks as a drag carries them, inside the app only, and read back where they are let go.
+    nonisolated static func dragText(_ ids: [UUID]) -> String { ids.map(\.uuidString).joined(separator: "\n") }
+    nonisolated static func notebooks(inDrag text: String) -> [UUID] {
+        text.split(separator: "\n").compactMap { UUID(uuidString: String($0)) }
     }
 
     /// A place notebooks can be moved to: a subject, or none.
@@ -98,23 +163,17 @@ extension Words {
 
     /// The one line where no notebook is shown: nothing answers what was typed, or the shelf is empty.
     nonisolated static func nothingHere(on shelf: Library.Shelf, query: String = "") -> String {
-        if !query.trimmingCharacters(in: .whitespaces).isEmpty { return "אין מחברת בשם הזה" }
+        let typed = query.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { return "לא נמצאה מחברת לפי ״\(typed)״" }
         if case .subject = shelf { return "אין עדיין מחברות בנושא הזה" }
         return "אין כאן מחברות"
     }
 
-    /// A colour of `Subject.palette`, by its name there, as it is said.
-    nonisolated static func colour(_ name: String) -> String {
-        switch name {
-        case "red": "אדום"
-        case "orange": "כתום"
-        case "yellow": "צהוב"
-        case "green": "ירוק"
-        case "teal": "טורקיז"
-        case "blue": "כחול"
-        case "purple": "סגול"
-        case "pink": "ורוד"
-        default: "ללא צבע"
-        }
+    /// Where a notebook was left: "עמוד 3 מתוך 12 · לפני שעה". A notebook of one page, or one
+    /// whose page is not known, says its age and length.
+    static func leftAt(_ notebook: Notebook, now: Date) -> String {
+        let pages = notebook.livePages
+        guard pages.count > 1, let at = pages.firstIndex(where: { $0.id == notebook.lastPage }) else { return card(notebook, now: now) }
+        return "\(pageCount(at + 1, of: pages.count)) · \(age(of: notebook.modified, now: now))"
     }
 }

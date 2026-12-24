@@ -1,130 +1,134 @@
 import PDFKit
-import PencilKit
 import SwiftUI
 
-/// A PDF the student chose in Files: open, checked, and readable for as long as the sheet is up.
-struct PickedPDF: Identifiable {
-    let id = UUID()
-    let url: URL
-    let document: PDFDocument
-    /// The first slide on its page, for each place the writing room can go.
-    let previews: [Margin: UIImage]
-    private let bytes: Int
-    /// A file outside the app is read under a permission that is taken and given back.
-    private let scoped: Bool
-
-    /// Throws `ImportError.unreadable` for a file that is not a PDF with pages to show.
-    init(_ url: URL) throws {
-        let scoped = url.startAccessingSecurityScopedResource()
-        do {
-            document = try PDFImportJob.open(url)
-        } catch {
-            if scoped { url.stopAccessingSecurityScopedResource() }
-            throw error
-        }
-        (self.url, self.scoped) = (url, scoped)
-        var previews: [Margin: UIImage] = [:]
-        for option in Margin.allCases {
-            guard let page = PDFImportJob.page(forSlide: 0, of: document, source: "", margin: option) else { continue }
-            previews[option] = PageImage.image(page, ink: PKDrawing(), source: document, width: 160, scale: 2)
-        }
-        self.previews = previews
-        bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-    }
-
-    func release() {
-        if scoped { url.stopAccessingSecurityScopedResource() }
-    }
-
-    /// The file's name without ".pdf": the notebook's name unless the student types another.
-    var name: String { url.deletingPathExtension().lastPathComponent }
-
-    /// "קובץ PDF · 40 שקפים · 6.1 מ״ב"
-    var details: String {
-        let slides = document.pageCount == 1 ? "שקף אחד" : "\(document.pageCount) שקפים"
-        let size = bytes >= 1_000_000 ? String(format: "%.1f מ״ב", Double(bytes) / 1_000_000) : "\(max(1, bytes / 1000)) ק״ב"
-        return "קובץ PDF · \(slides) · \(size)"
-    }
-}
-
-/// What the student decides before slides become a notebook: its name, where the writing room
-/// goes, and whether a blank page follows each slide.
+/// What the student decides before files become pages: which notebook they go to, which of the
+/// pages, where the writing room is, and whether a blank page follows each.
 struct ImportSheet: View {
-    @Environment(NotebookStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    let file: PickedPDF
-    /// Called with the new notebook, once it holds its first slide.
-    let onImport: (UUID) -> Void
+    /// Where the pages go.
+    enum Target { case one, each, existing }
 
+    @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    @Environment(\.dismiss) private var dismiss
+    let unread: Int
+    /// Called once the pages are on their way: with the notebooks that were made, and with the
+    /// one to open, if there is one to open.
+    let onImport: (_ made: [UUID], _ open: UUID?) -> Void
+
+    @State private var files: [PickedFile]
+    @State private var previews: [Margin: UIImage]
+    @State private var target = Target.one
     @State private var title: String
+    /// The notebook to add the pages to.
+    @State private var joined: UUID?
+    @State private var choosing = false
+    /// Whether only some of the pages are wanted, and which, as typed.
+    @State private var partly: Bool
+    @State private var range = ""
     /// The choice is kept for the next import.
     @AppStorage("import.margin") private var margin = Margin.side
     @State private var blankAfterEach = false
+    @State private var working: Task<Void, Never>?
     @State private var failure: String?
 
     private static let names: [Margin: String] = [.none: "בלי", .side: "בצד", .bottom: "למטה"]
 
-    init(file: PickedPDF, onImport: @escaping (UUID) -> Void) {
-        self.file = file
+    init(picked: PickedFiles, target: Target = .one, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
+        unread = picked.unread
         self.onImport = onImport
-        _title = State(initialValue: file.name)
+        _files = State(initialValue: picked.files)
+        _title = State(initialValue: picked.files.first?.name ?? "")
+        _previews = State(initialValue: picked.files.first { !$0.isLocked }?.previews ?? [:])
+        _joined = State(initialValue: picked.from)
+        _target = State(initialValue: target)
+        _partly = State(initialValue: partly)
+    }
+
+    /// The pages wanted of the one file. Nil for all of them.
+    private var places: [Int]? {
+        files.count == 1 && partly ? PageRange.places(range, of: files[0].document.pageCount) : nil
+    }
+
+    private var isReady: Bool {
+        guard working == nil, !files.isEmpty, !files.contains(where: \.isLocked) else { return false }
+        if files.count == 1, partly, places == nil { return false }
+        return target != .existing || joinedNotebook != nil
+    }
+
+    /// The one the student chose, or the one that was open; until then the last one worked in.
+    private var joinedNotebook: Notebook? {
+        let live = store.liveNotebooks
+        return live.first { $0.id == joined } ?? live.max { $0.modified < $1.modified }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetBar(title: "ייבוא מצגת") {
+            SheetBar(title: files.count == 1 ? "ייבוא קובץ" : "ייבוא \(files.count) קבצים") {
                 Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
                     .padding(.leading, -Space.s2)
             } trailing: {
-                Button("ייבוא") { start() }
-                    .buttonStyle(KeyStyle(filled: true))
+                HStack(spacing: Space.s3) {
+                    if working != nil { ProgressView().accessibilityLabel("מכינים את העמודים") }
+                    Button("ייבוא", action: start)
+                        .buttonStyle(KeyStyle(filled: true))
+                        .disabled(!isReady)
+                        .accessibilityIdentifier("import.start")
+                }
             }
             ScrollView { form }
         }
         .frame(idealWidth: 620)
         .fittedSheet(vertical: false)
-        .onDisappear { file.release() }
-        .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { dismiss() } })) {
+        .onDisappear {
+            working?.cancel()
+            files.forEach { $0.release() }
+        }
+        .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("הבנתי", role: .cancel) {}
         }
     }
 
-    /// The file, the notebook's name, and the two choices.
     var form: some View {
         VStack(alignment: .leading, spacing: Space.s6) {
-            HStack(spacing: Space.s4) {
-                Image(systemName: "doc.text")
-                    .font(.iconLarge)
-                    .foregroundStyle(Color.text2)
-                VStack(alignment: .leading, spacing: Space.nudge) {
-                    Text(file.name).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(1)
-                    Text(file.details).font(.app(.note)).foregroundStyle(Color.text3).monospacedDigit()
+            VStack(alignment: .leading, spacing: Space.s2) {
+                ForEach($files) { file in
+                    FileRow(file: file, remove: files.count > 1 ? { drop(file.wrappedValue) } : nil) {
+                        if previews.isEmpty { previews = file.wrappedValue.previews }
+                    }
+                }
+                if unread > 0 {
+                    Text(unread == 1 ? "קובץ אחד לא נפתח ולא ייכנס." : "\(unread) קבצים לא נפתחו ולא ייכנסו.")
+                        .font(.app(.note))
+                        .foregroundStyle(Color.caution)
                 }
             }
-            .padding(.horizontal, Space.s4)
-            .padding(.vertical, Space.s4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
-            VStack(alignment: .leading, spacing: Space.s2) {
-                Text("שם המחברת").font(.app(.note, .medium)).foregroundStyle(Color.text2)
-                TextField("שם המחברת", text: $title)
-                    .font(.app(.body))
-                    .foregroundStyle(Color.text)
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal, Space.s4)
-                    .frame(minHeight: Size.field)
-                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+            VStack(alignment: .leading, spacing: Space.s4) {
+                if targets.count > 1 { ChoiceRow(options: targets, choice: $target) }
+                switch target {
+                case .one: name
+                case .existing: existing
+                case .each: EmptyView()
+                }
             }
-            VStack(alignment: .leading, spacing: Space.s2) {
-                Text("מקום לכתוב ליד כל שקף · כך ייראה השקף הראשון").font(.app(.note, .medium)).foregroundStyle(Color.text2)
-                HStack(spacing: Space.s4) {
-                    ForEach(Margin.allCases, id: \.self) { card($0) }
+            if files.count == 1, files[0].document.pageCount > 1 {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    FormLabel("אילו עמודים")
+                    ChoiceRow(options: [(false, "כל \(files[0].document.pageCount) העמודים"), (true, "חלק מהעמודים")], choice: $partly)
+                    if partly { RangeField(text: $range, count: files[0].document.pageCount) }
+                }
+            }
+            if !previews.isEmpty {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    FormLabel("מקום לכתוב ליד כל עמוד · כך ייראה העמוד הראשון")
+                    HStack(spacing: Space.s4) {
+                        ForEach(Margin.allCases, id: \.self) { card($0) }
+                    }
                 }
             }
             Toggle(isOn: $blankAfterEach) {
                 VStack(alignment: .leading, spacing: Space.nudge) {
-                    Text("דף ריק אחרי כל שקף").font(.app(.body, .medium)).foregroundStyle(Color.text)
-                    Text("אפשר גם אחר כך, רק אחרי שקפים מסוימים").font(.app(.note)).foregroundStyle(Color.text3)
+                    Text("דף ריק אחרי כל עמוד").font(.app(.body, .medium)).foregroundStyle(Color.text)
+                    Text("אפשר גם אחר כך, רק אחרי עמודים מסוימים").font(.app(.note)).foregroundStyle(Color.text2)
                 }
             }
             .tint(Color.keyFill)
@@ -135,13 +139,59 @@ struct ImportSheet: View {
         .padding(.bottom, Space.s6)
     }
 
-    /// One place for the writing room, shown on the file's own first slide.
+    /// Only what can be chosen: a file by itself has nothing to be apart from, and in an empty
+    /// library there is nothing to join.
+    private var targets: [(Target, String)] {
+        var targets: [(Target, String)] = files.count == 1 ? [(.one, "מחברת חדשה")] : [(.one, "מחברת אחת"), (.each, "מחברת לכל קובץ")]
+        if !store.liveNotebooks.isEmpty { targets.append((.existing, "מחברת קיימת")) }
+        return targets
+    }
+
+    private var name: some View {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            FormLabel("שם המחברת")
+            TextField("שם המחברת", text: $title)
+                .font(.app(.body))
+                .foregroundStyle(Color.text)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, Space.s4)
+                .frame(minHeight: Size.field)
+                .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+        }
+    }
+
+    /// The notebook the pages are added to, and the way to another.
+    private var existing: some View {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            FormLabel("העמודים ייכנסו בסוף המחברת")
+            Button { choosing = true } label: {
+                HStack(spacing: Space.s3) {
+                    Text(joinedNotebook?.title ?? "").font(.app(.body)).foregroundStyle(Color.text).multilineTextAlignment(.leading)
+                    Spacer(minLength: Space.s2)
+                    Image(systemName: "chevron.up.chevron.down").font(.iconSmall).foregroundStyle(Color.text2)
+                }
+                .padding(.horizontal, Space.s4)
+                .padding(.vertical, Space.s2)
+                .frame(minHeight: Size.field)
+                .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint("בחירת מחברת אחרת")
+            .accessibilityIdentifier("import.notebook")
+            .popover(isPresented: $choosing) {
+                NotebookChooser { joined = $0 }.presented(with: store, thumbnails)
+            }
+        }
+    }
+
+    /// One place for the writing room, shown on the file's own first page.
     private func card(_ option: Margin) -> some View {
         let chosen = margin == option
         return Button { margin = option } label: {
             VStack(spacing: Space.s2) {
                 Group {
-                    if let preview = file.previews[option] {
+                    if let preview = previews[option] {
                         Image(uiImage: preview)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
@@ -169,113 +219,177 @@ struct ImportSheet: View {
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
+    private func drop(_ file: PickedFile) {
+        file.release()
+        files.removeAll { $0.id == file.id }
+        if target == .each, files.count == 1 { target = .one }
+        if let first = files.first { title = first.name }
+        previews = files.first { !$0.isLocked }?.previews ?? [:]
+    }
+
     private func start() {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let options = ImportOptions(title: name.isEmpty ? file.name : name, margin: margin, blankAfterEach: blankAfterEach)
-        do {
-            let notebook = try store.importPDF(at: file.url, options: options).notebookID
-            dismiss()
-            onImport(notebook)
-        } catch {
-            failure = error.localizedDescription
+        working = Task {
+            do {
+                let (made, open) = try await bringIn()
+                dismiss()
+                onImport(made, open)
+            } catch is CancellationError {
+                // The sheet was closed. Nothing was made.
+            } catch {
+                failure = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription
+            }
+            working = nil
         }
+    }
+
+    private func bringIn() async throws -> (made: [UUID], open: UUID?) {
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        func named(_ title: String) -> ImportOptions { ImportOptions(title: title, margin: margin, blankAfterEach: blankAfterEach) }
+        switch target {
+        case .one:
+            let options = named(typed.isEmpty ? files[0].name : typed)
+            let made = try await take(files) { try store.importPDF(at: $0, options: options).notebookID }
+            return ([made], made)
+        case .each:
+            var made: [UUID] = []
+            for file in files {
+                do {
+                    let options = named(file.name)
+                    made.append(try await take([file]) { try store.importPDF(at: $0, options: options).notebookID })
+                } catch where !made.isEmpty && !(error is CancellationError) {
+                    // What came in is there; the library says what did not.
+                    store.lastError = "נכנסו \(made.count) מתוך \(files.count) קבצים. \(error.localizedDescription)"
+                    break
+                }
+            }
+            return (made, nil)
+        case .existing:
+            guard let id = joinedNotebook?.id else { throw ImportError.unreadable }
+            let options = named(joinedNotebook?.title ?? "")
+            try await take(files) { url in
+                let had = Set(store.notebook(id)?.pages.map(\.id) ?? [])
+                try store.importPDF(at: url, joining: id, options: options)
+                // It opens on the first page that came in.
+                if let first = store.notebook(id)?.livePages.first(where: { !had.contains($0.id) }) { store.setLastPage(first.id, in: id) }
+            }
+            return ([], id)
+        }
+    }
+
+    /// Hands `bring` one PDF with the wanted pages of `files`, and clears it away after.
+    private func take<Made>(_ files: [PickedFile], _ bring: (URL) throws -> Made) async throws -> Made {
+        let url = try await ImportPart.file(of: files.map { ImportPart(url: $0.pdf, password: $0.password, places: places) })
+        defer { if !files.contains(where: { $0.pdf == url }) { try? FileManager.default.removeItem(at: url) } }
+        try Task.checkCancellation()
+        return try bring(url)
     }
 }
 
-/// At the top of a notebook that slides are still coming into, came into with some left out,
-/// or stopped coming into when the app was closed.
-struct ImportBanner: View {
-    @Environment(NotebookStore.self) private var store
-    let notebookID: UUID
-    /// Writes the canvas' ink, before pages are added between the ones it shows.
-    let flush: () -> Void
+/// A file that came in: its name, what it is, and the field for its password when it asks for one.
+private struct FileRow: View {
+    @Binding var file: PickedFile
+    let remove: (() -> Void)?
+    let opened: () -> Void
+    @State private var password = ""
+    @State private var wrong = false
 
     var body: some View {
-        if let job = store.imports[notebookID] {
-            switch job.state {
-            case .running(let done, let total):
-                VStack(alignment: .leading, spacing: Space.s2) {
-                    HStack(spacing: Space.s2) {
-                        ProgressView().controlSize(.small)
-                        Text(job.progress).font(.app(.label, .medium)).foregroundStyle(Color.text).monospacedDigit()
+        VStack(alignment: .leading, spacing: Space.s3) {
+            HStack(spacing: Space.s4) {
+                Image(systemName: file.isLocked ? "lock.doc" : file.isPicture ? "photo" : "doc.text")
+                    .font(.iconLarge)
+                    .foregroundStyle(Color.text2)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Space.nudge) {
+                    // The end of a file's name tells it from its neighbours as often as the start does.
+                    Text(file.name).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2).truncationMode(.middle)
+                    Text(file.details).font(.app(.note)).foregroundStyle(Color.text2).monospacedDigit()
+                }
+                Spacer(minLength: 0)
+                if let remove {
+                    Button(action: remove) {
+                        Label("הסרת \(file.name)", systemImage: "xmark")
+                            .labelStyle(.iconOnly)
+                            .font(.iconSmall)
+                            .foregroundStyle(Color.text2)
+                            .modifier(TapTarget())
                     }
-                    // The share of the slides that are in, as a line that fills from the side the line starts.
-                    Color.field.frame(height: Space.s1)
-                        .overlay(alignment: .leading) {
-                            GeometryReader { bar in
-                                Color.keyFill.frame(width: bar.size.width * CGFloat(done) / CGFloat(max(total, 1)))
-                            }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: Radius.small))
-                    Text("אפשר כבר לכתוב בשקפים שהגיעו").font(.app(.small)).foregroundStyle(Color.text3)
+                    .padding(.trailing, -Space.s3)
                 }
-                .frame(width: 260, alignment: .leading)
-                .padding(.top, Space.s3)
-                .padding(.bottom, Space.s3)
-                .padding(.horizontal, Space.nudge)
-                .modifier(BannerCard(lifted: true))
-                .allowsHitTesting(false) // nothing to tap, and the pen goes through
-            case .finished(let skipped) where skipped > 0:
-                line(job.summary, action: "לנסות שוב", close: true) {
-                    flush()
-                    job.retrySkipped()
-                }
-            case .failed(let message):
-                line(message, action: nil, close: true) {}
-            case .finished:
-                EmptyView()
             }
-        } else if store.importWaits(in: notebookID) {
-            line("הייבוא נעצר באמצע", action: "להמשיך את הייבוא", close: false) { store.resumeImports() }
+            if file.isLocked {
+                HStack(spacing: Space.s2) {
+                    SecureField("הסיסמה של הקובץ", text: $password)
+                        .font(.app(.body))
+                        .foregroundStyle(Color.text)
+                        .multilineTextAlignment(.leading)
+                        .padding(.horizontal, Space.s4)
+                        .frame(minHeight: Size.control)
+                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.small))
+                        .submitLabel(.go)
+                        .onSubmit(open)
+                        .accessibilityIdentifier("import.password")
+                    Button("פתיחה", action: open)
+                        .buttonStyle(KeyStyle())
+                        .disabled(password.isEmpty)
+                }
+                if wrong {
+                    Text("הסיסמה לא מתאימה. אפשר לנסות שוב.").font(.app(.note)).foregroundStyle(Color.caution)
+                }
+            }
         }
+        .padding(Space.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
     }
 
-    private func line(_ text: String, action: String?, close: Bool, perform: @escaping () -> Void) -> some View {
-        HStack(spacing: Space.nudge) {
-            Image(systemName: "exclamationmark.circle")
-                .font(.iconSmall)
-                .foregroundStyle(SaveChip.warningInk)
-            Text(text)
-                .foregroundStyle(Color.text2)
-                .monospacedDigit()
-                .padding(.horizontal, Space.s3)
-            if let action {
-                Button(action: perform) {
-                    Text(action)
-                        .font(.app(.label, .medium))
-                        .foregroundStyle(Color.link)
-                        .fixedSize() // in a narrow window the sentence wraps, not the button
-                        .padding(.horizontal, Space.s3)
-                        .modifier(TapTarget())
-                }
-                .accessibilityIdentifier("import.action")
-            }
-            if close {
-                Button { store.imports[notebookID] = nil } label: {
-                    Label("סגירה", systemImage: "xmark")
-                        .labelStyle(.iconOnly)
-                        .font(.iconSmall)
-                        .foregroundStyle(Color.text3)
-                        .modifier(TapTarget())
-                }
-            }
-        }
-        .font(.app(.label))
-        .frame(minHeight: Size.line)
-        .padding(.trailing, -Space.s3)
-        .modifier(BannerCard())
+    private func open() {
+        guard !password.isEmpty else { return }
+        wrong = !file.unlock(password)
+        password = ""
+        if !wrong { opened() }
     }
 }
 
-private struct BannerCard: ViewModifier {
-    /// What passes (slides coming in) floats over the page; what waits for an answer lies flat.
-    var lifted = false
+/// The notebooks by name, to choose one.
+struct NotebookChooser: View {
+    @Environment(NotebookStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let choose: (UUID) -> Void
+    @State private var query = ""
 
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, Space.s4)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .shadow(color: Color.ink.opacity(lifted ? 0.2 : 0), radius: 14, y: 10)
+    var body: some View {
+        let shown = Library.shown(store.notebooks, on: .all, subjects: store.subjects, query: query, sort: .recent)
+        VStack(alignment: .leading, spacing: Space.s2) {
+            SearchField(query: $query)
+            if shown.isEmpty {
+                Text(Words.nothingHere(on: .all, query: query)).font(.app(.body)).foregroundStyle(Color.text2)
+                    .padding(.vertical, Space.s3)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(shown) { notebook in
+                            Button {
+                                choose(notebook.id)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: Space.nudge) {
+                                    Text(notebook.title).font(.app(.body)).foregroundStyle(Color.text).lineLimit(2).multilineTextAlignment(.leading)
+                                    Text(Words.card(notebook, now: .now)).font(.app(.note)).foregroundStyle(Color.text2).monospacedDigit()
+                                }
+                                .padding(.vertical, Space.s2)
+                                .frame(maxWidth: .infinity, minHeight: Size.field, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressStyle())
+                            Color.hair.frame(height: Size.hair)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(Space.s4)
+        .frame(idealWidth: LibraryGrid.search + 2 * Space.s4, idealHeight: Space.steps(110))
     }
 }
