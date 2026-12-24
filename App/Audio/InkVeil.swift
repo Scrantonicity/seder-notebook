@@ -35,6 +35,8 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
     private var covers: [UUID: PageVeil] = [:]
     private var visible = CGRect.zero
     private var work: Task<Void, Never>?
+    /// When the next look at the ink is due.
+    private var due = ContinuousClock.now
 
     init(desk: SoundDesk, notebook: UUID) {
         (self.desk, self.notebook) = (desk, notebook)
@@ -56,6 +58,7 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
         super.willMove(toSuperview: newSuperview)
         if newSuperview == nil {
             work?.cancel()
+            work = nil
             canvas?.removeGestureRecognizer(tap)
         }
     }
@@ -86,28 +89,45 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
     }
 
     /// The ink changed, or what is heard: where everything is and when it was made is worked
-    /// out again, once the changes stop coming.
+    /// out again, once the changes stop coming. A stroke only moves the time of a look that
+    /// already waits, so the pen pays for nothing more.
     func refresh(after pause: Duration = .milliseconds(600)) {
+        due = .now + pause
+        guard work == nil || pause == .zero else { return }
         work?.cancel()
         work = Task { [weak self] in
-            if pause > .zero { try? await Task.sleep(for: pause) }
-            guard !Task.isCancelled, let self, let canvas = self.canvas else { return }
-            let (store, book) = (self.desk.shelf.store, self.desk.shelf.book(self.notebook))
-            var elements: [InkMoments.Element] = []
-            if !book.added.isEmpty {
-                let filled = Set(self.pages.filter { $0.elementsRevision != nil }.map(\.id))
-                for slot in self.layout.slots where filled.contains(slot.id) {
-                    elements += store.elements(notebook: self.notebook, page: slot.id).map {
-                        InkMoments.Element(id: $0.id, page: slot.id, frame: $0.frame.offsetBy(dx: slot.frame.minX, dy: slot.frame.minY))
-                    }
+            while let due = self?.due {
+                if due > .now {
+                    try? await Task.sleep(until: due, clock: .continuous)
+                    guard !Task.isCancelled else { return }
+                    continue // a stroke may have moved it on
+                }
+                guard let marks = await self?.look(), !Task.isCancelled else { return }
+                self?.show(marks)
+                if self?.due == due {
+                    self?.work = nil
+                    return
                 }
             }
-            let marks = await InkMoments.marks(ink: canvas.drawing, elements: elements,
-                                               pages: self.layout.slots.map { .init(id: $0.id, frame: $0.frame) },
-                                               book: book, map: self.desk.player.map, first: self.desk.player.recording)
-            guard !Task.isCancelled else { return }
-            self.show(marks)
         }
+    }
+
+    /// All the ink of the notebook that was made while something was heard.
+    private func look() async -> [InkMark] {
+        guard let canvas else { return [] }
+        let (store, book) = (desk.shelf.store, desk.shelf.book(notebook))
+        var elements: [InkMoments.Element] = []
+        if !book.added.isEmpty {
+            let filled = Set(pages.filter { $0.elementsRevision != nil }.map(\.id))
+            for slot in layout.slots where filled.contains(slot.id) {
+                elements += store.elements(notebook: notebook, page: slot.id).map {
+                    InkMoments.Element(id: $0.id, page: slot.id, frame: $0.frame.offsetBy(dx: slot.frame.minX, dy: slot.frame.minY))
+                }
+            }
+        }
+        return await InkMoments.marks(ink: canvas.drawing, elements: elements,
+                                      pages: layout.slots.map { .init(id: $0.id, frame: $0.frame) },
+                                      book: book, map: desk.player.map, first: desk.player.recording)
     }
 
     private func show(_ marks: [InkMark]) {
