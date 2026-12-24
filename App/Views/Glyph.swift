@@ -4,7 +4,7 @@ import SwiftUI
 /// on a slant with its tip down, as it is held. Off, it is a thin grey line with a soft body; the one
 /// in hand is nearly black, and its tip wears the colour it writes in.
 nonisolated enum Glyph: CaseIterable {
-    case ballPen, fountainPen, pencil, highlighter, eraser, lasso, shapes, tape, laser, hand
+    case ballPen, fountainPen, calligraphy, pencil, highlighter, eraser, lasso, shapes, tape, laser, hand
     case text, plus, mic, window, ruler, undo, redo, more, pages
 
     /// What an area is filled with.
@@ -54,6 +54,12 @@ nonisolated enum Glyph: CaseIterable {
             Part("M8.46 11.29L12.71 15.54L10.8 19.28L2.81 21.19L4.72 13.2Z", fill: .ink),
             Part("M2.81 21.19L6.7 17.3"),
             Part("M7.76 17.23C7.48 17.51 7.04 17.51 6.77 17.23C6.49 16.96 6.49 16.52 6.77 16.24C7.04 15.97 7.48 15.97 7.76 16.24C8.03 16.52 8.03 16.96 7.76 17.23Z"),
+        ]
+        case .calligraphy: [
+            Part("M17.09 1.53C17.68 0.95 18.63 0.95 19.21 1.53L22.47 4.79C23.05 5.37 23.05 6.32 22.47 6.91L13.4 15.98L8.02 10.6Z", fill: .soft),
+            Part("M8.02 10.6L13.4 15.98L6.9 21.3L2.7 17.1Z", fill: .ink),
+            Part("M4.8 19.2L9 15"),
+            Part("M14.6 4L20 9.4"),
         ]
         case .pencil: [
             Part("M16.95 1.39C17.54 0.81 18.49 0.81 19.07 1.39L22.61 4.93C23.19 5.51 23.19 6.46 22.61 7.05L11.65 18.01L5.99 12.35Z", fill: .soft),
@@ -188,6 +194,7 @@ extension ToolKind {
         switch self {
         case .ballPen: .ballPen
         case .fountainPen: .fountainPen
+        case .calligraphy: .calligraphy
         case .pencil: .pencil
         case .highlighter: .highlighter
         case .eraser: .eraser
@@ -206,6 +213,7 @@ extension ToolKind {
         switch self {
         case .ballPen: "pencil.tip"
         case .fountainPen: "paintbrush.pointed"
+        case .calligraphy: "paintbrush"
         case .pencil: "pencil"
         case .highlighter: "highlighter"
         case .eraser: "eraser"

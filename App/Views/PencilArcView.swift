@@ -114,7 +114,7 @@ struct PencilArcView: View {
     /// The width as a dot of the ink on a soft patch, and the line as the tool draws it.
     @ViewBuilder private func mark(_ look: ArcLook) -> some View {
         let (kind, style) = (tools.tool, tools.style)
-        if look == .line { LineMark(line: style.line, even: style.even || kind != .ballPen && kind != .fountainPen).scaleEffect(0.55).frame(width: Space.s7) } else {
+        if look == .line { LineMark(line: style.line, even: style.even || !kind.thickens).scaleEffect(0.55).frame(width: Space.s7) } else {
             Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(style.ink(of: kind))))
                 .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
                 .frame(width: dot(style), height: dot(style))

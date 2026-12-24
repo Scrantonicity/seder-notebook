@@ -310,7 +310,7 @@ struct ToolStrip: View {
         let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return along {
             switch kind {
-            case .ballPen, .fountainPen, .pencil, .highlighter, .tape, .laser:
+            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser:
                 group {
                     ColourKeys(tools: tools, first: style.quickColours(of: kind), changes: opens(.colour))
                     Button { open.panel = .colours } label: { PlusMark(chosen: style.usesOtherColour(of: kind)) }
@@ -369,7 +369,7 @@ struct ToolStrip: View {
         Group {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
-            case .ballPen, .fountainPen, .pencil, .highlighter: LineMark(line: style.line, even: style.even || kind != .ballPen && kind != .fountainPen)
+            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens)
             default: Image(systemName: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }

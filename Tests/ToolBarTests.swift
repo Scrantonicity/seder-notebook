@@ -111,7 +111,7 @@ struct ToolBarTests {
     @Test func theArrowTurnsTheBoxToTheRest() throws {
         let tools = try tools(), adding: [BarItem] = [.text, .insert, .record]
         let own = ToolState.ownBar.map(BarItem.tool), more: [BarItem] = [.window, .ruler, .arrange]
-        #expect(box(820).pages(of: tools, adding: adding) == [own + adding, slots(.fountainPen, .tape, .laser, .hand).map(BarItem.tool) + more])
+        #expect(box(820).pages(of: tools, adding: adding) == [own + adding, tools.folded.map(BarItem.tool) + more])
         for width: CGFloat in [320, 440, 590, 820, 1180] {
             let pages = box(width).pages(of: tools, adding: adding)
             #expect(Set(pages.joined()) == Set(ToolKind.allCases.map { BarItem.tool(ToolSlot($0)) } + adding + more), "\(width)")
@@ -236,7 +236,7 @@ struct ToolBarTests {
 
     @Test func everyToolHasAShortNameWithNoMarkAtItsEnd() {
         let names = ToolKind.allCases.map(\.name)
-        #expect(names == ["עט כדורי", "עט נובע", "עיפרון", "מרקר", "מחק", "לאסו", "צורות", "סרט כיסוי", "לייזר", "יד"])
+        #expect(names == ["עט כדורי", "עט נובע", "עט קליגרפיה", "עיפרון", "מרקר", "מחק", "לאסו", "צורות", "סרט כיסוי", "לייזר", "יד"])
         let labels = names + LineStyle.allCases.map(\.name) + Smoothing.allCases.map(\.name) + EraserMode.allCases.map(\.name)
             + ToolBarDock.allCases.map(\.moveName) + [ToolWords.width, ToolWords.colour, ToolWords.line, ToolWords.smoothing, ToolWords.opacity,
                                                       ToolWords.alwaysStraight, ToolWords.backToPen, ToolWords.savePen, ToolWords.penSaved,

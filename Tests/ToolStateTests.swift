@@ -34,7 +34,7 @@ struct ToolStateTests {
     @Test func theToolsStartAsAStudentExpectsThem() {
         let tools = ToolState(defaults: defaults)
         #expect(tools.tool == .ballPen && tools.before == .ballPen)
-        #expect(ToolKind.allCases == [.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand])
+        #expect(ToolKind.allCases == [.ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand])
 
         // Three widths for everything that draws or erases, thin to thick, each one the tool can have.
         for kind in ToolKind.allCases where kind != .lasso && kind != .hand {
@@ -478,17 +478,18 @@ struct ToolStateTests {
 
     @Test func theBarIsAsTheStudentArrangedIt() {
         let tools = ToolState(defaults: defaults)
-        #expect(tools.bar == ToolState.ownBar && tools.folded == slots(.fountainPen, .tape, .laser, .hand) && tools.guest == nil)
+        let nib = ToolKind.calligraphy.isHere ? slots(.calligraphy) : [] // iPadOS has its ink since 26
+        #expect(tools.bar == ToolState.ownBar && tools.folded == slots(.fountainPen) + nib + slots(.tape, .laser, .hand) && tools.guest == nil)
         // A tool from behind the last key stands beside it from then on.
         tools.tap(.laser)
         tools.tap(.ballPen)
-        #expect(tools.shown() == ToolState.ownBar + slots(.laser) && tools.away(most: 6) == slots(.fountainPen, .tape, .laser, .hand))
+        #expect(tools.shown() == ToolState.ownBar + slots(.laser) && tools.away(most: 6) == slots(.fountainPen) + nib + slots(.tape, .laser, .hand))
         // Where fewer fit, the one in hand is among them.
         tools.tap(.laser)
         #expect(tools.shown(most: 5) == slots(.ballPen, .pencil, .highlighter, .eraser, .laser))
-        #expect(tools.away(most: 5) == slots(.lasso, .shapes, .fountainPen, .tape, .hand))
+        #expect(tools.away(most: 5) == slots(.lasso, .shapes, .fountainPen) + nib + slots(.tape, .hand))
         tools.setBar(slots(.shapes, .laser, .ballPen))
-        #expect(tools.shown() == slots(.shapes, .laser, .ballPen) && tools.guest == nil && tools.folded.count == 7)
+        #expect(tools.shown() == slots(.shapes, .laser, .ballPen) && tools.guest == nil && tools.folded.count == 7 + nib.count)
         // Neither none nor one twice.
         tools.setBar([])
         tools.setBar(slots(.hand, .hand))

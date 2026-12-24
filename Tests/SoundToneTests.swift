@@ -41,7 +41,8 @@ struct SoundToneTests {
 
         book.trim(id, from: 50, to: 160)
         #expect(book.marks(in: id).map(\.second) == [20, 70])
-        let rest = try #require(book.split(id, at: 60))
+        let cut = book.split(id, at: 60)
+        let rest = try #require(cut)
         #expect(book.marks(in: id).map(\.second) == [20])
         #expect(book.marks(in: rest).map(\.second) == [10])
 

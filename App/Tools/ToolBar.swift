@@ -221,6 +221,7 @@ extension ToolKind {
     var options: [ToolOption] {
         switch self {
         case .ballPen, .fountainPen: [.width, .colour, .line, .smoothing, .save]
+        case .calligraphy: [.width, .colour, .smoothing, .save]
         case .pencil: [.width, .colour, .smoothing]
         case .highlighter: [.width, .colour, .opacity, .line, .smoothing, .alwaysStraight, .followsText]
         case .eraser: [.eraserMode, .width, .onlyMarker, .backToPen]
@@ -236,6 +237,7 @@ extension ToolKind {
         switch self {
         case .ballPen: "עט כדורי"
         case .fountainPen: "עט נובע"
+        case .calligraphy: "עט קליגרפיה"
         case .pencil: "עיפרון"
         case .highlighter: "מרקר"
         case .eraser: "מחק"

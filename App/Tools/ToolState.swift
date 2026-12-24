@@ -5,7 +5,19 @@ import PencilKit
 
 /// The tools of the writing bar, in the order they stand in it.
 nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
-    case ballPen, fountainPen, pencil, highlighter, eraser, lasso, shapes, tape, laser, hand
+    case ballPen, fountainPen, calligraphy, pencil, highlighter, eraser, lasso, shapes, tape, laser, hand
+
+    /// The ink of a flat nib, wide and thin by the way the pencil is held, which iPadOS has since 26.
+    static let nib: PKInk.InkType? = {
+        if #available(iOS 26, macOS 26, *) { return .reed }
+        return nil
+    }()
+
+    /// The iPad has what the tool draws with.
+    var isHere: Bool { self != .calligraphy || Self.nib != nil }
+
+    /// Its line is thick and thin under the hand.
+    var thickens: Bool { self == .ballPen || self == .fountainPen || self == .calligraphy }
 
     /// The ink the tool writes with. Nil for a tool that is no pen.
     var inkType: PKInk.InkType? {
@@ -14,6 +26,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         // `ToolStyle.even` the ball pen writes in `.monoline`, which does not at all.
         case .ballPen: .pen
         case .fountainPen: .fountainPen
+        case .calligraphy: Self.nib ?? .fountainPen
         case .pencil: .pencil
         case .highlighter: .marker
         case .eraser, .lasso, .shapes, .tape, .laser, .hand: nil
@@ -41,6 +54,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         switch self {
         case .ballPen: [1.3, 2.7, 5.4]
         case .fountainPen: [2, 4, 8]
+        case .calligraphy: [4, 8, 14]
         case .pencil: [2.5, 4, 7]
         case .highlighter: [12, 20, 32]
         case .eraser: [18, 34, 60]
@@ -57,6 +71,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         let steps: [CGFloat] = switch self {
         case .ballPen: [0.9, 1.3, 2, 2.7, 4, 5.4, 7, 9, 12, 16, 20, 25]
         case .fountainPen: [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25]
+        case .calligraphy: [2, 3, 4, 5, 6, 8, 10, 12, 14, 18, 24, 30]
         case .pencil: [2.5, 3.2, 4, 5.5, 7, 10, 13, 16]
         case .highlighter: [5, 8, 12, 16, 20, 26, 32, 40]
         case .shapes: [1, 1.5, 2, 3, 4, 6, 9, 14]
@@ -82,7 +97,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     /// The tool's row of colours, each as red, green, blue and alpha.
     var colours: [[CGFloat]] {
         switch self {
-        case .ballPen, .fountainPen, .pencil, .shapes: Self.penColours
+        case .ballPen, .fountainPen, .calligraphy, .pencil, .shapes: Self.penColours
         case .highlighter: Self.highlighterColours
         case .tape: Self.tapeColours
         case .laser: Self.laserColours
@@ -122,7 +137,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     var defaultStyle: ToolStyle {
         switch self {
         case .pencil: ToolStyle(width: 0, colour: 4)
-        case .ballPen, .fountainPen, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand: ToolStyle()
+        case .ballPen, .fountainPen, .calligraphy, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand: ToolStyle()
         }
     }
 }
@@ -384,7 +399,7 @@ final class ToolState {
         let hold = Self.read(Self.holdKey, from: defaults) as? [String: Any] ?? [:]
         snapsOnHold = hold["on"] as? Bool ?? true
         dwell = Self.fitted(dwell: hold["dwell"] as? Double ?? 0.6)
-        let kept = Self.keptBar(in: defaults).filter { styles[$0] != nil }
+        let kept = Self.keptBar(in: defaults).filter { $0.kind.isHere && styles[$0] != nil }
         bar = kept.isEmpty ? Self.ownBar : kept
         arc = PencilArc(kept: Self.read(Self.arcKey, from: defaults))
 
@@ -422,7 +437,7 @@ final class ToolState {
     /// The tools the student took out of the bar.
     var folded: [ToolSlot] {
         ToolKind.allCases.flatMap { kind in (0...ToolSlot.mostCopies).map { ToolSlot(kind, copy: $0) } }
-            .filter { styles[$0] != nil && !bar.contains($0) }
+            .filter { $0.kind.isHere && styles[$0] != nil && !bar.contains($0) }
     }
 
     /// The tools to show where `most` fit: the bar's, and the guest. The one in hand is always there.
