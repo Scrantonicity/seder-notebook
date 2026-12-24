@@ -220,7 +220,7 @@ struct PassingWords: View {
                 .padding(.vertical, Space.s2)
                 .frame(minHeight: Size.control)
                 .modifier(FloatBox())
-                .allowsHitTesting(false)
+                .modifier(FlicksAway { self.words = nil })
                 .accessibilityIdentifier("notebook.passing")
                 .transition(Motion.opens(from: .top))
                 .task(id: words) {

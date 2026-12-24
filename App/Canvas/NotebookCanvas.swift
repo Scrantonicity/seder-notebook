@@ -116,6 +116,8 @@ final class RestWatcher: UIGestureRecognizer {
     var onMove: (UITouch, UIEvent) -> Void = { _, _ in }
     /// Told when the touch that wrote is gone, however it went.
     var onLift: () -> Void = {}
+    /// Told each time a touch comes down.
+    var onDown: () -> Void = {}
     /// Told of the first pencil that comes down.
     var onPencil: (() -> Void)?
     /// Where the touch that writes has been since it came down.
@@ -143,6 +145,7 @@ final class RestWatcher: UIGestureRecognizer {
             watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp)
             if watch.isWriting(ObjectIdentifier(touch)) { steps = [step(touch)] }
         }
+        onDown()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -464,6 +467,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addInteraction(pencil)
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
         canvas.addGestureRecognizer(rest)
+        // The system may say nothing to a hover that ends in a touch until the pencil lifts.
+        rest.onDown = { [weak self] in self?.hover.leave() }
         rest.onMove = { [weak self] in
             guard let self else { return }
             erase(with: $0, $1)

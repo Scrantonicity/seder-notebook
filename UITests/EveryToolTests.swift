@@ -121,4 +121,15 @@ final class EveryToolTests: XCTestCase {
             answers("the page that came back")
         }
     }
+
+    /// What is said of a page that went is thrown away with a finger, and the page is still gone.
+    @MainActor func testAMessageIsFlickedAway() {
+        open(pages: 2)
+        byTheKey()
+        let words = app.staticTexts["הדף הועבר לסל"].firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 3))
+        words.swipeDown(velocity: .fast)
+        XCTAssertTrue(words.waitForNonExistence(timeout: 1.5), "it stays until its time is over")
+        answers("the message")
+    }
 }
