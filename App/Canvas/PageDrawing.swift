@@ -297,7 +297,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     /// The tool's choices changed: the figure that takes them does.
     func toolChanged() {
         if kind != .laser, isLit { dark() }
-        if !draws, stroke != nil { stop() }
+        if !draws || kind == .laser, stroke != nil { stop() }
         if tools?.measuring != .scale { forgetKnown() }
         guard kind == .shapes, let style = tools?.style, let chosen = things.chosen, chosen.element.id == styled else { return styled = nil }
         guard let restyled = Self.restyled(chosen.element, style) else { return }

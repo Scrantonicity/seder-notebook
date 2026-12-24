@@ -269,6 +269,20 @@ struct PageDrawingTests {
         #expect(Set(onPage().map(\.id)) == [box.id, locked.id, strip.id, text.id] && !manager.canUndo)
     }
 
+    // MARK: What the hand does in the middle
+
+    /// The laser is taken while a figure is drawn: what was seen of the figure goes.
+    @Test func aFigureLeftForTheLaserLeavesNothing() async throws {
+        try await take(.shapes)
+        drag(CGPoint(x: 100, y: 200), CGPoint(x: 340, y: 320), lifts: false)
+        #expect(drawing.subviews.count == 1)
+        try await take(.laser)
+        #expect(drawing.subviews.isEmpty)
+        drawing.go(on: [content(CGPoint(x: 360, y: 340))])
+        drawing.end(at: [content(CGPoint(x: 360, y: 340))])
+        #expect(drawing.subviews.isEmpty && onPage().isEmpty)
+    }
+
     // MARK: The laser and the hand
 
     @Test func theLaserLeavesNothing() async throws {
