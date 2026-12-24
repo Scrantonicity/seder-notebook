@@ -77,7 +77,7 @@ nonisolated enum StickerArt {
     static func picture(of elements: [PageElement], ink: PKDrawing, media: URL?) -> (picture: PictureFile, width: Double)? {
         if elements.count == 1, ink.strokes.isEmpty, let one = elements.first, let body = one.picture, one.angle == 0, body.crop == nil,
            body.isMoving || body.look == nil, let media, let data = try? Data(contentsOf: media.appending(path: body.file)), let picture = try? PictureFile(data) {
-            return (picture, one.frame.width)
+            return (picture, Double(one.frame.width))
         }
         var bounds = CGRect.null
         for element in elements {
@@ -98,7 +98,7 @@ nonisolated enum StickerArt {
             // Black writing stays black, however the iPad is set.
             UITraitCollection(userInterfaceStyle: .light).performAsCurrent { ink.image(from: bounds, scale: format.scale).draw(in: bounds) }
         }
-        return (try? PictureFile(data)).map { ($0, bounds.width) }
+        return (try? PictureFile(data)).map { ($0, Double(bounds.width)) }
     }
 
     /// The one thing a picture is of, cut out of what is behind it, on the iPad. Nil: the system

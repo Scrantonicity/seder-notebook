@@ -5,7 +5,7 @@ import SwiftUI
 // here; it does not carry a number of its own for any of these.
 
 /// Space between and around things, in steps of four points: less inside a group than between groups.
-enum Space {
+nonisolated enum Space {
     /// A nudge inside a small control.
     static let nudge: CGFloat = 2
     static let s1: CGFloat = 4
