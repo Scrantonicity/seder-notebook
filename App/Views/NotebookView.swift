@@ -119,6 +119,8 @@ struct NotebookView: View {
                             // Under the bar of tools, when it is docked over the page.
                             .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
                         }
+                        // Beside it, when it stands upright at a side.
+                        .padding(barShown ? dock.beside(barHeight) : EdgeInsets())
                         if !writing {
                             Group {
                                 if canvas.objects.doing == .typing { TextBar(objects: canvas.objects) } else { ModeBar(objects: canvas.objects) }
@@ -127,13 +129,12 @@ struct NotebookView: View {
                             .transition(.opacity)
                         } else if barShown {
                             GeometryReader { area in
-                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count, tools: tools.shown().count)
+                                let layout = ToolBarLayout(dock: dock, size: area.size, savedPens: tools.savedPens.count, tools: tools.shown().count, away: tools.away().count)
                                 ToolBar(tools: tools, canvas: canvas, layout: layout,
-                                        dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)
+                                        dock: $dock, open: $open, area: area.size) { settingsOpen = true }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock.alignment)
                                     .onChange(of: layout.height(strip: tools.tool.hasStrip), initial: true) { _, height in barHeight = height }
                             }
-                            .coordinateSpace(.named(ToolBar.area))
                             // A bar at the bottom stands on the writing window.
                             .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
                             .transition(.opacity)

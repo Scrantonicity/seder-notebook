@@ -97,8 +97,8 @@ struct ElementScreensTests {
     @Test func theOrderOfTheBar() async throws {
         let defaults = try #require(UserDefaults(suiteName: "order.\(UUID().uuidString)"))
         let tools = ToolState(defaults: defaults)
-        tools.setBar(ToolState.ownBar.filter { $0 != .pencil })
-        #expect(tools.folded.contains(.pencil))
+        tools.setBar(ToolState.ownBar.filter { $0.kind != .pencil })
+        #expect(tools.folded.contains(ToolSlot(.pencil)))
         for (dark, large) in [(false, false), (true, false), (false, true)] {
             look(try await host(ToolOrderSheet(tools: tools), CGSize(width: 480, height: 820), dark: dark, large: large), "order\(dark ? "-dark" : "")\(large ? "-large" : "")")
         }

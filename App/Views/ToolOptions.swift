@@ -177,6 +177,7 @@ struct ToolOptions: View {
 /// an eraser that takes whole strokes has no size.
 struct WidthDots: View {
     let tools: ToolState
+    var upright = false
 
     static func count(for tools: ToolState) -> Bool {
         tools.tool != .eraser || tools.style.eraser == .part
@@ -185,7 +186,8 @@ struct WidthDots: View {
     var body: some View {
         let (kind, style) = (tools.tool, tools.style)
         let name = kind == .eraser ? ToolWords.size : ToolWords.width
-        HStack(spacing: 0) {
+        let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        along {
             ForEach(kind.widths.indices, id: \.self) { index in
                 let chosen = style.customWidth == nil && style.width == index
                 let dot = Size.widthDots[min(index, Size.widthDots.count - 1)]

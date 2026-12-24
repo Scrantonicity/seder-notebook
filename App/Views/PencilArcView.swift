@@ -28,7 +28,7 @@ struct PencilArcView: View {
     let close: () -> Void
 
     var body: some View {
-        let slots = tools.arc.shown(bar: tools.shown())
+        let slots = tools.arc.shown(bar: tools.kinds)
         ZStack(alignment: .topLeading) {
             Color.clear
             if let look = shown.look {
@@ -180,7 +180,7 @@ struct ArcSettings: View {
     @Bindable var tools: ToolState
 
     var body: some View {
-        let slots = tools.arc.shown(bar: tools.shown())
+        let slots = tools.arc.shown(bar: tools.kinds)
         Form {
             Section {
                 HStack(spacing: 0) {

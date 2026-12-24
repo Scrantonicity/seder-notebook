@@ -18,11 +18,11 @@ struct KeysTests {
     @Test func theKeysOfTheToolsDoWhatTheBarDoes() throws {
         let tools = ToolState(defaults: try #require(UserDefaults(suiteName: "keys.\(UUID().uuidString)")))
         tools.answer(.tool(1))
-        #expect(tools.tool == ToolState.ownBar[1])
+        #expect(tools.tool == ToolState.ownBar[1].kind)
         tools.answer(.eraser)
         #expect(tools.tool == .eraser)
         tools.answer(.lastTool)
-        #expect(tools.tool == ToolState.ownBar[1])
+        #expect(tools.tool == ToolState.ownBar[1].kind)
         tools.answer(.width(2))
         #expect(tools.style.width == 2)
         // From the last colour the next one is the first.
