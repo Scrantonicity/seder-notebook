@@ -64,6 +64,7 @@ struct ToolOptions: View {
                     }
                 case .trail: Choice(values: [false, true], name: { $0 ? ToolWords.dot : ToolWords.trail }, selection: $tools.style.dot)
                 case .cover: CoverKey(canvas: canvas)
+                case .loop: Choice(title: ToolWords.loop, values: [false, true], name: { $0 ? ToolWords.boxLoop : ToolWords.freeLoop }, selection: $tools.style.boxed)
                 }
             }
         }

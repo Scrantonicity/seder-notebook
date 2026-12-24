@@ -146,11 +146,11 @@ struct ToolBarTests {
             open.tap(kind, in: tools)
             #expect(tools.tool == kind && open.options == nil, "\(kind)")
         }
-        // The tool in hand: its options open; the lasso and the hand have none.
+        // The tool in hand: its options open; the hand has none.
         for kind in ToolKind.allCases {
             open.tap(kind, in: tools)
             open.tap(kind, in: tools)
-            #expect(open.options == (kind == .lasso || kind == .hand ? nil : kind), "\(kind)")
+            #expect(open.options == (kind == .hand ? nil : kind), "\(kind)")
             // Once more: they close.
             open.tap(kind, in: tools)
             #expect(open.options == nil && tools.tool == kind, "\(kind)")
@@ -167,10 +167,10 @@ struct ToolBarTests {
         open.more = true
         open.close()
         #expect(open == ToolBarOpen())
-        // The pencil asks for the options of the tool in hand; the lasso has none to show.
+        // The pencil asks for the options of the tool in hand; the hand has none to show.
         open.showOptions(in: tools)
         #expect(open.options == .highlighter)
-        tools.tap(.lasso)
+        tools.tap(.hand)
         open.showOptions(in: tools)
         #expect(open.options == nil)
     }
@@ -181,7 +181,7 @@ struct ToolBarTests {
         #expect(ToolKind.pencil.options == [.width, .colour])
         #expect(ToolKind.highlighter.options == [.width, .colour, .opacity, .alwaysStraight])
         #expect(ToolKind.eraser.options == [.eraserMode, .width, .backToPen])
-        #expect(ToolKind.lasso.options.isEmpty && ToolKind.hand.options.isEmpty)
+        #expect(ToolKind.lasso.options == [.loop] && ToolKind.hand.options.isEmpty)
         // A choice that has nothing to choose for the figure in hand is not shown.
         var shapes = ToolKind.shapes.defaultStyle
         func shown(_ figure: Figure) -> [ToolOption] {

@@ -1,5 +1,8 @@
 import Foundation
 import PencilKit
+#if !canImport(UIKit)
+import AppKit
+#endif
 
 /// Ink and things of one page that are chosen, moved and copied as one. It is kept among the
 /// page's elements, as one that shows nothing: a build that does not know it carries it as it is.
@@ -118,17 +121,5 @@ nonisolated enum InkRestyle {
             : PKStroke(ink: first.ink, path: PKStrokePath(controlPoints: pieces.flatMap { Array($0.path) }, creationDate: first.path.creationDate),
                        transform: first.transform, mask: nil, randomSeed: first.randomSeed)
         return line == .solid ? [whole] : StrokeProcessor.dashed(whole, line: line) ?? [whole]
-    }
-
-    /// The strokes, line by line: the pieces of a line of dashes together, in the order they lie.
-    static func lines(_ strokes: [PKStroke]) -> [[PKStroke]] {
-        var (order, lines) = ([Date](), [Date: [PKStroke]]())
-        var cut: [[PKStroke]] = []
-        for stroke in strokes {
-            guard stroke.mask == nil else { cut.append([stroke]); continue }
-            if lines[stroke.path.creationDate] == nil { order.append(stroke.path.creationDate) }
-            lines[stroke.path.creationDate, default: []].append(stroke)
-        }
-        return order.map { lines[$0]! } + cut
     }
 }

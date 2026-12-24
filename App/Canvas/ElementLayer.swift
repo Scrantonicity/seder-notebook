@@ -102,6 +102,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var tapesSeen: [PageSeen] = []
     /// What the eraser went over since it came down: gone from the screen, and from the page once it lifts.
     var erased: [UUID: Set<UUID>] = [:]
+    /// What the lasso has in the hand: a picture of it goes with the hand.
+    var inHand: Set<UUID> = [] { didSet { if inHand != oldValue { showTapes(on: tapesSeen); arrangeTapes() } } }
+    /// Asked before anything is pasted: true when it was all that the lasso copied, and is on the page.
+    var pasteFirst: () -> Bool = { false }
+    /// Where what is pasted lands, when the student pointed at a place.
+    var aim: Spot?
     /// The places a line can hold on to, while one is drawn or an end of it is dragged.
     let holds = CAShapeLayer()
     /// The lines that hold on to what a finger moves, drawn anew at each of its steps.
@@ -207,7 +213,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// What of it is drawn with the page.
     func shown(on page: UUID) -> [PageElement] {
-        let gone = (outOfPage?.page == page ? hiddenIDs : []).union(erased[page] ?? [])
+        let gone = (outOfPage?.page == page ? hiddenIDs : []).union(erased[page] ?? []).union(inHand)
         return gone.isEmpty ? elements(on: page) : elements(on: page).filter { !gone.contains($0.id) }
     }
 
@@ -276,6 +282,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// Where a thing lands that was not put by hand: the middle of what the student sees.
     func landing() -> Spot? {
+        if let aim { return aim }
         let inset = canvas.contentInset
         let seen = CGPoint(x: bounds.midX, y: (inset.top + bounds.height - inset.bottom) / 2)
         guard zoom > 0, let page = layout.nearestPage(to: (seen.y + offset.y) / zoom), let frame = layout.frame(of: page) else { return nil }
@@ -589,7 +596,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 chosen.element = chosen.element.lettingGo // a line taken by its middle leaves what it held
                 onSnap(lines == ElementGeometry.Guides() ? nil : lines, point)
             case .end(let first, _, _): chosen.element = self.drag(first, end: at, of: drag.element, on: chosen.page, at: point)
-            case .turn: chosen.element = ElementGeometry.turned(drag.element, from: drag.start, to: at)
+            case .turn:
+                chosen.element = ElementGeometry.turned(drag.element, from: drag.start, to: at)
+                let straight = chosen.element.angle != drag.element.angle && chosen.element.angle.truncatingRemainder(dividingBy: 45) == 0
+                onSnap(straight ? AnyHashable(chosen.element.angle) : nil, point)
             case .edge(let x, let y):
                 chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && x != 0 && y != 0)
                 if let lines = chosen.element.laidLetters() {
@@ -1060,7 +1070,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         placeBar(around: shown, on: page)
     }
 
-    private func showGuides(_ lines: ElementGeometry.Guides, on page: UUID?) {
+    func showGuides(_ lines: ElementGeometry.Guides, on page: UUID?) {
         let path = UIBezierPath()
         if let page, let frame = layout.frame(of: page) {
             let box = onScreen(CGRect(origin: .zero, size: frame.size), of: page)
@@ -1107,13 +1117,20 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             let at = onScreen(middle, of: page)
             box = box.union(CGRect(x: at.x + handle.x, y: at.y + handle.y, width: 0, height: 0).insetBy(dx: -Thing.handle, dy: -Thing.handle))
         }
-        let room = bounds.inset(by: UIEdgeInsets(top: canvas.contentInset.top, left: 0, bottom: canvas.contentInset.bottom, right: 0))
-            .insetBy(dx: Space.s2, dy: Space.s2)
-        let size = ElementBar.size(ElementAction.keys(for: element, cropping: crop != nil), room: room.width, traits: traitCollection)
+        let room = barRoom
+        bar.frame = Self.barFrame(around: box, size: ElementBar.size(ElementAction.keys(for: element, cropping: crop != nil), room: room.width, traits: traitCollection), in: room)
+        bringSubviewToFront(bar)
+    }
+
+    /// The part of the screen a bar can stand in.
+    var barRoom: CGRect {
+        bounds.inset(by: UIEdgeInsets(top: canvas.contentInset.top, left: 0, bottom: canvas.contentInset.bottom, right: 0)).insetBy(dx: Space.s2, dy: Space.s2)
+    }
+
+    static func barFrame(around box: CGRect, size: CGSize, in room: CGRect) -> CGRect {
         let (over, under) = (box.minY - Thing.barGap - size.height, box.maxY + Thing.barGap)
         let y = over >= room.minY ? over : under + size.height <= room.maxY ? under : room.minY
-        bar.frame = CGRect(x: min(max(room.minX, box.midX - size.width / 2), max(room.minX, room.maxX - size.width)), y: y, width: size.width, height: size.height)
-        bringSubviewToFront(bar)
+        return CGRect(x: min(max(room.minX, box.midX - size.width / 2), max(room.minX, room.maxX - size.width)), y: y, width: size.width, height: size.height)
     }
 
     override func willMove(toWindow newWindow: UIWindow?) {

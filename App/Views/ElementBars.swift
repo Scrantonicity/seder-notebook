@@ -4,7 +4,7 @@ import SwiftUI
 // typed, and in the place of the writing tools while the page is in another mode.
 
 /// What these bars are made of, as the bar of tools is.
-private struct FloatingSurface: ViewModifier {
+struct FloatingSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))

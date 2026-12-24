@@ -44,8 +44,11 @@ extension ElementLayer: UIDropInteractionDelegate {
         }
     }
 
-    /// What was copied, here or in another app, where the student looks.
-    func paste() {
+    /// What was copied, here or in another app, where the student looks, or at the place they chose.
+    func paste(at spot: Spot? = nil) {
+        aim = spot
+        defer { aim = nil }
+        if pasteFirst() { return }
         if let data = pasteboard.data(forPasteboardType: Self.element), let element = PageElements.decode(data)?.first {
             paste(element, media: pasteboard.data(forPasteboardType: Self.media))
         } else if pasteboard.hasImages {

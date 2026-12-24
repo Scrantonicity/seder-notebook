@@ -233,6 +233,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private let rest = RestWatcher(target: nil, action: nil)
     /// The figure the stroke in hand became, while the pencil is still down.
     let held: HeldFigure
+    let lasso: LassoLayer
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -296,7 +297,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things = ElementLayer(store: store, notebookID: notebookID, canvas: canvas, underlay: underlay, settings: settings)
         drawing = PageDrawing(things: things, canvas: canvas, media: store.mediaFolder(notebookID), settings: settings)
         held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
+        lasso = LassoLayer(things: things, canvas: canvas, underlay: underlay, media: store.mediaFolder(notebookID), feeler: drawing.feeler)
         super.init(frame: .zero)
+        things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
+        things.pasteFirst = { [weak lasso] in lasso?.paste() ?? false }
         held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
@@ -309,6 +313,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addSubview(canvas)
         addSubview(things)
         addSubview(drawing)
+        addSubview(lasso)
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
         backgroundColor = .desk
         // The underlay is put inside the canvas, whose look follows the paper (`applyStyle`); its own stays the screen's.
@@ -387,6 +392,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let pages = held(was)
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
+            lasso.letGo() // the ink it has in the hand is back on the canvas
             flush()
             let old = ledger.layout
             // Another page came in the place of one. The ink of the page that went is with the
@@ -623,6 +629,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             applyInputSettings()
         }
         drawing.toolChanged()
+        lasso.tools = kind == nil ? nil : tools
+        lasso.toolChanged()
     }
 
     /// With the hand every touch scrolls, one finger's and the pencil's.
@@ -712,7 +720,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         saveTask?.cancel()
         saveDue = nil
         unsavedSince = nil
-        let changes = dirty ? ledger.changed(in: canvas.drawing) : []
+        let changes = dirty ? ledger.changed(in: lasso.whole ?? canvas.drawing) : []
         dirty = false
         for change in changes {
             store.save(change.drawing, notebook: notebookID, page: change.page)
@@ -817,6 +825,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.frame = bounds
         things.frame = bounds
         drawing.frame = bounds
+        lasso.frame = bounds
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
         // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
@@ -879,6 +888,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
         held.show()
+        lasso.follow()
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
         handle?.writing.follow()
@@ -1001,6 +1011,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard mayTurn, let next = live.first(where: { $0.id == page }) else { return }
         opened = nil
         things.letGo() // what is typed or cropped stays with the page it is on
+        lasso.letGo()
         current = page
         reload()
         tell(page)
@@ -1345,7 +1356,10 @@ extension NotebookCanvasView {
     /// window there, and a pinch changes how much of the page it shows.
     func lend(_ on: Bool) {
         penStroke = false // a stroke that was cancelled here is not the one that comes from the window
-        if on { things.letGo() }
+        if on {
+            things.letGo()
+            lasso.letGo()
+        }
         things.isLent = on
         if on { canvas.pinchGestureRecognizer?.isEnabled = false } else { applyPinch() }
         setNeedsLayout()

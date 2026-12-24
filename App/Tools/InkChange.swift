@@ -29,6 +29,29 @@ nonisolated struct InkChange {
         InkChange(out: places.map { ($0, strokes[$0]) }, put: Array(zip(places, new)))
     }
 
+    /// Each of these strokes made into others, which lie where it lay. The pieces of one line of
+    /// dashes are made anew together, where the first of them lay; a stroke that the eraser cut
+    /// keeps its parts apart.
+    static func remake(_ places: [Int], of strokes: [PKStroke], as new: ([PKStroke]) -> [PKStroke]) -> InkChange {
+        var (firsts, lines) = ([Date: Int](), [Int: [PKStroke]]())
+        for at in places {
+            let stroke = strokes[at], whole = stroke.mask == nil
+            let first = whole ? firsts[stroke.path.creationDate] ?? at : at
+            if whole { firsts[stroke.path.creationDate] = first }
+            lines[first, default: []].append(stroke)
+        }
+        var change = InkChange(out: places.map { ($0, strokes[$0]) }), next = 0
+        let gone = Set(places)
+        for at in strokes.indices {
+            guard gone.contains(at) else { next += 1; continue }
+            for piece in lines[at].map(new) ?? [] {
+                change.put.append((next, piece))
+                next += 1
+            }
+        }
+        return change
+    }
+
     static func same(_ a: PKStroke, _ b: PKStroke) -> Bool {
         a.path.creationDate == b.path.creationDate && a.path.count == b.path.count
     }

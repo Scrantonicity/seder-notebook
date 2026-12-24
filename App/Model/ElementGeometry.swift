@@ -275,13 +275,21 @@ nonisolated extension PageElements {
 
     /// The elements with `id` one step higher in the pile, or lower: past the next one it
     /// touches, since past one that lies elsewhere nothing would be seen. Nil when there is none.
-    static func moved(_ id: UUID, up: Bool, in elements: [PageElement]) -> [PageElement]? {
-        var pile = pile(elements)
-        guard let from = pile.firstIndex(where: { $0.id == id }) else { return nil }
-        let box = ElementGeometry.bounds(of: pile[from])
-        let touches = { (i: Int) in ElementGeometry.bounds(of: pile[i]).intersects(box) }
-        guard let to = up ? pile.indices.first(where: { $0 > from && touches($0) }) : pile.indices.last(where: { $0 < from && touches($0) }) else { return nil }
-        pile.insert(pile.remove(at: from), at: to)
+    static func moved(_ id: UUID, up: Bool, in elements: [PageElement]) -> [PageElement]? { moved([id], up: up, in: elements) }
+
+    /// Several at once: each goes past what it touches, and none past another of them.
+    static func moved(_ ids: Set<UUID>, up: Bool, in elements: [PageElement]) -> [PageElement]? {
+        var pile = pile(elements), changed = false
+        let order = pile.map(\.id).filter(ids.contains)
+        for id in up ? order.reversed() : order {
+            guard let from = pile.firstIndex(where: { $0.id == id }) else { continue }
+            let boxes = pile.map(ElementGeometry.bounds)
+            let next = up ? pile.indices.first { $0 > from && boxes[$0].intersects(boxes[from]) } : pile.indices.last { $0 < from && boxes[$0].intersects(boxes[from]) }
+            guard let next, !ids.contains(pile[next].id) else { continue }
+            pile.insert(pile.remove(at: from), at: next)
+            changed = true
+        }
+        guard changed else { return nil }
         for i in pile.indices { pile[i].z = i }
         return pile
     }
