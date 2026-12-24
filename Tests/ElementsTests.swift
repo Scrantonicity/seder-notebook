@@ -119,11 +119,25 @@ struct ElementsTests {
         #expect(String(decoding: try PageElements.encode(elements), as: UTF8.self) == Self.fileV1)
         #expect(Set(elements).count == 2) // hashed by hand, since a rectangle is not
 
-        // Not this build's to read: another version, an element of no known kind, no JSON.
+        // Not this build's to read: another version, no JSON.
         #expect(PageElements.decode(Data(Self.fileV1.replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 2").utf8)) == nil)
-        #expect(PageElements.decode(Data(Self.fileV1.replacingOccurrences(of: "\"picture\"", with: "\"sound\"").utf8)) == nil)
         #expect(PageElements.decode(Data(count: 4096)) == nil)
         #expect(PageElements.decode(Data()) == nil)
+    }
+
+    /// An element of a kind this build does not know, on a page with others: the others are read,
+    /// and it is written back word for word, wherever they were moved to.
+    @Test func anElementOfAKindOfALaterBuildIsKeptAsItIs() throws {
+        let file = Self.fileV1.replacingOccurrences(of: "\"picture\"", with: "\"sound\"")
+        var elements = try #require(PageElements.decode(Data(file.utf8)))
+        try #require(elements.count == 2 && elements[0].text != nil)
+        guard case .unknown = elements[1].kind else { Issue.record("read as \(elements[1].kind)"); return }
+        #expect(!elements[1].isKnown)
+        #expect(ElementGeometry.element(at: CGPoint(x: 200, y: 400), in: elements) == nil) // no tap takes it
+        #expect(String(decoding: try PageElements.encode(elements), as: UTF8.self) == file)
+        elements[0].frame.origin.x += 40
+        let after = try #require(PageElements.decode(try PageElements.encode(elements)))
+        #expect(after[1] == elements[1] && after[0].frame.minX == 120)
     }
 
     @Test func aTextStartsAtTheSideOfItsFirstLetter() {
@@ -657,6 +671,9 @@ struct ElementsTests {
         #expect(try spare() == name)
         let third = file(id, pages[2])
         try Data(count: 4096).write(to: third)
+        #expect(start().contains(name))
+        // So may an element of a kind that a later build put there.
+        try Data(Self.fileV1.replacingOccurrences(of: "\"picture\"", with: "\"sound\"").utf8).write(to: third)
         #expect(start().contains(name))
         // So may its file once it was set aside,
         let aside = third.appendingPathExtension("corrupt-1796000000")
