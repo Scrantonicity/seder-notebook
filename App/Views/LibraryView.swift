@@ -79,7 +79,7 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0, finding: query) }
+            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0, finding: query, newNotebook: createAtOnce) }
             // The words are looked for in the pages too: typed text, and the text of PDFs.
             .task(id: query) {
                 guard !query.isEmpty else { return found = [] }
@@ -130,6 +130,13 @@ struct LibraryView: View {
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? Space.s6 : Space.steps(34)) }
         .animation(Motion.calm, value: store.lastTrashed)
         .onOpenURL { arrive($0) }
+        .focusedSceneValue(\.libraryKeys, isCovered ? nil : KeyAnswer(notebook: nil) { key in
+            switch key {
+            case .newNotebook: createAtOnce()
+            case .settings: settingsOpen = true
+            default: break
+            }
+        })
         // Files that came while a page was being scanned wait for the scan.
         .onChange(of: scanning) { if !scanning, !arrived.isEmpty { showArrived() } }
         // The card is for the library: opening any notebook is an answer to it.
@@ -187,6 +194,12 @@ struct LibraryView: View {
             default: path = [lecture]
             }
         }
+    }
+
+    /// Something stands over the library, and the keys are its own.
+    private var isCovered: Bool {
+        !path.isEmpty || creating || settingsOpen || pickingFile || scanning || naming.open
+            || picked != nil || export != nil || renaming.notebook != nil
     }
 
     // MARK: The side bar

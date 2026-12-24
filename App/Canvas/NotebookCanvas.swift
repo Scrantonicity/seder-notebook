@@ -899,6 +899,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if let next = up ? Self.zooms.first(where: { $0 > now + 0.01 }) : Self.zooms.last(where: { $0 < now - 0.01 }) { zoom(to: next) }
     }
 
+    /// A box that is being typed in keeps its keys.
+    override var keyCommands: [UIKeyCommand]? { canvas.isFirstResponder ? Self.pageKeys : super.keyCommands }
+
     // MARK: PKCanvasViewDelegate
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

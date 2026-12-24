@@ -15,6 +15,8 @@ struct PageStrip: View {
     @Binding var jump: JumpBack
     /// The search in the notebook: while it looks for something, only the pages that have it are here.
     let find: FindSession
+    /// Opens the contents: the bookmarks and the tables of the PDFs.
+    let openContents: () -> Void
     /// Opens the page manager.
     let manage: () -> Void
     /// Which pages are shown. Back to every page each time the strip is opened.
@@ -154,6 +156,7 @@ struct PageStrip: View {
             Picker("אילו דפים להראות", selection: $shows) {
                 ForEach(PageLayout.StripShows.allCases) { Label($0.key.title, systemImage: $0.key.icon) }
             }
+            Button("תוכן וסימניות", systemImage: "list.bullet.indent", action: openContents)
         } label: {
             Label("אילו דפים להראות", systemImage: shows.key.icon)
                 .labelStyle(.iconOnly)
@@ -199,6 +202,24 @@ struct PageStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
+        // The corner of the page on screen marks it, or takes its mark off. A tap on the rest of
+        // it goes nowhere, so the corner takes nothing from the way to a page.
+        .overlay(alignment: .topTrailing) {
+            if isCurrent {
+                let key = Words.bookmark(on: page.isBookmarked)
+                Button { actions(page.isBookmarked ? .unbookmark : .bookmark, on: [page.id]) } label: {
+                    Label(key.title, systemImage: "bookmark")
+                        .labelStyle(.iconOnly)
+                        .font(.iconSmall)
+                        .foregroundStyle(Color(UIColor.pageEdge))
+                        .opacity(page.isBookmarked ? 0 : 1)
+                        .frame(width: Size.control, height: Size.control, alignment: .top)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityIdentifier("strip.ribbon")
+            }
+        }
         .contextMenu { menu(for: page) }
         // Where the dragged page will land: a bar on that side of the page.
         .overlay(alignment: drop?.after == true ? .bottom : .top) {

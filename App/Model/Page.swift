@@ -55,6 +55,9 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// True for a page the student marked to find again. Absent for any other, and in an index
     /// an earlier build wrote.
     var bookmarked: Bool?
+    /// What the student called the mark. Absent for a mark with no name of its own, and in an index
+    /// an earlier build wrote.
+    var bookmarkName: String?
     /// How far apart its lines are. Absent for the regular distance, and in an index an earlier
     /// build wrote.
     var spacing: LineSpacing?
@@ -77,7 +80,7 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
         page.size = CGSize(width: size.width, height: size.width * scale)
         page.background?.slideRect = background?.slideRect.applying(transform) ?? .zero
         page.background?.turn = ((background?.turn ?? 0) + 1) % 4
-        page.bookmarked = bookmarked
+        (page.bookmarked, page.bookmarkName) = (bookmarked, bookmarkName)
         return (page, transform)
     }
 

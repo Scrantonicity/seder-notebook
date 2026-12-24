@@ -5,6 +5,7 @@ struct NotebookView: View {
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(\.dismiss) private var dismiss
     let notebookID: UUID
+    private let newNotebook: () -> Void
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
@@ -12,6 +13,7 @@ struct NotebookView: View {
     @State private var stripOpen = false
     @State private var managing = false
     @State private var paperOpen = false
+    @State private var contentsOpen = false
     /// The way back after a jump through the page strip.
     @State private var jump = JumpBack()
     /// Only the page: the bar and the pen tools are put away until the student asks them back.
@@ -35,8 +37,9 @@ struct NotebookView: View {
     @State private var find: FindSession
 
     /// `finding`: the words of the search in the library the notebook was opened from.
-    init(notebookID: UUID, finding: String = "") {
-        self.notebookID = notebookID
+    /// `newNotebook`: makes a notebook and opens it instead of this one.
+    init(notebookID: UUID, finding: String = "", newNotebook: @escaping () -> Void = {}) {
+        (self.notebookID, self.newNotebook) = (notebookID, newNotebook)
         _find = State(initialValue: FindSession(query: finding))
         _tools = State(initialValue: ToolState(defaults: Launch.toolDefaults, notebook: notebookID))
     }
@@ -58,7 +61,7 @@ struct NotebookView: View {
                 HStack(spacing: 0) {
                     if stripOpen {
                         PageStrip(notebookID: notebook.id, pages: pages, current: pages.isEmpty ? nil : pages[index].id,
-                                  canvas: canvas, jump: $jump, find: find) { managing = true }
+                                  canvas: canvas, jump: $jump, find: find, openContents: { contentsOpen = true }) { managing = true }
                             .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                     }
@@ -132,6 +135,7 @@ struct NotebookView: View {
             }
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
             .modifier(WhileOpen())
+            .focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID) { answer($0) })
             // Over the bar of tools, when it lies at the bottom.
             .overlay(alignment: .bottom) {
                 if !managing {
@@ -162,7 +166,7 @@ struct NotebookView: View {
                             chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
                     .presented(with: store, thumbnails)
             }
-            .onChange(of: paperOpen) { _, open in
+            .onChange(of: paperOpen || contentsOpen) { _, open in
                 if !open { canvas.view?.showTools() }
             }
         } else {
@@ -182,6 +186,14 @@ struct NotebookView: View {
                 if layout.title { title(notebook, pages: pages, index: index) }
             }
             .modifier(BarBox())
+            .popover(isPresented: $contentsOpen) {
+                ContentsList(notebookID: notebook.id, canvas: canvas) { page in
+                    contentsOpen = false
+                    jump.jump(from: currentPage, to: page)
+                    canvas.view?.scroll(to: page, animated: true)
+                }
+                .presented(with: store, thumbnails)
+            }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 ForEach(layout.keys, id: \.self) { key in
@@ -224,6 +236,7 @@ struct NotebookView: View {
         let page = pages.indices.contains(index) ? pages[index] : nil
         return Menu {
             Button("חיפוש במחברת", systemImage: "magnifyingglass") { openFind() }
+            Button("תוכן וסימניות", systemImage: "list.bullet.indent") { contentsOpen = true }
             Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
             // The page on screen is marked to find again, or loses its mark.
             if let page {
@@ -307,6 +320,41 @@ struct NotebookView: View {
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
         if let added = store.addPage(to: notebook.id, after: page, size: size) {
             canvas.view?.scroll(to: added, animated: true)
+        }
+    }
+
+    // MARK: The keyboard
+
+    /// Something stands over the notebook, and the keys are its own.
+    private var covered: Bool { managing || settingsOpen || paperOpen || contentsOpen || export != nil || renaming.notebook != nil }
+
+    private func answer(_ key: KeyAsk) {
+        guard let notebook = store.notebook(notebookID) else { return }
+        let page = currentPage ?? notebook.livePages.first?.id
+        switch key {
+        case .settings: settingsOpen = true
+        case .find: openFind()
+        // With nothing looked for yet, the key opens the search.
+        case .findNext: if find.isOpen { find.step(1) } else { openFind() }
+        case .findPrevious: if find.isOpen { find.step(-1) } else { openFind() }
+        case .newPage: addPage(to: notebook, after: page)
+        case .nextPage: canvas.view?.turn(1)
+        case .previousPage: canvas.view?.turn(-1)
+        case .firstPage: canvas.view?.jump(toEnd: false)
+        case .lastPage: canvas.view?.jump(toEnd: true)
+        case .manager: managing = true
+        case .zoomIn: canvas.view?.zoom(up: true)
+        case .zoomOut: canvas.view?.zoom(up: false)
+        case .fit: canvas.view?.zoom(to: 1)
+        case .focus: focused.toggle()
+        case .share:
+            if let page {
+                canvas.view?.flush() // the export reads the ink from disk
+                export = ExportRequest(notebooks: [notebookID], page: page)
+            }
+        case .library: dismiss()
+        case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
+        case .newNotebook: newNotebook()
         }
     }
 

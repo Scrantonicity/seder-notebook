@@ -22,5 +22,6 @@ struct SederNotebookApp: App {
                 .environment(\.locale, Locale(identifier: "he"))
                 .task { Launch.turnIfAsked() }
         }
+        .commands { AppKeys() }
     }
 }

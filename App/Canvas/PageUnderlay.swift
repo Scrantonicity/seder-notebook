@@ -248,7 +248,7 @@ extension Page {
         var look = self
         look.revision = 0
         look.deletedAt = nil
-        look.bookmarked = nil
+        (look.bookmarked, look.bookmarkName) = (nil, nil)
         return look
     }
 }

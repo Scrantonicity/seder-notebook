@@ -368,7 +368,7 @@ final class NotebookStore {
             try fm.createDirectory(at: folder(copy), withIntermediateDirectories: true)
             for page in original.livePages {
                 var copied = page.copy()
-                (copied.elementsRevision, copied.bookmarked) = (page.elementsRevision, page.bookmarked)
+                (copied.elementsRevision, copied.bookmarked, copied.bookmarkName) = (page.elementsRevision, page.bookmarked, page.bookmarkName)
                 try files(notebook: id, page: page.id).copy(to: files(notebook: copy, page: copied.id))
                 pages.append(copied)
             }
@@ -563,6 +563,14 @@ final class NotebookStore {
         }
     }
 
+    /// Gives the mark of a page a name of its own; an empty one takes the name away.
+    func nameBookmark(_ name: String, page: UUID, in id: UUID) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        mutate(id, touch: false) { notebook in
+            if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].bookmarkName = name.isEmpty ? nil : name }
+        }
+    }
+
     /// Remembers where the student is. Not a change to the notebook, so `modified` stays.
     /// ponytail: one index write per page change; debounce in the caller if scrolling shows it.
     func setLastPage(_ page: UUID, in id: UUID) {
@@ -595,7 +603,7 @@ final class NotebookStore {
         let written = notebook(id)?.livePages.filter { ids.contains($0.id) && isWritten($0.id, in: id) } ?? []
         replace(written.map { page in
             var empty = page.copy()
-            empty.bookmarked = page.bookmarked
+            (empty.bookmarked, empty.bookmarkName) = (page.bookmarked, page.bookmarkName)
             return (old: page, new: empty)
         }, in: id, saying: written.count == 1 ? "הדף נוקה" : "\(written.count) דפים נוקו")
     }
