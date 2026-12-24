@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct SederNotebookApp: App {
+    @UIApplicationDelegateAdaptor private var scenes: SceneChooser
     @State private var store: NotebookStore
     @State private var thumbnails: Thumbnails
     @State private var sound: SoundDesk

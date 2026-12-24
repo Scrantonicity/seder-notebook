@@ -133,6 +133,7 @@ struct NotebookView: View {
                                 ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
                                     .animation(Motion.calm, value: store.imports[notebook.id]?.state)
                                 if canvas.objects.arriving > 0 { arriving }
+                                if !focused { ShowingKey(canvas: canvas) }
                                 PassingWords(words: $passing)
                                 wayBack(pages)
                             }
@@ -227,6 +228,10 @@ struct NotebookView: View {
                         .fixedSize()
                         .padding(.top, Space.s6)
                 }
+            }
+            // The screenshot script: what an audience sees, in a corner of the screen itself.
+            .overlay(alignment: .bottomLeading) {
+                if Launch.sample == "showing" { AudienceSample().frame(width: 480, height: 270).padding(.bottom, Size.transcript) }
             }
             .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
             // The keys are for the side in use, and there may be two.
@@ -564,6 +569,7 @@ struct NotebookView: View {
         case "contents": contentsOpen = true
         case "paper": paperOpen = true
         case "focus": focused = true
+        case "showing": Showing.shared.begin(on: Launch.audience)
         case "night": store.setNight(true, in: notebookID)
         case "reading": store.setReadOnly(true, in: notebookID)
         case "words-only": store.setTextOnly(true, in: notebookID)

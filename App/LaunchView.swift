@@ -4,6 +4,9 @@ import SwiftUI
 
 /// The pictures of how notebooks are shown: two in one window, their tabs and their list.
 extension Launch {
+    /// "showing": the screen of an audience, drawn over the notebook's own.
+    static let audience = AudienceView()
+
     /// What is open in the window for a picture; nil when the screen is not one of these.
     /// "split" two notebooks beside each other, "split-same" one notebook on two of its pages,
     /// "split-column" one above the other, "tabs" one notebook with the tabs of two over it, and
@@ -22,4 +25,9 @@ extension Launch {
         }
         return open
     }
+}
+
+struct AudienceSample: UIViewRepresentable {
+    func makeUIView(context: Context) -> AudienceView { Launch.audience }
+    func updateUIView(_ view: AudienceView, context: Context) {}
 }

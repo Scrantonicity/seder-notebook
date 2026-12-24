@@ -189,6 +189,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var night: Bool {
         didSet { things.isNight = night }
     }
+    /// What shows this notebook on an outside screen. Nil while nobody watches.
+    weak var audience: AudienceView? {
+        didSet { drawing.onLight = audience == nil ? nil : { [weak self] in self?.audience?.shine($0) } }
+    }
     /// The notebook is only read: every touch scrolls, whatever tool is in hand, and there is
     /// nothing to take back until it is written in again.
     var isReading = false {
@@ -489,6 +493,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         prepareTurns()
         reportStrokes()
         handle?.writing.pagesChanged(on: self)
+        audience?.pagesChanged()
     }
 
     private func reportStrokes() {
@@ -913,6 +918,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The notebook is closed for good. What was drawn in it can no longer be taken back.
     func close() {
         leave()
+        Showing.shared.closed(self)
         Self.open.remove(self)
         history(canvas)?.removeAllActions()
     }
@@ -923,6 +929,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             toolPicker?.setVisible(false, forFirstResponder: canvas)
             return
         }
+        Showing.shared.offer(self)
         showTools()
     }
 
@@ -997,6 +1004,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
         handle?.writing.follow()
+        audience?.follow()
     }
 
     /// Keeps the paper inside the view the canvas zooms, under the ink, the size of the screen
@@ -1240,6 +1248,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         finishStroke()
         reportHistory()
         handle?.writing.inkChanged()
+        audience?.inkChanged()
     }
 
     // A stroke of a pen is finished once, when the pencil has lifted from it and it is in the
