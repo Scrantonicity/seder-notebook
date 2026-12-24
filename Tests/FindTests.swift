@@ -1,6 +1,6 @@
+#if canImport(UIKit)
 import CoreGraphics
 import Foundation
-import PDFKit
 import Testing
 import UIKit
 @testable import SederNotebook
@@ -28,8 +28,8 @@ struct FindTests {
         let store = NotebookStore(directory: root)
         let job = try store.importPDF(at: try pdf(pages, in: root.appending(path: "in")),
                                       options: ImportOptions(title: "מצגת", margin: margin, blankAfterEach: false))
-        await job.finished()
-        let notebook = try #require(store.notebook(job.notebook))
+        await job.task?.value
+        let notebook = try #require(store.notebook(job.notebookID))
         return (store, notebook, Finder(cache: root.appending(path: "find", directoryHint: .isDirectory)))
     }
 
@@ -111,12 +111,11 @@ struct FindTests {
         let place = FindNotebook(notebook, in: store.folder(notebook.id))
         await finder.prepare(place)
         let source = try #require(notebook.pages[0].background?.source)
-        let kept = store.folder(notebook.id).deletingLastPathComponent().appending(path: "find").appending(path: source + ".json")
-        let cache = [kept, store.folder(notebook.id).deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "find").appending(path: source + ".json")].first { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
-        let file = try #require(cache)
+        let cache = store.directory.appending(path: "find", directoryHint: .isDirectory)
+        let file = cache.appending(path: source + ".json")
+        #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         try FileManager.default.removeItem(at: file)
-        let another = Finder(cache: file.deletingLastPathComponent())
+        let another = Finder(cache: cache)
         #expect(await another.hits("demand", in: place).count == 1)
         #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
     }
@@ -139,3 +138,4 @@ struct FindTests {
         #expect(common < .milliseconds(300))
     }
 }
+#endif
