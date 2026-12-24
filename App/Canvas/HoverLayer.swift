@@ -13,8 +13,8 @@ final class HoverLayer: UIView {
     /// The pencil is on the page: what hovers then is not shown.
     var isBusy: () -> Bool = { false }
 
-    /// The ink as it was when the pencil came near, read once.
-    private var strokes: [PKStroke]?
+    /// The ink around `part` of the canvas as it was when the pencil came near, read once.
+    private var near: (part: CGRect, strokes: [PKStroke])?
     /// Where what is taken was last looked for, on the screen, and what was found.
     private var looked: (at: CGPoint, path: CGPath?)?
 
@@ -40,7 +40,7 @@ final class HoverLayer: UIView {
     /// What is shown now, on the screen.
     var shown: CGPath? { mark.isHidden ? nil : mark.path }
 
-    func inkChanged() { (strokes, looked) = (nil, nil) }
+    func inkChanged() { (near, looked) = (nil, nil) }
 
     @objc private func hovered(_ hover: UIHoverGestureRecognizer) {
         guard hover.state == .began || hover.state == .changed else { return leave() }
@@ -78,9 +78,12 @@ final class HoverLayer: UIView {
     /// what lies under it, as with a touch.
     private func taken(at place: CGPoint) -> CGPath? {
         guard let spot = things.spot(place), let page = things.layout.origin(of: spot.page), let tool = tools?.tool else { return nil }
-        let ink = strokes ?? canvas.drawing.strokes
-        strokes = ink
         let zoom = things.zoom, at = CGPoint(x: spot.at.x + page.x, y: spot.at.y + page.y)
+        if near?.part.contains(at) != true {
+            let part = CGRect(origin: at, size: .zero).insetBy(dx: -PageGeometry.size.width, dy: -PageGeometry.size.height / 2)
+            near = (part, canvas.drawing.strokes.filter { InkPick.near($0, part) })
+        }
+        let ink = near?.strokes ?? []
         let onlyMarker = tool == .eraser && tools?.style.onlyMarker == true
         var onScreen = CGAffineTransform(translationX: -things.offset.x, y: -things.offset.y).scaledBy(x: zoom, y: zoom)
         let path = CGMutablePath()

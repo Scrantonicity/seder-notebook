@@ -200,4 +200,72 @@ struct RecoveryTests {
         #expect(store.lastError != nil)
         #expect(try disk().filter { $0.key != "notebooks.json" } == before)
     }
+
+    // MARK: A page that a listed notebook does not name
+
+    /// Pages were made and written on while the list could not be written, and then the app was
+    /// closed. Their ink is in the notebook's folder and its record does not name them.
+    @Test func aPageTheRecordDoesNotNameComesBackAtTheEndOnceOnly() throws {
+        let made = NotebookStore(directory: dir, now: { start })
+        let notebook = made.create(title: "סטטיסטיקה א", pages: [Page(id: UUID(), paper: .grid, paperColor: .cream)])
+        let other = made.create(title: "מאקרו")
+        made.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
+        #expect(made.addWaitingPage(to: notebook.id))
+        let later = try inkFile(notebook.id, strokes: 3, made: 200)
+        let earlier = try inkFile(notebook.id, strokes: 2, made: 100)
+        let onlyText = UUID()
+        let text = PageElement(frame: CGRect(x: 80, y: 120, width: 400, height: 60), kind: .text(TextBody(string: "רק טקסט")))
+        try file(PageElements.encode([text]), in: dir.appending(path: notebook.id.uuidString), named: "\(onlyText.uuidString).elements.json", made: 300)
+        // Nothing is on these two: a page that was emptied, or one that a start took off the end.
+        try file(PKDrawing().dataRepresentation(), in: dir.appending(path: notebook.id.uuidString), named: "\(UUID().uuidString).drawing")
+        try file(PageElements.encode([]), in: dir.appending(path: notebook.id.uuidString), named: "\(UUID().uuidString).elements.json")
+
+        let store = NotebookStore(directory: dir, now: { start })
+        #expect(store.lastError == nil)
+        #expect(store.notebooks.map(\.id) == [notebook.id, other.id])
+        let pages = try #require(store.notebook(notebook.id)?.pages)
+        #expect(pages.map(\.id) == [notebook.pages[0].id, earlier, later, onlyText])
+        #expect(pages.map(\.paper) == [.grid, .grid, .grid, .grid])
+        #expect(pages.map(\.paperColor) == [.cream, .cream, .cream, .cream])
+        #expect(pages.allSatisfy { $0.deletedAt == nil })
+        #expect(pages.map { store.drawing(notebook: notebook.id, page: $0.id).strokes.count } == [1, 2, 3, 0])
+        #expect(store.elements(notebook: notebook.id, page: onlyText).count == 1)
+        #expect(store.notebook(other.id)?.pages == other.pages)
+
+        // Once only, and a start that finds nothing writes nothing.
+        let written = try Data(contentsOf: indexURL)
+        for _ in 1...2 {
+            #expect(NotebookStore(directory: dir, now: { start }).notebooks == store.notebooks)
+            #expect(try Data(contentsOf: indexURL) == written)
+        }
+    }
+
+    @Test func aPageInTheTrashOrDeletedForGoodIsNotBroughtBack() throws {
+        let made = NotebookStore(directory: dir, now: { start })
+        let notebook = made.create(title: "סטטיסטיקה א")
+        let (trashed, deleted) = (try #require(made.addPage(to: notebook.id)), try #require(made.addPage(to: notebook.id)))
+        for page in [notebook.pages[0].id, trashed, deleted] { made.save(testInk(), notebook: notebook.id, page: page) }
+        made.trashPages([trashed, deleted], in: notebook.id)
+        made.deleteForever(page: deleted, in: notebook.id)
+
+        for _ in 1...2 {
+            let store = NotebookStore(directory: dir, now: { start })
+            #expect(store.notebook(notebook.id)?.pages.map(\.id) == [notebook.pages[0].id, trashed])
+            #expect(store.notebook(notebook.id)?.livePages.map(\.id) == [notebook.pages[0].id])
+        }
+    }
+
+    /// A board has one page, so what is found beside it goes to its trash, where it is seen and
+    /// can be put back.
+    @Test func whatIsFoundBesideABoardGoesToItsTrash() throws {
+        let made = NotebookStore(directory: dir, now: { start })
+        let board = made.createBoard(title: "לוח")
+        made.save(testInk(), notebook: board.id, page: board.pages[0].id)
+        let beside = try inkFile(board.id, strokes: 2)
+
+        let store = NotebookStore(directory: dir, now: { start })
+        #expect(store.notebook(board.id)?.isBoard == true)
+        #expect(store.notebook(board.id)?.livePages.map(\.id) == board.pages.map(\.id))
+        #expect(store.trashedPages.map { $0.page.id } == [beside])
+    }
 }

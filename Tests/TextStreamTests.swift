@@ -52,6 +52,24 @@ struct TextStreamTests {
         #expect(last.rest.string.isEmpty)
     }
 
+    /// The end of a page is looked for in a part of a long text. It is where the whole text has it, also
+    /// on a page of more letters than the first part, and every line keeps its side.
+    @Test(arguments: [6.0, 17, 60]) func aPageOfALongTextEndsWhereTheWholeTextHasIt(size: Double) {
+        let string = (0..<400).map { $0.isMultiple(of: 3) ? "The sample mean is an unbiased estimator" : "ממוצע המדגם הוא אומד חסר הטיה של התוחלת, ולכן" }
+        var rest = TextBody(string: string.joined(separator: "\n"), size: size)
+        for line in stride(from: 0, to: 400, by: 3) { rest.lines[line] = TextBody.Line(rightToLeft: false) }
+        for _ in 0..<4 {
+            let cut = TextStream.cut(rest, in: Self.room)
+            #expect(cut == TextLayout(rest, width: Self.room.width).cut(at: Self.room.height))
+            guard let cut, cut < rest.string.utf16.count else { break }
+            let (here, after) = TextStream.split(rest, at: cut)
+            let whole = NSRange(location: 0, length: rest.string.utf16.count)
+            #expect(here == rest.part(NSRange(location: 0, length: cut)))
+            #expect(after == rest.part(NSRange(location: cut, length: whole.length - cut)))
+            rest = after
+        }
+    }
+
     @Test func aTextThatFitsMovesNothing() {
         #expect(TextStream.pour(own("ממוצע"), next: nil, in: Self.room) == nil)
         #expect(TextStream.pour(own(""), next: nil, in: Self.room) == nil)
@@ -344,6 +362,23 @@ struct PageTypingTests {
         manager.redo()
         manager.redo()
         #expect(all == long + " סוף")
+    }
+
+    /// A book of some thirty pages at once. All its pages are on the canvas and on disk after it.
+    @Test func aVeryLongPasteIsOnItsPagesInOneGo() throws {
+        let long = Array(repeating: "ממוצע המדגם הוא אומד חסר הטיה של התוחלת, ולכן\nThe sample mean is an unbiased estimator", count: 700).joined(separator: "\n")
+        objects.mode = .text
+        tap(500, 45)
+        let view = try #require(typing)
+        let took = ContinuousClock().measure { view.insertText(long) }
+        print("MEASURE a paste of \(long.utf16.count) letters over \(pages.count) pages: \(took)")
+        #expect(took < .seconds(4 * pace))
+        #expect(all == long)
+        #expect(pages.count >= 20)
+        #expect(pages.allSatisfy { things.size(of: $0) != .zero })
+        #expect(NotebookStore(directory: store.directory).notebook(notebook)?.livePages.map(\.id) == pages)
+        things.letGo()
+        #expect(all == long)
     }
 
     @Test func aWordOverThePagesEndIsOnTheNextOneAndOneStepTakesBothBack() async throws {

@@ -77,8 +77,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var history: () -> UndoManager? = { nil }
     /// Told of a page whose things were just written, with what was on it before and what is now.
     var onWrite: (UUID, [PageElement], [PageElement]) -> Void = { _, _, _ in }
-    /// Text goes on over the end of a page that none comes after: puts one there.
-    var addPage: () -> Void = {}
+    /// Text went on over the end of the last page, and the notebook has pages the canvas does not show yet.
+    var pagesCame: () -> Void = {}
     /// Scrolls the pages by so many points of the screen.
     var scroll: (CGFloat) -> Void = { _ in }
     /// The caret goes to another page: where one page is shown at a time, that one is.
@@ -300,7 +300,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     func write(_ elements: [PageElement], on page: UUID) {
         let old = stored(on: page)
         if loose?.page == page { loose = nil }
-        store.save(elements, notebook: notebookID, page: page)
+        store.save(elements, notebook: notebookID, page: page, later: true)
         kept[page] = (self.page(page)?.elementsRevision, elements)
         onWrite(page, old, elements)
     }
@@ -1490,9 +1490,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return live[at + step].id
     }
 
+    /// After the last page there is a new one; the canvas has it once `flow` is done.
     private func pageAfter(_ page: UUID) -> UUID? {
         if let next = pageID(1, from: page) { return next }
-        addPage()
+        store.addWaitingPage(to: notebookID)
         return pageID(1, from: page)
     }
 
@@ -1508,11 +1509,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let view = typing?.view, var element = chosen?.element, let page = chosen?.page, let size = self.page(page)?.size else { return }
         let room = TextStream.room(on: size).size, id = element.id
         let caret = view.selectedRange.location, length = new.string.utf16.count
+        // However many pages a long text needs, the canvas takes them all at once.
+        let pages = store.notebook(notebookID)?.livePages.count
+        func layOut() { if store.notebook(notebookID)?.livePages.count != pages { pagesCame() } }
         guard let poured = TextStream.pour(new, next: goesOn(from: id, on: page), in: room), let next = pageAfter(page) else {
             element.kind = .text(new)
             chosen?.element = element
             fitText()
             if caret == length, new.string.hasSuffix("\n"), TextStream.cut(new, in: room) == length, let next = pageAfter(page) {
+                layOut()
                 return goOn(to: next, caret: 0, after: id) // the line that begins has no room here
             }
             return changed(new)
@@ -1526,13 +1531,16 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         fitText()
         let stays = poured.here.string.utf16.count
         // The page that gets the letters is written first: at no moment are they on none.
-        if stays < length {
-            hand(poured.rest, to: next, after: id)
-            flush()
-        } else {
-            flush()
-            hand(poured.rest, to: next, after: id)
+        store.together {
+            if stays < length {
+                hand(poured.rest, to: next, after: id)
+                flush()
+            } else {
+                flush()
+                hand(poured.rest, to: next, after: id)
+            }
         }
+        layOut()
         underlay.refresh()
         guard stays < length, caret >= stays else { return changed(poured.here) }
         var (target, at) = (next, caret - stays)
@@ -1551,15 +1559,15 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         var element = old ?? newOwnText(), text = rest
         if let own = old?.text, own.flow?.after != id { text = TextStream.inFront(rest, of: own) }
         text.flow = TextBody.Flow(after: id)
-        element.kind = .text(text)
-        element = laid(element, among: now, on: size)
+        // What it goes round is asked without letters: all that is left of a long text would be laid out for that.
+        text.around = laid(newOwnText(), among: now, on: size).text?.around
         let follows = goesOn(from: element.id, on: page)
         var further: (text: TextBody, page: UUID)?
-        if let all = element.text, let poured = TextStream.pour(all, next: follows, in: room), let next = pageAfter(page) {
-            further = (poured.rest, next)
-            element.kind = .text(poured.here)
-            element = laid(element, among: now, on: size)
+        if let poured = TextStream.pour(text, next: follows, in: room), let next = pageAfter(page) {
+            (text, further) = (poured.here, (poured.rest, next))
         }
+        element.kind = .text(text)
+        element = laid(element, among: now, on: size)
         let new = TextStream.put(element.text?.string.isEmpty == false ? element : nil, in: now)
         let grows = further.map { $0.text.string.utf16.count > follows?.string.utf16.count ?? 0 } ?? false
         if grows, let further { hand(further.text, to: further.page, after: element.id) }

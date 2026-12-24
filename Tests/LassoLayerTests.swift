@@ -465,6 +465,25 @@ struct LassoLayerTests {
         #expect(saved().count == 3 && !manager.canUndo)
     }
 
+    /// A step that never closes is not waited for: after a second the ink stays as the canvas left it.
+    @Test func aStepThatStaysOpenKeepsWhatTheCanvasEraserDid() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        write((CGPoint(x: 100, y: 202), CGPoint(x: 300, y: 202)), ink: PKInk(.marker, color: .yellow))
+        try await take(.eraser)
+        tools.style.eraser = .whole
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        view.eraser.canvasBegan()
+        canvas.change(InkChange.recut([0: [], 1: []], of: canvas.drawing.strokes), undoManager: manager)
+        view.eraser.canvasLifted([CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220)]) { false }
+        try await Task.sleep(for: .seconds(2.5))
+        manager.endUndoGrouping()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(saved().isEmpty)
+        manager.undo()
+        #expect(saved().count == 2)
+    }
+
     @Test func aScribbleTakesWhatItWentOverAndItselfInOneStep() throws {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 500), CGPoint(x: 160, y: 500)))
         let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x - 10, y: $0.y + 80) }, at: 5000)
