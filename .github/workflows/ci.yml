@@ -14,9 +14,12 @@ on:
       pictures:
         description: Only these pictures and no tests, by a pattern of their names, such as ^(2|3|179)-, or a dot for all. Empty is the tests, with the main screens.
         default: ""
+      only:
+        description: Only these tests and no pictures, by the names of their suites with a space between them.
+        default: ""
 
 concurrency:
-  group: ci-${{ github.ref }}-${{ inputs.pictures }}
+  group: ci-${{ github.ref }}-${{ inputs.pictures }}-${{ inputs.only }}
   cancel-in-progress: true
 
 permissions:
@@ -47,9 +50,12 @@ jobs:
 
       - name: Test
         if: ${{ !inputs.pictures }}
+        env:
+          ONLY: ${{ inputs.only }}
         run: |
           set -o pipefail
-          xcodebuild test \
+          only=(); for suite in $ONLY; do only+=("-only-testing:SederNotebookTests/$suite"); done
+          xcodebuild test "${only[@]+"${only[@]}"}" \
             -project SederNotebook.xcodeproj -scheme SederNotebook \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build -resultBundlePath tests.xcresult \
@@ -82,7 +88,7 @@ jobs:
 
       # Also when a test failed: the pictures show what was built, and a failure is easier to read beside them.
       - name: Screenshot the app
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !inputs.only }}
         env:
           # All of them take longer than the tests do, so a run with tests takes the main screens.
           SHOTS: ${{ inputs.pictures || '^(1|2|5|10|18|24|25|36|50|60|101|124|131|137|154|160|170|174|179|181|188|210|219|220|221)-' }}

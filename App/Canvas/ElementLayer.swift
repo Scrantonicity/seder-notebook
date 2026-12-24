@@ -1832,7 +1832,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             let room = cell ?? shown.room, aside = ElementGeometry.turned(CGPoint(x: room.midX - middle.x, y: room.midY - middle.y), by: shown.angle)
             view.center = CGPoint(x: centre.x + aside.x * zoom, y: centre.y + aside.y * zoom)
             view.transform = turn.scaledBy(x: zoom, y: zoom)
-            view.sharpen(min(zoom * max(1, traitCollection.displayScale), LiftedElement.longestSide / max(view.bounds.width, view.bounds.height, 1)))
+            // Never less sharp than the screen: in a page shown small the system draws only a part of the text then.
+            let screen = max(1, traitCollection.displayScale)
+            view.sharpen(max(screen, min(zoom * screen, LiftedElement.longestSide / max(view.bounds.width, view.bounds.height, 1))))
         }
         /// A box of the element's own space around the point it turns by, on the screen.
         func own(_ box: CGRect) -> CGRect {

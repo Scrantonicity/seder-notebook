@@ -204,6 +204,45 @@ struct ElementTextTests {
         #expect(view.body.bold.count == 1)
     }
 
+    /// Shown small and large again, all of the text is drawn: letters at both its ends, at every zoom.
+    @Test func allOfALongTextIsDrawnAtEveryZoom() async throws {
+        let long = (1...9).map { "שורה \($0) של טקסט ארוך שממלא את כל רוחב התיבה מצד לצד בלי להפסיק באמצע" }.joined(separator: "\n")
+        let text = ElementTextView(TextBody(string: long, size: 20), width: 700, dark: false)
+        text.bounds.size.height = text.linesHeight
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1000, height: 1000))
+        window.addSubview(text)
+        window.isHidden = false
+        for zoom in [1.2, 0.7, 1.6, 0.7] as [CGFloat] {
+            text.center = CGPoint(x: 500, y: 400)
+            text.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+            text.sharpen(zoom * 2)
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+            func tell(_ layer: CALayer, _ depth: Int) {
+                let image = layer.contents.map { CFGetTypeID($0 as CFTypeRef) == CGImage.typeID ? "image \(($0 as! CGImage).width)x\(($0 as! CGImage).height)" : "\($0)".prefix(90).description } ?? "none"
+                print("MEASURE text zoom \(zoom)", String(repeating: " ", count: depth), type(of: layer), layer.frame, "scale", layer.contentsScale, image)
+                layer.sublayers?.forEach { tell($0, depth + 1) }
+            }
+            tell(text.layer, 0)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+            let box = text.frame, right = try #require(image.cgImage?.cropping(to: CGRect(x: box.maxX - 60 * zoom, y: box.minY, width: 60 * zoom, height: box.height)))
+            #expect(Self.dark(right) > 40, "zoom \(zoom)")
+        }
+    }
+
+    /// How many of its points are dark.
+    private static func dark(_ image: CGImage) -> Int {
+        var points = [UInt8](repeating: 255, count: image.width * image.height)
+        guard let ctx = CGContext(data: &points, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
+                                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return 0 }
+        ctx.setFillColor(gray: 1, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return points.count { $0 < 110 }
+    }
+
     @Test func theSideAndThePlaceAreOfTheLinesChosen() {
         type("שורה\nline")
         choose("line")
