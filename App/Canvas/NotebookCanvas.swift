@@ -241,6 +241,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     let held: HeldFigure
     let lasso: LassoLayer
     let eraser: EraserLayer
+    let hover: HoverLayer
     let wordMarks: TextMarks
     let ruler: RulerLayer
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
@@ -317,6 +318,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         eraser = EraserLayer(things: things, canvas: canvas, feeler: drawing.feeler)
         wordMarks = TextMarks(canvas: canvas, over: drawing, feeler: drawing.feeler)
         ruler = RulerLayer(things: things, canvas: canvas, feeler: drawing.feeler, settings: settings)
+        hover = HoverLayer(things: things, canvas: canvas, settings: settings)
         super.init(frame: .zero)
         things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
         things.pasteFirst = { [weak lasso] in lasso?.paste() ?? false }
@@ -339,6 +341,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addSubview(eraser)
         addSubview(lasso)
         addSubview(ruler)
+        addSubview(hover)
+        hover.isBusy = { [weak self] in self?.writing ?? true }
         followRuler()
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
         backgroundColor = .desk
@@ -672,6 +676,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         lasso.tools = kind == nil ? nil : tools
         lasso.toolChanged()
         eraser.tools = kind == nil ? nil : tools
+        hover.tools = kind == nil ? nil : tools
+        hover.leave()
         if kind != .highlighter { wordMarks.toolChanged() }
     }
 
@@ -904,6 +910,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if arc.map({ $0.frame.size != bounds.size }) == true { closeArc() } // its places are of the room there was
         lasso.frame = bounds
         ruler.frame = bounds
+        hover.frame = bounds
         eraser.frame = bounds
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
@@ -1208,6 +1215,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         dirty = true
         eraser.inkChanged()
+        hover.inkChanged()
         reportStrokes()
         store.inkChanged()
         let now = now()

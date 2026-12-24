@@ -3,6 +3,8 @@ enum RulerWords {
     static func degrees(_ count: Int) -> String { count == 1 ? "מעלה אחת" : "\(count) מעלות" }
     static let choices = "אפשרויות הסרגל"
     static let units = "יחידות"
+    static let unitsTitle = "היחידות של הסרגל"
+    static let unitsText = "מה סופרים הסימנים שלאורך הסרגל."
     static func name(of units: RulerUnits) -> String {
         switch units {
         case .auto: "לפי הגדרות האייפד"

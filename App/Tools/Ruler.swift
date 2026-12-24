@@ -137,7 +137,7 @@ nonisolated struct RulerAngle: Equatable {
 nonisolated enum RulerUnits: String, CaseIterable {
     case auto, metric, imperial
 
-    static let key = "ruler.units"
+    static let key = "tools.rulerUnits"
     static func chosen(in settings: UserDefaults) -> RulerUnits { settings.string(forKey: key).flatMap(Self.init) ?? .auto }
 
     func isMetric(_ locale: Locale = .current) -> Bool {
@@ -200,7 +200,7 @@ nonisolated struct RulerMarks: Equatable {
 
 /// How many times larger the thing is than what is drawn of it on paper: 1:50 is 50.
 nonisolated enum RulerScale {
-    static let key = "ruler.scale"
+    static let key = "tools.rulerScale"
     static let offered: [Double] = [1, 2, 5, 10, 20, 50, 100]
     static let range = 0.01...100_000.0
 

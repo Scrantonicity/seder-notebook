@@ -22,6 +22,8 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.statusBar) private var statusBar = true
     @AppStorage(InputSettings.showTips) private var showTips = true
     @AppStorage(Feel.key) private var feel = true
+    @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
+    @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
     @State private var arranging = Launch.sample == "order"
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
@@ -115,6 +117,10 @@ struct SettingsSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settings.toolOrder")
+                Picker(selection: $rulerUnits) {
+                    ForEach(RulerUnits.allCases, id: \.self) { Text(RulerWords.name(of: $0)).tag($0) }
+                } label: { SettingRow(icon: "ruler", title: RulerWords.unitsTitle, text: RulerWords.unitsText) }
+                    .accessibilityIdentifier("settings.rulerUnits")
                 toggle($inkFills, "inkFills", "paintbrush.pointed", "מילוי בהחזקה", inkFills
                     ? "מחזיקים את העט בתוך צורה סגורה, והיא מתמלאת בצבע." : "החזקה בתוך צורה סגורה לא צובעת אותה.")
                 toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases
@@ -140,6 +146,10 @@ struct SettingsSheet: View {
             SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)", text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
             NavigationLink { ArcSettings(tools: tools) } label: { SettingRow(icon: "circle.dashed", title: ArcWords.title, text: ArcWords.text) }
                 .accessibilityIdentifier("settings.arc")
+            Picker(selection: $hover) {
+                ForEach(HoverChoice.allCases, id: \.self) { Text(HoverWords.name(of: $0)).tag($0) }
+            } label: { SettingRow(icon: "dot.circle", title: HoverWords.title, text: HoverWords.text) }
+                .accessibilityIdentifier("settings.hover")
             toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
                 ? "מרגישים כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
         }
