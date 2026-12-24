@@ -100,6 +100,40 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
 
     var isNote: Bool { text?.note != nil }
 
+    /// The letters on it: a text's own, or those inside a figure.
+    var letters: TextBody? {
+        get { text ?? shape?.text }
+        set {
+            switch kind {
+            case .text: if let newValue { kind = .text(newValue) }
+            case .shape(var shape):
+                shape.text = newValue
+                kind = .shape(shape)
+            case .picture, .tape, .unknown: break
+            }
+        }
+    }
+
+    /// Whether letters can be typed on it.
+    var takesLetters: Bool { text != nil || shape?.isLine == false }
+
+    /// Whether something of it lies under its letters: a note's paper, a figure.
+    var hasGround: Bool { isNote || shape != nil }
+
+    /// Where its letters are set, before it is turned. Those of a figure stand in the middle of it.
+    var room: CGRect {
+        if let shape { return shape.room(in: frame) }
+        let padding = text?.padding ?? 0
+        return CGRect(x: frame.minX + padding, y: frame.minY + padding, width: max(1, frame.width - 2 * padding), height: max(1, frame.height - 2 * padding))
+    }
+
+    /// How high it is with letters `lines` high on it: a text as high as they are, a note or a
+    /// figure `least` or as much more as they need.
+    func height(ofLines lines: CGFloat, least: CGFloat) -> CGFloat {
+        if let text { return max(text.note == nil ? 0 : least, lines + 2 * text.padding) }
+        return max(least, lines * frame.height / room.height)
+    }
+
     /// The figure or the line, when the element is one.
     var shape: ShapeBody? {
         if case .shape(let shape) = kind { shape } else { nil }

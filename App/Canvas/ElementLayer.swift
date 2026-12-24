@@ -372,7 +372,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         guard let chosen else { return }
         let id = chosen.element.id, all = elements(on: chosen.page)
         switch action {
-        case .edit: type()
+        case .edit, .write: type()
         case .crop: startCrop()
         case .style: onStyle(chosen.element)
         case .whole:
@@ -495,9 +495,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// Taps, for the tests too: `point` is in this view.
     func tap(at point: CGPoint) {
         if let typing, let chosen {
-            // Beside the letters but on the note: the student goes on typing.
+            // Beside the letters but on the note or the figure: the student goes on typing.
             let at = self.point(point, on: chosen.page)
-            guard chosen.element.isNote, ElementGeometry.element(at: at, in: [chosen.element]) != nil else { return letGo() }
+            guard chosen.element.hasGround, ElementGeometry.element(at: at, in: [chosen.element]) != nil else { return letGo() }
             typing.view.selectedRange = NSRange(location: typing.view.textStorage.length, length: 0)
             return
         }
@@ -507,13 +507,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let hit = element(at: spot)
         if let hit, tick(hit, at: spot) { return }
         if mode == .text {
-            guard let hit, hit.text != nil, !hit.locked else { return addText(at: spot) }
+            guard let hit, hit.letters != nil, !hit.locked else { return addText(at: spot) }
             choose(hit, on: spot.page)
             return type(at: point)
         }
         guard let hit else { return letGo() }
         if chosen?.element.id == hit.id {
-            if hit.text != nil, !hit.locked { type(at: point) }
+            if hit.takesLetters, !hit.locked { type(at: point) }
         } else {
             choose(hit, on: spot.page)
         }
@@ -525,14 +525,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// The box of a list's line under the finger is ticked, or its tick taken off.
     private func tick(_ element: PageElement, at spot: Spot) -> Bool {
-        guard var text = element.text else { return false }
-        let own = ElementGeometry.local(spot.at, in: element), corner = element.frame.origin
-        let at = CGPoint(x: own.x - corner.x - text.padding, y: own.y - corner.y - text.padding)
-        guard let box = TextLayout(text, width: element.frame.width - 2 * text.padding).check(at: at, reach: Space.s2 / zoom),
+        guard var text = element.letters, let lines = element.laidLetters() else { return false }
+        let own = ElementGeometry.local(spot.at, in: element)
+        let at = CGPoint(x: own.x - lines.at.x, y: own.y - lines.at.y)
+        guard let box = lines.layout.check(at: at, reach: Space.s2 / zoom),
               let edit = TextList.tick(text.string, at: box) else { return false }
         text.string = (text.string as NSString).replacingCharacters(in: edit.range, with: edit.text)
         var ticked = element
-        ticked.kind = .text(text)
+        ticked.letters = text
         set(elements(on: spot.page).map { $0.id == ticked.id ? ticked : $0 }, on: spot.page)
         if chosen?.element.id == ticked.id { refreshChosen() }
         return true
@@ -588,11 +588,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             case .turn: chosen.element = ElementGeometry.turned(drag.element, from: drag.start, to: at)
             case .edge(let x, let y):
                 chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && x != 0 && y != 0)
-                if let text = drag.element.text {
-                    let frame = chosen.element.frame
-                    let lines = TextLayout(text, width: frame.width - 2 * text.padding).height + 2 * text.padding
-                    let height = text.note == nil ? lines : max(lines, frame.height)
-                    chosen.element = ElementGeometry.resized(chosen.element, to: CGSize(width: frame.width, height: height), holding: -x, text.note == nil ? -1 : -y)
+                if let lines = chosen.element.laidLetters() {
+                    let frame = chosen.element.frame, height = chosen.element.height(ofLines: lines.layout.height, least: frame.height)
+                    chosen.element = ElementGeometry.resized(chosen.element, to: CGSize(width: frame.width, height: height), holding: -x, chosen.element.hasGround ? -y : -1)
                 }
             }
             self.chosen = chosen
@@ -701,18 +699,25 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     // MARK: Typing
 
     private func type(at point: CGPoint? = nil, from: CGPoint? = nil) {
-        guard let chosen, typing == nil, chosen.element.text != nil, !chosen.element.locked else { return }
+        guard let chosen, typing == nil, chosen.element.takesLetters, !chosen.element.locked else { return }
         let before = elements(on: chosen.page)
-        let element = from == nil ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
-        guard let text = element.text else { return }
-        let view = ElementTextView(text, width: element.frame.width - 2 * text.padding, dark: isDark(chosen.page))
+        var element = from == nil ? roomy(chosen.element, page: size(of: chosen.page)) : chosen.element
+        if element.letters == nil {
+            // The first letters in a figure stand in its middle.
+            let style = TextStyle(settings)
+            var text = TextBody(string: "", size: style.size, colour: style.colour)
+            text.alignment = .middle
+            element.letters = text
+        }
+        guard let text = element.letters else { return }
+        let view = ElementTextView(text, width: element.room.width, dark: isDark(chosen.page))
         view.delegate = self
         view.onChange = { [weak self] in self?.textChanged() }
         self.chosen?.element = element
-        typing = Typing(view: view, before: before, from: from, least: text.note == nil ? 0 : element.frame.height, written: before)
+        typing = Typing(view: view, before: before, from: from, least: element.hasGround ? element.frame.height : 0, written: before)
         addSubview(view)
         fitText()
-        if text.note != nil { lift() } else { hide() }
+        if element.hasGround { lift() } else { hide() }
         arrange()
         if let point {
             let at = convert(point, to: view)
@@ -743,9 +748,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     private func textChanged() {
-        guard let typing, var element = chosen?.element, let page = chosen?.page, let old = element.text else { return }
+        guard let typing, var element = chosen?.element, let page = chosen?.page, let old = element.letters else { return }
         let new = typing.view.body
-        if new.note == nil, ElementGeometry.anchor(of: new) != ElementGeometry.anchor(of: old) {
+        if !element.hasGround, ElementGeometry.anchor(of: new) != ElementGeometry.anchor(of: old) {
             if let from = typing.from, new.alignment == nil, old.alignment == nil {
                 // The first letter says which side: the text goes on from the tap to the other one.
                 element.frame = ElementGeometry.textBox(from: from, rightToLeft: new.rightToLeft, lineHeight: element.frame.height, page: size(of: page))
@@ -757,7 +762,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 element = roomy(element, page: size(of: page))
             }
         }
-        element.kind = .text(new)
+        element.letters = new
         chosen?.element = element
         fitText()
         TextStyle(new).keep(settings)
@@ -776,30 +781,34 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// How long letters wait to be written to the page's file.
     private static let pause: Duration = .milliseconds(400)
 
-    /// The box is as high as its lines, from its top.
+    /// The box is as high as its lines, from its top; a figure grows when they need more room.
     private func fitText() {
         guard let typing, var element = chosen?.element else { return }
-        let padding = 2 * typing.view.body.padding
-        typing.view.bounds.size.width = element.frame.width - padding
-        let height = max(typing.least, typing.view.linesHeight + padding)
+        typing.view.bounds.size.width = element.room.width
+        let lines = typing.view.linesHeight, height = element.height(ofLines: lines, least: typing.least)
         element = ElementGeometry.resized(element, to: CGSize(width: element.frame.width, height: height), holding: 0, -1)
-        typing.view.bounds.size.height = height - padding
+        typing.view.bounds.size.height = element.shape == nil ? element.room.height : lines
         chosen?.element = element
         lifted?.show(ground(element))
     }
 
-    /// A note without its letters: what lies under them while they are typed.
+    /// A note or a figure without its letters: what lies under them while they are typed.
     private func ground(_ element: PageElement) -> PageElement {
-        guard typing != nil, var text = element.text else { return element }
+        guard typing != nil, var text = element.letters else { return element }
         (text.string, text.bold, text.underlined) = ("", [], [])
         var element = element
-        element.kind = .text(text)
+        element.letters = text
         return element
     }
 
-    /// What the page has with the text as it is typed now: an empty one is not on it.
+    /// What the page has with the text as it is typed now: an empty one is not on it, and a figure
+    /// with nothing in it is there without letters, as large as it was.
     private func typed(_ typing: Typing, _ element: PageElement) -> [PageElement] {
-        if element.text.map({ $0.note == nil && Self.isBlank($0.string) }) ?? false { return typing.before.filter { $0.id != element.id } }
+        if !element.isNote, let letters = element.letters, Self.isBlank(letters.string) {
+            guard element.shape != nil, var bare = typing.before.first(where: { $0.id == element.id }) else { return typing.before.filter { $0.id != element.id } }
+            bare.letters = nil
+            return typing.before.map { $0.id == bare.id ? bare : $0 }
+        }
         guard typing.before.contains(where: { $0.id == element.id }) else { return PageElements.adding([element], to: typing.before) }
         return typing.before.map { $0.id == element.id ? element : $0 }
     }
@@ -1013,7 +1022,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let centre = onScreen(middle, of: page)
         let turn = CGAffineTransform(rotationAngle: shown.angle * .pi / 180)
         if let view = typing?.view {
-            view.center = centre
+            // The middle of a figure's letters is not always its own.
+            let room = shown.room, aside = ElementGeometry.turned(CGPoint(x: room.midX - middle.x, y: room.midY - middle.y), by: shown.angle)
+            view.center = CGPoint(x: centre.x + aside.x * zoom, y: centre.y + aside.y * zoom)
             view.transform = turn.scaledBy(x: zoom, y: zoom)
             view.sharpen(min(zoom * max(1, traitCollection.displayScale), LiftedElement.longestSide / max(view.bounds.width, view.bounds.height, 1)))
         }
@@ -1027,7 +1038,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let grips: [ElementGeometry.Grip] = typing != nil || shown.locked ? []
             : crop != nil ? ElementGeometry.corners + ElementGeometry.sides : ElementGeometry.grips(of: shown)
         // Around letters that are typed the line stands a little away, so it is not taken for one.
-        let line = typing != nil && !shown.isNote ? own(shown.frame).insetBy(dx: -Space.s1, dy: -Space.s1) : own(crop?.part ?? shown.frame)
+        let line = typing != nil && !shown.hasGround ? own(shown.frame).insetBy(dx: -Space.s1, dy: -Space.s1) : own(crop?.part ?? shown.frame)
         around.show(line, whole: crop.map { own($0.whole.frame) }, grips: grips, locked: shown.locked, dark: isDark(page))
         placeBar(around: shown, on: page)
     }
@@ -1127,7 +1138,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let name = switch element.kind {
         case .picture: "תמונה"
         case .text(let text): (text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.string)")
-        case .shape(let shape): shape.words
+        case .shape(let shape): shape.words + (shape.text.map { ": \($0.string)" } ?? "")
         case .tape(let tape): tape.open ? "סרט פתוח" : "סרט שמכסה"
         case .unknown: "פריט מגרסה חדשה יותר"
         }

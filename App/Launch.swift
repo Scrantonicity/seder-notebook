@@ -303,10 +303,16 @@ enum Launch {
             let fill: [CGFloat]? = filled ? Array(colour.prefix(3)) + [0.3] : nil
             return PageElement(frame: frame, kind: .shape(ShapeBody(form: form, colour: colour, width: 2.5, line: line, fill: fill)), z: z)
         }
-        let box = figure(.rectangle, CGRect(x: 520, y: 90, width: 170, height: 90), blue, filled: true, z: 0)
-        let choice = figure(.diamond, CGRect(x: 290, y: 200, width: 170, height: 130), red, z: 1)
+        var box = figure(.rectangle, CGRect(x: 520, y: 90, width: 170, height: 90), blue, filled: true, z: 0)
+        var choice = figure(.diamond, CGRect(x: 290, y: 200, width: 170, height: 130), red, z: 1)
         let round = figure(.ellipse, CGRect(x: 80, y: 90, width: 160, height: 100), green, filled: true, z: 2)
         let last = figure(.polygon, CGRect(x: 80, y: 390, width: 150, height: 130), blue, line: .dashed, z: 3)
+        func words(_ string: String) -> TextBody {
+            var text = TextBody(string: string, size: 18)
+            text.alignment = .middle
+            return text
+        }
+        (box.letters, choice.letters) = (words("קליטת הזמנה"), words("יש במלאי?"))
         func line(_ from: (PageElement, ShapeBody.Side), _ to: (PageElement, ShapeBody.Side), _ route: ShapeBody.Route, z: Int) -> PageElement {
             var body = ShapeBody(form: .line, colour: TextBody.black, width: 2)
             body.route = route

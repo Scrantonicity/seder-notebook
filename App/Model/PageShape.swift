@@ -58,6 +58,8 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     var start = End(x: 0, y: 0)
     var end = End(x: 1, y: 1)
     var route = Route.straight
+    /// What is written inside it. A line has none.
+    var text: TextBody?
 
     static let polygonSides = 5...8
 
@@ -67,7 +69,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         (self.line, self.outlined, self.fill) = (line, outlined, fill)
     }
 
-    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route }
+    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route, text }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -81,6 +83,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         start = try values.decodeIfPresent(End.self, forKey: .start) ?? start
         end = try values.decodeIfPresent(End.self, forKey: .end) ?? end
         route = try values.decodeIfPresent(Route.self, forKey: .route) ?? route
+        text = try values.decodeIfPresent(TextBody.self, forKey: .text)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -92,7 +95,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         if line != .solid { try values.encode(line, forKey: .line) }
         if !outlined { try values.encode(outlined, forKey: .outlined) }
         try values.encodeIfPresent(fill, forKey: .fill)
-        guard form == .line else { return }
+        guard form == .line else { return try values.encodeIfPresent(text, forKey: .text) }
         try values.encode(start, forKey: .start)
         try values.encode(end, forKey: .end)
         if route != .straight { try values.encode(route, forKey: .route) }
@@ -131,6 +134,25 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         let inset = min(width / 2, min(frame.width, frame.height) / 2 - 0.5)
         return inset > 0 ? frame.insetBy(dx: inset, dy: inset) : frame
     }
+
+    /// Where its letters are set: an upright box in its middle that its outline does not cross.
+    func room(in frame: CGRect) -> CGRect {
+        let part: CGRect = switch form {
+        case .line, .rectangle: CGRect(x: 0, y: 0, width: 1, height: 1)
+        case .ellipse: CGRect(x: 0.15, y: 0.15, width: 0.7, height: 0.7)
+        case .triangle: CGRect(x: 0.25, y: 0.5, width: 0.5, height: 0.5)
+        case .diamond: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        case .star: CGRect(x: 0.32, y: 0.38, width: 0.36, height: 0.34)
+        // One with odd sides points up, so its middle is lower.
+        case .polygon: CGRect(x: 0.2, y: sides.isMultiple(of: 2) ? 0.2 : 0.25, width: 0.6, height: 0.6)
+        }
+        let wide = part.width * frame.width, side = min(Self.letterMargin + (outlined ? width : 0), wide / 4)
+        return CGRect(x: frame.minX + part.minX * frame.width + side, y: frame.minY + part.minY * frame.height,
+                      width: max(1, wide - 2 * side), height: max(1, part.height * frame.height))
+    }
+
+    /// Between a figure's side and the letters in it.
+    private static let letterMargin: CGFloat = 6
 
     /// What is drawn, in the page's points, before it is turned.
     func path(in frame: CGRect) -> CGPath {

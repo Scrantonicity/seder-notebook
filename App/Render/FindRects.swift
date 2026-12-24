@@ -19,10 +19,10 @@ extension Finder {
                 let onPage = slide.transform(for: .cropBox).concatenating(place)
                 return selection.selectionsByLine().map { $0.bounds(for: slide).applying(onPage) }.filter { !$0.isEmpty }
             case .text(let id):
-                guard let element = elements.first(where: { $0.id == id }), case .text(let body) = element.kind,
-                      let range = Self.whole(hit.range, in: body.string) else { return [] }
-                let rect = TextLayout(body, width: element.frame.width).rect(of: range)
-                return rect.isNull ? [] : [rect.offsetBy(dx: element.frame.minX, dy: element.frame.minY)]
+                guard let element = elements.first(where: { $0.id == id }), let letters = element.laidLetters(),
+                      let range = Self.whole(hit.range, in: element.letters?.string ?? "") else { return [] }
+                let rect = letters.layout.rect(of: range)
+                return rect.isNull ? [] : [rect.offsetBy(dx: letters.at.x, dy: letters.at.y)]
             }
         }
     }

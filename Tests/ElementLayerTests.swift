@@ -150,6 +150,52 @@ struct ElementLayerTests {
         #expect(strings() == ["א"])
     }
 
+    /// A tap chooses a figure and a second one writes in it; the figure grows only when it has to.
+    @Test func lettersAreTypedInAFigure() async throws {
+        let empty = PageElement(frame: CGRect(x: 200, y: 200, width: 240, height: 120), kind: .shape(ShapeBody(form: .rectangle)))
+        lay(empty)
+        tap(320, 260)
+        #expect(objects.doing == .chosen && onPage() == [empty])
+        tap(320, 260)
+        #expect(objects.doing == .typing)
+        things.letGo()
+        try await turn()
+        #expect(onPage() == [empty] && !manager.canUndo) // opened and left: nothing was done
+
+        tap(320, 260)
+        tap(320, 260)
+        try type("ביקוש")
+        things.flush()
+        #expect(onPage().first?.letters?.string == "ביקוש")
+        tap(320, 215) // beside the letters, in the figure: the typing goes on
+        #expect(objects.doing == .typing)
+        things.letGo()
+        let written = try #require(onPage().first)
+        #expect(written.frame == empty.frame && written.letters?.string == "ביקוש" && written.letters?.alignment == .middle)
+        try await turn()
+
+        things.letGo()
+        tap(320, 260)
+        things.perform(.write)
+        try type(String(repeating: "\nשורה", count: 6))
+        things.letGo()
+        let grown = try #require(onPage().first)
+        #expect(grown.frame.height > 150 && grown.frame.minY == 200 && grown.frame.width == 240)
+        try await turn()
+        manager.undo()
+        #expect(onPage() == [written])
+        manager.undo()
+        #expect(onPage() == [empty])
+
+        // Where a text was asked for, an empty figure is a place on the page like another.
+        things.letGo()
+        objects.insert(.text)
+        tap(320, 260)
+        try type("ליד")
+        things.letGo()
+        #expect(onPage().count == 2 && strings() == ["ליד"])
+    }
+
     @Test func aTextOpenedAndLeftAsItWasIsNoStep() async throws {
         let long = "משפט ארוך עם mean ו־median שממשיך גם בשורה השנייה של התיבה"
         let element = PageElement(frame: CGRect(x: 100, y: 100, width: 240, height: 120), kind: .text(TextBody(string: long)))

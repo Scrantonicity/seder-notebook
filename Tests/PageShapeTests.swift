@@ -166,11 +166,38 @@ nonisolated struct PageShapeTests {
         #expect(open(PageElements.opened(strips, as: one)) == [false, true, false])
     }
 
+    // MARK: Letters in a figure
+
+    /// The box of the letters is in the figure whole, and around its middle from side to side.
+    @Test(arguments: ShapeBody.Form.allCases.filter { $0 != .line }, [CGSize(width: 200, height: 120), CGSize(width: 60, height: 90)])
+    func theLettersOfAFigureStandInsideIt(_ form: ShapeBody.Form, size: CGSize) {
+        let frame = CGRect(origin: CGPoint(x: 40, y: 60), size: size)
+        for sides in form == .polygon ? Array(ShapeBody.polygonSides) : [6] {
+            let body = ShapeBody(form: form, sides: sides), outline = body.path(in: frame), room = body.room(in: frame)
+            #expect(abs(room.midX - frame.midX) < 0.01 && room.width > size.width / 6 && room.height > size.height / 4)
+            for x in [room.minX, room.maxX] {
+                for y in [room.minY + 2, room.maxY - 2] { #expect(outline.contains(CGPoint(x: x, y: y)), "\(form), \(sides): \(x), \(y)") }
+            }
+        }
+    }
+
+    @Test func aFigureIsAsHighAsItsLettersNeed() {
+        var figure = shape(.diamond, CGRect(x: 0, y: 0, width: 200, height: 100))
+        #expect(figure.takesLetters && figure.letters == nil && !line(from: .zero, to: CGPoint(x: 9, y: 9)).takesLetters)
+        figure.letters = TextBody(string: "שוק")
+        #expect(figure.shape?.text?.string == "שוק" && figure.text == nil)
+        #expect(figure.height(ofLines: 30, least: 100) == 100) // there is room for 50
+        #expect(abs(figure.height(ofLines: 80, least: 100) - 160) < 0.01)
+        let note = PageElement(frame: CGRect(x: 0, y: 0, width: 200, height: 200), kind: .text(TextBody(string: "א", note: .yellow)))
+        #expect(note.height(ofLines: 30, least: 200) == 200 && note.height(ofLines: 300, least: 200) == 300 + 2 * TextBody.notePadding)
+    }
+
     // MARK: On disk
 
     @Test func everyKindReadsAsItWasWritten() throws {
         var figure = ShapeBody(form: .polygon, sides: 8, colour: [0.8, 0.1, 0.1, 1], width: 3, line: .dotted, outlined: false, fill: [1, 1, 0, 0.3])
         figure.outlined = true
+        figure.text = TextBody(string: "היצע וביקוש", colour: [0, 0, 1, 1])
         let box = PageElement(frame: CGRect(x: 10, y: 20, width: 90, height: 40), kind: .shape(figure), z: 1, angle: 30, locked: true)
         let joined = line(from: CGPoint(x: 5, y: 5), to: CGPoint(x: 80, y: 60), holding: PageElements.hold(.top, of: box), route: .curved)
         let page = [joined, box]
@@ -179,7 +206,7 @@ nonisolated struct PageShapeTests {
         #expect(read == page && (try PageElements.encode(read)) == data)
         // The parts a figure does not use are not in its file.
         let plain = String(decoding: try PageElements.encode([shape(.star, CGRect(x: 0, y: 0, width: 50, height: 50))]), as: UTF8.self)
-        #expect(["sides", "start", "end", "route", "fill", "outlined", "line"].allSatisfy { !plain.contains("\"\($0)\"") })
+        #expect(["sides", "start", "end", "route", "fill", "outlined", "line", "text"].allSatisfy { !plain.contains("\"\($0)\"") })
     }
 
     /// A figure of a form a later build has: it is not drawn here, and is kept as it is.

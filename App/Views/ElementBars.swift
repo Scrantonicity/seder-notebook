@@ -75,6 +75,7 @@ extension ElementAction {
         case .edit: "עריכה"
         case .crop: "חיתוך"
         case .style: "עיצוב"
+        case .write: "טקסט"
         case .copy: "העתקה"
         case .duplicate: "שכפול"
         case .cut: "גזירה"
@@ -90,7 +91,7 @@ extension ElementAction {
 
     var icon: String {
         switch self {
-        case .edit: "character.cursor.ibeam"
+        case .edit, .write: "character.cursor.ibeam"
         case .crop: "crop"
         case .style: "paintbrush"
         case .copy: "doc.on.doc"
