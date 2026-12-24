@@ -215,6 +215,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         didSet {
             guard isReading != oldValue else { return }
             (things.isReading, steps.rest) = (isReading, isReading)
+            if isReading { closeArc() }
             followTools()
             reportHistory()
         }

@@ -701,5 +701,14 @@ struct CanvasToolsTests {
         #expect(!view.systemTools) // it may still land
         try await until { view.systemTools }
     }
+
+    /// The tools around the pencil's tip go when the notebook is only read: they change nothing there.
+    @Test func thePencilsToolsCloseWhenTheNotebookIsOnlyRead() throws {
+        let (view, _, _) = try open()
+        view.pencilAsked(.palette, at: CGPoint(x: 400, y: 400))
+        #expect(view.arc != nil)
+        view.isReading = true
+        #expect(view.arc == nil)
+    }
 }
 #endif
