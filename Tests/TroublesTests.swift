@@ -38,6 +38,51 @@ struct TroublesTests {
         #expect(!mail.absoluteString.contains("\n"))
     }
 
+    /// What did not get through is sent again, and what did is not. A repeat counts only the new times.
+    @Test func theTeamIsToldOfEachFaultOnce() async throws {
+        let file = tempDirectory().appending(path: "troubles.json"), log = Troubles()
+        log.keep(in: file)
+        var sent: [[[String: Any]]] = [], works = false
+        func tell(_ log: Troubles, key: String = "k") async {
+            await log.tell(key: key, model: "iPad14,3", system: "26.1") { data in
+                let letter = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                sent.append((letter?["batch"] as? [[String: Any]] ?? []).compactMap { $0["properties"] as? [String: Any] })
+                return works
+            }
+        }
+        await tell(log)
+        #expect(sent.isEmpty) // nothing to tell
+        for _ in 0..<2 { log.note(.saveFailed, CocoaError(.fileWriteOutOfSpace)) }
+        await tell(log, key: "")
+        #expect(sent.isEmpty) // nowhere to tell it
+        await tell(log)
+        works = true
+        await tell(log)
+        await tell(log)
+        #expect(sent.map { $0.map { $0["times"] as? Int } } == [[2], [2]])
+        log.note(.saveFailed, CocoaError(.fileWriteOutOfSpace))
+        let next = Troubles()
+        next.keep(in: file)
+        await tell(next)
+        #expect(sent.last?.map { $0["times"] as? Int } == [1])
+    }
+
+    /// All that is sent, by its name: a new one has to be added here, and to what the app says of it.
+    @Test func whatIsSentHoldsNothingOfTheStudent() throws {
+        let log = Troubles()
+        log.note(.backupFailed, CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: "/a/יומן אישי.pdf"]))
+        log.note(.crashed, detail: "signal 6")
+        let data = try JSONEncoder().encode(Troubles.Letter(log.lines, key: "k", model: "iPad14,3", system: "26.1"))
+        #expect(!String(decoding: data, as: UTF8.self).contains("יומן"))
+        let batch = try #require((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["batch"] as? [[String: Any]])
+        #expect(batch.count == 2 && Set(batch.compactMap { $0["distinct_id"] as? String }).count == 2)
+        for event in batch {
+            #expect(Set(event.keys) == ["event", "distinct_id", "timestamp", "properties"])
+            let properties = try #require(event["properties"] as? [String: Any])
+            #expect(Set(properties.keys) == ["kind", "detail", "version", "model", "system", "times", "$process_person_profile", "$geoip_disable", "$ip"])
+        }
+    }
+
     @Test func aStopInTheMiddleIsToldOnce() {
         let log = Troubles(), date = Date(timeIntervalSince1970: 1_796_000_000)
         #expect(!CrashLine.isDue(log.lastCrash, toldAt: 0))

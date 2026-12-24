@@ -25,7 +25,7 @@ struct SederNotebookApp: App {
         let sound = Launch.soundDesk(store: store), doorway = Doorway()
         _sound = State(initialValue: sound)
         _doorway = State(initialValue: doorway)
-        _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults))
+        _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults, own: Launch.cloudPlace()))
         let lessons = LessonDesk(store: store, source: Launch.lessonSource(), bell: Launch.isOrdinary ? .ofDevice() : .silent, settings: Launch.toolDefaults)
         _lessons = State(initialValue: lessons)
         // A tap on a reminder opens the lesson's notebook, or the library when it has none yet.
@@ -50,11 +50,25 @@ struct SederNotebookApp: App {
                 .environment(copies)
                 .environment(lessons)
                 .environment(doorway)
-                .onChange(of: phase) { if phase == .active { lessons.refresh() } }
+                .onChange(of: phase) {
+                    if phase == .active {
+                        lessons.refresh()
+                        Task { await Self.tellFaults() }
+                    } else if phase == .background {
+                        beforeLeaving("faults") { await Self.tellFaults() }
+                    }
+                }
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))
         }
         .commands { AppKeys() }
+    }
+
+    /// Only from a build that was given somewhere to send to (`project.yml`), and if the student did not say no.
+    private static func tellFaults() async {
+        guard Launch.isOrdinary, UserDefaults.standard.object(forKey: Troubles.sendsKey) as? Bool ?? true,
+              let key = Bundle.main.object(forInfoDictionaryKey: "FaultsKey") as? String else { return }
+        await Troubles.shared.tell(key: key, model: AboutScreen.model, system: UIDevice.current.systemVersion)
     }
 }
