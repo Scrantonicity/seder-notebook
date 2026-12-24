@@ -115,7 +115,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var crop: Crop?
     /// The one that is not drawn with its page now, because a view shows it.
     private var outOfPage: Spot?
-    private var hidden: Set<UUID> = []
+    private var hiddenIDs: Set<UUID> = []
     /// The mode came with one text to put: after it the pen is back in hand.
     private var onlyOne = false
 
@@ -207,7 +207,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// What of it is drawn with the page.
     func shown(on page: UUID) -> [PageElement] {
-        let gone = (outOfPage?.page == page ? hidden : []).union(erased[page] ?? [])
+        let gone = (outOfPage?.page == page ? hiddenIDs : []).union(erased[page] ?? [])
         return gone.isEmpty ? elements(on: page) : elements(on: page).filter { !gone.contains($0.id) }
     }
 
@@ -325,7 +325,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func forget() {
         let page = outOfPage?.page
         if let typing { close(typing) }
-        (chosen, drag, typing, crop, outOfPage, hidden, held) = (nil, nil, nil, nil, nil, [], nil)
+        (chosen, drag, typing, crop, outOfPage, hiddenIDs, held) = (nil, nil, nil, nil, nil, [], nil)
         putDown()
         if page != nil { underlay.refresh() }
         arrange()
@@ -588,7 +588,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 (chosen.element, lines) = ElementGeometry.moved(drag.element, by: by, page: page, reach: Space.s2 / zoom, others: others)
                 chosen.element = chosen.element.lettingGo // a line taken by its middle leaves what it held
                 onSnap(lines == ElementGeometry.Guides() ? nil : lines, point)
-            case .end(let first, _, _): chosen.element = drag(first, end: at, of: drag.element, on: chosen.page, at: point)
+            case .end(let first, _, _): chosen.element = self.drag(first, end: at, of: drag.element, on: chosen.page, at: point)
             case .turn: chosen.element = ElementGeometry.turned(drag.element, from: drag.start, to: at)
             case .edge(let x, let y):
                 chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && x != 0 && y != 0)
@@ -963,7 +963,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The page is drawn without the chosen element from now.
     private func hide() {
         guard let chosen else { return }
-        (outOfPage, hidden) = (Spot(page: chosen.page, at: .zero), Set([chosen.element.id] + followers.map(\.element.id)))
+        (outOfPage, hiddenIDs) = (Spot(page: chosen.page, at: .zero), Set([chosen.element.id] + followers.map(\.element.id)))
         underlay.refresh()
     }
 
@@ -990,7 +990,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// The element lies on its page again. It is shown here until the page's picture has it.
     private func settleDown() {
         guard let page = outOfPage?.page else { return }
-        (outOfPage, hidden) = (nil, [])
+        (outOfPage, hiddenIDs) = (nil, [])
         underlay.refresh()
         settle(page)
     }
