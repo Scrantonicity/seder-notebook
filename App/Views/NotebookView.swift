@@ -57,6 +57,9 @@ struct NotebookView: View {
                     }
                     // The bar of tools floats over the page, and goes with the bars in focus.
                     let barShown = !focused && !systemTools && !pages.isEmpty
+                    // While a text is typed, or the page is in another mode than the pen's, the
+                    // bar of that stands in its place, and the page keeps the room it had.
+                    let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
                     ZStack {
                         NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
                                        focused: focused, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
@@ -87,12 +90,19 @@ struct NotebookView: View {
                                 // Slides are added in the middle of the notebook only after the ink is written.
                                 ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
                                     .animation(Motion.calm, value: store.imports[notebook.id]?.state)
+                                if canvas.objects.arriving > 0 { arriving }
                                 wayBack(pages)
                             }
                             // Under the bar of tools, when it is docked over the page.
                             .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
                         }
-                        if barShown {
+                        if !writing {
+                            Group {
+                                if canvas.objects.doing == .typing { TextBar(objects: canvas.objects) } else { ModeBar(objects: canvas.objects) }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                            .transition(.opacity)
+                        } else if barShown {
                             GeometryReader { area in
                                 let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count)
                                 ToolBar(tools: tools, canvas: canvas, layout: layout,
@@ -120,12 +130,16 @@ struct NotebookView: View {
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
-                if focused { focusChip }
+                if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusChip }
             }
             .task { await showSampleScreen(pages) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
             .modifier(RenameAlert(renaming: $renaming))
+            .modifier(PictureSources(objects: canvas.objects))
+            .onChange(of: canvas.objects.asking) { _, asked in
+                if asked == nil { canvas.view?.showTools() }
+            }
             .onChange(of: renaming.notebook) { _, asked in
                 if asked == nil { canvas.view?.showTools() }
             }
@@ -167,6 +181,7 @@ struct NotebookView: View {
                         .disabled(pages.isEmpty && key.needsPage)
                         .accessibilityIdentifier("notebook.\(key.rawValue)")
                 }
+                InsertKey(objects: canvas.objects).disabled(pages.isEmpty)
                 if !layout.more.isEmpty {
                     Menu {
                         ForEach(layout.more, id: \.self) { key in
@@ -317,6 +332,19 @@ struct NotebookView: View {
         }
     }
 
+    /// Pictures that are read before they are on the page.
+    private var arriving: some View {
+        HStack(spacing: Space.s2) {
+            ProgressView()
+            Text("מוסיפים תמונות…").font(.app(.label)).foregroundStyle(Color.text)
+        }
+        .padding(.horizontal, Space.s4)
+        .frame(height: Size.control)
+        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
+        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(Lifted())
+    }
+
     /// After a jump through the strip: one tap back to where the student was.
     @ViewBuilder private func wayBack(_ pages: [Page]) -> some View {
         if let origin = jump.origin, let index = pages.firstIndex(where: { $0.id == origin }) {
@@ -356,7 +384,7 @@ private extension PageBar.Key {
     var icon: String {
         switch self {
         case .pages: "square.grid.2x2"
-        case .addPage: "plus"
+        case .addPage: "doc.badge.plus"
         case .paper: "doc.text"
         case .share: "square.and.arrow.up"
         }

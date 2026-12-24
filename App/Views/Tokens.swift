@@ -295,6 +295,10 @@ nonisolated enum Thing {
     static let barGap: CGFloat = 16
     /// A key of its bar: a picture over a word, or the picture alone.
     static let barKey = CGSize(width: 58, height: 52)
+    /// One of two words.
+    static let barKeyWide: CGFloat = 96
+    /// The line around a locked one.
+    static let dash: [NSNumber] = [4, 4]
     /// How dark the rest of a picture is while it is cropped.
     static let cropShade: CGFloat = 0.45
 }
@@ -317,4 +321,9 @@ nonisolated extension UIColor {
 
     /// The line around a note, so it stands out from a page of nearly its colour.
     static func noteEdge(dark: Bool) -> UIColor { UIColor(white: dark ? 1 : 0, alpha: 0.1) }
+
+    /// The line around the chosen element and its handles: the ink of the keys, by the page's
+    /// paper and not by the screen's look, since that is what they lie on.
+    static func objectLine(dark: Bool) -> UIColor { dark ? .white : UIColor(red: 0.102, green: 0.102, blue: 0.192, alpha: 1) }
+    static func objectHandle(dark: Bool) -> UIColor { dark ? UIColor(white: 0.2, alpha: 1) : .white }
 }

@@ -1,0 +1,139 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The key that puts something on the page.
+struct InsertKey: View {
+    let objects: PageObjects
+
+    var body: some View {
+        Menu {
+            Section {
+                Button("טקסט", systemImage: "textformat") { objects.insert(.text) }
+                Menu("פתק", systemImage: "note") {
+                    ForEach(TextBody.Note.allCases, id: \.self) { note in
+                        Button { objects.insert(.note(note)) } label: {
+                            Label { Text(note.title) } icon: { Image(uiImage: note.patch) }
+                        }
+                    }
+                }
+            }
+            Section {
+                Button("תמונות", systemImage: "photo.on.rectangle") { objects.insert(.photos) }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("צילום", systemImage: "camera") { objects.insert(.camera) }
+                }
+                Button("תמונה מקובץ", systemImage: "folder") { objects.insert(.file) }
+                Button("הדבקה", systemImage: "doc.on.clipboard") { objects.insert(.paste) }
+            }
+            Section {
+                Button("בחירה והזזה", systemImage: "hand.point.up.left") { objects.mode = .objects }
+            }
+        } label: {
+            Image(systemName: "plus").modifier(BarKeyLook(on: objects.mode != .ink))
+        }
+        .accessibilityLabel("הוספה לדף")
+        .accessibilityIdentifier("notebook.insert")
+    }
+}
+
+extension TextBody.Note {
+    var title: String {
+        switch self {
+        case .yellow: "צהוב"
+        case .green: "ירוק"
+        case .blue: "כחול"
+        case .pink: "ורוד"
+        }
+    }
+
+    /// A patch of the note's colour, for a row of a menu: there only a picture keeps its colour.
+    fileprivate var patch: UIImage {
+        let side = CGRect(x: 0, y: 0, width: Size.swatch, height: Size.swatch)
+        return UIGraphicsImageRenderer(bounds: side).image { _ in
+            let shape = UIBezierPath(roundedRect: side.insetBy(dx: Size.hair, dy: Size.hair), cornerRadius: Radius.small)
+            UIColor.note(self, dark: false).setFill()
+            shape.fill()
+            UIColor.noteEdge(dark: false).setStroke()
+            shape.stroke()
+        }.withRenderingMode(.alwaysOriginal)
+    }
+}
+
+/// The screens that ask for a picture: the photos, the camera and the files.
+struct PictureSources: ViewModifier {
+    @Bindable var objects: PageObjects
+    @State private var photos: [PhotosPickerItem] = []
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(isPresented: asking(.photos), selection: $photos, matching: .images)
+            .onChange(of: photos) { _, chosen in
+                guard !chosen.isEmpty else { return }
+                photos = []
+                objects.layer?.bring(chosen.map { photo in
+                    {
+                        guard let data = try await photo.loadTransferable(type: Data.self) else { throw PictureError.unreadable }
+                        return data
+                    }
+                })
+            }
+            .fileImporter(isPresented: asking(.file), allowedContentTypes: [.image], allowsMultipleSelection: true) { chosen in
+                guard let files = try? chosen.get() else { return }
+                objects.layer?.bring(files.map { file in { try Self.read(file) } })
+            }
+            .fullScreenCover(isPresented: asking(.camera)) {
+                Camera { image in
+                    objects.asking = nil
+                    if let image {
+                        objects.layer?.bring([{
+                            guard let data = image.jpegData(compressionQuality: 0.9) else { throw PictureError.unreadable }
+                            return data
+                        }])
+                    }
+                }
+                .ignoresSafeArea()
+            }
+            .alert(objects.trouble ?? "", isPresented: Binding(get: { objects.trouble != nil }, set: { if !$0 { objects.trouble = nil } })) {
+                Button("סגירה") {}
+            }
+    }
+
+    private func asking(_ source: PageObjects.Source) -> Binding<Bool> {
+        Binding(get: { objects.asking == source }, set: { if !$0, objects.asking == source { objects.asking = nil } })
+    }
+
+    /// A file of another app is open to this one only between these two calls.
+    private static func read(_ file: URL) throws -> Data {
+        let opened = file.startAccessingSecurityScopedResource()
+        defer { if opened { file.stopAccessingSecurityScopedResource() } }
+        return try Data(contentsOf: file)
+    }
+}
+
+/// The system's camera, for one photo.
+private struct Camera: UIViewControllerRepresentable {
+    let onDone: (UIImage?) -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let camera = UIImagePickerController()
+        camera.sourceType = .camera
+        camera.delegate = context.coordinator
+        return camera
+    }
+
+    func updateUIViewController(_ camera: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDone) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let onDone: (UIImage?) -> Void
+        init(_ onDone: @escaping (UIImage?) -> Void) { self.onDone = onDone }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            onDone(info[.originalImage] as? UIImage)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { onDone(nil) }
+    }
+}

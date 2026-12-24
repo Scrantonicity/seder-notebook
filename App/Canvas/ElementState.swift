@@ -1,0 +1,88 @@
+import CoreGraphics
+import Foundation
+import Observation
+
+/// What a touch on the page does. In `ink` the pencil writes, and a finger chooses what lies on
+/// the page; in `text` a tap puts a text there; in `objects` any touch chooses and moves.
+enum PageMode { case ink, text, objects }
+
+/// Everything that can be put on a page.
+enum Insertion: Hashable {
+    case text, note(TextBody.Note), photos, camera, file, paste
+}
+
+/// What can be done with the chosen element.
+enum ElementAction: CaseIterable {
+    case edit, crop, copy, duplicate, cut, forwards, backwards, lock, unlock, delete, whole, done
+
+    /// The keys over an element, in their order. A locked one is only unlocked: so nothing is
+    /// moved or deleted by mistake.
+    static func keys(for element: PageElement, cropping: Bool = false) -> [ElementAction] {
+        if cropping { return [.whole, .done] }
+        if element.locked { return [.unlock] }
+        return [element.text == nil ? .crop : .edit, .copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]
+    }
+}
+
+/// The text, the pictures and the notes of an open notebook, as the screen around the canvas
+/// reaches them: the mode the page is in, the one way to put something on it, and what is
+/// chosen. The layer over the canvas (`ElementLayer`) does the work and tells it here.
+@Observable
+final class PageObjects {
+    /// What the student does with the chosen element; nothing is chosen in `nothing`.
+    enum Doing { case nothing, chosen, typing, cropping }
+
+    /// How the text is where the caret stands.
+    struct Caret: Equatable {
+        var bold = false
+        var underlined = false
+        var list: TextList?
+    }
+
+    /// Where a picture comes from, when a screen has to ask for it.
+    enum Source { case photos, camera, file }
+
+    var mode: PageMode = .ink {
+        didSet { if mode != oldValue { layer?.modeChanged() } }
+    }
+    /// Set by the layer, and read by the bars.
+    var doing: Doing = .nothing
+    var chosen: PageElement?
+    var caret = Caret()
+    /// The screen that asks for a picture, while it is open.
+    var asking: Source?
+    /// How many pictures are on their way to the page.
+    var arriving = 0
+    /// Whether something the chosen one touches lies over it, and under it.
+    var rises = false
+    var sinks = false
+    /// What went wrong, in the words the student is shown.
+    var trouble: String?
+    @ObservationIgnored weak var layer: ElementLayer?
+
+    var text: TextBody? { chosen?.text }
+
+    /// The one way to put something on the page. A text waits for a tap that says where; a picture
+    /// that a screen has to ask for comes through the layer's `bring`; the rest lands where the
+    /// student looks.
+    func insert(_ what: Insertion) {
+        switch what {
+        case .text: layer?.askForText()
+        case .note(let colour): layer?.addNote(colour)
+        case .paste: layer?.paste()
+        case .photos: ask(.photos)
+        case .camera: ask(.camera)
+        case .file: ask(.file)
+        }
+    }
+
+    private func ask(_ source: Source) {
+        layer?.letGo()
+        asking = source
+    }
+
+    func perform(_ action: ElementAction) { layer?.perform(action) }
+
+    /// Changes the text being typed.
+    func write(_ change: (ElementTextView) -> Void) { layer?.write(change) }
+}
