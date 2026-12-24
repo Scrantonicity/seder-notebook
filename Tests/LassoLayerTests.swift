@@ -160,7 +160,8 @@ struct LassoLayerTests {
         around(CGRect(x: 180, y: 180, width: 140, height: 140))
         let box = try #require(lasso.selection).box.frame
         drag(CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.maxX + box.width, y: box.maxY + box.height))
-        #expect(near(start(saved()[1]), CGPoint(x: 200, y: 400), 6))
+        // The frame stands a little off the ink, and it is the frame's corner that stays.
+        #expect(near(start(saved()[1]), CGPoint(x: box.minX + 2 * (200 - box.minX), y: box.minY + 2 * (300 - box.minY))))
         manager.undo()
         // Two fingers beside each other, a quarter of a turn around their middle.
         let (a, b, c, d) = (CGPoint(x: 220, y: 250), CGPoint(x: 280, y: 250), CGPoint(x: 250, y: 220), CGPoint(x: 250, y: 280))
@@ -222,7 +223,8 @@ struct LassoLayerTests {
         chooseAll()
         let before = saved()
         lasso.perform(action)
-        #expect(manager.canUndo)
+        // What is chosen is behind everything already: nothing to take back.
+        #expect(manager.canUndo == (action != .back))
         let after = saved(), left = elements()
         switch action {
         case .duplicate:
@@ -241,7 +243,7 @@ struct LassoLayerTests {
         case .lock: #expect(left[0].locked && lasso.selection == nil)
         default: break
         }
-        // Behind everything already: the pile of the page is what it was.
+        // The pile of the page is what it was.
         guard action != .back else { return #expect(after.map(\.path.creationDate) == before.map(\.path.creationDate)) }
         manager.undo()
         #expect(saved().map(\.path.creationDate) == before.map(\.path.creationDate) && elements() == [figure])
@@ -254,9 +256,12 @@ struct LassoLayerTests {
     @Test func aGroupIsTakenWholeUntilItIsUndone() {
         chooseAll()
         lasso.perform(.group)
+        // A tap on what is chosen chooses nothing else.
+        lasso.letGo()
         lasso.tap(at: content(CGPoint(x: 130, y: 201)))
         #expect(lasso.selection?.ink == [0, 1] && lasso.selection?.things == [figure.id] && lasso.menu.isGroup)
         lasso.perform(.ungroup)
+        lasso.letGo()
         lasso.tap(at: content(CGPoint(x: 130, y: 201)))
         #expect(lasso.selection?.ink == [0] && elements() == [figure])
     }
