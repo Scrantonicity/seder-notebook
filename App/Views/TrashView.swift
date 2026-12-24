@@ -21,7 +21,7 @@ struct TrashView: View {
                     Color.hair.frame(height: Size.hair)
                 }
             }
-            .padding(.horizontal, Space.s9)
+            .padding(.horizontal, LibraryView.margin)
             .padding(.bottom, Space.s9)
         }
     }

@@ -40,6 +40,17 @@ enum Words {
         }
     }
 
+    /// The day of a notebook on its card: "היום, 10:20", "אתמול", "22 בדצמבר", "3 במאי 2025".
+    static func day(of date: Date, now: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            let time = calendar.dateComponents([.hour, .minute], from: date)
+            return String(format: "היום, %d:%02d", time.hour ?? 0, time.minute ?? 0)
+        }
+        if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) { return "אתמול" }
+        let style = Date.FormatStyle(locale: Locale(identifier: "he"), calendar: calendar, timeZone: calendar.timeZone).day().month(.wide)
+        return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
+    }
+
     private static func ago(_ count: Int, _ one: String, _ two: String, _ many: String) -> String {
         switch count {
         case 1: "לפני \(one)"
@@ -324,29 +335,30 @@ enum PageLayout {
     }
 }
 
-/// The library's notebooks in a pane with `width` points for them: cards of one width, as
-/// many in a row as fit with a small gap, and the gap then opened up to the one drawn.
+/// The library's notebooks in a pane with `width` points for them: as many cards in a row as fit
+/// with one gap between them, and the cards as wide as fills the row.
 struct LibraryGrid: Equatable {
-    static let card: CGFloat = 170
-    /// The tile a notebook's first page lies in.
-    static let tile: CGFloat = 228
     static let sideBar: CGFloat = 296
     /// The most the field that finds a notebook is wide.
     static let search: CGFloat = 320
-    /// A pane narrower than this has no room for the words of the keys beside "N מחברות נבחרו".
+    /// A list narrower than this has no room for columns beside a notebook's name.
     static let wordless: CGFloat = 640
-    /// Narrower than this, the main key is its picture alone as well.
-    static let tight: CGFloat = 420
-    /// The least and the most between two cards, in whole steps of four points.
-    static let gaps: ClosedRange<CGFloat> = 20...32
+    /// Between two cards, and between two rows of them.
+    static let gap: CGFloat = 16
+    /// The least a card is wide. A wide pane shows the pages larger, and not only more of them.
+    static let least: CGFloat = 146
+    static let leastInWide: CGFloat = 184
+    /// The page's part of a card, for each point of the card's width, and how much larger than the
+    /// card the page is drawn, so that the writing on it can be told.
+    static let page: CGFloat = 1.1
+    static let zoom: CGFloat = 1.2
     let columns: Int
-    let gap: CGFloat
+    let card: CGFloat
 
     init(width: CGFloat) {
-        let least = Self.gaps.lowerBound
-        columns = max(1, Int((width + least) / (Self.card + least)))
-        let room = columns == 1 ? least : (width - CGFloat(columns) * Self.card) / CGFloat(columns - 1)
-        gap = min(Self.gaps.upperBound, max(least, (room / 4).rounded(.down) * 4))
+        let least = width < 700 ? Self.least : Self.leastInWide
+        columns = max(1, Int((width + Self.gap) / (least + Self.gap)))
+        card = max(0, (width - CGFloat(columns - 1) * Self.gap) / CGFloat(columns))
     }
 }
 

@@ -186,6 +186,8 @@ extension Color {
     static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.941, green: 0.945, blue: 0.961, alpha: 1) })
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?, shade: Int? = nil) -> Color { Color(UIColor.subject(name, shade: shade)) }
+    /// The ground of a small sign in a subject's colour, pale enough for dark words over it.
+    static func pale(_ colour: Color) -> Color { colour.opacity(0.18) }
     /// The ground of a row that what is dragged would land on.
     static let landing = text.opacity(0.12)
     /// The body of a writing tool drawn in the bar, and the wood of a pencil.

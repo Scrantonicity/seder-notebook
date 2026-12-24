@@ -17,7 +17,7 @@ struct EmptyLibrary: View {
                 // Side by side where there is room for both.
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.door.least, maximum: Size.door.most), spacing: Space.s6)], alignment: .leading, spacing: Space.s4) { doors }
             }
-            .padding(.horizontal, Space.s9)
+            .padding(.horizontal, LibraryView.margin)
             .padding(.bottom, Space.s9)
         }
     }
