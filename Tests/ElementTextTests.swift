@@ -371,7 +371,7 @@ struct BlocksOnThePageTests {
     }
 
     private func turn() async throws { try await Task.sleep(for: .milliseconds(30)) }
-    private var typing: ElementTextView? { things.subviews.compactMap { $0 as? ElementTextView }.first }
+    private var typing: ElementTextView? { typed(in: things) }
     private func onPage() -> [PageElement] { store.elements(notebook: notebook, page: page) }
     private func table() -> TableBody? { onPage().first?.text?.table }
 

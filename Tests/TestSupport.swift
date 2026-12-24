@@ -35,6 +35,13 @@ nonisolated func tempDirectory() -> URL {
     testInk(at: CGPoint(x: left, y: 100), to: CGPoint(x: right, y: 100))
 }
 
+#if canImport(UIKit)
+/// The text that is being typed on the page: it stands in the view that shows it as large as the page is.
+@MainActor func typed(in things: ElementLayer) -> ElementTextView? {
+    things.subviews.flatMap(\.subviews).compactMap { $0 as? ElementTextView }.first
+}
+#endif
+
 /// The tools of the bar, one of each of these kinds.
 @MainActor func slots(_ kinds: ToolKind...) -> [ToolSlot] { kinds.map { ToolSlot($0) } }
 

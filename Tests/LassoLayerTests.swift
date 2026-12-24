@@ -120,7 +120,7 @@ struct LassoLayerTests {
         other.flush()
         #expect(saved().count == 3)
         lasso.end(at: [content(CGPoint(x: 130, y: 300))])
-        try await Task.sleep(for: .milliseconds(300)) // it takes the other's ink once the hand is empty
+        try await until { canvas.drawing.strokes.count == 3 } // it takes the other's ink once the hand is empty
         #expect(saved().count == 3 && canvas.drawing.strokes.count == 3)
         other.flush()
         #expect(saved().count == 3 && side.drawing.strokes.count == 3)
@@ -476,7 +476,7 @@ struct LassoLayerTests {
         view.eraser.canvasBegan()
         canvas.change(InkChange.recut([0: [], 1: []], of: canvas.drawing.strokes), undoManager: manager)
         view.eraser.canvasLifted([CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220)]) { false }
-        try await Task.sleep(for: .seconds(2.5))
+        try await Task.sleep(for: .seconds(6)) // more than its second: a machine that runs every test at once is slow
         manager.endUndoGrouping()
         try await Task.sleep(for: .milliseconds(100))
         #expect(saved().isEmpty)

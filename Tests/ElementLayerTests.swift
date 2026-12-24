@@ -57,7 +57,7 @@ struct ElementLayerTests {
         return true
     }
 
-    private var typing: ElementTextView? { things.subviews.compactMap { $0 as? ElementTextView }.first }
+    private var typing: ElementTextView? { typed(in: things) }
 
     /// The keyboard's letters, one after the other, as the text view is asked about each.
     private func type(_ string: String) throws {

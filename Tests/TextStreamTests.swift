@@ -207,7 +207,7 @@ struct PageTypingTests {
 
     private var pages: [UUID] { store.notebook(notebook)?.livePages.map(\.id) ?? [] }
 
-    private var typing: ElementTextView? { things.subviews.compactMap { $0 as? ElementTextView }.first }
+    private var typing: ElementTextView? { typed(in: things) }
 
     private func tap(_ x: CGFloat, _ y: CGFloat, on page: UUID? = nil) {
         things.tap(at: things.onScreen(CGPoint(x: x, y: y), of: page ?? pages[0]))
