@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// A Markdown file as a notebook of typed text: its headings, lists, quotes, code and tables as

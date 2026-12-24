@@ -293,14 +293,15 @@ struct ExportTests {
 
     /// How dark the darkest pixel in `area` of the image's pixels is, from 0 to 1.
     private func darkest(_ image: UIImage, _ area: CGRect) throws -> CGFloat {
-        let scaled = CGRect(x: area.minX * image.scale, y: area.minY * image.scale, width: area.width * image.scale, height: area.height * image.scale)
+        let scaled = area.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
         let cut = try #require(image.cgImage?.cropping(to: scaled))
         var pixels = [UInt8](repeating: 0, count: cut.width * cut.height * 4)
         let context = try #require(CGContext(data: &pixels, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width * 4,
                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
-        let sums: [Int] = stride(from: 0, to: pixels.count, by: 4).map { i in Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) }
-        return CGFloat(sums.min() ?? 765) / 765
+        var least = 765
+        for i in stride(from: 0, to: pixels.count, by: 4) { least = min(least, pixels[i..<(i + 3)].reduce(0) { $0 + Int($1) }) }
+        return CGFloat(least) / 765
     }
 }
 #endif
