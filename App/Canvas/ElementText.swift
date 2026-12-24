@@ -30,7 +30,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     init(_ body: TextBody, width: CGFloat, dark: Bool) {
         (self.body, self.dark) = (body, dark)
-        sideFollows = TextBody.startsRightToLeft(body.string) == nil
+        sideFollows = body.code == nil && TextBody.startsRightToLeft(body.string) == nil
         lineCount = TextList.lines(of: body.string).count
         // The older of the two ways a text view lays its text out: it is the one that draws it.
         let storage = NSTextStorage(), manager = TextGroundManager()
@@ -55,6 +55,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         tap.delegate = self
         addGestureRecognizer(tap)
         textStorage.setAttributedString(TextLayout.styled(body, dark: dark))
+        fitCode()
         selectedRange = NSRange(location: textStorage.length, length: 0)
         setTyping(lookByCaret)
     }
@@ -94,7 +95,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         let look = selectedRange.length > 0 ? body.look(in: selectedRange) : nextLook
         let lines = TextList.lines(of: body.string)
         return PageObjects.Caret(bold: look.bold, underlined: look.underlined,
-                                 list: lines.indices.contains(place) ? TextList.mark(of: lines[place].text)?.list : nil,
+                                 list: body.code == nil && lines.indices.contains(place) ? TextList.mark(of: lines[place].text)?.list : nil,
                                  look: look, line: line, size: look.size ?? body.size(of: line))
     }
 
@@ -220,6 +221,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     /// name places in the text, and those stay true.
     private func restyle() {
         guard textStorage.string == body.string else { return }
+        fitCode()
         let styled = TextLayout.styled(body, dark: dark)
         textStorage.beginEditing()
         styled.enumerateAttributes(in: NSRange(location: 0, length: styled.length)) { attributes, range, _ in
@@ -240,13 +242,16 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
             edit(&line)
             body.lines[place] = line == TextBody.Line() ? nil : line
         }
-        make(TextList.renumbering(body.string, levels: levels))
+        renumber()
         readBack()
         if selectedRange.length == 0 { setTyping(look) }
         onChange()
     }
 
-    private var levels: [Int: Int] { body.lines.mapValues(\.indent) }
+    /// A list counts on from the line before. In code a number is only a number.
+    private func renumber() {
+        if body.code == nil { make(TextList.renumbering(body.string, levels: body.lines.mapValues(\.indent))) }
+    }
 
     /// Asked for the style they have, the lines are plain again.
     func setStyle(_ style: TextBody.Line.Style?) {
@@ -280,7 +285,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     /// The lines chosen, or the one with the caret, become a list; asked for the list they are, they stop being one.
     func makeList(_ list: TextList) {
         make(TextList.edits(making: caret.list == list ? nil : list, of: body.string, lines: selectedRange))
-        make(TextList.renumbering(body.string, levels: levels))
+        renumber()
         readBack()
         onChange()
     }
@@ -291,6 +296,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     /// done here: the list goes on, a mark goes whole, and a few signs make a line of a kind.
     func takes(_ text: String, in range: NSRange) -> Bool {
         guard !isEditing, markedTextRange == nil else { return true }
+        guard body.code == nil else { return takesCode(text, in: range) }
         let lines = TextList.lines(of: body.string)
         guard let place = lines.lastIndex(where: { $0.start <= range.location }) else { return true }
         let (line, own) = (lines[place], body.lines[place] ?? TextBody.Line())
@@ -319,6 +325,12 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
             return false
         case " " where range.length == 0:
             let before = (line.text as NSString).substring(to: range.location - line.start)
+            if before == body.string, before.hasPrefix("```"), leave == nil,
+               let language = before == "```" ? .last : CodeLanguage(written: String(before.dropFirst(3))) {
+                make([TextList.Edit(range: NSRange(location: 0, length: before.utf16.count), text: "")])
+                setCode(language)
+                return false
+            }
             guard let kind = Self.signs[before] else { return true }
             make([TextList.Edit(range: NSRange(location: line.start, length: before.utf16.count), text: "")])
             body.lines[place] = own
@@ -367,8 +379,8 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         let count = TextList.lines(of: body.string).count
         body.lines = TextLayout.lines(of: textStorage, last: after ?? (count > lineCount ? line : body.lines[count - 1] ?? TextBody.Line()))
         lineCount = count
-        make(TextList.renumbering(body.string, levels: levels))
-        if sideFollows, let right = TextBody.startsRightToLeft(body.string) { body.rightToLeft = right }
+        renumber()
+        if sideFollows, body.code == nil, let right = TextBody.startsRightToLeft(body.string) { body.rightToLeft = right }
         readBack()
         if selectedRange.length == 0 { setTyping(after == nil ? look : TextBody.Look()) }
         onChange()
@@ -407,6 +419,57 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         selectedRange = NSRange(location: start, length: min(max(start, end), textStorage.length) - start)
     }
 
+    // MARK: Code
+
+    /// The whole text is a block of code in `language`; asked for none, it is a text again.
+    func setCode(_ language: CodeLanguage?) {
+        guard let language else { return change { $0.makePlain() } }
+        if body.plain != body.string {
+            // A formula goes back to what was typed for it.
+            make([TextList.Edit(range: NSRange(location: 0, length: textStorage.length), text: body.plain)])
+            readBack()
+        }
+        CodeLanguage.last = language
+        change { $0.makeCode(language) }
+        setTyping(TextBody.Look())
+    }
+
+    /// Return goes on as deep as the line is, and Tab goes one step deeper; the rest is typed as it is.
+    private func takesCode(_ text: String, in range: NSRange) -> Bool {
+        switch text {
+        case "\n":
+            make([TextList.Edit(range: range, text: body.newCodeLine(at: range.location))])
+            typed()
+        case "\t" where range.length == 0:
+            make([TextList.Edit(range: range, text: TextBody.codeStep)])
+            typed()
+        case "\t": shift(1)
+        default: return true
+        }
+        return false
+    }
+
+    /// The lines chosen go one step in, or out.
+    private func shift(_ step: Int) {
+        let lines = TextList.lines(of: body.string)[body.lines(in: selectedRange)]
+        make(lines.reversed().map { line in
+            let deep = min(TextBody.codeStep.count, line.text.prefix { $0 == " " }.count)
+            return TextList.Edit(range: NSRange(location: line.start, length: step > 0 ? 0 : deep), text: step > 0 ? TextBody.codeStep : "")
+        })
+        typed()
+    }
+
+    /// Code is typed letter for letter, with nothing corrected, and its lines are numbered.
+    private func fitCode() {
+        (layoutManager as? TextGroundManager)?.counts = body.code == nil ? nil : body.size
+        let exact = body.code != nil
+        guard exact != (autocorrectionType == .no) else { return }
+        (autocorrectionType, spellCheckingType) = exact ? (.no, .no) : (.default, .default)
+        (smartQuotesType, smartDashesType) = exact ? (.no, .no) : (.default, .default)
+        autocapitalizationType = exact ? .none : .sentences
+        if isFirstResponder { reloadInputViews() }
+    }
+
     // MARK: Keys
 
     override var keyCommands: [UIKeyCommand]? {
@@ -417,7 +480,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         return [out, soft] + (super.keyCommands ?? [])
     }
 
-    @objc private func outdent() { if let leave { leave(-1) } else { indent(by: -1) } }
+    @objc private func outdent() { if let leave { leave(-1) } else if body.code != nil { shift(-1) } else { indent(by: -1) } }
 
     /// A new line of the same kind: in words that are quoted, and in a heading of two rows.
     @objc private func newRow() {
@@ -461,6 +524,7 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     /// Puts the letters of `text` where the caret is, or in the place of `range`, each with its look.
     func put(_ text: TextBody, in range: NSRange? = nil) {
         if let range { selectedRange = range }
+        let text = body.code == nil ? text : TextBody(string: text.plain)
         let at = selectedRange.location
         guard let chosen = selectedTextRange else { return }
         isEditing = true

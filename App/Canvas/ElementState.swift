@@ -10,6 +10,7 @@ enum PageMode { case ink, text, objects }
 enum Insertion: Hashable {
     case text, note(TextBody.Note), photos, camera, file, paste
     case table(rows: Int, columns: Int, header: Bool)
+    case code
     /// In the text being typed, and else in one of its own.
     case formula(String)
 }
@@ -100,6 +101,7 @@ final class PageObjects {
         case .camera: ask(.camera)
         case .file: ask(.file)
         case .table(let rows, let columns, let header): layer?.addTable(rows: rows, columns: columns, header: header)
+        case .code: layer?.addCode()
         case .formula(let latex): doing == .typing ? write { $0.putFormula(latex) } : layer?.addFormula(latex)
         }
     }

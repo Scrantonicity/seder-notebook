@@ -34,8 +34,11 @@ nonisolated final class FormulaAttachment: NSTextAttachment {
 /// ground under code. One for the page and for the box that types, so both look the same.
 nonisolated final class TextGroundManager: NSLayoutManager {
     var dark = false
+    /// How large the letters of code are, whose lines are numbered at their side; nil: no code.
+    var counts: CGFloat?
 
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
+        if let counts { number(size: counts, at: origin) }
         if let storage = textStorage, let container = textContainers.first, let context = UIGraphicsGetCurrentContext() {
             let letters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
             storage.enumerateAttribute(.line, in: letters) { value, range, _ in
@@ -61,6 +64,18 @@ nonisolated final class TextGroundManager: NSLayoutManager {
             }
         }
         super.drawBackground(forGlyphRange: glyphs, at: origin)
+    }
+
+    private func number(size: CGFloat, at origin: CGPoint) {
+        guard let string = textStorage?.string else { return }
+        let has: [NSAttributedString.Key: Any] = [.font: UIFont.monospacedDigitSystemFont(ofSize: size * TextLook.codeNumber, weight: .regular),
+                                                  .foregroundColor: TextLook.quiet(dark: dark, 0.5)]
+        let end = TextLook.codeGutter(size) - size * TextLook.codeNumber
+        for (place, line) in TextList.lines(of: string).enumerated() {
+            let row = line.start < string.utf16.count ? lineFragmentRect(forGlyphAt: glyphIndexForCharacter(at: line.start), effectiveRange: nil) : extraLineFragmentRect
+            let number = NSAttributedString(string: "\(place + 1)", attributes: has), room = number.size()
+            if row.height > 0 { number.draw(at: CGPoint(x: origin.x + end - room.width, y: origin.y + row.midY - room.height / 2)) }
+        }
     }
 
     override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
@@ -97,6 +112,7 @@ nonisolated struct TextLayout {
         container.lineFragmentPadding = 0
         isEven = text.lines.values.allSatisfy { $0.rightToLeft == nil && $0.alignment == nil && $0.style != .code }
         manager.dark = dark
+        manager.counts = text.code == nil ? nil : text.size
         manager.addTextContainer(container)
         storage.addLayoutManager(manager)
     }
@@ -124,7 +140,7 @@ nonisolated struct TextLayout {
     static func font(_ text: TextBody, _ look: TextBody.Look = .init(), _ line: TextBody.Line = .init()) -> UIFont {
         let size = (look.size ?? text.size(of: line)) * (look.script == nil ? 1 : TextLook.script)
         let bold = look.bold || line.style?.isBold == true
-        if look.code || line.style == .code { return .monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular) }
+        if look.code || line.style == .code || text.code != nil { return .monospacedSystemFont(ofSize: size, weight: bold ? .bold : .regular) }
         if let family = look.font ?? text.font, let font = font(family: family, size: size, bold: bold) { return font }
         return .systemFont(ofSize: size, weight: bold ? .bold : .regular)
     }
@@ -140,7 +156,7 @@ nonisolated struct TextLayout {
     private static func paragraph(_ text: TextBody, _ line: TextBody.Line = .init(), indent: CGFloat = 0) -> NSParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         // Code is read from the left, whatever is around it.
-        let right = line.style == .code ? false : line.rightToLeft ?? text.rightToLeft
+        let right = line.style == .code || text.code != nil ? false : line.rightToLeft ?? text.rightToLeft
         paragraph.baseWritingDirection = right ? .rightToLeft : .leftToRight
         let own = line.alignment ?? (line.rightToLeft == nil && line.style != .code ? text.alignment : nil)
         paragraph.alignment = switch own ?? (right ? .right : .left) {
@@ -149,6 +165,7 @@ nonisolated struct TextLayout {
         case .left: .left
         }
         let deep = CGFloat(line.indent) * TextBody.Line.step + (line.style == .quote ? TextBody.Line.step : line.style == .code ? TextLook.codeInset : 0)
+            + (text.code == nil ? 0 : TextLook.codeGutter(text.size))
         (paragraph.firstLineHeadIndent, paragraph.headIndent) = (deep, deep + indent)
         if let spacing = line.spacing, spacing > 1 { paragraph.lineSpacing = ((spacing - 1) * font(text, .init(), line).lineHeight).rounded() }
         return paragraph
@@ -170,7 +187,7 @@ nonisolated struct TextLayout {
                 styled.setAttributes(attributes(text, run.look, own, dark: dark), range: part)
                 if let latex = run.look.formula { set(latex, in: part, of: styled, size: run.look.size ?? text.size(of: own), line: line.text) }
             }
-            guard let mark = TextList.mark(of: line.text) else { continue }
+            guard text.code == nil, let mark = TextList.mark(of: line.text) else { continue }
             if mark.list == .checks {
                 styled.addAttribute(.font, value: checkFont(text.size(of: own)), range: NSRange(location: line.start, length: 1))
             }
@@ -178,6 +195,7 @@ nonisolated struct TextLayout {
                 - CGFloat(own.indent) * TextBody.Line.step
             styled.addAttribute(.paragraphStyle, value: paragraph(text, own, indent: max(0, width)), range: NSRange(location: line.start, length: letters))
         }
+        for mark in text.code?.marks(in: text.string) ?? [] { styled.addAttribute(.foregroundColor, value: TextLook.code(mark.mark, dark: dark), range: mark.range) }
         return styled
     }
 

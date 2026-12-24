@@ -96,7 +96,7 @@ nonisolated extension TextBody {
     func height(in width: CGFloat, now: CGFloat) -> CGFloat {
         switch block {
         case .table(let table): TableLayout(table).size.height
-        case nil:
+        case .code, nil:
             note == nil ? TextLayout(self, width: width - 2 * padding).height + 2 * padding
                 : max(now, TextLayout(self, width: width - 2 * padding).height + 2 * padding)
         }
@@ -106,7 +106,7 @@ nonisolated extension TextBody {
     func draw(in frame: CGRect, dark: Bool, on context: CGContext) {
         switch block {
         case .table(let table): TableLayout(table).draw(at: frame.origin, dark: dark, in: context)
-        case nil:
+        case .code, nil:
             // The box's height is not a bound: a text is never cut where its box ends.
             TextLayout(self, width: frame.width - 2 * padding, dark: dark).draw(at: CGPoint(x: frame.minX + padding, y: frame.minY + padding))
         }

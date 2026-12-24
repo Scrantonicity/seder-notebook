@@ -382,6 +382,25 @@ nonisolated enum TextLook {
     /// The bar beside words that are quoted.
     static let quoteBar: CGFloat = 4
     static let codeInset: CGFloat = 8
+    /// The number of a line, beside its letters.
+    static let codeNumber: CGFloat = 0.75
+    /// The room of the numbers beside the lines of code: three digits.
+    static func codeGutter(_ size: CGFloat) -> CGFloat { (size * 2.4).rounded() }
+    /// The letters of code by what they are; each is read on the page and on the ground of a block.
+    static func code(_ mark: CodeLanguage.Mark, dark: Bool) -> UIColor {
+        func colour(_ light: Int, _ night: Int) -> UIColor {
+            let hex = dark ? night : light
+            return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+        return switch mark {
+        case .keyword: colour(0x9B2393, 0xFF7AB2)
+        case .type: colour(0x3A5FA8, 0x9CC8FF)
+        case .name: colour(0x1F6B75, 0x6BDFFF)
+        case .string: colour(0xB0261B, 0xFF8170)
+        case .number: colour(0x1C00CF, 0xD9C97C)
+        case .comment: colour(0x5D6C79, 0x9AA5B1)
+        }
+    }
     /// Behind letters that were marked.
     static let marker: [CGFloat] = [1, 0.902, 0.42, 1]
     static let behinds: [(name: String, parts: [CGFloat])] = [("צהוב", marker), ("ירוק", [0.71, 0.929, 0.686, 1]), ("כחול", [0.686, 0.859, 1, 1]),

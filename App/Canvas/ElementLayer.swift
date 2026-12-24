@@ -758,7 +758,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// The letters are written in a moment, and shown at once.
     private func changed(_ text: TextBody) {
-        TextStyle(text).keep(settings)
+        if text.block == nil { TextStyle(text).keep(settings) }
         if saving == nil {
             saving = Task { [weak self] in
                 try? await Task.sleep(for: Self.pause)
@@ -1207,7 +1207,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     static func words(_ element: PageElement) -> String {
         let name = switch element.kind {
         case .picture: "תמונה"
-        case .text(let text): (text.table != nil ? "טבלה" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.plain)")
+        case .text(let text): (text.table != nil ? "טבלה" : text.code != nil ? "קוד" : text.note == nil ? "טקסט" : "פתק") + (isBlank(text.string) ? " ריק" : ": \(text.plain)")
         }
         return element.locked ? name + ", נעול במקום" : name
     }

@@ -7,6 +7,8 @@ import Foundation
 nonisolated extension TextBody {
     enum Block: Hashable, Sendable {
         case table(TableBody)
+        /// Typed as any text is; the name of its language is kept also when this build does not know it.
+        case code(String)
     }
 
     init(_ block: Block, size: CGFloat = TextBody.size, colour: [CGFloat] = TextBody.black) {
@@ -18,6 +20,7 @@ nonisolated extension TextBody {
         block = new
         switch new {
         case .table(let table): (string, rightToLeft) = (table.string, table.rightToLeft)
+        case .code: rightToLeft = false
         }
     }
 
@@ -28,17 +31,18 @@ nonisolated extension TextBody {
 }
 
 nonisolated extension TextBody.Block: Codable {
-    private enum CodingKeys: String, CodingKey { case table }
+    private enum CodingKeys: String, CodingKey { case table, code }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        self = .table(try values.decode(TableBody.self, forKey: .table))
+        self = if let table = try values.decodeIfPresent(TableBody.self, forKey: .table) { .table(table) } else { .code(try values.decode(String.self, forKey: .code)) }
     }
 
     func encode(to encoder: Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         switch self {
         case .table(let table): try values.encode(table, forKey: .table)
+        case .code(let language): try values.encode(language, forKey: .code)
         }
     }
 }

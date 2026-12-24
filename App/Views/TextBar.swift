@@ -68,7 +68,7 @@ struct TextBar: View {
 
     @ViewBuilder private func looks(_ text: TextBody) -> some View {
         if let cell = objects.cell, let table = objects.table { self.table(table, cell.place) }
-        styles(text)
+        if let code = text.code { language(code) } else { styles(text) }
         BarKey("להקטין את הטקסט", "minus") { resize(-1) }
             .disabled(TextBody.size(caret.size, -1) == nil)
             .accessibilityIdentifier("text.smaller")
@@ -89,6 +89,20 @@ struct TextBar: View {
         BarKey("להגדיל את הטקסט", "plus") { resize(1) }
             .disabled(TextBody.size(caret.size, 1) == nil)
             .accessibilityIdentifier("text.larger")
+        if text.code == nil { ofLetters(text) }
+        box(text)
+        Button("סיום") { objects.perform(.done) }
+            .font(.app(.label, .medium))
+            .foregroundStyle(Color.text)
+            .padding(.horizontal, Space.s3)
+            .frame(minWidth: Size.control, minHeight: Size.control)
+            .contentShape(Rectangle())
+            .buttonStyle(PressStyle())
+            .accessibilityIdentifier("text.done")
+    }
+
+    /// What letters of a language have, and code does not.
+    @ViewBuilder private func ofLetters(_ text: TextBody) -> some View {
         Button { choosingColour = true } label: { Swatch(colour: Color(ink: caret.look.colour ?? text.colour)) }
             .buttonStyle(PressStyle())
             .accessibilityLabel("צבע הטקסט, \(Words.colour(caret.look.colour ?? text.colour))")
@@ -99,15 +113,6 @@ struct TextBar: View {
         letters
         lines(text)
         lists
-        box(text)
-        Button("סיום") { objects.perform(.done) }
-            .font(.app(.label, .medium))
-            .foregroundStyle(Color.text)
-            .padding(.horizontal, Space.s3)
-            .frame(minWidth: Size.control, minHeight: Size.control)
-            .contentShape(Rectangle())
-            .buttonStyle(PressStyle())
-            .accessibilityIdentifier("text.done")
     }
 
     // MARK: The menus
@@ -132,6 +137,27 @@ struct TextBar: View {
         .accessibilityIdentifier("text.table")
     }
 
+    /// The language the code is in, by which its letters are coloured.
+    private func language(_ code: CodeLanguage) -> some View {
+        Menu {
+            Section("שפת הקוד") {
+                ForEach(CodeLanguage.allCases, id: \.self) { language in
+                    chosen(language.title, nil, on: language == code) { objects.write { $0.setCode(language) } }
+                }
+            }
+            Button("להפוך לטקסט רגיל", systemImage: "textformat") { objects.write { $0.setCode(nil) } }
+        } label: {
+            Text(code.title)
+                .font(.app(.label, .medium))
+                .foregroundStyle(Color.text)
+                .padding(.horizontal, Space.s3)
+                .frame(minWidth: Size.control, minHeight: Size.control)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("שפת הקוד: \(code.title)")
+        .accessibilityIdentifier("text.language")
+    }
+
     /// The kind of the line, the letters it is set in, and the looks the student saved.
     private func styles(_ text: TextBody) -> some View {
         let font = caret.look.font ?? text.font
@@ -141,6 +167,10 @@ struct TextBar: View {
                 ForEach(TextBody.Line.Style.allCases, id: \.self) { style in
                     chosen(style.title, nil, on: caret.line.style == style) { objects.write { $0.setStyle(style) } }
                 }
+            }
+
+            if objects.cell == nil {
+                Button("להפוך לבלוק של קוד", systemImage: "chevron.left.forwardslash.chevron.right") { objects.write { $0.setCode(.last) } }
             }
             Menu("גופן: \(font.map { $0.isEmpty ? Fonts.system : $0 } ?? Fonts.system)") {
                 chosen(Fonts.system, nil, on: font?.isEmpty ?? true) { objects.write { $0.setFont(nil) } }
