@@ -47,7 +47,9 @@ struct PencilArc: Equatable {
 /// Where the keys of the arc stand around the pencil's tip: over it, or to the side where there is
 /// room for them, read from right to left.
 nonisolated struct ArcPlan: Equatable {
-    static let radius: CGFloat = 120
+    static let radius: CGFloat = 92
+    /// How wide the band is that the keys stand on.
+    static let band: CGFloat = 48
     /// Between the middles of two keys, and how much more on each side of a line.
     static let step: CGFloat = 46
     static let gap: CGFloat = 12
@@ -59,6 +61,12 @@ nonisolated struct ArcPlan: Equatable {
     let lines: [Line]
     /// The middle of the arc: where what a key opens is laid.
     let middle: CGPoint
+    /// What the band runs around, at the pencil's tip or as near to it as the screen's edges let
+    /// it, and the angles of its two ends.
+    let centre: CGPoint
+    let ends: (from: CGFloat, to: CGFloat)
+
+    static func == (one: ArcPlan, other: ArcPlan) -> Bool { one.keys == other.keys && one.lines == other.lines && one.middle == other.middle }
 
     struct Line: Equatable { let at: CGPoint, angle: CGFloat }
 
@@ -87,6 +95,8 @@ nonisolated struct ArcPlan: Equatable {
         keys = places.map { CGPoint(x: $0.x + x, y: $0.y + y) }
         lines = breaks.map { place($0, way) }.map { Line(at: CGPoint(x: $0.0.x + x, y: $0.0.y + y), angle: $0.1) }
         middle = CGPoint(x: tip.x + Self.radius * cos(way) + x, y: tip.y + Self.radius * sin(way) + y)
+        centre = CGPoint(x: tip.x + x, y: tip.y + y)
+        ends = (place(angles.first ?? 0, way).1, place(whole, way).1)
     }
 
     private static func moved(_ from: CGFloat, _ to: CGFloat, into least: CGFloat, _ most: CGFloat) -> CGFloat {
@@ -99,8 +109,11 @@ nonisolated struct ArcPlan: Equatable {
                y: min(max(middle.y - size.height / 2, room.minY), max(room.minY, room.maxY - size.height)), width: size.width, height: size.height)
     }
 
-    /// Whether a touch at `point` is on a key. All else is the page's.
-    func takes(_ point: CGPoint) -> Bool { keys.contains { hypot($0.x - point.x, $0.y - point.y) <= Self.step / 2 } }
+    /// Whether a touch at `point` is on the band. All else is the page's.
+    func takes(_ point: CGPoint) -> Bool {
+        abs(hypot(point.x - centre.x, point.y - centre.y) - Self.radius) <= Self.band / 2
+            && keys.contains { hypot($0.x - point.x, $0.y - point.y) <= (Self.step + Self.gap) / 2 + 1 }
+    }
 }
 
 /// The words of the arc and of its places in the settings.

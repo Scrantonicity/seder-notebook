@@ -21,7 +21,7 @@ struct SettingsSheet: View {
     @AppStorage(InputSettings.onePage) private var onePage = false
     @AppStorage(InputSettings.turnAnimation) private var turnAnimation = true
     @AppStorage(InputSettings.stayAwake) private var stayAwake = false
-    @AppStorage(InputSettings.statusBar) private var statusBar = true
+    @AppStorage(InputSettings.statusBar) private var statusBar = false
     @AppStorage(InputSettings.switcher) private var switcher = true
     @AppStorage(InputSettings.tabs) private var tabs = true
     @AppStorage(InputSettings.pageCounter) private var pageCounter = true

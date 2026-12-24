@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The choices of the tool in hand, in the panel a second tap on it opens: what `ToolKind.options`
-/// names, from the top down. Every choice is kept by the tools themselves as it is made.
+/// All the choices of the tool in hand, in the panel the last key of its row opens: what
+/// `ToolKind.options` names, from the top down. The key after its colours opens those alone. Every choice is kept by the tools themselves as it is made.
 struct ToolOptions: View {
     /// As wide as the row of eight colours and the key for another colour; narrower where the
     /// window is, and the row then runs on to a second one.
@@ -10,7 +10,7 @@ struct ToolOptions: View {
     @Bindable var tools: ToolState
     /// The pages, for what is done to all the tape on them.
     var canvas: CanvasHandle?
-    @Environment(\.colorScheme) private var colorScheme
+    var coloursOnly = false
     @State private var picking = false
 
     var body: some View {
@@ -30,7 +30,7 @@ struct ToolOptions: View {
 
     private func choices(_ kind: ToolKind) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(kind.options.filter(tools.style.shows), id: \.self) { option in
+            ForEach(kind.options.filter { coloursOnly ? $0 == .colour : tools.style.shows($0) }, id: \.self) { option in
                 switch option {
                 case .width: widths(kind)
                 case .colour: colours(kind)
@@ -77,8 +77,7 @@ struct ToolOptions: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0, content: keys)
     }
 
-    /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
-    private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
+    private var switchTint: Color { Color.accent }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.s1) {
@@ -121,13 +120,13 @@ struct ToolOptions: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0) {
                 ColourKeys(tools: tools)
                 Button { picking = true } label: { PlusMark() }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel(ToolWords.otherColour)
                 .accessibilityIdentifier("tools.colour.other")
                 ForEach(Array(tools.recentColours.enumerated()), id: \.offset) { _, colour in
                     let chosen = style.customColour.map { Color(ink: Array($0.prefix(3))) == Color(ink: Array(colour.prefix(3))) } ?? false
                     Button { tools.setColour(colour) } label: { Swatch(colour: Color(ink: tools.shown(Array(colour.prefix(3)))), chosen: chosen) }
-                        .buttonStyle(PressStyle())
+                        .buttonStyle(PressStyle(isKey: true))
                         .accessibilityLabel(ToolWords.otherColour)
                         .accessibilityAddTraits(chosen ? .isSelected : [])
                         .contextMenu {
@@ -157,10 +156,14 @@ struct ToolOptions: View {
         .frame(minHeight: Size.control)
     }
 
-    /// The pen in hand joins the row of saved pens. Off once it is there, and when the row is full.
+    /// The saved pens, a tap each, and the key by which the one in hand joins them. Off once it is
+    /// there, and when they are eight.
     private var save: some View {
         let saving = tools.saving
         return VStack(alignment: .leading, spacing: Space.s2) {
+            if !tools.savedPens.isEmpty {
+                section(ToolWords.savedPens) { grid { ForEach(tools.savedPens, id: \.self) { PenKey(pen: $0, tools: tools) } } }
+            }
             Button(saving == .saved ? ToolWords.penSaved : ToolWords.savePen) { tools.savePen() }
                 .buttonStyle(KeyStyle(wide: true))
                 .disabled(saving != .open)
@@ -192,14 +195,15 @@ struct WidthDots: View {
                 let chosen = style.customWidth == nil && style.width == index
                 let dot = Size.widthDots[min(index, Size.widthDots.count - 1)]
                 Button { tools.chooseWidth(index) } label: {
-                    Circle().fill(Color.text)
+                    Circle().fill(Color.icon)
                         .frame(width: dot, height: dot)
-                        .frame(width: Size.swatch + 2 * Space.s1, height: Size.swatch + 2 * Space.s1)
-                        .overlay { if chosen { Circle().strokeBorder(Color.text, lineWidth: Size.ring) } }
+                        .frame(width: Size.swatch, height: Size.swatch)
+                        .background(Color.field, in: Circle())
+                        .modifier(ChosenRing(on: chosen))
                         .frame(width: Size.control, height: Size.control)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel("\(name) \(index + 1)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("tools.width.\(index)")
@@ -223,7 +227,7 @@ struct ColourKeys: View {
         ForEach(colours.indices.prefix(first ?? colours.count), id: \.self) { index in
             let chosen = style.customColour == nil && style.colour == index
             Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen) }
-                .buttonStyle(PressStyle())
+                .buttonStyle(PressStyle(isKey: true))
                 .contextMenu {
                     Button(ToolWords.editColour, systemImage: "paintpalette") { changing = index }
                     Button(ToolWords.remove, systemImage: "trash", role: .destructive) { tools.removeColour(index) }
@@ -293,7 +297,7 @@ struct Choice<Value: Hashable>: View {
                             }
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(PressStyle())
+                    .buttonStyle(PressStyle(isKey: true))
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }

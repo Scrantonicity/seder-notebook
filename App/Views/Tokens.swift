@@ -72,19 +72,11 @@ nonisolated enum Size {
     static let subjectDot: CGFloat = 12
     /// A round patch of a colour to choose: a pen's colour, a saved pen.
     static let swatch: CGFloat = 24
-    /// The bar of writing tools, and the quick strip of the tool in hand as a row of its own.
-    static let toolBar: CGFloat = 64
+    /// The bar over the keyboard while a text is typed.
     static let toolStrip: CGFloat = 52
-    /// A writing tool as it is drawn in the bar.
-    static let tool = CGSize(width: 30, height: 56)
-    /// How far the tool in hand rises above the others, and how far a saved pen's tip shows.
-    static let toolRise: CGFloat = 8
-    static let penTip: CGFloat = 30
     /// The three dots that stand for a tool's three widths, thin to thick.
-    static let widthDots: [CGFloat] = [6, 11, 18]
-    /// The short line of its ink's colour under a writing tool.
-    static let inkLine = CGSize(width: 16, height: 3)
-    /// The short line a bar that can be dragged is held by.
+    static let widthDots: [CGFloat] = [5, 10, 15]
+    /// The short line that what can be pulled is held by.
     static let grip = CGSize(width: 28, height: 3)
     /// The writing window's strip, until the student pulls it to another height.
     static let window: CGFloat = 220
@@ -92,11 +84,18 @@ nonisolated enum Size {
     static let hair: CGFloat = 1
     /// The frame around what is chosen.
     static let ring: CGFloat = 2
+    /// The ring around a small round choice, and the air between them.
+    static let thinRing: CGFloat = 1.5
+    static let ringGap: CGFloat = 3.5
+    /// One of two ways, a picture and a word on a soft ground.
+    static let pill: CGFloat = 32
     /// The line a recording's position is dragged along, the round grip on it, and the strips
     /// that hold the two ends of the part to keep.
     static let track: CGFloat = 4
     static let knob: CGFloat = 16
     static let clipEdge = CGSize(width: 12, height: 40)
+    /// The player over the page, at its widest.
+    static let player: CGFloat = 720
     /// A bar of the level meter, quiet and loud.
     static let meterBar: CGFloat = 3
     static let meter: ClosedRange<CGFloat> = 3...18
@@ -145,6 +144,8 @@ extension Color {
     static let icon = Color(UIColor.pair(0x464E5E, 0xC3C8D2))
     static let iconOn = Color(UIColor.pair(0x14161C, 0xFFFFFF))
     static let iconBody = Color(UIColor.pair(0xD9DCE3, 0x5A606C))
+    /// A line between two groups of keys of one box.
+    static let divide = Color(UIColor.pair(0xE3E6EB, 0x48484C))
     /// A box that floats over a page.
     static let box = Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .white })
     /// The ground of the chosen row of a list.
@@ -177,9 +178,6 @@ extension Color {
     static func subject(_ name: String?, shade: Int? = nil) -> Color { Color(UIColor.subject(name, shade: shade)) }
     /// The ground of a row that what is dragged would land on.
     static let landing = text.opacity(0.12)
-    /// The body of a writing tool drawn in the bar, and the wood of a pencil.
-    static let toolBody = Color(UIColor { $0.userInterfaceStyle == .dark ? .systemGray4 : .white })
-    static let pencilWood = Color(red: 0.91, green: 0.82, blue: 0.67)
     /// A colour as the writing tools keep it: red, green, blue and, if given, alpha.
     init(ink: [CGFloat]) {
         let part = { (i: Int) in ink.indices.contains(i) ? Double(ink[i]) : (i == 3 ? 1 : 0) }
@@ -309,10 +307,10 @@ extension Font {
     // The system's pictures, in the few sizes the app uses.
     /// In a bar of keys.
     static let iconBar = Font.system(size: 19)
-    /// In the bar of writing tools: undo, redo and its last key.
-    static let iconTool = Font.system(size: 22)
     /// At the start of a row, and inside a key beside its word.
     static let iconRow = Font.system(size: 17)
+    /// Beside the word of a small choice.
+    static let iconPill = Font.system(size: 15, weight: .medium)
     /// Inside a small control: a tick in a mark, a "+" in its box, a chevron beside a name.
     static let iconSmall = Font.system(size: 13, weight: .medium)
     /// Beside a line of small words: the mark of a page with a bookmark.

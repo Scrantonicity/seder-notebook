@@ -61,7 +61,9 @@ struct PencilArcTests {
         #expect(plan.keys.max { $0.x < $1.x } == plan.keys[0] && plan.keys[3].y < tip.y)
         let apart = zip(plan.keys, plan.keys.dropFirst()).map { hypot($0.x - $1.x, $0.y - $1.y) }
         #expect(apart[0] > apart[1] + 8 && apart[5] > apart[4] + 8)
-        // Only the keys take a touch: between them, and at the tip, the page is written on.
-        #expect(plan.takes(plan.keys[2]) && !plan.takes(tip) && !plan.takes(plan.lines[0].at))
+        // The band takes a touch, between two keys too; at the tip and past the band the page is written on.
+        #expect(plan.takes(plan.keys[2]) && plan.takes(plan.lines[0].at) && !plan.takes(tip))
+        #expect(!plan.takes(CGPoint(x: tip.x, y: tip.y + ArcPlan.radius)) && !plan.takes(CGPoint(x: tip.x, y: tip.y - ArcPlan.radius - ArcPlan.band)))
+        #expect(plan.centre == tip && plan.ends.from > plan.ends.to)
     }
 }

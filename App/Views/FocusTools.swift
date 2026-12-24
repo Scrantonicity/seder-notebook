@@ -139,7 +139,7 @@ struct FocusTools: View {
     }
 }
 
-/// The page on screen and how many there are, over the page: arrows to the one before and the
+/// The page on screen and how many there are, over the page for as long as it is being changed: arrows to the one before and the
 /// one after, and in the middle the way to any page by its number.
 struct PageCounter: View {
     /// From 1.
@@ -150,8 +150,25 @@ struct PageCounter: View {
     let go: (Int) -> Void
     @State private var asking = false
     @State private var typed = ""
+    /// It comes with another page and goes by itself: while the student writes, only the page is there.
+    @State private var isShown = false
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
+        let shows = isShown || asking || voiceOver
+        keys
+            .opacity(shows ? 1 : 0)
+            .scaleEffect(shows || Motion.isStill ? 1 : 0.9)
+            .allowsHitTesting(shows)
+            .animation(Motion.calm, value: shows)
+            .task(id: page) {
+                isShown = true
+                try? await Task.sleep(for: .seconds(2))
+                if !Task.isCancelled { isShown = false }
+            }
+    }
+
+    private var keys: some View {
         HStack(spacing: 0) {
             BarKey("לדף הקודם", "chevron.up") { go(page - 1) }
                 .disabled(page <= 1)
@@ -173,7 +190,6 @@ struct PageCounter: View {
                 .accessibilityIdentifier("counter.down")
         }
         .modifier(BarBox())
-        .modifier(Lifted())
         .fixedSize()
         .alert("לאיזה דף לעבור?", isPresented: $asking) {
             TextField("מספר הדף", text: $typed).keyboardType(.numberPad)

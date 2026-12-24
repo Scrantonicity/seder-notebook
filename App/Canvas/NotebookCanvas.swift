@@ -23,10 +23,10 @@ struct NotebookCanvas: UIViewRepresentable {
     var night = false
     /// No touch writes on the pages.
     var reading = false
-    /// Where the app's bar of tools floats over the canvas, nil when it is not shown; and how
-    /// high it is with everything that belongs to it.
+    /// Where the box of tools floats over the canvas, nil when it is not shown.
     var bar: ToolBarDock?
-    var barHeight = ToolBarLayout.height
+    /// The keys at the page's top corners are on screen.
+    var bars = false
     /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
     var onFocusTap: () -> Void = {}
     /// A key asks for night, or for day.
@@ -54,7 +54,7 @@ struct NotebookCanvas: UIViewRepresentable {
         view.toolsAway = focused
         view.onePage = onePage
         view.bar = bar
-        view.barHeight = barHeight
+        view.bars = bars
         view.reload()
     }
 
@@ -215,9 +215,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var bar: ToolBarDock? {
         didSet { if bar != oldValue { setNeedsLayout() } }
     }
-    /// How high the bar is with everything that belongs to it.
-    var barHeight = ToolBarLayout.height {
-        didSet { if barHeight != oldValue { setNeedsLayout() } }
+    /// Whether the keys at the page's top corners are there. The first page starts under them.
+    var bars = false {
+        didSet { if bars != oldValue { setNeedsLayout() } }
     }
     /// The tools of the app's bar. The canvas draws with the one in hand, as it is set.
     var tools: ToolState? {
@@ -707,18 +707,19 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard let tools, !writing else { return }
         guard arc == nil else { return closeArc() }
         guard screen?.presentedViewController == nil else { return } // a panel of the bar is open: it holds what the arc would
-        let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
+        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeAreaInsets.top, safeAreaInsets.bottom))
         let free = bounds.inset(by: UIEdgeInsets(top: room.top, left: 0, bottom: room.bottom, right: 0))
         let overBar = CGPoint(x: bounds.midX, y: bar == .top ? free.minY : free.maxY)
         let layer = ArcLayer(tools: tools, canvas: handle, around: point ?? overBar, in: free) { [weak self] in self?.closeArc() }
         layer.frame = bounds
         addSubview(layer)
         arc = layer
+        drawing.feeler.made(at: point ?? overBar)
         UIAccessibility.post(notification: .screenChanged, argument: layer)
     }
 
     func closeArc() {
-        arc?.removeFromSuperview()
+        arc?.leave()
         arc = nil
     }
 
@@ -1065,16 +1066,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         hover.frame = bounds
         eraser.frame = bounds
         guard bounds.width > 0 else { return }
-        // At the smallest zoom the page is whole, with the desk showing at both its sides;
-        // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
-        // stays at the page's edges when the page is larger than the screen.
+        // At the smallest zoom the page runs from one side of the screen to the other, with no desk
+        // around it; zoom in up to 8x for small writing.
         let layout = ledger.layout
-        let side = PageLayout.margin(in: bounds.width)
-        let scale = (bounds.width - 2 * side) / layout.contentSize.width
-        // And room for the bar of tools, over the first page or under the last.
-        let room = ToolBarLayout.room(dock: bar, height: barHeight, safeBottom: safeAreaInsets.bottom)
+        let scale = bounds.width / layout.contentSize.width
+        // And room for what floats, over the first page and under the last.
+        let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeAreaInsets.top, safeAreaInsets.bottom))
         let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
-        let inset = UIEdgeInsets(top: room.top, left: side, bottom: max(room.bottom + window, things.covered), right: side)
+        let inset = UIEdgeInsets(top: room.top, left: 0, bottom: max(room.bottom + window, things.covered), right: 0)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         if scale != fitScale {
@@ -1086,13 +1085,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             applyPinch()
             canvas.zoomScale = scale
             updateContentSize()
-            canvas.contentOffset.x = -side
+            canvas.contentOffset.x = 0
             if let page = openAt ?? opened {
                 (openAt, opened) = (nil, page)
                 place(page, animated: false)
             } else {
                 // The screen turned or the window changed width: stay at the same place in the notebook.
-                canvas.contentOffset = CGPoint(x: -side, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
+                canvas.contentOffset = CGPoint(x: 0, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
             }
             settling = false
         } else if grown != 0, let opened {

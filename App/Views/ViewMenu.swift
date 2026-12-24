@@ -12,7 +12,7 @@ struct ViewMenu: View {
     @Binding var night: Bool
     let onFocus: () -> Void
     @AppStorage(InputSettings.onePage) private var onePage = false
-    @AppStorage(InputSettings.statusBar) private var statusBar = true
+    @AppStorage(InputSettings.statusBar) private var statusBar = false
 
     /// The ways the pages are laid on the screen.
     private enum Flow { case scroll, single, text }
@@ -74,7 +74,7 @@ struct WearsLook: ViewModifier {
 /// that it shows the time or not.
 struct WhileOpen: ViewModifier {
     @AppStorage(InputSettings.stayAwake) private var stayAwake = false
-    @AppStorage(InputSettings.statusBar) private var statusBar = true
+    @AppStorage(InputSettings.statusBar) private var statusBar = false
 
     func body(content: Content) -> some View {
         content

@@ -5,13 +5,14 @@ import UniformTypeIdentifiers
 /// The key that puts something on the page.
 struct InsertKey: View {
     let objects: PageObjects
+    /// In a box of tools that stands upright.
+    var upright = false
     /// What the last note had on it, and the next one starts with.
     @AppStorage("note.pattern") private var pattern = ""
 
     var body: some View {
         Menu {
             Section {
-                Button("טקסט", systemImage: "textformat") { objects.insert(.text) }
                 Menu("פתק", systemImage: "note") {
                     ForEach(TextBody.Note.allCases, id: \.self) { note in
                         Button { objects.insert(.note(note, TextBody.Ground.Pattern(rawValue: pattern))) } label: {
@@ -53,8 +54,11 @@ struct InsertKey: View {
                 Button("בחירה והזזה", systemImage: "hand.point.up.left") { objects.mode = .objects }
             }
         } label: {
-            Image(systemName: "plus").modifier(BarKeyLook(on: objects.mode != .ink))
+            GlyphView(glyph: .plus, on: objects.mode == .objects).modifier(BarPlace(upright: upright))
         }
+        .menuOrder(.fixed)
+        .menuStyle(.button)
+        .buttonStyle(PressStyle(isKey: true))
         .accessibilityLabel("הוספה לדף")
         .accessibilityIdentifier("notebook.insert")
     }

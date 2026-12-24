@@ -1,6 +1,6 @@
 import XCTest
 
-/// A notebook's page: its bar, and the focus that puts the bar and the pen tools away.
+/// A notebook's page: what floats over it, and the focus that puts all of it away.
 /// The app starts on a new, empty folder (`-uiTestDir`).
 final class PageViewTests: XCTestCase {
     @MainActor private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
@@ -20,9 +20,9 @@ final class PageViewTests: XCTestCase {
 
     @MainActor func testFocusModeHidesAndRestoresChrome() {
         let app = openNotebook()
-        // The bar: the way home, the notebook's name, the keys and the save state.
-        for key in ["notebook.home", "notebook.title", "notebook.pages", "notebook.addPage", "notebook.paper", "notebook.share"] {
-            XCTAssertTrue(element(key, in: app).waitForExistence(timeout: 5), "\(key) is not in the bar")
+        // Over the page: the way back, the tools, undo and redo, the key for more and the pages.
+        for key in ["notebook.home", "tools.ballPen", "tools.page", "tools.undo", "tools.redo", "notebook.more", "notebook.pages"] {
+            XCTAssertTrue(element(key, in: app).waitForExistence(timeout: 5), "\(key) is not over the page")
         }
         XCTAssertFalse(element("notebook.focusChip", in: app).exists)
 

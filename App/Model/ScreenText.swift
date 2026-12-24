@@ -234,21 +234,6 @@ enum PageLayout {
         min(168, (total * 0.15).rounded(.down))
     }
 
-    /// The desk left showing at each side of the page, in a canvas `width` points wide, when
-    /// the page is zoomed all the way out: a sheet on a desk, not a screen of paper. Narrow
-    /// where room is short (beside another app, upright), wider on a screen lying on its side.
-    static func margin(in width: CGFloat) -> CGFloat {
-        // Canvas widths and the margin drawn for each; in between, a straight line.
-        let drawn: [(width: CGFloat, margin: CGFloat)] = [(590, 20), (820, 32), (1012, 56), (1180, 88)]
-        /// In whole steps of four points, as every other distance on screen.
-        func step(_ margin: CGFloat) -> CGFloat { max(0, (margin / 4).rounded() * 4) }
-        guard width > drawn[0].width else { return step(width * drawn[0].margin / drawn[0].width) }
-        for (near, far) in zip(drawn, drawn.dropFirst()) where width <= far.width {
-            return step(near.margin + (far.margin - near.margin) * (width - near.width) / (far.width - near.width))
-        }
-        return step(width * drawn[3].margin / drawn[3].width)
-    }
-
     /// A page in the strip, with its number in the notebook.
     struct StripPage: Identifiable {
         let number: Int
@@ -347,30 +332,5 @@ struct LibraryGrid: Equatable {
         columns = max(1, Int((width + least) / (Self.card + least)))
         let room = columns == 1 ? least : (width - CGFloat(columns) * Self.card) / CGFloat(columns - 1)
         gap = min(Self.gaps.upperBound, max(least, (room / 4).rounded(.down) * 4))
-    }
-}
-
-/// A notebook's top bar in a window `width` points wide: the way home and the notebook's name,
-/// the keys, and the save state. What does not fit moves behind the key for more.
-struct PageBar: Equatable {
-    enum Key: String, CaseIterable { case pages, addPage, paper, share }
-
-    /// The keys that stand in the bar, in their order.
-    let keys: [Key]
-    /// The keys behind the key for more; empty when there is no such key.
-    let more: [Key]
-    /// Whether the notebook's name and the page count are shown.
-    let title: Bool
-
-    init(keys: [Key], more: [Key], title: Bool) {
-        (self.keys, self.more, self.title) = (keys, more, title)
-    }
-
-    init(width: CGFloat) {
-        switch width {
-        case 700...: self.init(keys: Key.allCases, more: [], title: true)
-        case 480...: self.init(keys: [.pages, .addPage], more: [.paper, .share], title: true)
-        default: self.init(keys: [], more: Key.allCases, title: false) // a sliver beside another app
-        }
     }
 }

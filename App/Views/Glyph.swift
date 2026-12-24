@@ -199,3 +199,21 @@ extension ToolKind {
         }
     }
 }
+
+extension ToolKind {
+    /// The tool in a row of words.
+    var icon: String {
+        switch self {
+        case .ballPen: "pencil.tip"
+        case .fountainPen: "paintbrush.pointed"
+        case .pencil: "pencil"
+        case .highlighter: "highlighter"
+        case .eraser: "eraser"
+        case .lasso: "lasso"
+        case .shapes: "square.on.circle"
+        case .tape: "rectangle.dashed"
+        case .laser: "rays"
+        case .hand: "hand.raised"
+        }
+    }
+}

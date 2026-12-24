@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// The arc around the pencil's tip, over the page. Only its keys take a touch: the page is written
-/// on beside it and under it for as long as it is open.
+/// The arc around the pencil's tip, over the page. Only its band takes a touch: the page is written
+/// on beside it and under it for as long as it is open. It springs open from the tip, and goes back
+/// into it.
 final class ArcLayer: UIView {
     /// What stands open in it.
     @Observable
@@ -30,6 +31,17 @@ final class ArcLayer: UIView {
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         shown.look == nil ? plan.takes(point) : plan.panel(ArcLook.size, in: room).contains(point)
+    }
+
+    /// Back into the pencil's tip, and gone. From here on it takes no touch.
+    func leave() {
+        isUserInteractionEnabled = false
+        let tip = CGPoint(x: plan.centre.x - bounds.midX, y: plan.centre.y - bounds.midY), small = Motion.isStill ? 1 : 0.8
+        UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseIn) {
+            self.alpha = 0
+            // Around the tip, and not around the middle of the page.
+            self.transform = CGAffineTransform(translationX: tip.x, y: tip.y).scaledBy(x: small, y: small).translatedBy(x: -tip.x, y: -tip.y)
+        } completion: { _ in self.removeFromSuperview() }
     }
 
     override func accessibilityPerformEscape() -> Bool {

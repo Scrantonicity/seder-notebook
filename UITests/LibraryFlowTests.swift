@@ -36,6 +36,14 @@ final class LibraryFlowTests: XCTestCase {
         XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 5))
     }
 
+    /// What stands behind the key for more, by its name.
+    @MainActor private func more(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        tap("notebook.more", in: app)
+        let row = app.buttons[name].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "\(name) is not behind the key for more", file: file, line: line)
+        row.tap()
+    }
+
     /// The page strip, then "בחירה": every page with its number and its paper.
     @MainActor private func openManager(in app: XCUIApplication) {
         if !element("strip.choose", in: app).exists { tap("notebook.pages", in: app) }
@@ -60,7 +68,7 @@ final class LibraryFlowTests: XCTestCase {
         waitFor("canvas", value: "strokes: 1", in: app)
 
         // A second page, seen in the strip.
-        tap("notebook.addPage", in: app)
+        more("עמוד חדש", in: app)
         tap("notebook.pages", in: app)
         XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5))
 
@@ -72,7 +80,7 @@ final class LibraryFlowTests: XCTestCase {
         XCTAssertFalse(element("strip.page.2", in: app).waitForExistence(timeout: 2))
 
         // Back in the library the trash holds it; "שחזור" puts it back.
-        tap("notebook.home", in: app) // the bar's first key
+        tap("notebook.home", in: app) // the way back, at the top corner
         openSideBar("settings", in: app)
         for _ in 0..<6 where !element("settings.trash", in: app).isHittable { app.swipeUp() }
         tap("settings.trash", in: app)
@@ -90,7 +98,7 @@ final class LibraryFlowTests: XCTestCase {
     @MainActor func testApplesTrayLeavesThePageManagersKeysFree() {
         let app = launch("-input.systemTools", "YES")
         createNotebook(in: app)
-        tap("notebook.addPage", in: app)
+        more("עמוד חדש", in: app)
         openManager(in: app)
         tap("manager.page.2", in: app)
         tap("manager.trash", in: app)
@@ -100,11 +108,11 @@ final class LibraryFlowTests: XCTestCase {
     @MainActor func testReorderInPageManager() {
         let app = launch()
         createNotebook(in: app)
-        tap("notebook.addPage", in: app)
-        tap("notebook.addPage", in: app)
+        more("עמוד חדש", in: app)
+        more("עמוד חדש", in: app)
 
         // The third page, which is the one on screen, gets squared paper to tell it by.
-        tap("notebook.paper", in: app)
+        more("נייר", in: app)
         tap("paper.grid", in: app)
         app.otherElements["PopoverDismissRegion"].firstMatch.tap()
 
@@ -128,9 +136,9 @@ final class LibraryFlowTests: XCTestCase {
     @MainActor func testPaperForThisPageOnly() {
         let app = launch()
         createNotebook(in: app)
-        tap("notebook.addPage", in: app) // the new page is the one on screen
+        more("עמוד חדש", in: app) // the new page is the one on screen
 
-        tap("notebook.paper", in: app)
+        more("נייר", in: app)
         tap("paper.dotted", in: app)
         app.otherElements["PopoverDismissRegion"].firstMatch.tap()
 
@@ -140,7 +148,7 @@ final class LibraryFlowTests: XCTestCase {
         tap("manager.done", in: app)
 
         // "החל על כל הדפים" is the way to change them all.
-        tap("notebook.paper", in: app)
+        more("נייר", in: app)
         tap("paper.allPages", in: app)
         app.otherElements["PopoverDismissRegion"].firstMatch.tap()
         openManager(in: app)

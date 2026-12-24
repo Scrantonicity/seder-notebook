@@ -16,9 +16,9 @@ enum ArcLook: CaseIterable {
     }
 }
 
-/// The arc a squeeze of the pencil opens around its tip: undo, set apart by a line; the five tools
-/// of the student's choice; and the width, with the colour, and the kind of line of the one in
-/// hand. A tool, a width or a line that was chosen closes it; undo leaves it open for the next one.
+/// The arc a squeeze of the pencil opens around its tip, one white band: undo, set apart by a line;
+/// the five tools of the student's choice; and the width, with the colour, and the kind of line of the
+/// one in hand. A tool, a width or a line that was chosen closes it; undo leaves it open for the next one.
 struct PencilArcView: View {
     @Bindable var tools: ToolState
     let canvas: CanvasHandle?
@@ -26,62 +26,81 @@ struct PencilArcView: View {
     let panel: CGRect
     let shown: ArcLayer.Shown
     let close: () -> Void
+    @State private var isOpen = false
 
     var body: some View {
         let slots = tools.arc.shown(bar: tools.kinds)
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            if let look = shown.look {
-                choices(look)
-                    .frame(width: panel.width, height: panel.height)
-                    .modifier(ArcSurface())
-                    .environment(\.layoutDirection, .rightToLeft)
-                    .position(x: panel.midX, y: panel.midY)
-                    .transition(.opacity)
-            } else {
-                ForEach(plan.lines.indices, id: \.self) { index in
-                    Capsule().fill(Color.outline)
-                        .frame(width: Space.s5, height: Size.hair)
-                        .rotationEffect(.radians(plan.lines[index].angle))
-                        .position(plan.lines[index].at)
-                        .accessibilityHidden(true)
-                }
-                key(ToolWords.undo, "arrow.uturn.left") { canvas?.view?.undo() }
-                    .disabled(canvas?.canUndo != true)
-                    .opacity(canvas?.canUndo == true ? 1 : 0.4)
-                    .accessibilityIdentifier("arc.undo")
-                    .position(plan.keys[0])
-                ForEach(slots.indices, id: \.self) { index in
-                    slot(slots[index], at: index)
-                        .position(plan.keys[index + 1])
-                }
-                ForEach(ArcLook.allCases, id: \.self) { look in
-                    let on = look.isOf(tools.tool)
-                    Button { shown.look = look } label: { face(on: false) { mark(look) } }
-                        .buttonStyle(PressStyle())
-                        .disabled(!on)
-                        .opacity(on ? 1 : 0.4)
-                        .accessibilityLabel(look == .width ? ArcWords.look : ToolWords.line)
-                        .accessibilityIdentifier(look == .width ? "arc.width" : "arc.line")
-                        .position(plan.keys[slots.count + (look == .width ? 1 : 2)])
+        GeometryReader { room in
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                if let look = shown.look {
+                    choices(look)
+                        .frame(width: panel.width, height: panel.height)
+                        .modifier(FloatBox())
+                        .environment(\.layoutDirection, .rightToLeft)
+                        .position(x: panel.midX, y: panel.midY)
+                        .transition(.scale(scale: Motion.isStill ? 1 : 0.9).combined(with: .opacity))
+                } else {
+                    band
+                    ForEach(plan.lines.indices, id: \.self) { index in
+                        Color.divide
+                            .frame(width: Space.s6, height: Size.hair)
+                            .rotationEffect(.radians(plan.lines[index].angle))
+                            .position(plan.lines[index].at)
+                            .accessibilityHidden(true)
+                    }
+                    GlyphKey(ToolWords.undo, .undo) { canvas?.view?.undo() }
+                        .disabled(canvas?.canUndo != true)
+                        .accessibilityIdentifier("arc.undo")
+                        .position(plan.keys[0])
+                    ForEach(slots.indices, id: \.self) { index in
+                        slot(slots[index], at: index)
+                            .position(plan.keys[index + 1])
+                    }
+                    ForEach(ArcLook.allCases, id: \.self) { look in
+                        let on = look.isOf(tools.tool)
+                        Button { shown.look = look } label: { mark(look).modifier(ArcPlace()) }
+                            .buttonStyle(PressStyle(isKey: true))
+                            .disabled(!on)
+                            .opacity(on ? 1 : 0.38)
+                            .accessibilityLabel(look == .width ? ArcWords.look : ToolWords.line)
+                            .accessibilityIdentifier(look == .width ? "arc.width" : "arc.line")
+                            .position(plan.keys[slots.count + (look == .width ? 1 : 2)])
+                    }
                 }
             }
+            // Out of the pencil's tip.
+            .scaleEffect(isOpen ? 1 : Motion.seed, anchor: UnitPoint(x: plan.centre.x / max(room.size.width, 1), y: plan.centre.y / max(room.size.height, 1)))
+            .opacity(isOpen ? 1 : 0)
         }
         // The places are the screen's: from the left, whatever the language.
         .environment(\.layoutDirection, .leftToRight)
-        .animation(Motion.quick, value: shown.look)
+        .animation(Motion.move, value: shown.look)
+        .onAppear { withAnimation(Motion.open) { isOpen = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.palette")
+    }
+
+    /// What the keys stand on: round at its ends, half a key past the first and the last.
+    private var band: some View {
+        Path { path in
+            path.addArc(center: plan.centre, radius: ArcPlan.radius, startAngle: .radians(plan.ends.from), endAngle: .radians(plan.ends.to),
+                        clockwise: plan.ends.to < plan.ends.from)
+        }
+        .stroke(Color.box, style: StrokeStyle(lineWidth: ArcPlan.band, lineCap: .round))
+        .modifier(Lifted())
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder private func slot(_ kind: ToolKind?, at index: Int) -> some View {
         if let kind {
             let inHand = tools.tool == kind
+            let ink = kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: ToolSlot(kind)).ink(of: kind)))
             Button {
                 tools.tap(kind)
                 close()
-            } label: { face(on: inHand) { Image(systemName: kind.icon).font(.iconBar) } }
-                .buttonStyle(PressStyle())
+            } label: { GlyphView(glyph: kind.glyph, on: inHand, ink: ink).modifier(ArcPlace()) }
+                .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel(kind.name)
                 .accessibilityAddTraits(inHand ? .isSelected : [])
                 .accessibilityIdentifier("arc.\(kind.rawValue)")
@@ -92,17 +111,20 @@ struct PencilArcView: View {
         }
     }
 
+    /// The width as a dot of the ink on a soft patch, and the line as the tool draws it.
     @ViewBuilder private func mark(_ look: ArcLook) -> some View {
         let (kind, style) = (tools.tool, tools.style)
-        if look == .line { Image(systemName: "line.diagonal").font(.iconBar) } else {
-            Circle().fill(kind.colours.isEmpty ? Color.text : Color(ink: tools.shown(style.ink(of: kind))))
-                .overlay { Circle().strokeBorder(Color.edge) }
+        if look == .line { LineMark(line: style.line).scaleEffect(0.55).frame(width: Space.s7) } else {
+            Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(style.ink(of: kind))))
+                .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
                 .frame(width: dot(style), height: dot(style))
+                .frame(width: Size.swatch, height: Size.swatch)
+                .background(Color.field, in: Circle())
         }
     }
 
     private func dot(_ style: ToolStyle) -> CGFloat {
-        style.customWidth.map { min(max($0, Size.dot), Size.swatch) } ?? Size.widthDots[min(max(style.width, 0), Size.widthDots.count - 1)] + Space.s1
+        style.customWidth.map { min(max($0, Size.dot), Size.swatch - Space.s1) } ?? Size.widthDots[min(max(style.width, 0), Size.widthDots.count - 1)]
     }
 
     /// A choice closes the arc: the pencil goes on with it.
@@ -126,28 +148,12 @@ struct PencilArcView: View {
         .padding(.horizontal, Space.s2)
         .onChange(of: tools.style) { if $1 != before { close() } }
     }
-
-    private func key(_ name: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { face(on: false) { Image(systemName: icon).font(.iconBar) } }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel(name)
-    }
-
-    private func face(on: Bool, @ViewBuilder _ mark: () -> some View) -> some View {
-        mark()
-            .foregroundStyle(on ? Color(.systemBackground) : Color.text)
-            .frame(width: Size.control, height: Size.control)
-            .background(on ? Color.keyFill : .clear, in: Circle())
-            .background(.regularMaterial, in: Circle())
-            .overlay { Circle().strokeBorder(Color.edge) }
-            .contentShape(Circle())
-    }
 }
 
-private struct ArcSurface: ViewModifier {
+/// A key on the band.
+private struct ArcPlace: ViewModifier {
     func body(content: Content) -> some View {
-        content
-            .modifier(FloatBox())
+        content.frame(width: Size.control, height: Size.control).contentShape(Circle())
     }
 }
 
@@ -185,7 +191,7 @@ struct ArcSettings: View {
                     ForEach(slots.indices, id: \.self) { index in
                         Menu { ArcToolMenu(tools: tools, index: index) } label: {
                             if let kind = slots[index] {
-                                Image(systemName: kind.icon).font(.iconBar).foregroundStyle(Color.text)
+                                GlyphView(glyph: kind.glyph)
                                     .frame(width: Size.control, height: Size.control)
                                     .background(Color.field, in: Circle())
                                     .contentShape(Circle())

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Under the bar of a notebook while a recording is open: plays it, moves in it, and says
+/// Over the page while a recording is open: plays it, moves in it, and says
 /// where it is. It stays when only the page is shown, for writing along with what is heard.
 struct PlayerBar: View {
     let desk: SoundDesk
@@ -34,7 +34,6 @@ struct PlayerBar: View {
         .padding(.vertical, Space.s1)
         .modifier(FloatBox())
         .padding(.horizontal, Space.s4)
-        .padding(.bottom, Space.s3)
     }
 
     /// Which recording it is. A tap shows them all.

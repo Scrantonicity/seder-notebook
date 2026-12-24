@@ -134,7 +134,6 @@ shoot 92-figures-half-width 8 figures-half
 shoot 93-figures-page-strip 8 figures-strip
 shoot 94-hand 8 hand-hand
 shoot 110-templates 8 templates
-shoot 111-empty-page-row 8 empty-row
 shoot 112-cover 8 cover
 shoot 113-forms 8 forms
 shoot 114-diary-new 8 diary
