@@ -189,7 +189,7 @@ struct WidthDots: View {
         }
         .disabled(!Self.count(for: tools))
         .opacity(Self.count(for: tools) ? 1 : 0.35)
-        .animation(Motion.move, value: widths(tools))
+        .animation(Motion.move, value: self.widths(tools))
     }
 
     private func widths(_ tools: ToolState) -> [CGFloat] { tools.style.widths(of: tools.tool) }
