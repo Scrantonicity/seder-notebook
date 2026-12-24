@@ -5,6 +5,7 @@ import Foundation
 ///     <notebook>/audio/recordings.json      what there is (`RecordingBook`)
 ///     <notebook>/audio/<id>.aac             a stretch of sound recorded here
 ///     <notebook>/audio/<id>.m4a, ...        a file that was brought in
+///     <notebook>/audio/<id>.words.json      the words heard in a file (`SoundWords`)
 ///
 /// The rule it keeps is the store's: a recording is never lost by the app. A list that cannot
 /// be read is set aside, and a sound file that no list names comes back as a recording. A
@@ -56,7 +57,7 @@ final class RecordingShelf {
         let read = book
         heal(&book, in: notebook)
         for file in book.purge(before: now().addingTimeInterval(-NotebookStore.trashLifetime)) {
-            try? fm.removeItem(at: folder(notebook).appending(path: file))
+            remove(file, in: notebook)
         }
         books[notebook] = book
         if book != read { write(notebook) }
@@ -100,6 +101,13 @@ final class RecordingShelf {
             book.recordings.append(recording)
             found[notebook] = recording.id
         }
+    }
+
+    /// A sound file that no recording needs, with the words that were heard in it.
+    private func remove(_ file: String, in notebook: UUID) {
+        let sound = folder(notebook).appending(path: file)
+        try? FileManager.default.removeItem(at: sound)
+        try? FileManager.default.removeItem(at: sound.deletingPathExtension().appendingPathExtension("words.json"))
     }
 
     private func size(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0 }
@@ -156,7 +164,7 @@ final class RecordingShelf {
             $0.recordings.removeAll { $0.id == id }
             files = $0.purge(before: .distantPast)
         }
-        for file in files { try? FileManager.default.removeItem(at: folder(notebook).appending(path: file)) }
+        for file in files { remove(file, in: notebook) }
         forgetSteps(notebook)
     }
 }

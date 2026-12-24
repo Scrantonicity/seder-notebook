@@ -111,6 +111,11 @@ struct NotebookView: View {
                             .transition(.opacity)
                         }
                     }
+                    if let sound, recordings.words {
+                        Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
+                        TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.words = false }
+                            .containerRelativeFrame(.horizontal) { width, _ in min(Size.transcript, width * 0.45) }
+                    }
                 }
             }
             // The strip's ground runs to the top of the screen, behind the bar.

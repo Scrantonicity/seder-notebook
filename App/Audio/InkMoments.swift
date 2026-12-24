@@ -1,4 +1,5 @@
-import CoreGraphics
+// A finished path is only read, which any thread may do.
+@preconcurrency import CoreGraphics
 import Foundation
 import PencilKit
 

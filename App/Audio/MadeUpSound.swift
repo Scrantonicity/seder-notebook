@@ -53,3 +53,10 @@ extension Speaker {
             close: { (from, rate) = (0, 0) })
     }
 }
+
+extension Dictation {
+    /// Knows every language and hears the same few words in every stretch.
+    static func madeUp() -> Dictation {
+        Dictation(knows: { _ in true }, allowed: { true }, words: { _, _ in [Word(from: 0, to: 2, text: "דיבור לדוגמה")] })
+    }
+}

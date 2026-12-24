@@ -79,3 +79,9 @@ shoot 29-tools-palette 8 tools-palette
 shoot 30-apple-tray 7 tray
 shoot 31-tools-eraser-in-hand 7 hand-eraser turned
 shoot 32-tools-lasso-in-hand 7 hand-lasso turned
+shoot 80-sound-record 8 sound-record
+shoot 81-sound-player 8 sound-player
+shoot 82-sound-half-width 8 sound-half turned
+shoot 83-sound-list 8 sound-list turned
+shoot 84-sound-clip 8 sound-clip turned
+shoot 85-sound-words 8 sound-words turned

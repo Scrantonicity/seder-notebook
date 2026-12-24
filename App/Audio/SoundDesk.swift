@@ -10,11 +10,15 @@ final class SoundDesk {
     let shelf: RecordingShelf
     let recorder: Recorder
     let player: Player
+    let transcriber: Transcriber
 
-    init(store: NotebookStore, microphone: Microphone, speaker: Speaker, settings: UserDefaults = .standard) {
-        shelf = RecordingShelf(store: store)
+    init(store: NotebookStore, microphone: Microphone, speaker: Speaker, dictation: Dictation = .ofDevice(), settings: UserDefaults = .standard) {
+        let shelf = RecordingShelf(store: store)
+        self.shelf = shelf
         recorder = Recorder(shelf: shelf, microphone: microphone)
         player = Player(shelf: shelf, speaker: speaker, settings: settings)
+        transcriber = Transcriber(shelf: shelf, dictation: dictation)
+        transcriber.mayWork = { [recorder] in recorder.state != .running }
         store.tieNewElements = { [weak self] notebook in
             guard let self, self.hears(in: notebook) else { return nil }
             return { ids in

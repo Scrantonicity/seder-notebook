@@ -103,7 +103,7 @@ enum Launch {
     /// The recorder and the player. A UI test and the screenshot script get a made-up microphone
     /// and a silent player: nothing asks for permission, and no sound is made.
     static func soundDesk(store: NotebookStore) -> SoundDesk {
-        sample == nil && !isUITest ? .ofDevice(store: store) : SoundDesk(store: store, microphone: .madeUp(), speaker: .silent(), settings: toolDefaults)
+        sample == nil && !isUITest ? .ofDevice(store: store) : SoundDesk(store: store, microphone: .madeUp(), speaker: .silent(), dictation: .madeUp(), settings: toolDefaults)
     }
 
     /// Two recordings in the lecture, and its ink as if it was written while the first ran, a
@@ -139,6 +139,15 @@ enum Launch {
         switch screen {
         case "sound-record": await desk.record(in: notebook)
         case "sound-list", "sound-clip": return RecordingOpen(list: true)
+        case "sound-words":
+            let said = ["נתחיל מהחזרה על השיעור הקודם", "ממוצע המדגם הוא אומד חסר הטיה לתוחלת", "כלומר, בממוצע על פני כל המדגמים נקבל את התוחלת עצמה",
+                        "מה קורה כשהמדגם גדול? השונות של הממוצע קטנה", "זה משפט הגבול המרכזי, ה־central limit theorem", "עכשיו דוגמה עם נתונים אמיתיים"]
+            var words = SoundWords(language: "he-IL", upTo: first.seconds)
+            words.lines = said.enumerated().map { .init(from: Double($0) * 6, to: Double($0) * 6 + 5, text: $1) }
+            if let sound = first.clips.first?.sound {
+                try? JSONEncoder().encode(words).write(to: desk.transcriber.file(sound, in: notebook))
+            }
+            fallthrough
         default: await desk.play(first.id, in: notebook, at: first.seconds / 3)
         }
         return RecordingOpen(words: screen == "sound-words")
