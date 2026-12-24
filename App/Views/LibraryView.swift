@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
+    @Environment(LessonDesk.self) private var lessons: LessonDesk?
     /// The notebook that is open, if one is. It is set, never added to: a second tap on a card
     /// before the notebook is on screen must not open the notebook twice, since two canvases on
     /// one notebook write over each other's ink.
@@ -373,6 +374,7 @@ struct LibraryView: View {
             if inTrash {
                 TrashView()
             } else if store.liveNotebooks.isEmpty {
+                lessonsRow
                 EmptyLibrary(create: createAtOnce) { pickingFile = true }
             } else if shown.isEmpty {
                 // An empty subject has nothing to find or to order; a search that found nothing keeps its field.
@@ -396,6 +398,7 @@ struct LibraryView: View {
             } else {
                 finding
                 ScrollView {
+                    lessonsRow
                     if let last {
                         LastNotebookRow(notebook: last) { path = [last.id] }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -441,6 +444,13 @@ struct LibraryView: View {
             }
         }
         .animation(Motion.calm, value: welcome)
+    }
+
+    /// Today's lessons, over all the notebooks.
+    @ViewBuilder private var lessonsRow: some View {
+        if let lessons, shelf == .all, query.isEmpty, chosen == nil {
+            LessonsRow(desk: lessons, style: firstPage) { path = [$0] }
+        }
     }
 
     /// The subject that the one on screen is in.

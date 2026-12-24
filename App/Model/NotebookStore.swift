@@ -116,6 +116,7 @@ struct PageClipboard: Equatable {
 /// Local-first storage. Everything lives on the device:
 ///
 ///     <directory>/locks.json                what asks for a password (`Locks`)
+///     <directory>/lessons.json              the notebook of each lesson in the iPad's calendar (`LessonDesk`)
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
 ///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}

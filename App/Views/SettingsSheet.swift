@@ -23,6 +23,7 @@ struct SettingsSheet: View {
     @State private var fresh = NewNotebook.saved()
     @Environment(NotebookStore.self) private var store
     @Environment(CopyDesk.self) private var copies: CopyDesk?
+    @Environment(LessonDesk.self) private var lessons: LessonDesk?
 
     var body: some View {
         // The screens behind some of the rows have the system's own bar, with its way back.
@@ -129,6 +130,15 @@ struct SettingsSheet: View {
                         ? "מחברות ונושאים שננעלו נפתחים בסיסמה." : "אפשר לקבוע סיסמה ולנעול מחברת או נושא.")
                 }
                 .accessibilityIdentifier("settings.locks")
+            }
+        }
+        if let lessons {
+            Section("לימודים") {
+                NavigationLink { LessonSettings(desk: lessons) } label: {
+                    SettingRow(icon: "calendar", title: "שיעורי היום", text: lessons.isOn
+                        ? "השיעורים מהיומן של האייפד מופיעים בספרייה." : "אפשר להציג בספרייה את השיעורים מהיומן של האייפד.")
+                }
+                .accessibilityIdentifier("settings.lessons")
             }
         }
     }

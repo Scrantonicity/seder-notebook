@@ -6,6 +6,8 @@ struct SederNotebookApp: App {
     @State private var thumbnails: Thumbnails
     @State private var sound: SoundDesk
     @State private var copies: CopyDesk
+    @State private var lessons: LessonDesk
+    @Environment(\.scenePhase) private var phase
 
     init() {
         Launch.prepareSample()
@@ -14,6 +16,7 @@ struct SederNotebookApp: App {
         _thumbnails = State(initialValue: Thumbnails(store: store))
         _sound = State(initialValue: Launch.soundDesk(store: store))
         _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults))
+        _lessons = State(initialValue: LessonDesk(store: store, source: Launch.lessonSource(), settings: Launch.toolDefaults))
     }
 
     var body: some Scene {
@@ -26,6 +29,8 @@ struct SederNotebookApp: App {
                 .environment(thumbnails)
                 .environment(sound)
                 .environment(copies)
+                .environment(lessons)
+                .onChange(of: phase) { if phase == .active { lessons.refresh() } }
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))

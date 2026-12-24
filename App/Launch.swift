@@ -51,6 +51,21 @@ enum Launch {
         return scratch
     }()
 
+    /// Where today's lessons come from: the iPad's own calendar for a student, and a made-up day
+    /// for a test and for a picture, which never ask for a calendar.
+    static func lessonSource() -> LessonSource {
+        guard !isOrdinary else { return .ofDevice() }
+        let made: [(String, Double, String)] = [("סטטיסטיקה א", -40, "אולם 101"), ("מיקרו כלכלה", 10, "אולם 204"), ("חדו״א ב", 130, "")]
+        return LessonSource(isAllowed: { true }, ask: { true },
+                            calendars: { [LessonCalendar(id: "sample", title: "לימודים", account: "")] },
+                            lessons: { _, _ in
+                                made.map { title, minutes, place in
+                                    let start = Date.now.addingTimeInterval(minutes * 60)
+                                    return Lesson(id: title, title: title, start: start, end: start.addingTimeInterval(90 * 60), place: place)
+                                }
+                            })
+    }
+
     /// What a picture of the tools needs set before the first screen: where the bar is docked,
     /// Apple's tray, saved pens. For this launch only: none of it is kept on the iPad.
     static func prepareSample() {
@@ -58,6 +73,7 @@ enum Launch {
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
+        case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
