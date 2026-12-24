@@ -65,7 +65,7 @@ struct HoverLayerTests {
         #expect(view.hover.shown == nil)
         tools.style.eraser = .part
         view.hover.show(at: screen(200, 400), angle: 0, asOnTheIPad: true)
-        #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - tools.style.width(of: .eraser) * zoom) < 0.5)
+        #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - tools.style.width(of: .eraser)) < 0.5)
         // Off is off, whatever the iPad has.
         defaults.set(HoverChoice.off.rawValue, forKey: HoverChoice.key)
         view.hover.show(at: screen(200, 400), angle: 0, asOnTheIPad: true)

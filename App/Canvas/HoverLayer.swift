@@ -64,7 +64,7 @@ final class HoverLayer: UIView {
             mark.path = HoverMark.nib(max(width * things.zoom, 2), at: place, angle: broad ? angle : nil)
             (mark.fillColor, mark.strokeColor, mark.lineWidth) = (UIColor(red: ink[0], green: ink[1], blue: ink[2], alpha: ink[3]).cgColor, nil, 0)
         case .ring(let width):
-            mark.path = HoverMark.nib(width * things.zoom, at: place, angle: nil)
+            mark.path = HoverMark.nib(width, at: place, angle: nil)
             (mark.fillColor, mark.strokeColor, mark.lineWidth) = (nil, quiet, Thing.line)
         case .taken:
             if looked.map({ hypot($0.at.x - place.x, $0.at.y - place.y) > 2 }) ?? true { looked = (place, taken(at: place)) }
