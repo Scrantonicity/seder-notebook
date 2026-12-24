@@ -183,13 +183,28 @@ nonisolated struct PageShapeTests {
 
     @Test func aFigureIsAsHighAsItsLettersNeed() {
         var figure = shape(.diamond, CGRect(x: 0, y: 0, width: 200, height: 100))
-        #expect(figure.takesLetters && figure.letters == nil && !line(from: .zero, to: CGPoint(x: 9, y: 9)).takesLetters)
+        #expect(figure.takesLetters && figure.letters == nil)
         figure.letters = TextBody(string: "שוק")
         #expect(figure.shape?.text?.string == "שוק" && figure.text == nil)
         #expect(figure.height(ofLines: 30, least: 100) == 100) // there is room for 50
         #expect(abs(figure.height(ofLines: 80, least: 100) - 160) < 0.01)
         let note = PageElement(frame: CGRect(x: 0, y: 0, width: 200, height: 200), kind: .text(TextBody(string: "א", note: .yellow)))
         #expect(note.height(ofLines: 30, least: 200) == 200 && note.height(ofLines: 300, least: 200) == 300 + 2 * TextBody.notePadding)
+    }
+
+    /// The letters on a line stand on the middle of its way, whatever way it goes, and the line
+    /// is taken by them as well.
+    @Test(arguments: ShapeBody.Route.allCases)
+    func theLettersOfALineStandOnItsMiddle(_ route: ShapeBody.Route) throws {
+        var element = line(from: CGPoint(x: 100, y: 100), to: CGPoint(x: 400, y: 300), route: route)
+        element.letters = TextBody(string: "גורם ל")
+        let room = element.room, frame = element.frame
+        #expect(element.takesLetters && hypot(room.midX - 250, room.midY - 200) < 0.01)
+        #expect(element.height(ofLines: 90, least: frame.height) == frame.height)
+        let beside = CGPoint(x: room.midX - 30, y: room.midY + 10)
+        #expect(ElementGeometry.touches(beside, element, slack: 0, inside: true))
+        let read = try #require(PageElements.decode(try PageElements.encode([element])))
+        #expect(read == [element])
     }
 
     // MARK: On disk

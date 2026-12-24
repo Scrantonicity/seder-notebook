@@ -103,8 +103,17 @@ nonisolated enum PageImage {
                 UIRectFill(frame)
             }
         case .shape(let shape):
+            let letters = element.laidLetters(dark: paper.isDark)
+            ctx.saveGState()
+            if let gap = element.gap {
+                // The line stops at its letters, whatever paper is under them.
+                ctx.addRect(frame.union(gap).insetBy(dx: -PageElement.farthest, dy: -PageElement.farthest))
+                ctx.addRect(gap)
+                ctx.clip(using: .evenOdd)
+            }
             shape.draw(in: frame, ink: { colour($0, dark: paper.isDark).cgColor }, on: ctx)
-            if let letters = element.laidLetters(dark: paper.isDark) { letters.layout.draw(at: letters.at) }
+            ctx.restoreGState()
+            if let letters { letters.layout.draw(at: letters.at) }
         case .tape(let tape): tape.draw(in: frame, on: ctx)
         case .unknown: break
         }
@@ -190,6 +199,17 @@ nonisolated extension PageElement {
         guard let letters else { return nil }
         let room = room, layout = TextLayout(letters, width: room.width, dark: dark)
         return (layout, CGPoint(x: room.minX, y: shape == nil ? room.minY : room.midY - layout.height / 2))
+    }
+
+    /// Farther than a line's width or its arrow heads reach out of its frame.
+    static let farthest: CGFloat = 200
+
+    /// Where a line is not drawn: behind the letters on it.
+    var gap: CGRect? {
+        guard shape?.isLine == true, let letters, let laid = laidLetters() else { return nil }
+        let wide = laid.layout.widthOnOneLineEach ?? room.width
+        let x = room.minX + (room.width - wide) * (ElementGeometry.anchor(of: letters) + 1) / 2
+        return CGRect(x: x, y: laid.at.y, width: wide, height: laid.layout.height).insetBy(dx: -4, dy: 0)
     }
 }
 

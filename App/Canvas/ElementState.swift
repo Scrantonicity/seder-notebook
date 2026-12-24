@@ -23,7 +23,7 @@ enum ElementAction: CaseIterable {
         let first: [ElementAction] = switch element.kind {
         case .text: [.edit]
         case .picture: [.crop]
-        case .shape(let shape): shape.isLine ? [.style] : [.style, .write]
+        case .shape: [.style, .write]
         case .tape, .unknown: []
         }
         return first + [.copy, .duplicate, .cut, .forwards, .backwards, .lock, .delete]

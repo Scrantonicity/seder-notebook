@@ -271,6 +271,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
         guard let old = element.shape, old.isLine == style.figure.isLine else { return nil }
         var new = body(style)
         var element = element
+        new.text = old.text // what is written stays
         if old.isLine {
             (new.start.hold, new.end.hold) = (old.start.hold, old.end.hold)
             let ends = old.ends(in: element.frame)
@@ -278,6 +279,9 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
             (element.frame, new) = (laid.frame, laid.body)
         }
         element.kind = .shape(new)
+        if new.form != old.form, let lines = element.laidLetters() {
+            element.frame.size.height = element.height(ofLines: lines.layout.height, least: element.frame.height)
+        }
         return new == old ? nil : element
     }
 

@@ -58,7 +58,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     var start = End(x: 0, y: 0)
     var end = End(x: 1, y: 1)
     var route = Route.straight
-    /// What is written inside it. A line has none.
+    /// What is written inside it, or on the middle of a line.
     var text: TextBody?
 
     static let polygonSides = 5...8
@@ -95,7 +95,8 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         if line != .solid { try values.encode(line, forKey: .line) }
         if !outlined { try values.encode(outlined, forKey: .outlined) }
         try values.encodeIfPresent(fill, forKey: .fill)
-        guard form == .line else { return try values.encodeIfPresent(text, forKey: .text) }
+        try values.encodeIfPresent(text, forKey: .text)
+        guard form == .line else { return }
         try values.encode(start, forKey: .start)
         try values.encode(end, forKey: .end)
         if route != .straight { try values.encode(route, forKey: .route) }
@@ -135,8 +136,13 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         return inset > 0 ? frame.insetBy(dx: inset, dy: inset) : frame
     }
 
-    /// Where its letters are set: an upright box in its middle that its outline does not cross.
+    /// Where its letters are set: an upright box in its middle that its outline does not cross,
+    /// or around the middle of a line.
     func room(in frame: CGRect) -> CGRect {
+        if isLine {
+            let at = middle(in: frame)
+            return CGRect(x: at.x, y: at.y, width: 0, height: 0).insetBy(dx: -Self.labelSize.width / 2, dy: -Self.labelSize.height / 2)
+        }
         let part: CGRect = switch form {
         case .line, .rectangle: CGRect(x: 0, y: 0, width: 1, height: 1)
         case .ellipse: CGRect(x: 0.15, y: 0.15, width: 0.7, height: 0.7)
@@ -149,6 +155,27 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         let wide = part.width * frame.width, side = min(Self.letterMargin + (outlined ? width : 0), wide / 4)
         return CGRect(x: frame.minX + part.minX * frame.width + side, y: frame.minY + part.minY * frame.height,
                       width: max(1, wide - 2 * side), height: max(1, part.height * frame.height))
+    }
+
+    /// The room of the letters on a line. More of them go on in lines, up and down from it.
+    static let labelSize = CGSize(width: 160, height: 24)
+
+    /// Half the way along a line.
+    func middle(in frame: CGRect) -> CGPoint {
+        let way = way(in: frame)
+        if route == .curved, way.count == 4 {
+            return CGPoint(x: (way[0].x + 3 * way[1].x + 3 * way[2].x + way[3].x) / 8, y: (way[0].y + 3 * way[1].y + 3 * way[2].y + way[3].y) / 8)
+        }
+        let parts = zip(way, way.dropFirst()).map { (from: $0, to: $1, long: hypot($1.x - $0.x, $1.y - $0.y)) }
+        var left = parts.reduce(0) { $0 + $1.long } / 2
+        for part in parts {
+            if left <= part.long, part.long > 0 {
+                let t = left / part.long
+                return CGPoint(x: part.from.x + (part.to.x - part.from.x) * t, y: part.from.y + (part.to.y - part.from.y) * t)
+            }
+            left -= part.long
+        }
+        return way[0]
     }
 
     /// Between a figure's side and the letters in it.
@@ -284,6 +311,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     /// of it, or the colour inside. `inside` takes the empty middle of a closed figure as well.
     func touches(_ point: CGPoint, in frame: CGRect, slack: CGFloat, inside: Bool = false) -> Bool {
         if !isLine, inside || fill != nil, path(in: frame).contains(point) { return true }
+        if isLine, inside, text != nil, room(in: frame).contains(point) { return true }
         guard outlined || isLine else { return false }
         return Track.distance(from: point, to: traced(in: frame)) <= width / 2 + slack
     }

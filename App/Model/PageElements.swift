@@ -115,12 +115,12 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     }
 
     /// Whether letters can be typed on it.
-    var takesLetters: Bool { text != nil || shape?.isLine == false }
+    var takesLetters: Bool { text != nil || shape != nil }
 
     /// Whether something of it lies under its letters: a note's paper, a figure.
     var hasGround: Bool { isNote || shape != nil }
 
-    /// Where its letters are set, before it is turned. Those of a figure stand in the middle of it.
+    /// Where its letters are set, before it is turned. Those of a figure or a line stand in the middle of it.
     var room: CGRect {
         if let shape { return shape.room(in: frame) }
         let padding = text?.padding ?? 0
@@ -131,7 +131,8 @@ nonisolated struct PageElement: Codable, Identifiable, Hashable, Sendable {
     /// figure `least` or as much more as they need.
     func height(ofLines lines: CGFloat, least: CGFloat) -> CGFloat {
         if let text { return max(text.note == nil ? 0 : least, lines + 2 * text.padding) }
-        return max(least, lines * frame.height / room.height)
+        // A line is where its ends are, however much is written on it.
+        return shape?.isLine == true ? frame.height : max(least, lines * frame.height / room.height)
     }
 
     /// The figure or the line, when the element is one.

@@ -153,6 +153,17 @@ struct PageDrawingTests {
 
     // MARK: Lines that hold on
 
+    /// Another look, or another figure, is not another text.
+    @Test func whatIsWrittenStaysWhenTheFigureIsChanged() throws {
+        var box = PageElement(frame: CGRect(x: 80, y: 300, width: 120, height: 40), kind: .shape(ShapeBody(form: .rectangle)))
+        box.letters = TextBody(string: "ביקוש")
+        var style = ToolStyle()
+        (style.figure, style.fill) = (.diamond, [1, 0, 0, 0.3])
+        let new = try #require(PageDrawing.restyled(box, style))
+        let lines = try #require(new.laidLetters())
+        #expect(new.shape?.form == .diamond && new.letters == box.letters && new.room.height >= lines.layout.height - 0.01)
+    }
+
     @Test func aTapOnASideAddsACopyJoinedToIt() async throws {
         let box = PageElement(frame: CGRect(x: 80, y: 300, width: 120, height: 80), kind: .shape(ShapeBody(form: .diamond, fill: [1, 0, 0, 1])))
         store.save([box], notebook: notebook, page: page)

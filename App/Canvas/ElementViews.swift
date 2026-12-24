@@ -26,7 +26,11 @@ final class LiftedElement: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    private var bleed: CGFloat { element.pictureFile == nil ? Self.bleed : 0 }
+    private var bleed: CGFloat {
+        if element.pictureFile != nil { return 0 }
+        // The letters on a line may be wider and higher than the box between its ends.
+        return element.gap.map { max($0.width, $0.height) } ?? Self.bleed
+    }
 
     private func size() {
         bounds.size = CGSize(width: element.frame.width + 2 * bleed, height: element.frame.height + 2 * bleed)

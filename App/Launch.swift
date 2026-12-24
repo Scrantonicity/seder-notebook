@@ -321,11 +321,13 @@ enum Launch {
             let laid = body.laid(from: PageElements.holdPoint(from.1, of: from.0), to: PageElements.holdPoint(to.1, of: to.0))
             return PageElement(frame: laid.frame, kind: .shape(laid.body), z: z)
         }
+        var no = line((choice, .bottom), (last, .right), .curved, z: 6)
+        no.letters = words("לא")
         let things: [PageElement?] = [
             box, choice, round, last,
             line((box, .bottom), (choice, .right), .elbow, z: 4),
             line((choice, .left), (round, .bottom), .elbow, z: 5),
-            line((choice, .bottom), (last, .right), .curved, z: 6),
+            no,
             figure(.star, CGRect(x: 580, y: 400, width: 110, height: 105), red, filled: true, z: 7),
             figure(.triangle, CGRect(x: 430, y: 400, width: 110, height: 100), green, z: 8),
             TapeBody.laid(along: [CGPoint(x: 700, y: 615), CGPoint(x: 430, y: 615)], width: 26, colour: ToolKind.tapeColours[0], pattern: .stripes),

@@ -795,7 +795,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// A note or a figure without its letters: what lies under them while they are typed.
     private func ground(_ element: PageElement) -> PageElement {
         guard typing != nil, var text = element.letters else { return element }
-        (text.string, text.bold, text.underlined) = ("", [], [])
+        // On a line they are only not seen, so that the line still stops where they are.
+        if element.shape?.isLine == true { text.colour = [0, 0, 0, 0] } else { text.string = "" }
+        (text.bold, text.underlined) = ([], [])
         var element = element
         element.letters = text
         return element
