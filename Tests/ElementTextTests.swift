@@ -111,6 +111,17 @@ struct ElementTextTests {
         try #require(view.menu(over: view.selectedRange, suggested)).children.map(\.title)
     }
 
+    /// The pencil types where the iPad reads the language, and in Hebrew it stays a pencil.
+    @Test func thePencilTypesWhereTheLanguageIsRead() {
+        #expect(!TextStyle.readsPencil(in: "", keyboard: "he-IL"))
+        #expect(!TextStyle.readsPencil(in: "1. ביקוש and supply", keyboard: "he-IL"))
+        #expect(!TextStyle.readsPencil(in: "", keyboard: nil))
+        #expect(TextStyle.readsPencil(in: "• Demand", keyboard: "he-IL"))
+        #expect(TextStyle.readsPencil(in: "", keyboard: "en-US"))
+        // The keyboard was changed to go on in another language.
+        #expect(TextStyle.readsPencil(in: "ביקוש", keyboard: "en-US"))
+    }
+
     @Test func aLinkIsOfTheChosenLettersOrComesWithItsName() {
         type("ראו כאן ")
         choose("כאן")

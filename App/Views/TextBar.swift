@@ -404,8 +404,12 @@ struct TextBar: View {
             }
             .accessibilityIdentifier("text.corners")
         }
-        Toggle(isOn: Binding(get: { TextStyle.pencilTypes }, set: { TextStyle.pencilTypes = $0 })) {
-            Label("העט מקליד (רק אנגלית)", systemImage: "applepencil.and.scribble")
+        Section("כתיבה בעט") {
+            Toggle(isOn: Binding(get: { TextStyle.pencilTypes }, set: { TextStyle.pencilTypes = $0 })) {
+                Label("כתב יד הופך לאותיות", systemImage: "applepencil.and.scribble")
+            }
+            .accessibilityIdentifier("text.pencil")
+            Text("ה-iPad לא קורא כתב יד בעברית.")
         }
         Text(Words.words(text.words))
     }

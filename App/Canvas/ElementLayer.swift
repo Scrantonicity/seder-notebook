@@ -167,6 +167,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var drag: Drag?
     var riding: Riding?
     private var typing: Typing?
+    /// The text that is open, for the pencil that writes into it.
+    var openText: ElementTextView? { typing?.view }
     private var crop: Crop?
     /// The one that is not drawn with its page now, because a view shows it.
     private var outOfPage: Spot?
@@ -234,6 +236,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             canvas.addGestureRecognizer(gesture)
         }
         canvas.addInteraction(UIDropInteraction(delegate: self))
+        canvas.addInteraction(UIIndirectScribbleInteraction(delegate: self))
         underlay.onPicture = { [weak self] in self?.settle($0) }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
@@ -949,7 +952,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         guard drag == nil else { return false }
         holding = touch
-        return take(at: point, draws: touch.type == .pencil)
+        return take(at: point, draws: touch.type == .pencil && !pencilWrites)
     }
 
     /// The finger that came down first, while it is there.
@@ -1994,10 +1997,18 @@ struct TextStyle {
         settings.set(font, forKey: "text.font")
     }
 
-    /// Whether the pencil's writing in a text that is open becomes letters. Off until asked for:
-    /// a pencil that touches the page writes ink.
+    /// Whether the pencil's writing, with the text tool in hand or in a text that is open, becomes
+    /// letters. Off, the pencil draws a box for a text.
     static var pencilTypes: Bool {
-        get { UserDefaults.standard.bool(forKey: "text.pencil") }
+        get { UserDefaults.standard.object(forKey: "text.pencil") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "text.pencil") }
+    }
+
+    /// The iPad reads no Hebrew by hand. So the pencil types where the letters of the line are of
+    /// another language, or, while there are none to say so, the keyboard is.
+    static func readsPencil(in line: String, keyboard: String?) -> Bool {
+        guard keyboard?.hasPrefix("he") ?? true else { return true }
+        guard let letter = line.first(where: \.isLetter)?.unicodeScalars.first?.value else { return false }
+        return !(0x0590...0x05FF).contains(letter) && !(0xFB1D...0xFB4F).contains(letter)
     }
 }

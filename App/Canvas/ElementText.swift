@@ -68,7 +68,12 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool { TextStyle.pencilTypes }
+    func scribbleInteraction(_ interaction: UIScribbleInteraction, shouldBeginAt location: CGPoint) -> Bool {
+        let letters = textStorage.string as NSString
+        let at = closestPosition(to: location).map { offset(from: beginningOfDocument, to: $0) } ?? selectedRange.location
+        let line = letters.substring(with: letters.lineRange(for: NSRange(location: min(at, letters.length), length: 0)))
+        return TextStyle.pencilTypes && TextStyle.readsPencil(in: line, keyboard: textInputMode?.primaryLanguage)
+    }
 
     /// The height of the lines, and of one line while there is none.
     var linesHeight: CGFloat {
