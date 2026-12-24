@@ -142,7 +142,7 @@ struct LibraryScreenTests {
         // A notebook that was pinned once and let go is offered the pin again.
         #expect(Library.cardMenu(for: notebook("הסתברות", pinned: false)).contains(.pin))
         #expect([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.title)
-            == ["שינוי שם", "שכפול", "הצמדה", "ביטול הצמדה", "העברה לנושא", "כריכה", "ייצוא", "העברה לסל"])
+            == ["שינוי שם", "שכפול", "הוספה למועדפות", "הסרה מהמועדפות", "העברה לנושא", "כריכה", "ייצוא", "העברה לסל"])
         // Each has a picture of its own.
         #expect(Set([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.icon)).count == 8)
     }
@@ -175,36 +175,6 @@ struct LibraryScreenTests {
         #expect(SubjectColour(stored: "teal") == .green && SubjectColour(stored: "pink") == .red)
         #expect(SubjectColour(stored: "mauve") == nil && SubjectColour(stored: nil) == nil)
         #expect(SubjectColour.allCases.map(\.title) == ["אדום", "כתום", "צהוב", "ירוק", "כחול", "סגול"])
-    }
-
-    /// The first look at the library says where the student stopped.
-    @Test func theLastNotebookIsTheOneOpenedLastWhileItIsHere() {
-        var (a, b, gone) = (notebook("הסתברות"), notebook("חדו״א"), notebook("ישן", trashed: true))
-        (a.modified, b.modified, gone.modified) = (start + 10, start + 20, start + 30)
-        #expect(Library.last([a, b, gone], opened: a.id)?.id == a.id)
-        // Never opened here, or in the trash by now: the one changed last.
-        #expect(Library.last([a, b, gone], opened: nil)?.id == b.id)
-        #expect(Library.last([a, b, gone], opened: gone.id)?.id == b.id)
-        // One notebook needs no line that points to it.
-        #expect(Library.last([a, gone], opened: a.id) == nil)
-        #expect(Library.last([], opened: nil) == nil)
-    }
-
-    @Test func theLastNotebookSaysWhichPageItWasLeftOn() {
-        var one = notebook("הסתברות")
-        one.pages = (0..<3).map { _ in Page(id: UUID(), paper: .lined, paperColor: .white) }
-        one.modified = start
-        let now = start + 3600
-        #expect(Words.leftAt(one, now: now) == "לפני שעה · 3 עמודים")
-        one.lastPage = one.pages[1].id
-        #expect(Words.leftAt(one, now: now) == "עמוד 2 מתוך 3 · לפני שעה")
-        // The page it was left on is in the trash.
-        one.pages[1].deletedAt = start
-        #expect(Words.leftAt(one, now: now) == "לפני שעה · 2 עמודים")
-        // "Page 1 of 1" says nothing.
-        one.pages = [one.pages[0]]
-        one.lastPage = one.pages[0].id
-        #expect(Words.leftAt(one, now: now) == "לפני שעה · עמוד אחד")
     }
 
     /// Notebooks to look at or lines to read: what was chosen is read back by its name.

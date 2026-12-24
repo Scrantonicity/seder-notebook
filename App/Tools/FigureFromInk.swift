@@ -52,7 +52,8 @@ nonisolated extension RecognizedShape {
         let box = CGRect(x: left, y: top, width: right - left, height: bottom - top)
         // A version that knows nothing of corners shows the form nearest to it.
         let form: ShapeBody.Form = corners.count == 3 ? .triangle : corners.count == 4 ? .rectangle : .polygon
-        let sides = min(max(corners.count, ShapeBody.polygonSides.lowerBound), ShapeBody.polygonSides.upperBound)
+        // The number of sides is kept in a file for a polygon alone, so only a polygon says it.
+        let sides = form == .polygon ? min(corners.count, ShapeBody.polygonSides.upperBound) : ink.sides
         return closed(ink, form, sides: sides, in: box, angle: 0, points: corners.map { CGPoint(x: ($0.x - left) / box.width, y: ($0.y - top) / box.height) })
     }
 

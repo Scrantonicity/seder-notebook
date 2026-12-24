@@ -61,17 +61,6 @@ extension Library {
     /// The settings key the chosen layout is kept under.
     nonisolated static let layoutKey = "library.layout"
 
-    /// The settings key the notebook opened last is kept under, by its id.
-    nonisolated static let lastKey = "library.last"
-
-    /// The notebook the library offers to go on with: the one opened last while it is still
-    /// here, else the one changed last. Nil when there are not two to choose between.
-    static func last(_ notebooks: [Notebook], opened: UUID?) -> Notebook? {
-        let live = notebooks.filter { $0.deletedAt == nil }
-        guard live.count > 1 else { return nil }
-        return live.first { $0.id == opened } ?? live.max { $0.modified < $1.modified }
-    }
-
     /// What a long press on a notebook offers.
     nonisolated enum CardAction: Hashable, Sendable {
         case rename, duplicate, pin, unpin, move, cover, export, lock, unlock, details, trash
@@ -80,8 +69,8 @@ extension Library {
             switch self {
             case .rename: "שינוי שם"
             case .duplicate: "שכפול"
-            case .pin: "הצמדה"
-            case .unpin: "ביטול הצמדה"
+            case .pin: "הוספה למועדפות"
+            case .unpin: "הסרה מהמועדפות"
             case .move: "העברה לנושא"
             case .cover: "כריכה"
             case .export: "ייצוא"
@@ -97,8 +86,8 @@ extension Library {
             switch self {
             case .rename: "pencil"
             case .duplicate: "plus.square.on.square"
-            case .pin: "pin"
-            case .unpin: "pin.slash"
+            case .pin: "star"
+            case .unpin: "star.slash"
             case .move: "folder"
             case .cover: "book.closed"
             case .export: "square.and.arrow.up"
@@ -192,13 +181,5 @@ extension Words {
         if !typed.isEmpty { return "לא נמצאה מחברת לפי ״\(typed)״" }
         if case .subject = shelf { return "אין עדיין מחברות בנושא הזה" }
         return "אין כאן מחברות"
-    }
-
-    /// Where a notebook was left: "עמוד 3 מתוך 12 · לפני שעה". A notebook of one page, or one
-    /// whose page is not known, says its age and length.
-    static func leftAt(_ notebook: Notebook, now: Date) -> String {
-        let pages = notebook.livePages
-        guard notebook.pageCount > 1, let at = pages.firstIndex(where: { $0.id == notebook.lastPage }) else { return card(notebook, now: now) }
-        return "\(pageCount(at + 1, of: max(notebook.pageCount, at + 1))) · \(age(of: notebook.modified, now: now))"
     }
 }

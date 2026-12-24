@@ -56,13 +56,13 @@ extension ElementLayer {
 
     /// Sent back, the chosen picture would leave ink that lies on it.
     func leavesInk(_ chosen: Chosen) -> Bool {
-        guard chosen.element.picture != nil, chosen.element.carriesInk, let origin = layout.frame(of: chosen.page)?.origin else { return false }
+        guard chosen.element.picture != nil, chosen.element.carriesInk, let origin = layout.origin(of: chosen.page) else { return false }
         return !chosen.element.carried(of: canvas.drawing.strokes, page: origin).isEmpty
     }
 
     /// The finger began to move the chosen thing: from here its ink goes with it.
     func takeInk(_ grip: ElementGeometry.Grip) {
-        guard riding == nil, !penDown, let chosen, chosen.element.carriesInk, let origin = layout.frame(of: chosen.page)?.origin else { return }
+        guard riding == nil, !penDown, let chosen, chosen.element.carriesInk, let origin = layout.origin(of: chosen.page) else { return }
         // A note made larger is more room for the same writing.
         if case .edge = grip, chosen.element.picture == nil { return }
         let all = canvas.drawing, strokes = all.strokes, places = chosen.element.carried(of: strokes, page: origin)
@@ -106,7 +106,7 @@ extension ElementLayer {
 
     /// `old` becomes `new`, and the ink on it goes along, in one step back. False when there is none.
     func withInk(_ old: PageElement, to new: PageElement, on page: UUID, _ whole: PKDrawing? = nil, _ places: [Int]? = nil) -> Bool {
-        guard let origin = layout.frame(of: page)?.origin else { return false }
+        guard let origin = layout.origin(of: page) else { return false }
         let strokes = (whole ?? canvas.drawing).strokes, places = places ?? old.carried(of: strokes, page: origin)
         guard !places.isEmpty else { return false }
         let way = FrameMove(from: old, to: new)

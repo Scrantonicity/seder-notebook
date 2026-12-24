@@ -79,7 +79,7 @@ struct LowRoomLine: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
-                .padding(.horizontal, Space.s9)
+                .padding(.horizontal, LibraryView.margin)
                 .padding(.bottom, Space.s5)
                 .accessibilityIdentifier("library.lowRoom")
             }

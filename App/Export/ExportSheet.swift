@@ -19,7 +19,7 @@ struct ExportSheet: View {
     let request: ExportRequest
 
     // How is kept for the next time. Which pages is not: it would be the wrong ones.
-    @AppStorage("export.kind") private var kind = ExportOptions.Kind.pdf
+    @AppStorage("export.kind") private var keptKind = ExportOptions.Kind.pdf
     @AppStorage("export.weight") private var weight = ExportOptions.Weight.full
     @AppStorage("export.lines") private var lines = true
     @AppStorage("export.tapes") private var tapes = ExportOptions.Tapes.asIs
@@ -60,6 +60,9 @@ struct ExportSheet: View {
     private var notebooks: [Notebook] { request.notebooks.compactMap { store.notebook($0) } }
     /// The one notebook, when only one goes out: then its pages can be chosen.
     private var single: Notebook? { notebooks.count == 1 ? notebooks[0] : nil }
+    /// A board goes out as one page the size of what is on it: a PDF, not a picture.
+    private var kinds: [ExportOptions.Kind] { notebooks.contains(where: \.isBoard) ? [.pdf, .notebook, .text] : ExportOptions.Kind.allCases }
+    private var kind: ExportOptions.Kind { kinds.contains(keptKind) ? keptKind : .pdf }
     private var options: ExportOptions { ExportOptions(kind: kind, weight: weight, lines: lines, tapes: tapes, edges: kind == .pdf && edges,
                                                                password: locks && kind == .pdf ? password : "", recordings: kind.takesRecordings && takesSound.wrappedValue) }
     private var takesSound: Binding<Bool> { kind == .notebook ? $recordings : $sound }
@@ -67,12 +70,10 @@ struct ExportSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: notebooks.count > 1 ? "ייצוא \(notebooks.count) מחברות" : "ייצוא") {
-                Button { dismiss() } label: { Text("סגירה").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("סגירה", "xmark") { dismiss() }
             } trailing: {
                 if changing {
-                    Button("המשך") { changing = false }
-                        .buttonStyle(KeyStyle(filled: true))
+                    RoundKey("המשך", "checkmark", filled: true) { changing = false }
                         .disabled(places == nil || !ExportOptions.takes(options.password) || (locks && kind == .pdf && password.isEmpty))
                         .accessibilityIdentifier("export.continue")
                 }
@@ -86,6 +87,7 @@ struct ExportSheet: View {
             }
         }
         .frame(idealWidth: 620)
+        .background(Color.box)
         .fittedSheet(vertical: false)
         .task { recorded = notebooks.contains { RecordingBook.sent(from: store.audioFolder($0.id)) != nil } }
         .task(id: changing ? nil : Work(options: options, pages: pages, tries: tries)) { await make() }
@@ -132,7 +134,7 @@ struct ExportSheet: View {
         let count = pages?.count ?? notebooks.reduce(0) { $0 + $1.pageCount }
         return HStack(spacing: Space.s4) {
             VStack(alignment: .leading, spacing: Space.nudge) {
-                Text(notebooks.count > 1 ? Words.pages(count) : [single?.title, Words.pages(count)].compactMap(\.self).joined(separator: " · "))
+                Text(notebooks.count > 1 ? Words.pages(count) : [single?.title, single?.isBoard == true ? Words.board : Words.pages(count)].compactMap(\.self).joined(separator: " · "))
                     .font(.app(.body, .medium))
                     .foregroundStyle(Color.text)
                     .lineLimit(2)
@@ -183,7 +185,7 @@ struct ExportSheet: View {
 
     var form: some View {
         VStack(alignment: .leading, spacing: Space.s7) {
-            if let single {
+            if let single, !single.isBoard {
                 VStack(alignment: .leading, spacing: Space.s1) {
                     FormLabel("מה מייצאים")
                     let live = single.ownPages
@@ -198,7 +200,7 @@ struct ExportSheet: View {
             }
             VStack(alignment: .leading, spacing: Space.s2) {
                 FormLabel("סוג הקובץ")
-                ChoiceRow(options: ExportOptions.Kind.allCases.map { ($0, $0.title) }, choice: $kind)
+                ChoiceRow(options: kinds.map { ($0, $0.title) }, choice: Binding { kind } set: { keptKind = $0 })
                 Text(about).font(.app(.note)).foregroundStyle(Color.text2)
             }
             if recorded, kind.takesRecordings {
@@ -269,6 +271,7 @@ struct ExportSheet: View {
     /// What the kind of file that is chosen is good for.
     private var about: String {
         switch kind {
+        case .pdf where single?.isBoard == true: "PDF של עמוד אחד, בגודל של מה שעל הלוח. טקסט מוקלד נשאר טקסט."
         case .pdf: "קובץ אחד עם כל העמודים. טקסט מוקלד נשאר טקסט."
         case .notebook: "נפתח באפליקציה הזאת כמחברת חדשה, ואפשר להמשיך לכתוב בה."
         case .text: "רק מה שהוקלד, לעריכה בתוכנת מסמכים (קובץ RTF). כתב יד ותמונות לא נכללים."

@@ -355,12 +355,14 @@ struct CanvasToolsTests {
         pencilDraws(drawn, on: view, canvas)
         try await turn()
         try await turn()
-        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == 6) // a straight line
+        // A straight line, which is a thing on the page and no ink.
+        let page = try #require(store.notebook(notebook)?.pages.first).id
+        #expect(canvas.drawing.strokes.isEmpty && view.things.elements(on: page).map(\.shape?.form) == [.line])
         view.undo()
-        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == drawn.path.count)
+        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes.first?.path.count == drawn.path.count && view.things.elements(on: page).isEmpty)
         try await turn()
         view.undo()
-        #expect(canvas.drawing.strokes.isEmpty)
+        #expect(canvas.drawing.strokes.isEmpty && view.things.elements(on: page).isEmpty)
         try await turn()
 
         // The student turned holding off in the settings: as drawn, however long the pencil rests.

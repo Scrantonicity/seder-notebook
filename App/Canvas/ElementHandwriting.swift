@@ -44,8 +44,14 @@ struct PageInk {
 
 /// Handwriting that becomes typed letters, a formula or a graph.
 extension ElementLayer {
-    /// What is written on the page the student looks at, without what was only marked in it.
+    /// What is written on the page the student looks at, without what was only marked in it; or
+    /// what the lasso went around, when that is what was asked about.
     func writing() -> PageInk? {
+        if let reads {
+            self.reads = nil
+            guard let first = reads.first, let page = layout.nearestPage(to: first.renderBounds.midY) else { return nil }
+            return PageInk(page: page, strokes: reads)
+        }
         guard let page = landing()?.page else { return nil }
         return PageInk(page: page, strokes: canvas.drawing.strokes.filter {
             $0.ink.inkType != .marker && layout.nearestPage(to: $0.renderBounds.midY) == page
@@ -55,7 +61,7 @@ extension ElementLayer {
     /// `text` where the strokes are, and the strokes gone, as one step to take back. Strokes that
     /// are no longer as they were read stay under it: writing is never lost to a reading of it.
     func put(_ text: TextBody, for strokes: [PKStroke], on page: UUID) {
-        guard !strokes.isEmpty, let origin = layout.frame(of: page)?.origin else { return }
+        guard !strokes.isEmpty, let origin = layout.origin(of: page) else { return }
         let page = (id: page, size: size(of: page))
         let written = PageInk.box(of: strokes).offsetBy(dx: -origin.x, dy: -origin.y)
         let width = min(max(written.width, text.graph == nil ? 120 : 240), page.size.width)

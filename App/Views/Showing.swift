@@ -153,7 +153,7 @@ final class AudienceView: UIView {
         underlay.sync(contentOffset: offset, zoomScale: zoom, fit: page.fit * zoom / page.paper.zoomScale)
         let layout = page.layout
         tapes.place(zoom: zoom) { point, id in
-            let origin = layout.frame(of: id)?.origin ?? .zero
+            let origin = layout.origin(of: id) ?? .zero
             return CGPoint(x: (origin.x + point.x) * zoom - offset.x, y: (origin.y + point.y) * zoom - offset.y)
         }
     }

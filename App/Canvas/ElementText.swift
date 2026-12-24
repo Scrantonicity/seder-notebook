@@ -85,12 +85,9 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     private var place: Int { body.lines(in: selectedRange).lowerBound }
     private var line: TextBody.Line { body.lines[place] ?? TextBody.Line() }
 
-    /// What the next letter typed has.
-    private var nextLook: TextBody.Look {
-        var look = typingAttributes[.look] as? TextBody.Look ?? TextBody.Look()
-        look.formula = nil
-        return look
-    }
+    /// What the next letter typed has. Kept here: `typingAttributes` give it to that letter, and
+    /// once it is typed they have only the system's own of it.
+    private var nextLook = TextBody.Look()
 
     var caret: PageObjects.Caret {
         let look = selectedRange.length > 0 ? body.look(in: selectedRange) : nextLook
@@ -114,7 +111,10 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         return look
     }
 
-    private func setTyping(_ look: TextBody.Look) { typingAttributes = TextLayout.attributes(body, look, line, dark: dark) }
+    private func setTyping(_ look: TextBody.Look) {
+        nextLook = look
+        typingAttributes = TextLayout.attributes(body, look, line, dark: dark)
+    }
 
     /// The caret was put elsewhere, and no letter was typed.
     func caretMoved() {
@@ -374,11 +374,13 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
     /// `after`: what a line that was added at the end has, when it is not as the one before it.
     func typed(after: TextBody.Line? = nil) {
         guard !isEditing, markedTextRange == nil else { return }
-        let look = nextLook, line = typingAttributes[.line] as? TextBody.Line ?? TextBody.Line()
         asked = nil
         body.string = textStorage.string
+        // The letter just typed has its look, and the end of a line has what its line had.
+        let look = lookByCaret, end = textStorage.length - 1
+        let line = end < 0 ? nil : textStorage.attribute(.line, at: end, effectiveRange: nil) as? TextBody.Line
         let count = TextList.lines(of: body.string).count
-        body.lines = TextLayout.lines(of: textStorage, last: after ?? (count > lineCount ? line : body.lines[count - 1] ?? TextBody.Line()))
+        body.lines = TextLayout.lines(of: textStorage, last: after ?? (count > lineCount ? line : body.lines[count - 1]) ?? TextBody.Line())
         lineCount = count
         renumber()
         if sideFollows, body.code == nil, let right = TextBody.startsRightToLeft(body.string) { body.rightToLeft = right }

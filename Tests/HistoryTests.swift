@@ -147,6 +147,18 @@ struct HistoryTests {
         #expect(item["public.utf8-plain-text"] as? String == "ממוצע" && item["public.png"] is Data)
         #expect(VersionPart(in: loop.map { CGPoint(x: $0.x / 100, y: $0.y) }, of: leaf, folder: store.folder(id)) == nil)
     }
+
+    /// The picture of an old board is of the part that is written on, and a loop is drawn on the picture.
+    @Test func aPartOfAnOldBoardIsWhereItIsSeen() async throws {
+        let store = NotebookStore(directory: directory)
+        let board = store.createBoard(title: "מפה"), page = try #require(board.pages.first)
+        #expect(store.save(testInk(at: CGPoint(x: -9000, y: -4000)), notebook: board.id, page: page.id))
+        let version = try #require(try await store.keepVersion(of: board.id)), leaf = try #require(version.pages.first)
+        let (w, h) = (page.size.width, page.size.height)
+        let middle = [CGPoint(x: 0, y: h * 0.4), CGPoint(x: w, y: h * 0.4), CGPoint(x: w, y: h * 0.6), CGPoint(x: 0, y: h * 0.6)]
+        #expect(VersionPart(in: middle, of: leaf, folder: store.folder(board.id)) != nil)
+        #expect(VersionPart(in: middle.map { CGPoint(x: $0.x, y: $0.y - h * 0.4) }, of: leaf, folder: store.folder(board.id)) == nil)
+    }
     #endif
 
     @Test func oldVersionsThinOutAndGo() {

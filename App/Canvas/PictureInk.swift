@@ -85,7 +85,7 @@ extension ElementLayer {
         Task {
             defer { objects?.arriving -= 1 }
             let lines = await PictureInk.lines(of: element, media: media)
-            guard elements(on: page).contains(element), let origin = layout.frame(of: page)?.origin else { return }
+            guard elements(on: page).contains(element), let origin = layout.origin(of: page) else { return }
             guard !lines.isEmpty else {
                 objects?.trouble = "לא נמצאו קווים בתמונה, ולכן היא נשארה כמו שהייתה."
                 return
@@ -110,7 +110,7 @@ extension ElementLayer {
                 objects?.arriving -= 1
                 if lines.isEmpty {
                     missing += 1
-                } else if i == 0, let origin = layout.frame(of: first)?.origin {
+                } else if i == 0, let origin = layout.origin(of: first) {
                     letGo()
                     putInk(PictureInk.strokes(lines, from: origin))
                 } else {

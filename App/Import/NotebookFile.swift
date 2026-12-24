@@ -126,7 +126,7 @@ nonisolated enum NotebookFile {
         let pages = record.notebook.pages
         guard !pages.isEmpty, Set(pages.map(\.id)).count == pages.count, record.notebook.scale?.isGood ?? true else { return false }
         let places = pages.allSatisfy { page in
-            page.size.width == PageGeometry.size.width && (1...100_000).contains(page.size.height)
+            [PageGeometry.size.width, Board.size.width].contains(page.size.width) && (1...100_000).contains(page.size.height)
                 && (0...1_000_000_000).contains(page.revision) && (0...1_000_000_000).contains(page.elementsRevision ?? 0)
                 && page.background.map { PageElements.isFileName($0.source) && (0...1_000_000).contains($0.pageIndex) && isSound($0.slideRect) } ?? true
         }

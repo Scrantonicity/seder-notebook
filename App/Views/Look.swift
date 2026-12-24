@@ -36,16 +36,17 @@ struct KeyStyle: ButtonStyle {
 }
 
 /// A key at the head of a sheet: a picture in a circle, the one that keeps what was done on the
-/// accent. Its name is said, not written.
+/// accent. Its name is said, not written. On a grey sheet the circle is `raised`: white.
 struct RoundKey: View {
     let title: String
     let icon: String
     var filled = false
+    var raised = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, _ icon: String, filled: Bool = false, action: @escaping () -> Void) {
-        (self.title, self.icon, self.filled, self.action) = (title, icon, filled, action)
+    init(_ title: String, _ icon: String, filled: Bool = false, raised: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.icon, self.filled, self.raised, self.action) = (title, icon, filled, raised, action)
     }
 
     var body: some View {
@@ -55,7 +56,7 @@ struct RoundKey: View {
                 .font(.iconRow.weight(.medium))
                 .foregroundStyle(filled ? .white : Color.icon)
                 .frame(width: Size.control, height: Size.control)
-                .background(filled ? Color.accent : Color.field, in: Circle())
+                .background(filled ? Color.accent : raised ? Color.box : Color.field, in: Circle())
                 .contentShape(Circle())
                 .opacity(isEnabled ? 1 : 0.4)
         }
@@ -120,6 +121,9 @@ struct SearchField: View {
     var hint = "חיפוש לפי שם או נושא"
     /// Whose field it is, for the tests.
     var name = "library"
+    /// On the side bar's grey the field is white with a line around it, and a little lower.
+    var isOnSide = false
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         HStack(spacing: Space.s2) {
@@ -127,6 +131,7 @@ struct SearchField: View {
             // The words that say what the field is for are drawn here: the system's own
             // do not always start at the side the typing starts at.
             TextField("", text: $query)
+                .focused($isTyping)
                 .font(.app(.body))
                 .foregroundStyle(Color.text)
                 .multilineTextAlignment(.leading)
@@ -151,7 +156,19 @@ struct SearchField: View {
         .padding(.leading, Space.s3)
         .padding(.trailing, query.isEmpty ? Space.s3 : 0)
         .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
-        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+        .background {
+            if isOnSide {
+                RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                    .fill(Color.box)
+                    .strokeBorder(isTyping ? Color.accent : Color.hair, lineWidth: Size.hair)
+                    .padding(.vertical, (Size.control - Size.capsule) / 2)
+            } else {
+                RoundedRectangle(cornerRadius: Radius.key).fill(Color.field)
+            }
+        }
+        // The whole of it is the field, and not only the line the words stand on.
+        .contentShape(Rectangle())
+        .onTapGesture { isTyping = true }
     }
 }
 
@@ -228,6 +245,18 @@ extension View {
             .environment(thumbnails)
             .environment(\.layoutDirection, .rightToLeft)
             .environment(\.locale, Locale(identifier: "he"))
+            .presentationCornerRadius(Radius.sheet)
+    }
+
+    /// A field to type in on a white sheet: a line around it, blue while it is typed in.
+    func outlined(isTyping: Bool) -> some View {
+        padding(.horizontal, Space.s4)
+            .frame(minHeight: Size.field)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.key, style: .continuous)
+                    .strokeBorder(isTyping ? Color.accent : Color.hair, lineWidth: isTyping ? Size.ring : Size.hair)
+            }
+            .contentShape(Rectangle())
     }
 
     /// The one current thing wears a highlighter stroke low behind its word, as a marker drawn
@@ -249,19 +278,22 @@ struct SheetBar<Leading: View, Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Text(title).font(.appTitle(.heading)).foregroundStyle(Color.text)
-                HStack {
-                    leading
-                    Spacer()
-                    trailing
-                }
+        ZStack {
+            Text(title)
+                .font(.appTitle(.heading))
+                .foregroundStyle(Color.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, Size.head) // never under the keys
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                leading
+                Spacer()
+                trailing
             }
-            .padding(.horizontal, Space.s5)
-            .frame(height: Size.head)
-            Color.hair.frame(height: Size.hair)
         }
+        .padding(.horizontal, Space.s4)
+        .frame(height: Size.head)
     }
 }
 
@@ -351,5 +383,56 @@ extension View {
     /// A sheet as large as a page, for what needs the room; the system's own is smaller since iPadOS 18.
     @ViewBuilder func pageSheet() -> some View {
         if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }
+    }
+}
+
+// MARK: - A card that opens into its screen
+
+extension View {
+    /// The place that a screen grows out of, and goes back into.
+    @ViewBuilder func opens(_ id: UUID, in space: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: id, in: space) {
+                $0.clipShape(RoundedRectangle(cornerRadius: Radius.surface, style: .continuous))
+            }
+        } else { self }
+    }
+
+    /// The screen that grows out of the card of `id`. Before iOS 18 it is pushed, and so it is when
+    /// `grows` is false, for who asked for less motion.
+    @ViewBuilder func opened(from id: UUID, in space: Namespace.ID, grows: Bool) -> some View {
+        if #available(iOS 18.0, *), grows {
+            navigationTransition(.zoom(sourceID: id, in: space)).background(StaysOpen())
+        } else { self }
+    }
+}
+
+/// A screen that grew out of a card can by itself be pulled down, or pinched, back into it. Over
+/// paper those are a stroke and a zoom, so here only the key goes back.
+private struct StaysOpen: UIViewRepresentable {
+    func makeUIView(context: Context) -> Quiet { Quiet() }
+    func updateUIView(_ view: Quiet, context: Context) { view.hush() }
+
+    final class Quiet: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            isUserInteractionEnabled = false
+            hush()
+            // The system adds them as the screen arrives, which can be after this.
+            Task { [weak self] in
+                for wait in [0.1, 0.5, 1] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    self?.hush()
+                }
+            }
+        }
+
+        func hush() {
+            for view in sequence(first: self as UIView, next: { $0.superview }) {
+                for gesture in view.gestureRecognizers ?? [] where gesture.name?.contains("ZoomInteractiveDismiss") == true {
+                    gesture.isEnabled = false
+                }
+            }
+        }
     }
 }

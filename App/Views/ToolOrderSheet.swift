@@ -15,8 +15,7 @@ struct ToolOrderSheet: View {
                     .disabled(tools.bar == ToolState.ownBar)
                     .accessibilityIdentifier("order.reset")
             } trailing: {
-                Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
-                    .padding(.trailing, -Space.s2)
+                RoundKey("סיום", "checkmark", filled: true) { dismiss() }
                     .accessibilityIdentifier("order.done")
             }
             List {
@@ -44,7 +43,8 @@ struct ToolOrderSheet: View {
             // The handles show at once.
             .environment(\.editMode, .constant(.active))
         }
-        .frame(idealWidth: 480)
+        .frame(idealWidth: Size.smallSheet)
+        .background(Color.ground)
         .presentationDetents([.large])
         .fittedSheet(vertical: false)
     }

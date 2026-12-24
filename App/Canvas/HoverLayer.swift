@@ -77,10 +77,10 @@ final class HoverLayer: UIView {
     /// Along the stroke that a touch here would take, or around the thing: the ink goes before
     /// what lies under it, as with a touch.
     private func taken(at place: CGPoint) -> CGPath? {
-        guard let spot = things.spot(place), let page = things.layout.frame(of: spot.page), let tool = tools?.tool else { return nil }
+        guard let spot = things.spot(place), let page = things.layout.origin(of: spot.page), let tool = tools?.tool else { return nil }
         let ink = strokes ?? canvas.drawing.strokes
         strokes = ink
-        let zoom = things.zoom, at = CGPoint(x: spot.at.x + page.minX, y: spot.at.y + page.minY)
+        let zoom = things.zoom, at = CGPoint(x: spot.at.x + page.x, y: spot.at.y + page.y)
         let onlyMarker = tool == .eraser && tools?.style.onlyMarker == true
         var onScreen = CGAffineTransform(translationX: -things.offset.x, y: -things.offset.y).scaledBy(x: zoom, y: zoom)
         let path = CGMutablePath()
@@ -91,7 +91,7 @@ final class HoverLayer: UIView {
             return path
         }
         guard !onlyMarker, let thing = tool == .eraser ? things.rubbed(at: spot).last : things.element(at: spot) else { return nil }
-        onScreen = CGAffineTransform(translationX: page.minX, y: page.minY).concatenating(onScreen)
+        onScreen = CGAffineTransform(translationX: page.x, y: page.y).concatenating(onScreen)
         path.addLines(between: [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)].map { ElementGeometry.place(x: $0.0, y: $0.1, of: thing) }, transform: onScreen)
         path.closeSubpath()
         return path

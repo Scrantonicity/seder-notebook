@@ -38,7 +38,10 @@
 # filled; and the ring of the eraser.
 # Pictures 170 to 178 are of how notebooks are shown: two beside each other, one notebook on two of
 # its pages, one above the other, the tabs, and the list of notebooks over the page.
-# Pictures from 179 on are of files on their way in and out; the pages made of the office files
+# Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
+# back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
+# spread too far for a screen; an empty one; and the library with the boards in it.
+# Pictures 190 to 196 are of files on their way in and out; the pages made of the office files
 # in Tests/Files are beside them, written by Tests/OfficeTests.swift.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
@@ -203,17 +206,45 @@ shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
 shoot 158-bar-second-page 8 ruler-bar-page
 shoot 159-two-pens-in-the-order 9 ruler-order
 export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/lecture.docx:$PWD/Tests/Files/slides.pptx:$PWD/Tests/Files/grades.xlsx"
-shoot 179-office-files-in 12 import-files
-shoot 180-notebook-as-a-file 7 export -export.kind notebook
+shoot 190-office-files-in 12 import-files
+shoot 191-notebook-as-a-file 7 export -export.kind notebook
 folder="$(mktemp -d)/מיקרו כלכלה"
 mkdir -p "$folder/תרגולים"
 cp Tests/Files/lecture.docx "$folder/הרצאה 1.docx"
 cp Tests/Files/slides.pptx "$folder/הרצאה 2.pptx"
 for n in 1 2 3 4 5 6; do cp Tests/Files/notes.rtf "$folder/תרגולים/תרגול $n.rtf"; done
 export SIMCTL_CHILD_SEDER_FILES="$folder"
-shoot 181-folder-in 15 import-files
+shoot 192-folder-in 15 import-files
 export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/summary.md"
-shoot 182-markdown-in 10 import-files
-shoot 183-text-out 7 export -export.kind text
-shoot 184-pdf-with-a-border 7 export -export.kind pdf -export.edges YES
-shoot 185-copies-kept 8 copies -copy.place Notes
+shoot 193-markdown-in 10 import-files
+shoot 194-text-out 7 export -export.kind text
+shoot 195-pdf-with-a-border 7 export -export.kind pdf -export.edges YES
+shoot 196-copies-kept 8 copies -copy.place Notes
+unset SIMCTL_CHILD_SEDER_FILES
+shoot 179-new-subject 8 new-subject
+shoot 180-settings-writing 7 settings-writing
+# The library with sixty notebooks and the longest names: as it is, in the dark, and with very large
+# words, and then the settings and the new subject with such words.
+shoot 181-library-full 9 many
+xcrun simctl ui "$UDID" appearance dark
+shoot 182-library-full-dark 7 many
+shoot 183-new-subject-dark 8 new-subject
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-large
+shoot 184-library-large-words 7 many
+shoot 185-settings-large-words 7 settings
+shoot 186-new-subject-large-words 8 new-subject
+xcrun simctl ui "$UDID" content_size large
+# A new install again, with nothing in it.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 187-library-empty 6 none
+shoot 160-board 9 board
+shoot 161-board-away 9 board-away
+shoot 162-board-lines 9 board-lines
+shoot 163-board-plain 9 board-plain
+shoot 164-board-half-width 9 board-half
+shoot 165-board-box-joined 9 board-joined
+shoot 166-board-spread 10 board-spread
+shoot 167-board-new 8 board-new
+shoot 169-board-in-library 8 board-library

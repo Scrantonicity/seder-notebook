@@ -29,7 +29,7 @@ struct HistoryScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "היסטוריה") {
-                Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
+                RoundKey("סגירה", "xmark") { dismiss() }
                     .accessibilityIdentifier("history.done")
             } trailing: {
                 HStack(spacing: Space.s4) {
@@ -105,7 +105,8 @@ struct HistoryScreen: View {
         return Button { chosen = version.id } label: {
             VStack(alignment: .leading, spacing: Space.nudge) {
                 Text(isFirst ? "עכשיו" : SaveState.time(version.date)).monospacedDigit().marked(isChosen)
-                Text(version.beforeRestore == true ? "\(Words.pages(version.pages.count)), לפני שחזור" : Words.pages(version.pages.count))
+                let length = version.pages.first?.page.isBoard == true ? Words.board : Words.pages(version.pages.count)
+                Text(version.beforeRestore == true ? "\(length), לפני שחזור" : length)
                     .font(.app(.note))
                     .foregroundStyle(Color.text2)
                     .padding(.horizontal, Space.nudge)
@@ -290,10 +291,13 @@ struct VersionPart {
     init?(in loop: [CGPoint], of leaf: Version.Leaf, folder: URL) {
         let files = History.files(folder)
         func data(_ part: PageFiles.Part) -> Data? { leaf.files[part.rawValue].flatMap { try? Data(contentsOf: files.appending(path: $0)) } }
-        let strokes = data(.ink).flatMap { try? PKDrawing(data: $0) }?.strokes ?? []
+        let all = data(.ink).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing(), laid = data(.elements).flatMap(PageElements.decode) ?? []
+        // What is shown of a board is the part that is written on, wherever on the board that is.
+        let size = leaf.page.size, part = PageImage.part(of: leaf.page, ink: all, elements: laid, sheet: size), strokes = all.strokes
+        let loop = loop.map { CGPoint(x: part.minX + $0.x / size.width * part.width, y: part.minY + $0.y / size.height * part.height) }
         let ink = PKDrawing(strokes: InkPick.touched(by: loop, in: strokes).map { strokes[$0] })
         var media: [String: Data] = [:]
-        let things = PageSelection.things(in: loop, of: data(.elements).flatMap(PageElements.decode) ?? []).filter { thing in
+        let things = PageSelection.things(in: loop, of: laid).filter { thing in
             guard let file = thing.pictureFile else { return true }
             // Without its file a picture would come out empty.
             if media[file] == nil { media[file] = try? Data(contentsOf: files.appending(path: file)) }

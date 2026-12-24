@@ -76,6 +76,19 @@ struct NotebookFileTests {
         #expect(store.notebook(sent.id) == sent)
     }
 
+    /// A board's page has a width of its own, and that is no damage.
+    @Test func aBoardIsABoardThereToo() async throws {
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let store = NotebookStore(directory: tempDirectory()), board = store.createBoard(title: "מפה"), page = try #require(board.pages.first?.id)
+        store.save(testInk(at: CGPoint(x: -9000, y: -4000)), notebook: board.id, page: page)
+        try NotebookFile.write(try #require(store.notebook(board.id)), from: store.folder(board.id), recordings: false, to: file)
+        let found = try await NotebookFile.open(file)
+        defer { try? FileManager.default.removeItem(at: found.folder) }
+        let there = NotebookStore(directory: tempDirectory()), id = try await there.take(found, with: Copier())
+        let made = try #require(there.notebook(id)), first = try #require(made.pages.first?.id)
+        #expect(made.isBoard && there.drawing(notebook: id, page: first).strokes.count == 1)
+    }
+
     @Test func recordingsAndOtherPagesStayHomeWhenAsked() async throws {
         let store = NotebookStore(directory: tempDirectory())
         var sent = try full(store)

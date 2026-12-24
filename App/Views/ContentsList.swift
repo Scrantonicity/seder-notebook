@@ -9,6 +9,8 @@ struct ContentsList: View {
     /// Goes to a page.
     let go: (UUID) -> Void
     @State private var tables: [(source: String, entries: [OutlineEntry])] = []
+    /// What the student typed as headings.
+    @State private var headings: [ContentsLine] = []
     /// The tables were read, so that there are none can be said.
     @State private var isRead = false
     /// The lines whose own lines are put away.
@@ -36,29 +38,14 @@ struct ContentsList: View {
                     }
                 }
             }
-            if !lines.isEmpty {
-                Section("תוכן העניינים") {
-                    ForEach(Contents.shown(lines, closed: closed)) { line in
-                        row(line.title, number: line.number, page: pages.first { $0.id == line.page }) {
-                            if line.hasLines {
-                                let isClosed = closed.contains(line.id)
-                                key(isClosed ? "להראות מה שתחת \(line.title)" : "להסתיר מה שתחת \(line.title)",
-                                    isClosed ? "chevron.backward" : "chevron.down") {
-                                    if isClosed { closed.remove(line.id) } else { closed.insert(line.id) }
-                                }
-                            }
-                        }
-                        .padding(.leading, CGFloat(line.level) * Space.s5)
-                        .accessibilityIdentifier("contents.line.\(line.id)")
-                    }
-                }
-            }
+            if !headings.isEmpty { Section("כותרות שכתבת") { rows(headings, pages: pages) } }
+            if !lines.isEmpty { Section("תוכן העניינים") { rows(lines, pages: pages) } }
         }
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, Size.control)
         .overlay {
-            if isRead && marked.isEmpty && lines.isEmpty {
-                Text("אין כאן סימניות, ואין תוכן עניינים בקבצים שבמחברת.")
+            if isRead && marked.isEmpty && lines.isEmpty && headings.isEmpty {
+                Text("אין כאן עדיין סימניות או כותרות.")
                     .font(.app(.body))
                     .foregroundStyle(Color.text2)
                     .multilineTextAlignment(.center)
@@ -67,6 +54,9 @@ struct ContentsList: View {
             }
         }
         .frame(minWidth: 320, idealWidth: 380, minHeight: 240, idealHeight: 560)
+        .task(id: pages.map(\.id)) {
+            headings = await Contents.headings(of: pages.map { ($0.id, store.files(notebook: notebookID, page: $0.id).url(.elements)) })
+        }
         .task(id: sources) {
             var read: [(source: String, entries: [OutlineEntry])] = []
             for source in sources {
@@ -80,6 +70,23 @@ struct ContentsList: View {
             // Kept here: by the time the button acts, the alert has taken `naming` away.
             Button("שמירה") { [naming] in if let naming { store.nameBookmark(name, page: naming, in: notebookID) } }
             Button("ביטול", role: .cancel) {}
+        }
+    }
+
+    /// The lines of one table, each under the one it belongs to.
+    private func rows(_ lines: [ContentsLine], pages: [Page]) -> some View {
+        ForEach(Contents.shown(lines, closed: closed)) { line in
+            row(line.title, number: line.number, page: pages.first { $0.id == line.page }) {
+                if line.hasLines {
+                    let isClosed = closed.contains(line.id)
+                    key(isClosed ? "להראות מה שתחת \(line.title)" : "להסתיר מה שתחת \(line.title)",
+                        isClosed ? "chevron.backward" : "chevron.down") {
+                        if isClosed { closed.remove(line.id) } else { closed.insert(line.id) }
+                    }
+                }
+            }
+            .padding(.leading, CGFloat(line.level) * Space.s5)
+            .accessibilityIdentifier("contents.line.\(line.id)")
         }
     }
 

@@ -1,72 +1,133 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A notebook in the library: its first page as it really looks, its name, and its age and length.
+/// A notebook in the library: a white card with its first page over the top of it, and under the
+/// page its name, the day it was last written in, and its subject.
 struct NotebookCard: View {
+    @Environment(NotebookStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var textSize
     let notebook: Notebook
+    /// Nil also where every card on the screen is of the same one.
+    let subject: Subject?
+    let width: CGFloat
     /// Nil when notebooks are not being chosen.
     let chosen: Bool?
+    private let shape = RoundedRectangle(cornerRadius: Radius.surface, style: .continuous)
 
     /// The first page, and the second with it when both are low, as the pages of slides are.
     private var face: [Page] {
         let pages = notebook.livePages.prefix(2)
-        return pages.count == 2 && pages.allSatisfy({ $0.size.height < $0.size.width * 0.7 }) ? Array(pages) : Array(pages.prefix(1))
+        return pages.count == 2 && pages.allSatisfy(Self.isLow) ? Array(pages) : Array(pages.prefix(1))
     }
 
+    private static func isLow(_ page: Page) -> Bool { page.size.height < page.size.width * 0.7 }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s1) {
-            // A tile of one shape for every notebook, whatever the shape of its pages.
-            RoundedRectangle(cornerRadius: Radius.surface)
-                .fill(Color.side)
-                .frame(width: LibraryGrid.card, height: LibraryGrid.tile)
-                .overlay {
-                    VStack(spacing: Space.s2) {
+        VStack(alignment: .leading, spacing: 0) {
+            picture
+            Color.hair.frame(height: Size.hair)
+            words
+        }
+        .frame(width: width)
+        .clipShape(shape)
+        // The shadow is the box's alone: a page and words are not drawn again for it.
+        .background { shape.fill(Color.box).modifier(Lifted()) }
+        .overlay {
+            shape.strokeBorder(chosen == true ? Color.accent : Color.edge, lineWidth: chosen == true ? Size.ring : 0.5)
+        }
+        .overlay(alignment: .topLeading) {
+            if let chosen {
+                SelectionMark(on: chosen).padding(Space.s2).transition(.scale(scale: Motion.seed).combined(with: .opacity))
+            } else if notebook.isSample {
+                SampleTag().padding(Space.s2)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if notebook.isPinned {
+                Image(systemName: "star.fill")
+                    .font(.iconSmall)
+                    .foregroundStyle(Color.accent)
+                    .frame(width: Space.s6, height: Space.s6)
+                    .background(Color.box, in: Circle())
+                    .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
+                    .padding(Space.s2)
+                    .transition(.scale(scale: Motion.seed).combined(with: .opacity))
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(Motion.give, value: chosen)
+        .animation(Motion.give, value: notebook.isPinned)
+        .contentShape(shape)
+    }
+
+    /// The page fills the top of the card to its edges, whatever its shape, from the corner its
+    /// writing starts at.
+    private var picture: some View {
+        Color.field
+            .frame(height: width * LibraryGrid.page)
+            .overlay(alignment: face.count == 1 && face.allSatisfy(Self.isLow) ? .center : .topLeading) {
+                if store.isLocked(notebook) {
+                    Image(systemName: "lock.fill").font(.iconBar).foregroundStyle(Color.text3)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: Size.hair) {
                         ForEach(face) { page in
+                            // Lines of handwriting are small on a card, so the app's own upright paper comes
+                            // closer. A cover, a slide and a printed page are whole across.
+                            let closer = !Self.isLow(page) && !page.isCover && page.background == nil
                             PageThumbnail(notebook: notebook.id, page: page)
-                                .clipShape(RoundedRectangle(cornerRadius: Radius.small))
-                                .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color(UIColor.pageEdge)) }
+                                .frame(width: width * (closer ? LibraryGrid.zoom : 1))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    // An upright page keeps more of the tile around it than a slide does.
-                    .padding(.horizontal, face.contains { $0.size.height < $0.size.width } ? Space.nudge : Space.s2)
-                    .padding(.vertical, Space.s2)
-                }
-            .overlay(alignment: .topLeading) {
-                if let chosen {
-                    SelectionMark(on: chosen).padding(Space.s2)
-                } else if notebook.isSample {
-                    SampleTag().padding(Space.s2)
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                // Kept at the head of the library: a small pin says why it is there.
-                if notebook.isPinned {
-                    Image(systemName: "pin.fill")
-                        .font(.iconSmall)
-                        .foregroundStyle(Color.text2)
-                        .frame(width: Space.s6, height: Space.s6)
-                        .background(Color(.systemBackground), in: Circle())
-                        .overlay { Circle().strokeBorder(Color.edge) }
-                        .padding(Space.s2)
-                        .accessibilityHidden(true)
-                }
-            }
-            .overlay {
-                if chosen == true { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring) }
-            }
-            .padding(.bottom, Space.s2)
+            .clipped()
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: Space.nudge) {
             Text(notebook.title)
-                .font(.app(.label, .medium))
+                .font(.app(.name, .medium))
                 .foregroundStyle(Color.text)
-                .lineLimit(2)
+                .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                // Two lectures of one course are told apart by how their names end.
+                .truncationMode(.middle)
                 .multilineTextAlignment(.leading)
-            Text(Words.card(notebook, now: .now))
-                .font(.app(.note))
-                .foregroundStyle(Color.text3)
-                .monospacedDigit()
+            // Side by side, and one under the other where the reader's words are very large.
+            let details = textSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.nudge)) : AnyLayout(HStackLayout(spacing: Space.s1))
+            details {
+                Text(Words.day(of: notebook.modified, now: .now))
+                    .font(.app(.date))
+                    .foregroundStyle(Color.text3)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                    .padding(.vertical, Space.nudge)
+                    .accessibilityLabel(Words.card(notebook, now: .now))
+                if !textSize.isAccessibilitySize { Spacer(minLength: 0) }
+                if let subject { SubjectChip(subject: subject) }
+            }
         }
-        .frame(width: LibraryGrid.card, alignment: .leading)
-        .contentShape(Rectangle())
+        .padding(.horizontal, Space.s3)
+        .padding(.vertical, Space.s2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A subject's name on its colour, pale, small enough to stand beside a date.
+struct SubjectChip: View {
+    let subject: Subject
+
+    var body: some View {
+        Text(subject.name)
+            .font(.app(.date))
+            .foregroundStyle(Color.text)
+            .lineLimit(1)
+            .padding(.horizontal, Space.s2)
+            .padding(.vertical, Space.nudge)
+            .background(Color.pale(.subject(subject.colour, shade: subject.shade)), in: Capsule())
     }
 }
 
@@ -90,7 +151,7 @@ struct NotebookLine: View {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(spacing: Space.s2) {
                     Text(notebook.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
-                    if notebook.isPinned { Image(systemName: "pin.fill").font(.iconSmall).foregroundStyle(Color.text3).accessibilityHidden(true) }
+                    if notebook.isPinned { Image(systemName: "star.fill").font(.iconSmall).foregroundStyle(Color.accent).accessibilityHidden(true) }
                     if notebook.isSample { SampleTag() }
                 }
                 if !columns {
@@ -105,7 +166,7 @@ struct NotebookLine: View {
             if columns {
                 subjectName.frame(width: Size.columns.subject * scale, alignment: .leading)
                 details(Words.age(of: notebook.modified, now: .now)).frame(width: Size.columns.age * scale, alignment: .leading)
-                details(Words.pages(notebook.pageCount)).frame(width: Size.columns.pages * scale, alignment: .leading)
+                details(Words.length(of: notebook)).frame(width: Size.columns.pages * scale, alignment: .leading)
             }
         }
         .padding(.vertical, Space.s2)
@@ -116,7 +177,7 @@ struct NotebookLine: View {
     @ViewBuilder private var subjectName: some View {
         if let subject {
             HStack(spacing: Space.s2) {
-                Circle().fill(Color.subject(subject.colour)).frame(width: Size.dot, height: Size.dot)
+                Circle().fill(Color.subject(subject.colour, shade: subject.shade)).frame(width: Size.dot, height: Size.dot)
                 details(subject.name).lineLimit(1)
             }
         } else {
@@ -126,41 +187,6 @@ struct NotebookLine: View {
 
     private func details(_ text: String) -> some View {
         Text(text).font(.app(.note)).foregroundStyle(Color.text3).monospacedDigit()
-    }
-}
-
-/// Over the notebooks: the one to go on with, and the page it was left on.
-struct LastNotebookRow: View {
-    let notebook: Notebook
-    let open: () -> Void
-
-    /// The page it was left on, as it looks now.
-    private var page: Page? {
-        notebook.livePages.first { $0.id == notebook.lastPage } ?? notebook.livePages.first
-    }
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: Space.s4) {
-                if let page { SmallPage(notebook: notebook.id, page: page) }
-                VStack(alignment: .leading, spacing: Space.nudge) {
-                    Text("המחברת האחרונה").font(.app(.note)).foregroundStyle(Color.text3)
-                    Text(notebook.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
-                    Text(Words.leftAt(notebook, now: .now)).font(.app(.note)).foregroundStyle(Color.text3).monospacedDigit()
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                // Points the way the text runs, so it turns with it.
-                Image(systemName: "chevron.forward").font(.iconSmall).foregroundStyle(Color.text3).accessibilityHidden(true)
-            }
-            .padding(Space.s3)
-            .frame(maxWidth: Size.lastNotebook)
-            .background(Color.side, in: RoundedRectangle(cornerRadius: Radius.surface))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("library.last")
     }
 }
 

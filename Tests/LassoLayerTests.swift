@@ -161,7 +161,8 @@ struct LassoLayerTests {
         around(CGRect(x: 180, y: 180, width: 140, height: 140))
         let box = try #require(lasso.selection).box.frame
         drag(CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.maxX + box.width, y: box.maxY + box.height))
-        #expect(near(start(saved()[1]), CGPoint(x: 200, y: 400), 6))
+        // The frame stands a little off the ink, and it is the frame's corner that stays.
+        #expect(near(start(saved()[1]), CGPoint(x: box.minX + 2 * (200 - box.minX), y: box.minY + 2 * (300 - box.minY))))
         manager.undo()
         // Two fingers beside each other, a quarter of a turn around their middle.
         let (a, b, c, d) = (CGPoint(x: 220, y: 250), CGPoint(x: 280, y: 250), CGPoint(x: 250, y: 220), CGPoint(x: 250, y: 280))
@@ -218,12 +219,13 @@ struct LassoLayerTests {
         around(CGRect(x: 80, y: 180, width: 260, height: 160))
     }
 
-    @Test(arguments: [LassoAction.duplicate, .cut, .group, .front, .back, .flipAcross, .flipDown, .lock, .delete, .colour([0.8, 0.1, 0.1, 1]), .width(2), .line(.dashed)])
+    @Test(arguments: [LassoAction.duplicate, .cut, .group, .front, .back, .flipAcross, .flipDown, .lock, .delete, .colour([0.8, 0.1, 0.1, 1]), .width(0.6), .line(.dashed)])
     func eachKeyIsOneStepBackAndLosesNothing(_ action: LassoAction) throws {
         chooseAll()
         let before = saved()
         lasso.perform(action)
-        #expect(manager.canUndo)
+        // What is chosen is behind everything already: nothing to take back.
+        #expect(manager.canUndo == (action != .back))
         let after = saved(), left = elements()
         switch action {
         case .duplicate:
@@ -235,14 +237,14 @@ struct LassoLayerTests {
         case .colour:
             let red = after[0].ink.color.cgColor.components ?? []
             #expect(red.first.map { $0 > 0.6 } == true && left[0].shape?.colour == [0.8, 0.1, 0.1, 1] && after[0].path.creationDate == before[0].path.creationDate)
-        case .width: #expect(after[0].path[10].size.width > 4.5 && left[0].shape?.width == 6)
+        case .width: #expect(after[0].path[10].size.width > 4.5 && left[0].shape?.width == 4)
         case .line: #expect(after.count > 5 && left[0].shape?.line == .dashed && after.last?.path.creationDate == before[2].path.creationDate)
         case .flipAcross: #expect(near(start(after[0]), CGPoint(x: 280, y: 200), 8) && left[0].frame.minX < 110)
         case .flipDown: #expect(near(start(after[0]), CGPoint(x: 100, y: 320), 8) && left[0].frame.minY < 210)
         case .lock: #expect(left[0].locked && lasso.selection == nil)
         default: break
         }
-        // Behind everything already: the pile of the page is what it was.
+        // The pile of the page is what it was.
         guard action != .back else { return #expect(after.map(\.path.creationDate) == before.map(\.path.creationDate)) }
         manager.undo()
         #expect(saved().map(\.path.creationDate) == before.map(\.path.creationDate) && elements() == [figure])
@@ -252,12 +254,76 @@ struct LassoLayerTests {
         #expect(saved().count == after.count && elements().count == left.count)
     }
 
+    @Test func theKeysOfAKeyboardDoWhatTheBarDoes() throws {
+        chooseAll()
+        #expect(view.hasChosen)
+        press("d")
+        #expect(saved().count == 5 && elements().count == 2)
+        manager.undo()
+        around(CGRect(x: 80, y: 180, width: 260, height: 160))
+        press("x")
+        #expect(saved().count == 1 && elements().isEmpty && !view.hasChosen)
+        press("v")
+        #expect(saved().count == 3 && elements().count == 1)
+        // One thing alone is held by the layer of things; a locked one is copied and stays.
+        lasso.letGo()
+        var locked = try #require(elements().first)
+        locked.locked = true
+        things.set([locked], on: page)
+        things.choose(locked, on: page)
+        press("\u{8}")
+        press("x")
+        #expect(elements() == [locked])
+        things.set([figure], on: page)
+        things.choose(figure, on: page)
+        press("\u{8}")
+        #expect(elements().isEmpty)
+    }
+
+    private func press(_ input: String) {
+        if let key = (NotebookCanvasView.pageKeys + NotebookCanvasView.chosenKeys).first(where: { $0.input == input }) { view.pageKey(key) }
+    }
+
+    @Test func aSteadiedLineAndATapeOfAnotherPatternAreOneStepEach() throws {
+        let shaky: [PKStrokePoint] = (0...40).map { step in
+            PKStrokePoint(location: CGPoint(x: 100 + CGFloat(step) * 3, y: 200 + (step.isMultiple(of: 2) ? 3 : -3)), timeOffset: Double(step) / 60,
+                          size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        canvas.drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: shaky, creationDate: Date(timeIntervalSinceReferenceDate: 1)))])
+        view.flush()
+        let tape = PageElement(frame: CGRect(x: 100, y: 240, width: 120, height: 24), kind: .tape(TapeBody(points: [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)], width: 24, colour: [1, 0.8, 0.2, 1])))
+        put(tape)
+        around(CGRect(x: 80, y: 180, width: 260, height: 140))
+        #expect(lasso.menu.hasInk && lasso.menu.hasTape)
+        lasso.perform(.steady)
+        let steady = saved()[0].path.map(\.location.y)
+        #expect(zip(steady, steady.dropFirst()).dropFirst().dropLast().allSatisfy { abs($0 - $1) < 3 })
+        lasso.perform(.pattern(.hearts))
+        guard case .tape(let now) = elements().first?.kind else { return #expect(Bool(false), "the tape is gone") }
+        #expect(now.pattern == .hearts)
+        manager.undo()
+        manager.undo()
+        #expect(elements() == [tape] && abs(saved()[0].path[10].location.y - shaky[10].location.y) < 0.2)
+    }
+
+    /// What the lasso went around is what is read, and nothing else on the page.
+    @Test func onlyTheWritingInTheLoopIsRead() throws {
+        chooseAll()
+        lasso.perform(.words)
+        #expect(things.objects?.sheet == .handwriting || things.objects == nil)
+        #expect(things.writing()?.strokes.count == 2)
+        #expect(things.writing()?.strokes.count == 3) // asked again: the page
+    }
+
     @Test func aGroupIsTakenWholeUntilItIsUndone() {
         chooseAll()
         lasso.perform(.group)
+        // A tap on what is chosen chooses nothing else.
+        lasso.letGo()
         lasso.tap(at: content(CGPoint(x: 130, y: 201)))
         #expect(lasso.selection?.ink == [0, 1] && lasso.selection?.things == [figure.id] && lasso.menu.isGroup)
         lasso.perform(.ungroup)
+        lasso.letGo()
         lasso.tap(at: content(CGPoint(x: 130, y: 201)))
         #expect(lasso.selection?.ink == [0] && elements() == [figure])
     }

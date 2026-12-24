@@ -13,6 +13,7 @@ struct RecordingRows: View {
     let desk: SoundDesk
     let notebookID: UUID
     @Binding var open: RecordingOpen
+    var hasWords = true
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -29,7 +30,7 @@ struct RecordingRows: View {
                 } close: { desk.shelf.found[notebookID] = nil }
             }
             if desk.player.notebook == notebookID {
-                PlayerBar(desk: desk, list: { open.list = true }, wordsOpen: $open.words)
+                PlayerBar(desk: desk, list: { open.list = true }, wordsOpen: $open.words, hasWords: hasWords)
             }
         }
         .frame(maxWidth: Size.player)

@@ -54,12 +54,15 @@ enum Launch {
     /// of everything, "locked" the lecture behind its password, "storage" what takes room and
     /// "low-room" the library when little of it is left, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
+    /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
+    /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
     /// "words-graph", "words-formula", "words-table" and "words-hand" open the screen of each.
     /// "lasso-" and "figures-lasso": the loop, a choice of many things, a figure's points, a fill, the eraser's ring.
+    /// "board" and what begins with it: a board (`LaunchBoards.swift`); "board-library" is the library that holds it.
     /// Pictures (`LaunchMedia.swift`): "media" is a page of them; "media-chosen" and "media-half" one
     /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
     /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
@@ -220,6 +223,7 @@ enum Launch {
         let lecture = seedLecture(store)
         if sample?.hasPrefix("things") == true { return seedThings(store) }
         if sample?.hasPrefix("words") == true { return seedWords(store) }
+        if let sample, sample.hasPrefix("board") { return seedBoard(store, for: sample) }
         if sample?.hasPrefix("media") == true { return seedMedia(store) }
         if sample?.hasPrefix("ruler-measure") == true { return seedRuler(store) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
@@ -273,6 +277,18 @@ enum Launch {
         }
         if let deck = store.liveNotebooks.first(where: { $0.title == subjects[1].titles[0] }) { store.setPinned(true, notebook: deck.id) }
         return store.subjects.first?.id
+    }
+
+    /// Sixty notebooks under subjects, some with names as long, as short and as mixed as names are.
+    static func seedMany(_ store: NotebookStore) {
+        guard seedSubjects(store) != nil, store.liveNotebooks.count < 60 else { return }
+        let titles = ["מבוא לסטטיסטיקה לפסיכולוגים ולמדעי ההתנהגות · הרצאה 11", "מבוא לסטטיסטיקה לפסיכולוגים ולמדעי ההתנהגות · הרצאה 12",
+                      "סיכום של Introduction to Microeconomics, chapters 1–4", "א", "Neurobiology of Learning and Memory", "תרגיל 3"]
+        let long = store.createSubject(name: "שיטות מחקר כמותיות ואיכותניות במדעי החברה א", colour: "purple")
+        for count in store.liveNotebooks.count..<60 {
+            let made = store.create(title: titles[count % titles.count])
+            if count % 3 == 0 { store.setSubject(long.id, notebooks: [made.id]) }
+        }
     }
 
     /// Two subjects inside the first one, one of them with a picture. Made once; returns the first.
@@ -509,12 +525,12 @@ enum Launch {
     }
 
     /// Words of joined-up loops from `start` leftwards, as a right-to-left line is written.
-    private static func scribble(from start: CGPoint, length: CGFloat, height: CGFloat = 13,
-                                 color: UIColor = blue, width: CGFloat = 2.2) -> [PKStroke] {
+    static func scribble(from start: CGPoint, length: CGFloat, height: CGFloat = 13,
+                         color: UIColor = blue, width: CGFloat = 2.2) -> [PKStroke] {
         var strokes: [PKStroke] = [], x = start.x, word = 0
         while start.x - x < length {
             // Word lengths that repeat only after a while, so the lines do not look ruled.
-            let letters = 4 + (word * 7 + Int(start.y)) % 6
+            let letters = 4 + abs(word * 7 + Int(start.y)) % 6
             let points = (0...(letters * 6)).map { i -> CGPoint in
                 let t = CGFloat(i) / 6
                 return CGPoint(x: x - t * height * 0.9 + sin(t * 5) * 2,

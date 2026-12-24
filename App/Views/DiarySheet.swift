@@ -29,18 +29,17 @@ struct DiarySheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "יומן חדש") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("ביטול", "xmark") { dismiss() }
             } trailing: {
-                Button("צור") { create() }
-                    .buttonStyle(KeyStyle(filled: true))
+                RoundKey("יצירת היומן", "checkmark", filled: true, action: create)
                     .accessibilityIdentifier("diary.create")
             }
             ScrollView {
                 form.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
         }
-        .frame(idealWidth: 680, idealHeight: height + Size.head + Size.hair)
+        .frame(idealWidth: 680, idealHeight: height + Size.head)
+        .background(Color.box)
         .fittedSheet()
         .sheet(isPresented: $covering) {
             CoverPicker(design: cover?.shown.design, tint: cover?.shown.tint) { cover = $0 }.presented(with: store, thumbnails)

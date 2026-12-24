@@ -56,6 +56,24 @@ struct ContentsTests {
         #expect(Contents.shown(lines, closed: []) == lines)
     }
 
+    @Test func whatIsTypedAsAHeadingIsALineOfItsPage() async throws {
+        let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "מיקרו").id
+        store.addPage(to: id)
+        let pages = try #require(store.notebook(id)?.livePages.map(\.id))
+        func box(_ string: String, _ styles: [Int: TextBody.Line.Style], y: CGFloat) -> PageElement {
+            var text = TextBody(string: string, size: 17, colour: [0, 0, 0, 1])
+            text.lines = styles.mapValues { TextBody.Line(style: $0) }
+            return PageElement(frame: CGRect(x: 80, y: y, width: 400, height: 120), kind: .text(text))
+        }
+        // The lower box was made first, and a caption is not a heading.
+        store.save([box("נקודת  חיתוך\nתמונה 2", [0: .heading, 1: .caption], y: 600), box("היצע וביקוש\nשורה\n", [0: .title, 2: .heading], y: 80)], notebook: id, page: pages[0])
+        store.save([box("סיכום", [0: .title], y: 80)], notebook: id, page: pages[1])
+        let lines = await Contents.headings(of: pages.map { ($0, store.files(notebook: id, page: $0).url(.elements)) })
+        #expect(lines.map(\.title) == ["היצע וביקוש", "נקודת חיתוך", "סיכום"])
+        #expect(lines.map(\.level) == [0, 1, 0] && lines.map(\.number) == [1, 1, 2] && lines.map(\.hasLines) == [true, false, false])
+        #expect(Contents.shown(lines, closed: [lines[0].id]).map(\.title) == ["היצע וביקוש", "סיכום"])
+    }
+
     @Test func aBookmarkKeepsItsNameAcrossALaunchAndIsNoChangeToThePage() throws {
         let directory = tempDirectory()
         let store = NotebookStore(directory: directory)

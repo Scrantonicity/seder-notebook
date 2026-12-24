@@ -9,13 +9,14 @@ import UIKit
 /// `elements` are the page's text and pictures and `media` the folder its pictures are in
 /// (`NotebookStore.mediaFolder`). A page that has none is drawn as it was before there were any.
 nonisolated enum PageImage {
-    /// Paper, slide, elements and ink. The ink is a picture at twice the page's size; text is
+    /// Paper, slide, elements and ink; of a board, its `part(of:)` alone. The ink is a picture at twice the page's size; text is
     /// drawn as text, so in a PDF it can be selected and searched.
     /// ponytail: raster ink. Draw the strokes as paths if an exported PDF is zoomed or printed large.
     /// `packing` is for a file that has to be light: how its pictures are packed.
     static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
                      packing: Packing? = nil, in ctx: CGContext) {
-        draw(page, ink: ink, source: source, elements: elements, media: media, packing: packing, in: ctx, inkScale: 2)
+        draw(page, ink: ink, source: source, elements: elements, media: media, packing: packing, in: ctx, inkScale: 2,
+             part: part(of: page, ink: ink, elements: elements))
     }
 
     /// Pixels for each point of the page in the page's pictures, and how tightly they are packed.
@@ -47,26 +48,36 @@ nonisolated enum PageImage {
     /// The page as a picture `width` points wide.
     static func image(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
                       width: CGFloat, scale: CGFloat) -> UIImage {
-        let zoom = width / page.size.width
+        let part = part(of: page, ink: ink, elements: elements, sheet: page.size)
+        let zoom = width / part.width
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
-        let size = CGSize(width: width, height: (page.size.height * zoom).rounded())
+        let size = CGSize(width: width, height: (part.height * zoom).rounded())
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
             // The picture's height is rounded to whole points: paper under the last row too.
             context.cgContext.setFillColor(page.ground.cgColor)
             context.cgContext.fill(CGRect(origin: .zero, size: size))
             context.cgContext.scaleBy(x: zoom, y: zoom)
             // The ink at the picture's own pixels: a thumbnail needs no more.
-            draw(page, ink: ink, source: source, elements: elements, media: media, in: context.cgContext, inkScale: zoom * scale)
+            draw(page, ink: ink, source: source, elements: elements, media: media, in: context.cgContext, inkScale: zoom * scale, part: part)
         }
     }
 
+    /// The part of the page that is drawn: all of it, and of a board what is written on.
+    static func part(of page: Page, ink: PKDrawing, elements: [PageElement], sheet: CGSize? = nil) -> CGRect {
+        page.isBoard ? Board.part(ink: ink, elements: elements, sheet: sheet) : CGRect(origin: .zero, size: page.size)
+    }
+
     /// Paper, slide and elements, without ink: what lies behind the canvas on screen. A picture
-    /// made of this is good for one `Page.elementsRevision`.
+    /// made of this is good for one `Page.elementsRevision`. `part` is the part of a board to draw.
     static func drawBackground(_ page: Page, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
-                               packing: Packing? = nil, in ctx: CGContext) {
-        PaperRenderer.draw(page, in: ctx)
+                               packing: Packing? = nil, in ctx: CGContext, part: CGRect? = nil) {
+        if page.isBoard {
+            PaperRenderer.draw(board: page, in: part ?? CGRect(origin: .zero, size: page.size), scale: hypot(ctx.ctm.a, ctx.ctm.b), on: ctx)
+        } else {
+            PaperRenderer.draw(page, in: ctx)
+        }
         drawSlide(of: page, source: source, in: ctx)
         guard !elements.isEmpty else { return }
         UIGraphicsPushContext(ctx)
@@ -182,20 +193,45 @@ nonisolated enum PageImage {
     }
 
     private static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement], media: URL?,
-                             packing: Packing? = nil, in ctx: CGContext, inkScale: CGFloat) {
-        drawBackground(page, source: source, elements: elements, media: media, packing: packing, in: ctx)
+                             packing: Packing? = nil, in ctx: CGContext, inkScale: CGFloat, part: CGRect) {
+        ctx.translateBy(x: -part.minX, y: -part.minY)
+        drawBackground(page, source: source, elements: elements, media: media, packing: packing, in: ctx, part: part)
         // A strip that covers part of the page covers the writing too.
         defer { for tape in PageElements.pile(elements) where tape.tape != nil { draw(tape, on: page.paperColor, media: nil, in: ctx) } }
         guard !ink.strokes.isEmpty else { return }
-        let rect = CGRect(origin: .zero, size: page.size)
-        var picture = UIImage()
-        // On dark paper PencilKit turns black ink white, as on screen.
-        UITraitCollection(userInterfaceStyle: page.paperColor.isDark ? .dark : .light).performAsCurrent {
-            picture = ink.image(from: rect, scale: inkScale)
+        for (rect, ink) in page.isBoard ? squares(of: ink, in: part, scale: inkScale) : [(part, ink)] {
+            autoreleasepool {
+                var picture = UIImage()
+                // On dark paper PencilKit turns black ink white, as on screen.
+                UITraitCollection(userInterfaceStyle: page.paperColor.isDark ? .dark : .light).performAsCurrent {
+                    picture = ink.image(from: rect, scale: inkScale)
+                }
+                UIGraphicsPushContext(ctx)
+                picture.draw(in: rect)
+                UIGraphicsPopContext()
+            }
         }
-        UIGraphicsPushContext(ctx)
-        picture.draw(in: rect)
-        UIGraphicsPopContext()
+    }
+
+    /// The ink of a board in squares, each with the strokes that reach into it: a picture of all
+    /// of it would take more memory than there is. Where nothing is written there is no square.
+    static func squares(of ink: PKDrawing, in part: CGRect, scale: CGFloat) -> [(CGRect, PKDrawing)] {
+        guard max(part.width, part.height) * scale > 4096 else { return [(part, ink)] }
+        struct Place: Hashable { let column: Int, row: Int }
+        let side = (2048 / scale).rounded(.up)
+        var strokes: [Place: [PKStroke]] = [:]
+        for stroke in ink.strokes {
+            let box = stroke.renderBounds.intersection(part)
+            guard !box.isEmpty else { continue }
+            for row in Int((box.minY - part.minY) / side)...Int((box.maxY - part.minY) / side) {
+                for column in Int((box.minX - part.minX) / side)...Int((box.maxX - part.minX) / side) {
+                    strokes[Place(column: column, row: row), default: []].append(stroke)
+                }
+            }
+        }
+        return strokes.sorted { ($0.key.row, $0.key.column) < ($1.key.row, $1.key.column) }.map { place, strokes in
+            (CGRect(x: part.minX + CGFloat(place.column) * side, y: part.minY + CGFloat(place.row) * side, width: side, height: side), PKDrawing(strokes: strokes))
+        }
     }
 }
 

@@ -76,6 +76,8 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     var wordsWent: (CGPoint?) -> Void = { _ in }
     /// Asked for the writing window, at the place the finger rests on.
     var onWindow: (ElementLayer.Spot) -> Void = { _ in }
+    /// It is asked for by the finger that rests, with no menu first.
+    var restOpensWindow = false
 
     static let grips: [ElementGeometry.Grip] = ElementGeometry.corners + ElementGeometry.sides + [.turn]
     /// A loop that rests this long before it lifts becomes a box.
@@ -299,7 +301,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
 
     // MARK: Choosing
 
-    func origin(of page: UUID) -> CGPoint { things.layout.frame(of: page)?.origin ?? .zero }
+    func origin(of page: UUID) -> CGPoint { things.layout.origin(of: page) ?? .zero }
 
     private func lies(_ stroke: PKStroke, on page: UUID) -> Bool { things.layout.nearestPage(to: stroke.renderBounds.midY) == page }
 

@@ -9,6 +9,7 @@ nonisolated enum KeyAsk: Hashable, Sendable {
     case zoomIn, zoomOut, fit, focus
     case tool(Int), lastTool, eraser, colour(Int), nextColour, previousColour, width(Int)
     case share, print, library, switcher
+    case insertText, insertPicture, insertFormula, insertGraph, largerLetters, smallerLetters
 }
 
 /// One key: its name in the menu and in the list that holding ⌘ shows.
@@ -38,6 +39,9 @@ struct AppKey: Identifiable {
     static let view = [AppKey(.zoomIn, "הגדלה", "+"), AppKey(.zoomOut, "הקטנה", "-"), AppKey(.fit, "לרוחב המסך", "0", .control),
                        AppKey(.focus, "רק הדף", "f", [.command, .shift])]
     static let notebook = [AppKey(.switcher, "מעבר למחברת אחרת", "s", [.command, .shift]), AppKey(.share, "שיתוף", "e", [.command, .option]), AppKey(.print, "הדפסה", "p"), AppKey(.library, "חזרה לספרייה", "l", [.command, .option])]
+    static let insert = [AppKey(.insertText, "תיבת טקסט", "t", [.command, .shift]), AppKey(.insertPicture, "תמונה", "i", [.command, .shift]),
+                         AppKey(.insertFormula, "נוסחה", "m", [.command, .shift]), AppKey(.insertGraph, "גרף")]
+    static let letters = [AppKey(.largerLetters, "אותיות גדולות יותר"), AppKey(.smallerLetters, "אותיות קטנות יותר")]
     /// The tools as they stand in the bar, and after them the pens the student saved.
     static var tools: [AppKey] { tools(ToolState.keptBar()) }
     static func tools(_ kinds: [ToolSlot]) -> [AppKey] { (0..<9).map { place in
@@ -49,7 +53,7 @@ struct AppKey: Identifiable {
     static let colours = (0..<8).map { AppKey(.colour($0), "צבע \($0 + 1)", digit($0 + 1), [.command, .option]) }
     static let nextColours = [AppKey(.previousColour, "הצבע הקודם", "9", [.command, .option]),
                               AppKey(.nextColour, "הצבע הבא", "0", [.command, .option])]
-    static var all: [AppKey] { [newNotebook, choosePage, newWindow, settings] + search + pages + view + notebook + tools + otherTools + widths + colours + nextColours }
+    static var all: [AppKey] { [newNotebook, choosePage, newWindow, settings] + search + pages + view + notebook + insert + letters + tools + otherTools + widths + colours + nextColours }
 
     private static func digit(_ number: Int) -> KeyEquivalent { KeyEquivalent(Character("\(number)")) }
 }
@@ -71,6 +75,22 @@ extension ToolState {
         case .nextColour: if colours > 0 { chooseColour((style.colour + 1) % colours) }
         case .previousColour: if colours > 0 { chooseColour((style.colour + colours - 1) % colours) }
         case .width(let place): chooseWidth(place)
+        default: break
+        }
+    }
+}
+
+extension PageObjects {
+    /// What a key puts on the page, and what it does to the letters being typed.
+    func answer(_ key: KeyAsk) {
+        switch key {
+        case .insertText: if let layer, let spot = layer.landing() { layer.addText(at: spot) }
+        case .insertPicture: insert(.photos)
+        case .insertFormula: ask(.formula(""))
+        case .insertGraph: ask(.graph(GraphBody()))
+        case .largerLetters, .smallerLetters:
+            guard doing == .typing, let size = TextBody.size(caret.size, key == .largerLetters ? 1 : -1) else { return }
+            write { $0.setSize(size) }
         default: break
         }
     }
@@ -125,6 +145,11 @@ struct AppKeys: Commands {
             buttons(AppKey.notebook)
         }
         CommandMenu("דפים") { buttons(AppKey.pages) }
+        CommandMenu("הוספה") {
+            buttons(AppKey.insert)
+            Divider()
+            buttons(AppKey.letters)
+        }
         CommandMenu("כלים") {
             buttons(AppKey.tools)
             buttons(AppKey.otherTools)
@@ -150,16 +175,31 @@ struct AppKeys: Commands {
 extension NotebookCanvasView {
     /// The keys with no ⌘, which are the page's only while nothing is typed: Space and the arrows
     /// move through it. ⌘ with the key of + zooms in with no need of Shift.
-    static let pageKeys: [UIKeyCommand] = {
-        @MainActor func key(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags = []) -> UIKeyCommand {
-            let key = UIKeyCommand(title: title, action: #selector(pageKey), input: input, modifierFlags: modifiers)
-            key.wantsPriorityOverSystemBehavior = true
-            return key
-        }
-        return [key("מסך קדימה", " "), key("מסך אחורה", " ", .shift),
-                key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command),
-                key("מצב לילה", "i", .command)] // while a text is typed it is that text's own key, for slanted letters
-    }()
+    static let pageKeys = [key("מסך קדימה", " "), key("מסך אחורה", " ", .shift),
+                           key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command),
+                           key("מצב לילה", "i", .command), // while a text is typed it is that text's own key, for slanted letters
+                           key("הדבקה", "v", .command)]
+    /// The keys of what is chosen on the page, there only while something is.
+    static let chosenKeys = [key(LassoAction.copy.title, "c", .command), key(LassoAction.cut.title, "x", .command),
+                             key(LassoAction.duplicate.title, "d", .command), key(LassoAction.delete.title, "\u{8}"),
+                             key("", "\u{7F}")]
+
+    private static func key(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags = []) -> UIKeyCommand {
+        let key = UIKeyCommand(title: title, action: #selector(pageKey), input: input, modifierFlags: modifiers)
+        key.wantsPriorityOverSystemBehavior = true
+        return key
+    }
+
+    /// Whether a key has something on the page to do its work with.
+    var hasChosen: Bool { lasso.selection != nil || things.doing == .chosen }
+
+    /// What the bar over the choice does: with all that the lasso holds, or with the one thing. A
+    /// locked thing is copied, and nothing else is done with it.
+    private func onChosen(_ all: LassoAction, _ one: ElementAction) {
+        if lasso.selection != nil { return lasso.perform(all) }
+        guard things.doing == .chosen, let element = things.chosen?.element, one == .copy || !element.locked else { return }
+        things.perform(one)
+    }
 
     @objc func pageKey(_ key: UIKeyCommand) {
         switch key.input {
@@ -167,7 +207,12 @@ extension NotebookCanvasView {
         case UIKeyCommand.inputUpArrow: move(by: -Size.head)
         case UIKeyCommand.inputDownArrow: move(by: Size.head)
         case "i": onNight?()
-        default: zoom(up: true)
+        case "c": onChosen(.copy, .copy)
+        case "x": onChosen(.cut, .cut)
+        case "d": onChosen(.duplicate, .duplicate)
+        case "v": things.paste()
+        case "=": zoom(up: true)
+        default: onChosen(.delete, .delete)
         }
     }
 }

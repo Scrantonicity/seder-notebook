@@ -161,7 +161,7 @@ final class PDFImportJob {
         // notebook. A slide the notebook holds, in the trash too, is not added again.
         let held = Set(notebook.pages.compactMap(slide(on:)))
         for index in next..<end where !held.contains(index) {
-            notebook.pages += pages(forSlide: index)
+            notebook.pages.insert(contentsOf: pages(forSlide: index), at: notebook.end) // the page that waits stays the last
         }
         store.update(notebook)
         try? Marker(source: source, options: options, nextIndex: end, before: before.isEmpty ? nil : before).write(to: store.importMarker(notebookID))
@@ -261,7 +261,7 @@ extension NotebookStore {
     /// into the notebook; the notebook is then as it was.
     @discardableResult
     func importPDF(at url: URL, joining id: UUID, options: ImportOptions) throws -> PDFImportJob {
-        guard let notebook = notebook(id) else { throw ImportError.unreadable }
+        guard let notebook = notebook(id), !notebook.isBoard else { throw ImportError.unreadable }
         // A marker belongs to one import. Another one must not take its place.
         if case .running = imports[id]?.state { throw ImportError.busy }
         guard PDFImportJob.Marker(at: importMarker(id)) == nil else { throw ImportError.busy }

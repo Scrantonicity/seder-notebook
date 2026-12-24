@@ -55,6 +55,11 @@ jobs:
             grep -E 'error:|Failing tests:|^[[:space:]]+[A-Za-z]+Tests\.' test.log | sort -u || true
             xcrun xcresulttool get test-results summary --path tests.xcresult |
               jq -r '.testFailures[]? | "\(.testName): \(.failureText)\n"' || true
+            # The summary keeps one failure of each test; this is all of them, of every case.
+            xcrun xcresulttool get test-results tests --path tests.xcresult |
+              jq -r 'def f($of): if .nodeType == "Failure Message" then "\($of): \(.name)\n"
+                  else (if .nodeType == "Test Case" or .nodeType == "Arguments" then "\($of) \(.name)" else $of end) as $q | .children[]? | f($q) end;
+                .testNodes[]? | f("all:")' || true
           } | tee failures.txt
 
       # There to read at once, while the pictures are still being taken.

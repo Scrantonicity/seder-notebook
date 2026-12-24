@@ -3,13 +3,14 @@ import SwiftUI
 /// How a subject is told apart: its small picture, or a dot of its colour.
 struct SubjectMark: View {
     let subject: Subject
+    var dot = Size.subjectDot
 
     var body: some View {
         Group {
             if let emoji = subject.emoji {
                 Text(emoji).font(.app(.body))
             } else {
-                Circle().fill(Color.subject(subject.colour, shade: subject.shade)).frame(width: Size.subjectDot, height: Size.subjectDot)
+                Circle().fill(Color.subject(subject.colour, shade: subject.shade)).frame(width: dot, height: dot)
             }
         }
         .accessibilityHidden(true)
@@ -108,75 +109,126 @@ struct SubjectTile: View {
     }
 }
 
-/// A subject's name, and its colour or small picture.
+/// A subject's name with its colour beside it, and the colours under it. For a subject that is
+/// already there also every shade, and small pictures in place of a colour, one key further in.
 struct SubjectSheet: View {
-    @Environment(NotebookStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let subject: Subject
-    @State private var name: String
-    @State private var colour: String?
-    @State private var shade: Int?
-    @State private var emoji: String
+    @Environment(\.horizontalSizeClass) private var across
+    private let title: String
+    private let offersMore: Bool
+    private let save: (Subject) -> Void
+    /// The subject as it will be.
+    @State private var shown: Subject
+    @State private var more: Bool
     @State private var byPicture: Bool
+    /// A picture that is typed or chosen; kept while the colours are looked at.
+    @State private var emoji: String
+    @FocusState private var isTyping: Bool
 
-    init(subject: Subject) {
-        self.subject = subject
-        _name = State(initialValue: subject.name)
-        _colour = State(initialValue: subject.colour)
-        _shade = State(initialValue: subject.shade)
+    /// Changes a subject.
+    init(subject: Subject, more: Bool = false, save: @escaping (Subject) -> Void) {
+        (title, offersMore, self.save) = ("עריכת נושא", true, save)
+        _shown = State(initialValue: subject)
         _emoji = State(initialValue: subject.emoji ?? "")
         _byPicture = State(initialValue: subject.emoji != nil)
+        // What it has now is in sight.
+        _more = State(initialValue: more || subject.emoji != nil || subject.shade.map { !Shade.patches.contains($0) } ?? false)
+    }
+
+    /// Makes one.
+    init(newAfter subjects: [Subject], save: @escaping (Subject) -> Void) {
+        (title, offersMore, self.save) = ("נושא חדש", false, save)
+        let colour = Library.nextColour(after: subjects)
+        var fresh = Subject(id: UUID(), name: "", colour: colour, created: .now)
+        fresh.shade = Shade.vivid.first { Shade.stored($0) == colour }
+        _shown = State(initialValue: fresh)
+        _emoji = State(initialValue: "")
+        _byPicture = State(initialValue: false)
+        _more = State(initialValue: false)
     }
 
     private static let pictures = ["📚", "📐", "📏", "🧮", "📊", "📈", "🧪", "🔬", "🧬", "⚛️", "🔭", "🩺", "🧠", "⚖️",
                                    "💻", "⚙️", "🏛️", "🌍", "📜", "✍️", "🎨", "🎵", "🎬", "🏃", "💡", "⭐️", "📌", "🗂️"]
     private static let columns = Array(repeating: GridItem(.flexible(minimum: Size.control), spacing: 0), count: Shade.steps)
+    private static let patchColumns = Array(repeating: GridItem(.flexible(minimum: Size.patch), spacing: 0), count: Shade.vivid.count)
+
+    private var isReady: Bool { !shown.name.trimmingCharacters(in: .whitespaces).isEmpty && !(byPicture && emoji.isEmpty) }
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetBar(title: "עריכת נושא") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
+            SheetBar(title: title) {
+                RoundKey("ביטול", "xmark") { dismiss() }
             } trailing: {
-                Button(action: save) { Text("שמירה").modifier(LinkLook()) }
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || (byPicture && emoji.isEmpty))
+                RoundKey("שמירה", "checkmark", filled: true, action: finish)
+                    .disabled(!isReady)
                     .accessibilityIdentifier("subject.save")
             }
-            ScrollView {
-                VStack(spacing: Space.s4) {
-                    HStack(spacing: Space.s3) {
-                        SubjectMark(subject: shown).frame(width: Size.iconColumn)
-                        TextField("שם", text: $name).accessibilityIdentifier("subject.name")
-                    }
-                    .padding(.horizontal, Space.s4)
-                    .frame(minHeight: Size.field)
-                    .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
-                    Picker("סימון", selection: $byPicture) {
-                        Text("צבע").tag(false)
-                        Text("אימוג׳י").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    if byPicture { pictures } else { shades }
-                }
-                .font(.app(.body))
-                .padding(Space.s5)
+            if more {
+                ScrollView { content }
+            } else {
+                content
             }
         }
-        .frame(idealWidth: 420, idealHeight: 640)
+        .animation(Motion.calm, value: more)
+        .frame(idealWidth: Size.smallSheet)
+        .frame(maxHeight: across == .compact ? .infinity : nil, alignment: .top)
+        .background(Color.box)
         .fittedSheet()
+        // In a narrow window the sheet comes from the bottom, and is no taller than it has to be.
+        .presentationDetents(across == .compact && !more ? [.medium, .large] : [.large])
+        .task { if !offersMore { isTyping = true } }
     }
 
-    private var shades: some View {
-        LazyVGrid(columns: Self.columns, spacing: 0) {
-            ForEach(Shade.all, id: \.self) { one in
-                Button { shade = one } label: {
-                    Circle().fill(Color.subject(nil, shade: one))
-                        .padding(Space.s2)
-                        .overlay { if shade == one { Circle().strokeBorder(Color.text, lineWidth: Size.ring) } }
-                        .frame(width: Size.control, height: Size.control)
+    private var content: some View {
+        VStack(spacing: Space.s4) {
+            HStack(spacing: Space.s3) {
+                SubjectMark(subject: marked, dot: Size.rowDot).frame(width: Size.iconColumn)
+                TextField("שם הנושא", text: $shown.name)
+                    .focused($isTyping)
+                    .submitLabel(.done)
+                    .onSubmit { if isReady { finish() } }
+                    .accessibilityIdentifier("subject.name")
+            }
+            .outlined(isTyping: isTyping)
+            .onTapGesture { isTyping = true }
+            if more {
+                Picker("סימון", selection: $byPicture) {
+                    Text("צבע").tag(false)
+                    Text("אימוג׳י").tag(true)
                 }
-                .buttonStyle(PressStyle())
+                .pickerStyle(.segmented)
+                if byPicture { pictures } else { grid(Array(Shade.all), Self.columns) }
+            } else {
+                grid(Shade.patches, Self.patchColumns)
+                if offersMore {
+                    Button { more = true } label: { Text("עוד צבעים ואימוג׳י").modifier(LinkLook()) }
+                        .buttonStyle(PressStyle())
+                        .accessibilityIdentifier("subject.more")
+                }
+            }
+        }
+        .font(.app(.body))
+        .padding(.horizontal, Space.s6)
+        .padding(.top, Space.s2)
+        .padding(.bottom, Space.s5)
+    }
+
+    private func grid(_ shades: [Int], _ columns: [GridItem]) -> some View {
+        LazyVGrid(columns: columns, spacing: Space.nudge) {
+            ForEach(shades, id: \.self) { one in
+                let isOn = shown.shade == one
+                Button { shown.shade = one } label: {
+                    Circle().fill(Color.subject(nil, shade: one))
+                        .frame(width: Size.patch, height: Size.patch)
+                        .scaleEffect(isOn ? 0.76 : 1)
+                        .overlay { Circle().strokeBorder(Color.accent, lineWidth: Size.ring).opacity(isOn ? 1 : 0) }
+                        .frame(maxWidth: .infinity, minHeight: Size.control)
+                        .contentShape(Rectangle())
+                        .animation(Motion.give, value: isOn)
+                }
+                .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel(Shade.title(one))
-                .accessibilityAddTraits(shade == one ? .isSelected : [])
+                .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
     }
@@ -190,7 +242,7 @@ struct SubjectSheet: View {
                             .frame(width: Size.control, height: Size.control)
                             .background(emoji == one ? Color.landing : .clear, in: RoundedRectangle(cornerRadius: Radius.key))
                     }
-                    .buttonStyle(PressStyle())
+                    .buttonStyle(PressStyle(isKey: true))
                     .accessibilityAddTraits(emoji == one ? .isSelected : [])
                 }
             }
@@ -204,18 +256,17 @@ struct SubjectSheet: View {
         }
     }
 
-    /// The subject as it will be.
-    private var shown: Subject {
-        var shown = subject
-        (shown.colour, shown.shade, shown.emoji) = (colour, shade, byPicture && !emoji.isEmpty ? emoji : nil)
-        return shown
+    /// The subject with the picture, while pictures are what is chosen from.
+    private var marked: Subject {
+        var marked = shown
+        marked.emoji = byPicture && !emoji.isEmpty ? emoji : nil
+        // An earlier build shows the nearest of its own colours.
+        if let shade = shown.shade, Shade.has(shade) { marked.colour = Shade.stored(shade) }
+        return marked
     }
 
-    private func save() {
-        store.renameSubject(subject.id, to: name)
-        // An earlier build shows the nearest of its own colours.
-        let named = shade.flatMap { Shade.all.contains($0) ? Shade.stored($0) : nil }
-        store.setSubjectColour(shade == nil ? colour : named, shade: shade, emoji: byPicture ? emoji : nil, subject: subject.id)
+    private func finish() {
+        save(marked)
         dismiss()
     }
 }

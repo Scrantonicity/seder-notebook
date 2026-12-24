@@ -63,10 +63,10 @@ enum Library {
         var label: String { "\(title) · \(count)" }
     }
 
-    static let everything = "הכול"
+    static let everything = "כל המחברות"
     static let noSubject = "ללא נושא"
-    static let openedLast = "נפתחו לאחרונה"
-    static let pinned = "מוצמדות"
+    static let openedLast = "אחרונות"
+    static let pinned = "מועדפות"
 
     /// The settings key the notebooks opened last are kept under, by their ids (`dragText`).
     nonisolated static let openedKey = "library.opened"

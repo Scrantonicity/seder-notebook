@@ -153,6 +153,32 @@ nonisolated enum StrokeProcessor {
                         transform: stroke.transform, mask: nil, randomSeed: stroke.randomSeed)
     }
 
+    // MARK: Onto the dots
+
+    /// The stroke with its ends on the dots of a board nearest to them, and all between them moved
+    /// along, so that its shape stays. The dots lie around `origin`. Nil for a stroke whose ends are
+    /// closer than two dots, as most letters are: it would no longer be what was written.
+    static func onDots(_ stroke: PKStroke, from origin: CGPoint) -> PKStroke? {
+        guard stroke.mask == nil, stroke.path.count > 1 else { return nil }
+        let points = Array(stroke.path), places = points.map { $0.location.applying(stroke.transform) }, every = PaperRenderer.gridSpacing
+        let (a, b) = (places[0], places[places.count - 1]), whole = length(places)
+        guard whole > 0, hypot(b.x - a.x, b.y - a.y) >= 2 * every else { return nil }
+        func way(_ place: CGPoint) -> CGPoint {
+            CGPoint(x: ((place.x - origin.x) / every).rounded() * every + origin.x - place.x, y: ((place.y - origin.y) / every).rounded() * every + origin.y - place.y)
+        }
+        let (first, last) = (way(a), way(b))
+        guard first != .zero || last != .zero else { return nil }
+        let back = stroke.transform.inverted()
+        var gone: CGFloat = 0
+        let new = points.indices.map { i in
+            if i > 0 { gone += hypot(places[i].x - places[i - 1].x, places[i].y - places[i - 1].y) }
+            let part = gone / whole
+            let place = CGPoint(x: places[i].x + first.x + (last.x - first.x) * part, y: places[i].y + first.y + (last.y - first.y) * part)
+            return moved(points[i], to: place.applying(back))
+        }
+        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: new, creationDate: stroke.path.creationDate), transform: stroke.transform)
+    }
+
     /// The point somewhere else, with everything else it carries.
     private static func moved(_ point: PKStrokePoint, to location: CGPoint) -> PKStrokePoint {
         if #available(iOS 26, macOS 26, *) {
