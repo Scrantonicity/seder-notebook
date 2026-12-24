@@ -324,6 +324,9 @@ nonisolated struct PictureBody: Codable, Hashable, Sendable {
         (self.file, self.crop, self.look, self.link) = (file, crop, look, link)
     }
 
+    /// Whether its file is one that plays.
+    var isMoving: Bool { file.hasSuffix(".gif") }
+
     /// By hand, as an element's is.
     func hash(into hasher: inout Hasher) {
         hasher.combine(file)
@@ -538,10 +541,10 @@ nonisolated struct PictureFile: Sendable {
               width > 0, height > 0 else { throw PictureError.unreadable }
         let hash = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
 
-        guard max(width, height) > Self.longestSide else {
-            // Kept as it came. Orientations 5 to 8 lie on their side in the file.
+        let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
+        guard max(width, height) > Self.longestSide, type != .gif || CGImageSourceGetCount(source) == 1 else {
+            // Kept as it came: made smaller, one that plays would stand still. Orientations 5 to 8 lie on their side in the file.
             let turned = ((properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1) > 4
-            let type = (CGImageSourceGetType(source) as String?).flatMap { UTType($0) }
             name = "\(hash).\(type?.preferredFilenameExtension ?? "img")"
             data = original
             size = turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
@@ -553,9 +556,8 @@ nonisolated struct PictureFile: Sendable {
         guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw PictureError.unreadable }
         // A picture that can be seen through stays so; any other becomes a JPEG.
         let opaque = small.isOpaque
-        let type = opaque ? UTType.jpeg : UTType.png
         let written = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(written, type.identifier as CFString, 1, nil) else { throw PictureError.unreadable }
+        guard let destination = CGImageDestinationCreateWithData(written, (opaque ? UTType.jpeg : UTType.png).identifier as CFString, 1, nil) else { throw PictureError.unreadable }
         CGImageDestinationAddImage(destination, small, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw PictureError.unreadable }
         name = "\(hash).\(opaque ? "jpg" : "png")"

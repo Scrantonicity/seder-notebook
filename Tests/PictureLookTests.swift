@@ -69,7 +69,7 @@ struct PictureLookTests {
         // Low on the page it goes up until all of it is on it.
         #expect(near(picture(CGRect(x: 0, y: 900, width: 200, height: 100)).fitted(to: page).frame, CGRect(x: 0, y: 600, width: 800, height: 400)))
         var turned = picture()
-        turned.rotation = .pi / 2
+        turned.angle = 90
         #expect(abs(ElementGeometry.bounds(of: turned.fitted(to: page)).width - 800) < 0.01)
     }
 

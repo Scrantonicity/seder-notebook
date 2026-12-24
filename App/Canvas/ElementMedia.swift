@@ -14,7 +14,7 @@ extension ElementAction {
     /// What lies behind the key of more, in the menu's order.
     static func more(for element: PageElement) -> [ElementAction] {
         switch element.kind {
-        case .picture: [.fit, .mirror, .flip, .front, .back, .replace]
+        case .picture(let picture): [.fit, .mirror, .flip, .front, .back, .replace] + (picture.isMoving ? [] : [.toInk])
         case .text, .shape: [.front, .back]
         case .tape, .unknown: []
         }
@@ -36,6 +36,7 @@ extension ElementLayer {
         case .replace:
             replacing = (page, element.id)
             objects?.media = .replace
+        case .toInk: trace(element, on: page)
         case .open: if let url = element.picture?.url { openLink(url) }
         default: break
         }

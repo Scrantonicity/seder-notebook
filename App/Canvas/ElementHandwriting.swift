@@ -96,10 +96,10 @@ extension PKCanvasView {
     }
 
     /// The strokes where they were, whatever became of the others meanwhile.
-    private func putBack(_ taken: [(place: Int, stroke: PKStroke)], manager: UndoManager) {
+    func putBack(_ taken: [(place: Int, stroke: PKStroke)], manager: UndoManager?) {
         var strokes = drawing.strokes
         for (place, stroke) in taken { strokes.insert(stroke, at: min(place, strokes.count)) }
-        manager.registerUndo(withTarget: manager) { [weak self] in self?.takeOut(taken.map(\.stroke), manager: $0) }
+        if let manager { manager.registerUndo(withTarget: manager) { [weak self] in self?.takeOut(taken.map(\.stroke), manager: $0) } }
         drawing = PKDrawing(strokes: strokes)
     }
 }
