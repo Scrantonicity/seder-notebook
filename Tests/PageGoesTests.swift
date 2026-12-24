@@ -31,20 +31,26 @@ struct PageGoesTests {
         }
     }
 
-    /// `last`: the page that goes is the last one written on, not the first.
-    @Test(arguments: [1, 2, 3, 6], [true, false]) func theScreenComesToRest(_ count: Int, _ last: Bool) async throws {
+    /// `last`: the page that goes is the last one written on, not the first. Thirty are many more
+    /// than the strip shows at once.
+    @Test(arguments: [1, 2, 3, 6, 30], [true, false]) func theScreenComesToRest(_ count: Int, _ last: Bool) async throws {
+        try await goOut(count, CGSize(width: 820, height: 1180)) { last ? $0.last : $0.first }
+        if count == 30 { try await goOut(count, CGSize(width: 1180, height: 820)) { $0[$0.count / 2] } }
+    }
+
+    private func goOut(_ count: Int, _ size: CGSize, _ next: ([Page]) -> Page?) async throws {
         let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id
         for _ in 1..<count { store.addPage(to: id) }
         for page in try #require(store.notebook(id)).livePages { store.save(testInk(), notebook: id, page: page.id) }
         let canvas = CanvasHandle(), name = "goes-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let screen = UIHostingController(rootView: Beside(id: id, canvas: canvas, tools: ToolState(defaults: defaults)).presented(with: store, Thumbnails(store: store)))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 820, height: 1180))
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
         window.rootViewController = screen
         window.isHidden = false
         try await until { canvas.view?.fit ?? 0 > 0 }
-        for _ in 0..<count {
-            let page = try #require(last ? store.notebook(id)?.livePages.last { $0.waiting != true } : store.notebook(id)?.livePages.first { $0.waiting != true })
+        for _ in 0..<min(count, 8) {
+            let page = try #require(next(store.notebook(id)?.livePages.filter { $0.waiting != true } ?? []))
             canvas.view?.scroll(to: page.id, animated: false)
             try await Task.sleep(for: .milliseconds(300))
             PageActions(store: store, canvas: canvas, notebookID: id)(.trash, on: [page.id])
