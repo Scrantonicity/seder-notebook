@@ -57,6 +57,13 @@ nonisolated enum InkPick {
     }
 
     static let spacing: CGFloat = 3
+
+    /// Places along what is left of the stroke, a few points apart.
+    static func places(of stroke: PKStroke) -> [CGPoint] {
+        var places: [CGPoint] = []
+        _ = seen(of: stroke) { places.append($0); return false }
+        return places
+    }
 }
 
 nonisolated extension Track {

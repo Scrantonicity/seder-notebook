@@ -66,6 +66,14 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     /// Of a curved line: where it is pulled to, along the way between its ends and aside from
     /// it, as parts of that way. Nil when its ends alone bend it.
     var bend: CGPoint?
+    /// Where an eraser of parts went over it. The figure stays one thing, with these places open.
+    var cuts: [Cut]?
+
+    /// The way of an eraser as parts of the frame, and its width as a part of the longer side.
+    struct Cut: Codable, Hashable, Sendable {
+        var way: [CGPoint]
+        var width: CGFloat
+    }
 
     static let polygonSides = 5...8
     static let mostPoints = 200
@@ -76,7 +84,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         (self.line, self.outlined, self.fill) = (line, outlined, fill)
     }
 
-    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route, text, points, bend }
+    private enum CodingKeys: String, CodingKey { case form, sides, colour, width, line, outlined, fill, start, end, route, text, points, bend, cuts }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -95,6 +103,9 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         if let kept = try? values.decodeIfPresent([CGPoint].self, forKey: .points), !isLine, (3...Self.mostPoints).contains(kept.count),
            kept.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) { points = kept }
         if let kept = try? values.decodeIfPresent(CGPoint.self, forKey: .bend), isLine, kept.x.isFinite, kept.y.isFinite { bend = kept }
+        if let kept = try? values.decodeIfPresent([Cut].self, forKey: .cuts), kept.allSatisfy({ cut in
+            cut.width.isFinite && cut.width > 0 && cut.way.allSatisfy { $0.x.isFinite && $0.y.isFinite }
+        }) { cuts = kept }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -107,6 +118,7 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         if !outlined { try values.encode(outlined, forKey: .outlined) }
         try values.encodeIfPresent(fill, forKey: .fill)
         try values.encodeIfPresent(text, forKey: .text)
+        try values.encodeIfPresent(cuts, forKey: .cuts)
         if !isLine { try values.encodeIfPresent(points, forKey: .points) }
         guard isLine else { return }
         try values.encodeIfPresent(bend, forKey: .bend)
@@ -343,10 +355,42 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
     /// Whether a place in the frame's own space touches what is drawn: the line within `slack`
     /// of it, or the colour inside. `inside` takes the empty middle of a closed figure as well.
     func touches(_ point: CGPoint, in frame: CGRect, slack: CGFloat, inside: Bool = false) -> Bool {
+        if !inside, isCut(at: point, in: frame) { return false }
         if !isLine, inside || fill != nil, path(in: frame).contains(point) { return true }
         if isLine, inside, text != nil, room(in: frame).contains(point) { return true }
         guard outlined || isLine else { return false }
         return Track.distance(from: point, to: traced(in: frame)) <= width / 2 + slack
+    }
+
+    // MARK: Erasing a part
+
+    /// The ways the eraser took over it, where they lie now, and how wide each is.
+    private func erased(in frame: CGRect) -> [(way: [CGPoint], width: CGFloat)] {
+        (cuts ?? []).map { cut in
+            (cut.way.map { CGPoint(x: frame.minX + $0.x * max(frame.width, 1), y: frame.minY + $0.y * max(frame.height, 1)) }, cut.width * max(frame.width, frame.height, 1))
+        }
+    }
+
+    func isCut(at point: CGPoint, in frame: CGRect) -> Bool {
+        erased(in: frame).contains { Track.distance(from: point, to: $0.way) <= $0.width / 2 }
+    }
+
+    /// The figure after an eraser `width` wide went along `way`, in the frame's own space: as it is
+    /// when it was not touched, nil when nothing of it is left.
+    func erased(along way: [CGPoint], width: CGFloat, in frame: CGRect) -> ShapeBody? {
+        let way = Track.simplified(way, slack: 0.5)
+        guard Track.dense(way, spacing: max(width / 4, 1)).contains(where: { touches($0, in: frame, slack: width / 2) }) else { return self }
+        var new = self
+        new.cuts = (cuts ?? []) + [Cut(way: way.map { CGPoint(x: ($0.x - frame.minX) / max(frame.width, 1), y: ($0.y - frame.minY) / max(frame.height, 1)) },
+                                       width: width / max(frame.width, frame.height, 1))]
+        let there = fill == nil || isLine ? Track.dense(traced(in: frame), spacing: 1) : new.inner(in: frame)
+        return there.allSatisfy { new.isCut(at: $0, in: frame) } ? nil : new
+    }
+
+    /// Places all over a filled figure.
+    private func inner(in frame: CGRect) -> [CGPoint] {
+        let path = path(in: frame)
+        return (0...400).map { CGPoint(x: frame.minX + frame.width * (CGFloat($0 % 21)) / 20, y: frame.minY + frame.height * CGFloat($0 / 21) / 19) }.filter { path.contains($0) }
     }
 
     // MARK: Drawing
@@ -356,6 +400,11 @@ nonisolated struct ShapeBody: Codable, Hashable, Sendable {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         let path = path(in: frame)
+        if cuts != nil {
+            let all = CGPath(rect: frame.insetBy(dx: -headSize - width, dy: -headSize - width), transform: nil)
+            ctx.addPath(erased(in: frame).reduce(all) { $0.subtracting(Track.swath($1.way, width: $1.width), using: .winding) })
+            ctx.clip()
+        }
         if !isLine, let fill {
             ctx.addPath(path)
             ctx.setFillColor(ink(fill))

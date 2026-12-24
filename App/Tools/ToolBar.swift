@@ -183,7 +183,7 @@ struct ToolBarOpen: Equatable {
 
 /// One of the choices a tool's panel holds.
 enum ToolOption: Equatable {
-    case width, colour, line, smoothing, save, opacity, alwaysStraight, eraserMode, backToPen
+    case width, colour, line, smoothing, save, opacity, alwaysStraight, eraserMode, onlyMarker, backToPen
     case figure, sides, route, heads, fill, pattern, trail, cover, loop
 }
 
@@ -208,7 +208,7 @@ extension ToolKind {
         case .ballPen, .fountainPen: [.width, .colour, .line, .smoothing, .save]
         case .pencil: [.width, .colour]
         case .highlighter: [.width, .colour, .opacity, .alwaysStraight]
-        case .eraser: [.eraserMode, .width, .backToPen]
+        case .eraser: [.eraserMode, .width, .onlyMarker, .backToPen]
         case .shapes: [.figure, .sides, .route, .heads, .width, .colour, .line, .fill]
         case .tape: [.cover, .width, .colour, .pattern, .alwaysStraight]
         case .laser: [.trail, .width, .colour]
@@ -363,6 +363,7 @@ enum ToolWords {
     static let opacity = "עוצמת הצבע"
     static let eraserMode = "מה נמחק"
     static let alwaysStraight = "תמיד ישר"
+    static let onlyMarker = "מחיקת מרקר בלבד"
     static let backToPen = "חזרה לעט כשמרימים"
     static let savePen = "שמירת העט"
     static let penSaved = "העט שמור"

@@ -303,5 +303,88 @@ struct LassoLayerTests {
         #expect(taken > 3000 && saved().count == 4000)
         #expect(step < 16) // a step of the hand is within one frame
     }
+
+    // MARK: The eraser
+
+    private func rub(_ places: CGPoint..., lifts: Bool = true) {
+        for place in places { view.eraser.go(on: [content(place)]) }
+        if lifts { view.eraser.end() }
+    }
+
+    @Test func aMarkerIsErasedBeforeTheInkUnderItAndTheFileHasBothMeanwhile() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        write((CGPoint(x: 100, y: 202), CGPoint(x: 300, y: 202)), ink: PKInk(.marker, color: .yellow))
+        write((CGPoint(x: 100, y: 400), CGPoint(x: 300, y: 400)))
+        try await take(.eraser)
+        tools.style.eraser = .whole
+        #expect(view.eraser.holds(at: content(CGPoint(x: 200, y: 201))) && !view.eraser.holds(at: content(CGPoint(x: 200, y: 400))))
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220), lifts: false)
+        #expect(canvas.drawing.strokes.count == 2 && saved().count == 3)
+        view.eraser.end()
+        #expect(saved().map(\.ink.inkType) == [.pen, .pen])
+        manager.undo()
+        #expect(saved().map(\.ink.inkType) == [.pen, .marker, .pen])
+        // Given up in the middle: nothing is gone.
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220), lifts: false)
+        view.eraser.stop()
+        #expect(saved().count == 3 && canvas.drawing.strokes.count == 3)
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220), lifts: false)
+        manager.redo()
+        #expect(view.eraser.whole == nil && saved().count == 2)
+    }
+
+    @Test func theMarkerAloneIsErasedAndOnlyWhereTheEraserPassed() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)), ink: PKInk(.marker, color: .yellow))
+        write((CGPoint(x: 100, y: 230), CGPoint(x: 300, y: 230)))
+        put(figure)
+        try await take(.eraser)
+        (tools.style.eraser, tools.style.onlyMarker) = (.part, true)
+        rub(CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 300))
+        #expect(saved().map(\.ink.inkType) == [.marker, .marker, .pen] && elements() == [figure])
+        manager.undo()
+        #expect(saved().count == 2)
+    }
+
+    @Test func aFigureLosesThePartTheEraserWentOverInTheSameStep() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        put(figure)
+        try await take(.eraser)
+        tools.style.eraser = .part
+        rub(CGPoint(x: 240, y: 180), CGPoint(x: 240, y: 270))
+        #expect(saved().count == 2 && elements().first?.shape?.cuts?.count == 1)
+        manager.undo()
+        #expect(saved().count == 1 && elements() == [figure] && !manager.canUndo)
+    }
+
+    /// The canvas' own eraser did more than was asked: its step gives way to the right one.
+    @Test func whatTheCanvasEraserTookTooMuchIsPutBackInOneStep() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        write((CGPoint(x: 100, y: 202), CGPoint(x: 300, y: 202)), ink: PKInk(.marker, color: .yellow))
+        write((CGPoint(x: 100, y: 400), CGPoint(x: 300, y: 400)))
+        try await take(.eraser)
+        tools.style.eraser = .whole
+        view.eraser.canvasBegan()
+        let all = canvas.drawing.strokes
+        canvas.change(InkChange.recut([0: [], 1: []], of: all), undoManager: manager)
+        view.eraser.canvasLifted([CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220)]) { false }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(saved().map(\.ink.inkType) == [.pen, .pen])
+        manager.undo()
+        #expect(saved().count == 3 && !manager.canUndo)
+    }
+
+    @Test func aScribbleTakesWhatItWentOverAndItselfInOneStep() throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 500), CGPoint(x: 160, y: 500)))
+        let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x - 10, y: $0.y + 80) }, at: 5000)
+        canvas.change(InkChange(put: [(2, scribble)]), undoManager: manager)
+        #expect(view.scribble(out: try #require(canvas.drawing.strokes.last)))
+        #expect(saved().map { start($0).y.rounded() } == [500])
+        manager.undo()
+        #expect(saved().count == 2)
+        // Over nothing it is ink like any other.
+        let other = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x + 300, y: $0.y + 80) }, at: 6000)
+        canvas.change(InkChange(put: [(2, other)]), undoManager: manager)
+        #expect(!view.scribble(out: try #require(canvas.drawing.strokes.last)) && saved().count == 3)
+    }
 }
 #endif

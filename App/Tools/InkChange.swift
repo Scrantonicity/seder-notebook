@@ -40,11 +40,16 @@ nonisolated struct InkChange {
             if whole { firsts[stroke.path.creationDate] = first }
             lines[first, default: []].append(stroke)
         }
-        var change = InkChange(out: places.map { ($0, strokes[$0]) }), next = 0
-        let gone = Set(places)
-        for at in strokes.indices {
-            guard gone.contains(at) else { next += 1; continue }
-            for piece in lines[at].map(new) ?? [] {
+        return recut(places.reduce(into: [:]) { $0[$1] = lines[$1].map(new) ?? [] }, of: strokes)
+    }
+
+    /// Puts pieces where the strokes they are left of were, each at the stroke's own place.
+    static func recut(_ pieces: [Int: [PKStroke]], of strokes: [PKStroke]) -> InkChange {
+        var change = InkChange(), next = 0
+        for (at, stroke) in strokes.enumerated() {
+            guard let new = pieces[at] else { next += 1; continue }
+            change.out.append((at, stroke))
+            for piece in new {
                 change.put.append((next, piece))
                 next += 1
             }

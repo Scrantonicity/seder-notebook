@@ -226,6 +226,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     let drawing: PageDrawing
     /// The eraser of whole strokes is on the page: it takes figures and tape as well.
     private var erasing = false
+    /// The canvas' own eraser is on the page.
+    private var rubbing = false
     /// How a finger scrolls the canvas, while the hand has it otherwise.
     private var scrolling: (touches: [NSNumber], fingers: Int)?
     /// What a search found, marked over the paper and under the ink.
@@ -234,6 +236,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The figure the stroke in hand became, while the pencil is still down.
     let held: HeldFigure
     let lasso: LassoLayer
+    let eraser: EraserLayer
     /// Hears the pencil's double tap and squeeze while the tools are the app's own.
     private let pencil = UIPencilInteraction()
     /// Apple's tray of tools: made only when the student asks for it in the settings.
@@ -298,9 +301,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         drawing = PageDrawing(things: things, canvas: canvas, media: store.mediaFolder(notebookID), settings: settings)
         held = HeldFigure(canvas: canvas, over: drawing, feeler: drawing.feeler)
         lasso = LassoLayer(things: things, canvas: canvas, underlay: underlay, media: store.mediaFolder(notebookID), feeler: drawing.feeler)
+        eraser = EraserLayer(things: things, canvas: canvas, feeler: drawing.feeler)
         super.init(frame: .zero)
         things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
         things.pasteFirst = { [weak lasso] in lasso?.paste() ?? false }
+        eraser.lifted = { [weak self] in self?.backToPen() }
         held.onMade = { [weak self] in self?.put($1, of: $2, for: $0) }
         drawing.showOptions = { [weak self] in _ = self?.onPencilOptions?() }
         underlay.source = { [store, notebookID] in store.sourceDocument(notebook: notebookID, source: $0) }
@@ -313,6 +318,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addSubview(canvas)
         addSubview(things)
         addSubview(drawing)
+        addSubview(eraser)
         addSubview(lasso)
         // The desk, where the paper is not for a moment: see `hostUnderlay`.
         backgroundColor = .desk
@@ -344,6 +350,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rest.onMove = { [weak self] in
             guard let self else { return }
             erase(with: $0, $1)
+            if rubbing { eraser.canvasWent(to: $0.preciseLocation(in: canvas)) { [weak self] in self?.rest.steps.map(\.place) ?? [] } }
             if held.isOn, let last = rest.steps.last { held.go(to: last.place) }
         }
         rest.onLift = { [weak self] in self?.held.finish() }
@@ -393,6 +400,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
             lasso.letGo() // the ink it has in the hand is back on the canvas
+            eraser.stop()
             flush()
             let old = ledger.layout
             // Another page came in the place of one. The ink of the page that went is with the
@@ -631,6 +639,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         drawing.toolChanged()
         lasso.tools = kind == nil ? nil : tools
         lasso.toolChanged()
+        eraser.tools = kind == nil ? nil : tools
     }
 
     /// With the hand every touch scrolls, one finger's and the pencil's.
@@ -720,7 +729,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         saveTask?.cancel()
         saveDue = nil
         unsavedSince = nil
-        let changes = dirty ? ledger.changed(in: lasso.whole ?? canvas.drawing) : []
+        let changes = dirty ? ledger.changed(in: lasso.whole ?? eraser.whole ?? canvas.drawing) : []
         dirty = false
         for change in changes {
             store.save(change.drawing, notebook: notebookID, page: change.page)
@@ -826,6 +835,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.frame = bounds
         drawing.frame = bounds
         lasso.frame = bounds
+        eraser.frame = bounds
         guard bounds.width > 0 else { return }
         // At the smallest zoom the page is whole, with the desk showing at both its sides;
         // zoom in up to 8x for small writing. The desk is the canvas' own margin, so it also
@@ -1012,6 +1022,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         opened = nil
         things.letGo() // what is typed or cropped stays with the page it is on
         lasso.letGo()
+        eraser.stop()
         current = page
         reload()
         tell(page)
@@ -1125,6 +1136,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         dirty = true
+        eraser.inkChanged()
         reportStrokes()
         store.inkChanged()
         let now = now()
@@ -1158,7 +1170,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // it, or tells of it only now that the pencil is down again.
         let owed = penStroke && lifted && !added
         (penStroke, lifted, added) = (false, false, false)
-        erasing = !systemTools && (canvas.tool as? PKEraserTool)?.eraserType == .vector
+        rubbing = !systemTools && canvas.tool is PKEraserTool
+        erasing = rubbing && (canvas.tool as? PKEraserTool)?.eraserType == .vector
+        if rubbing { eraser.canvasBegan() }
         guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
         rest.strokeBegan()
         penStroke = true
@@ -1177,11 +1191,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         held.stopWatching()
         things.penLifted()
         erasing = false
-        things.eraserLifted()
-        // After erasing, the pen comes back to hand when the student set it so.
-        if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
+        if rubbing { eraser.canvasLifted(rest.steps.map(\.place)) { [weak self] in self?.writing ?? true } }
+        rubbing = false
+        backToPen()
         (lifted, liftedAt) = (true, Date())
         finishStroke()
+    }
+
+    /// After erasing, the pen comes back to hand when the student set it so.
+    private func backToPen() {
+        if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
     }
 
     /// What the pen's choices make of the stroke the pencil just lifted from is put in its
@@ -1189,6 +1208,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func finishStroke() {
         guard penStroke, lifted, added, let tools else { return }
         let (rested, hold) = (restedAtLift(), tools.hold)
+        if scribbled() { return }
         guard strokeStyle.changesStrokes || hold.map({ rested >= $0 }) ?? false else {
             penStroke = false // it stays as PencilKit drew it
             return
@@ -1209,6 +1229,32 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
         canvas.finishLastStroke(style: strokeStyle, rested: rested, hold: hold, pages: pages,
                                 undoManager: history(canvas)) { [weak self] in self?.writing ?? true }
+    }
+
+    /// A pen that went back and forth over what is written takes it off the page, with itself, in
+    /// one step. False when it is a stroke like any other.
+    private func scribbled() -> Bool {
+        let zoom = canvas.zoomScale
+        guard InputSettings.isOn(InputSettings.scribbleErases, in: settings), tools?.tool != .highlighter, Scribble.isOne(rest.steps.map(\.place), zoom: zoom) else { return false }
+        guard let last = canvas.drawing.strokes.last, last.path.creationDate > strokeSince, scribble(out: last) else { return false }
+        penStroke = false
+        return true
+    }
+
+    /// Takes what `last`, the stroke that was just drawn, goes over off the page, and `last` with it.
+    func scribble(out last: PKStroke) -> Bool {
+        let (zoom, strokes) = (canvas.zoomScale, canvas.drawing.strokes)
+        let way = last.path.map { $0.location.applying(last.transform) }
+        guard Scribble.isOne(way, zoom: zoom) else { return false }
+        let width = Space.s4 / zoom, box = last.renderBounds.insetBy(dx: -width, dy: -width)
+        let under = strokes.indices.dropLast().filter { strokes[$0].renderBounds.intersects(box) && Scribble.covered(by: way, width: width, places: InkPick.places(of: strokes[$0])) }
+        let gone = InkErase.lines(of: under, in: strokes), figures = things.under(way, width: width)
+        guard !gone.isEmpty || !figures.isEmpty else { return false }
+        let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: Array(strokes.dropLast()))
+        return canvas.swapStroke(at: strokes.count - 1, for: [], joined: true, undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }) { [weak self] in
+            guard let self else { return }
+            canvas.change(change, undoManager: history(canvas), and: things.leaving(figures))
+        }
     }
 
     /// The pencil lifted from a figure it had made by resting (`HeldFigure`).
@@ -1359,6 +1405,7 @@ extension NotebookCanvasView {
         if on {
             things.letGo()
             lasso.letGo()
+            eraser.stop()
         }
         things.isLent = on
         if on { canvas.pinchGestureRecognizer?.isEnabled = false } else { applyPinch() }

@@ -10,6 +10,7 @@ struct SettingsSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InputSettings.fingerDraws) private var fingerDraws = false
     @AppStorage(InputSettings.systemTools) private var systemTools = false
+    @AppStorage(InputSettings.scribbleErases) private var scribbleErases = false
     @AppStorage(InputSettings.pinchZoom) private var pinchZoom = true
     @AppStorage(InputSettings.twoFingerUndo) private var twoFingerUndo = true
     @AppStorage(InputSettings.threeFingerRedo) private var threeFingerRedo = true
@@ -82,6 +83,8 @@ struct SettingsSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settings.toolOrder")
+                toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases
+                    ? "מקשקשים עם העט על מה שכתוב, והוא נמחק." : "קשקוש נשאר על הדף כמו כל קו.")
                 toggle($tools.snapsOnHold, "snapsOnHold", "line.diagonal", "קו ישר וצורות בהחזקה", tools.snapsOnHold
                     ? "מציירים, מחזיקים את העט במקום, והציור מתיישר." : "הציור נשאר כמו שצויר.")
                 if tools.snapsOnHold {

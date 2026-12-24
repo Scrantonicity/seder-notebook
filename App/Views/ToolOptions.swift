@@ -45,6 +45,7 @@ struct ToolOptions: View {
                             .accessibilityLabel(ToolWords.opacity)
                     }
                 case .alwaysStraight: toggle(ToolWords.alwaysStraight, $tools.style.alwaysStraight)
+                case .onlyMarker: toggle(ToolWords.onlyMarker, $tools.style.onlyMarker)
                 case .backToPen: toggle(ToolWords.backToPen, $tools.style.backToPen)
                 case .save: save
                 case .figure: section(ToolWords.figure) { grid { FigureKeys(tools: tools) } }
