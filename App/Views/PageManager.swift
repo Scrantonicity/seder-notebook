@@ -20,7 +20,7 @@ struct PageManager: View {
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
     @State private var paperBefore: [UUID: (Paper, PaperColor)] = [:]
-    @State private var export: ExportFile?
+    @State private var export: ExportRequest?
 
     private var pages: [Page] { store.notebook(notebookID)?.livePages ?? [] }
     /// The chosen pages in the order they have in the notebook.
@@ -45,7 +45,7 @@ struct PageManager: View {
             .padding(.bottom, Space.s6)
             .animation(Motion.calm, value: store.lastTrashed)
         }
-        .sheet(item: $export) { ShareSheet(url: $0.url) }
+        .sheet(item: $export) { ExportSheet(request: $0).presented(with: store, thumbnails) }
         .onChange(of: paperOpen) { _, open in paperChoice(open: open) }
         // The pictures are drawn from the pages' files, and so is a copy of a page.
         .onAppear { canvas.view?.flush() }
@@ -229,13 +229,8 @@ struct PageManager: View {
     }
 
     private func exportChosen() {
-        guard let notebook = store.notebook(notebookID) else { return }
         canvas.view?.flush() // the export reads the ink from disk
-        do {
-            export = ExportFile(url: try PDFExport.write(notebook, pages: chosenInOrder, store: store))
-        } catch {
-            store.lastError = "ה־PDF לא נוצר: \(error.localizedDescription)"
-        }
+        export = ExportRequest(notebooks: [notebookID], chosen: chosenInOrder)
     }
 }
 

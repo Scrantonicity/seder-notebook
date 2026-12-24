@@ -1,0 +1,230 @@
+import PDFKit
+import PencilKit
+import UIKit
+
+/// How notebooks go out of the app. Kept from one time to the next; which pages go is not.
+nonisolated struct ExportOptions: Hashable, Sendable {
+    enum Kind: String, CaseIterable, Sendable {
+        case pdf, png, jpeg
+        var title: String { rawValue.uppercased() }
+    }
+
+    /// How heavy a PDF may be. Words and slides stay sharp in all three: only pictures, and the
+    /// ink, which is one, are packed tighter.
+    enum Weight: String, CaseIterable, Sendable {
+        case small, medium, full
+
+        var title: String {
+            switch self {
+            case .small: "קטן"
+            case .medium: "בינוני"
+            case .full: "מלא"
+            }
+        }
+    }
+
+    var kind = Kind.pdf
+    var weight = Weight.full
+    /// The lines, squares and dots of the paper. Its colour goes out either way.
+    var lines = true
+
+    /// "PDF · גודל מלא · בלי שורות הדף"
+    var summary: String {
+        var parts = [kind.title]
+        if kind == .pdf { parts.append("גודל \(weight.title)") }
+        if !lines { parts.append("בלי שורות הדף") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// Notebooks on their way to files. What they are made of is gathered on the main actor, from
+/// the store; the files are written off it, so a long notebook does not hold up the screen.
+nonisolated struct ExportJob: Sendable {
+    struct Sheet: Sendable {
+        let page: Page
+        /// The page's place in its notebook, from 1.
+        let number: Int
+        let files: PageFiles
+        let source: URL?
+        /// Ink and elements that wait to be written to the page's files.
+        var waiting: (ink: Data, elements: [PageElement])?
+    }
+
+    struct Part: Sendable {
+        let title: String
+        let media: URL
+        let sheets: [Sheet]
+    }
+
+    /// What was written, and the pages with ink or text that could not be read: they go out
+    /// without it, and the student is told.
+    struct Files: Sendable, Equatable {
+        var urls: [URL] = []
+        var unread: [Int] = []
+    }
+
+    var parts: [Part]
+    var options = ExportOptions()
+
+    /// Every sheet of every notebook.
+    var count: Int { parts.reduce(0) { $0 + $1.sheets.count } }
+
+    /// The live pages of `notebooks`, or those of them in `pages`, each notebook's in its order.
+    @MainActor
+    init(_ notebooks: [Notebook], pages: [UUID]? = nil, options: ExportOptions = ExportOptions(), store: NotebookStore) {
+        // Only a store that could not write holds ink that is not in the files.
+        let waits = if case .saved = store.saveState { false } else { true }
+        let asked = pages.map(Set.init)
+        parts = notebooks.map { notebook in
+            Part(title: notebook.title, media: store.mediaFolder(notebook.id), sheets: notebook.livePages.enumerated().compactMap { place, page in
+                guard asked?.contains(page.id) ?? true else { return nil }
+                return Sheet(page: page, number: place + 1, files: store.files(notebook: notebook.id, page: page.id),
+                             source: page.background.map { store.sourceURL(notebook: notebook.id, source: $0.source) },
+                             waiting: waits ? (store.drawing(notebook: notebook.id, page: page.id).dataRepresentation(),
+                                               store.elements(notebook: notebook.id, page: page.id)) : nil)
+            })
+        }
+        .filter { !$0.sheets.isEmpty }
+        self.options = options
+    }
+
+    /// Writes the files off the main actor. `wrote` is told how many sheets are done.
+    @concurrent
+    func files(wrote: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> Files {
+        try write(wrote: wrote)
+    }
+
+    /// The files in a folder of their own, so that two notebooks of one name, or one that is
+    /// still being sent, are never written over.
+    func write(wrote: (Int) -> Void = { _ in }) throws -> Files {
+        // Without a page the renderer writes a file that is no PDF.
+        guard count > 0 else { throw CocoaError(.fileWriteUnknown) }
+        let folder = try Self.freshFolder()
+        var made = Files()
+        var done = 0
+        var names: Set<String> = []
+        for part in parts {
+            let name = Self.unused(Self.fileName(part.title), names: &names)
+            // The files of the notebook's slides, each opened once.
+            var open: [URL: PDFDocument] = [:]
+            func draw(_ sheet: Sheet, with drawing: (Page, PKDrawing, PDFDocument?, [PageElement]) -> Void) {
+                // A page's ink is drawn as a picture of some megabytes: let go of it before the next page.
+                autoreleasepool {
+                    let ink = Self.ink(of: sheet)
+                    let elements = Self.elements(of: sheet)
+                    if ink == nil || elements == nil { made.unread.append(sheet.number) }
+                    if let url = sheet.source, open[url] == nil { open[url] = PDFDocument(url: url) }
+                    var page = sheet.page
+                    if !options.lines { page.paper = .blank }
+                    drawing(page, ink ?? PKDrawing(), sheet.source.flatMap { open[$0] }, elements ?? [])
+                }
+                done += 1
+                wrote(done)
+            }
+            switch options.kind {
+            case .pdf:
+                let url = folder.appending(path: "\(name).pdf")
+                try UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: PageGeometry.size)).writePDF(to: url) { context in
+                    for sheet in part.sheets where !Task.isCancelled {
+                        draw(sheet) { page, ink, source, elements in
+                            context.beginPage(withBounds: CGRect(origin: .zero, size: page.size), pageInfo: [:])
+                            PageImage.draw(page, ink: ink, source: source, elements: elements, media: part.media, in: context.cgContext)
+                        }
+                    }
+                }
+                try Task.checkCancellation()
+                try Self.pack(url, to: options.weight)
+                made.urls.append(url)
+            case .png, .jpeg:
+                for sheet in part.sheets {
+                    try Task.checkCancellation()
+                    var data: Data?
+                    draw(sheet) { page, ink, source, elements in
+                        let picture = PageImage.image(page, ink: ink, source: source, elements: elements, media: part.media,
+                                                      width: page.size.width, scale: Self.pixels)
+                        data = options.kind == .png ? picture.pngData() : picture.jpegData(compressionQuality: 0.9)
+                    }
+                    let place = part.sheets.count == 1 ? "" : " – עמוד \(sheet.number)"
+                    let url = folder.appending(path: "\(name)\(place).\(options.kind == .png ? "png" : "jpg")")
+                    guard let data else { throw CocoaError(.fileWriteUnknown) }
+                    try data.write(to: url)
+                    made.urls.append(url)
+                }
+            }
+        }
+        return made
+    }
+
+    /// Pixels for each point of a page in a picture: enough to print a page of notes.
+    private static let pixels: CGFloat = 3
+
+    /// The page's ink. Nil when its file is there and does not read, also when it holds more
+    /// than it shows.
+    private static func ink(of sheet: Sheet) -> PKDrawing? {
+        if let waiting = sheet.waiting { return try? PKDrawing(data: waiting.ink) }
+        let url = sheet.files.url(.ink)
+        guard let data = try? Data(contentsOf: url) else {
+            return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? nil : PKDrawing() // never written on
+        }
+        guard let drawing = try? PKDrawing(data: data), !drawing.strokes.isEmpty || data.count <= 128 else { return nil }
+        return drawing
+    }
+
+    /// The page's text and pictures. Nil when their file is there and does not read.
+    private static func elements(of sheet: Sheet) -> [PageElement]? {
+        if let waiting = sheet.waiting { return waiting.elements }
+        let url = sheet.files.url(.elements)
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return [] }
+        return (try? Data(contentsOf: url)).flatMap(PageElements.decode)
+    }
+
+    /// Writes the PDF again with its pictures packed tighter, when that makes it lighter.
+    private static func pack(_ url: URL, to weight: ExportOptions.Weight) throws {
+        guard weight != .full, let full = PDFDocument(url: url) else { return }
+        // The pages in a new document: one that was only opened is written out as it came.
+        let packed = PDFDocument()
+        for index in 0..<full.pageCount {
+            guard let page = full.page(at: index)?.copy() as? PDFPage else { return }
+            packed.insert(page, at: packed.pageCount)
+        }
+        var how: [PDFDocumentWriteOption: Any] = [.saveImagesAsJPEGOption: true]
+        if weight == .small { how[.optimizeImagesForScreenOption] = true }
+        guard let data = packed.dataRepresentation(options: how),
+              let before = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, data.count < before,
+              // Never a lighter file with a page less.
+              PDFDocument(data: data)?.pageCount == full.pageCount else { return }
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// The notebook's name without what a file's name cannot hold.
+    static func fileName(_ title: String) -> String {
+        let name = title.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>").union(.newlines)).joined()
+            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ".")))
+        // A name in Hebrew takes two bytes a letter, and a file's name has 255.
+        return name.isEmpty ? "מחברת" : String(name.prefix(80))
+    }
+
+    private static func unused(_ name: String, names: inout Set<String>) -> String {
+        var free = name
+        var next = 2
+        while !names.insert(free.lowercased()).inserted {
+            free = "\(name) \(next)"
+            next += 1
+        }
+        return free
+    }
+
+    private static func freshFolder() throws -> URL {
+        let fm = FileManager.default
+        let all = fm.temporaryDirectory.appending(path: "export", directoryHint: .isDirectory)
+        // What was sent yesterday is of no more use; what was made a moment ago may still be on its way.
+        for old in (try? fm.contentsOfDirectory(at: all, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
+            if let made = try? old.resourceValues(forKeys: [.creationDateKey]).creationDate, made < .now.addingTimeInterval(-86_400) {
+                try? fm.removeItem(at: old)
+            }
+        }
+        let folder = all.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+}

@@ -30,6 +30,7 @@ struct LibraryView: View {
     @State private var pickingFile = false
     @State private var picked: PickedPDF?
     @State private var scanning = false
+    @State private var export: ExportRequest?
     /// The notebook to try things out in, while the card that offers it at the first launch is up.
     @State private var welcome: UUID?
 
@@ -88,6 +89,7 @@ struct LibraryView: View {
                 NewNotebookSheet { land($0) }
                     .presented(with: store, thumbnails)
             }
+            .sheet(item: $export) { ExportSheet(request: $0).presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
                 SettingsSheet(tools: ToolState(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
             }
@@ -390,6 +392,9 @@ struct LibraryView: View {
                 chosen = nil
             } label: { label(pin) }
                 .accessibilityIdentifier("library.pinChosen")
+            // The choice stays: what went out may go somewhere else as well.
+            Button { export = ExportRequest(notebooks: ids) } label: { label(.export) }
+                .accessibilityIdentifier("library.exportChosen")
             Button {
                 store.trashNotebooks(ids)
                 chosen = nil
@@ -449,6 +454,7 @@ struct LibraryView: View {
         case .duplicate: store.duplicateNotebook(notebook.id)
         case .pin: store.setPinned(true, notebook: notebook.id)
         case .unpin: store.setPinned(false, notebook: notebook.id)
+        case .export: export = ExportRequest(notebooks: [notebook.id])
         case .move, .trash: break // a menu and a key of their own
         }
     }

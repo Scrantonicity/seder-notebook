@@ -8,7 +8,7 @@ struct NotebookView: View {
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
-    @State private var export: ExportFile?
+    @State private var export: ExportRequest?
     @State private var stripOpen = false
     @State private var managing = false
     @State private var paperOpen = false
@@ -130,7 +130,7 @@ struct NotebookView: View {
                 if asked == nil { canvas.view?.showTools() }
             }
             // The pen tools belong to the canvas: back to it when what covered it is closed.
-            .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ShareSheet(url: $0.url) }
+            .sheet(item: $export, onDismiss: { canvas.view?.showTools() }) { ExportSheet(request: $0).presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
                 SettingsSheet(tools: tools).presented(with: store, thumbnails)
             }
@@ -246,11 +246,7 @@ struct NotebookView: View {
         case .paper: paperOpen = true
         case .share:
             canvas.view?.flush() // the export reads the ink from disk
-            do {
-                export = ExportFile(url: try PDFExport.write(notebook, store: store))
-            } catch {
-                store.lastError = "ה־PDF לא נוצר: \(error.localizedDescription)"
-            }
+            export = ExportRequest(notebooks: [notebook.id], page: pages.indices.contains(index) ? pages[index].id : nil)
         }
     }
 
