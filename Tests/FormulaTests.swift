@@ -97,8 +97,8 @@ struct FormulaDrawingTests {
         return body
     }
 
-    /// The rows of the picture that have ink.
-    private func rows(_ body: TextBody, width: CGFloat = 300) -> (first: Int, last: Int, height: Int)? {
+    /// The rows of the picture that have ink, in some of its columns or in all.
+    private func rows(_ body: TextBody, width: CGFloat = 300, in columns: Range<Int>? = nil) -> (first: Int, last: Int, height: Int)? {
         let layout = TextLayout(body, width: width, dark: false)
         let height = Int(layout.height.rounded(.up))
         let format = UIGraphicsImageRendererFormat()
@@ -112,14 +112,17 @@ struct FormulaDrawingTests {
         var pixels = [UInt8](repeating: 255, count: picture.width * picture.height)
         CGContext(data: &pixels, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: picture.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)?
             .draw(picture, in: CGRect(x: 0, y: 0, width: picture.width, height: picture.height))
-        let inked = (0..<picture.height).filter { row in pixels[row * picture.width..<(row + 1) * picture.width].contains { $0 < 128 } }
+        let part = columns ?? 0..<picture.width
+        let inked = (0..<picture.height).filter { row in pixels[row * picture.width + part.lowerBound..<row * picture.width + part.upperBound].contains { $0 < 128 } }
         return inked.first.map { ($0, inked.last ?? $0, picture.height) }
     }
 
     /// The `x` of a formula stands on the line that the letter x beside it stands on.
     @Test func itStandsOnTheLineOfItsLetters() throws {
-        let letters = try #require(rows(TextBody(string: "x", rightToLeft: false)))
-        let formula = try #require(rows(text("x")))
+        var both = text("x", before: "x" + String(repeating: " ", count: 12))
+        both.rightToLeft = false
+        let gap = Int(TextLayout(TextBody(string: "x      ", rightToLeft: false), width: 300, dark: false).rect(of: NSRange(location: 0, length: 6)).maxX)
+        let letters = try #require(rows(both, in: 0..<gap)), formula = try #require(rows(both, in: gap..<300))
         #expect(abs(letters.last - formula.last) <= 1)
     }
 
