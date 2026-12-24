@@ -16,12 +16,12 @@ extension Library {
     }
 
     /// The colour a new subject is given, so that two subjects are told apart at a glance: the
-    /// first of the six that no subject has, and by turn once all are taken.
+    /// first that no subject has, and by turn once all are taken.
     nonisolated static func nextColour(after subjects: [Subject]) -> String {
-        let taken = Set(subjects.compactMap { SubjectColour(stored: $0.colour) })
-        let all = SubjectColour.allCases
-        return (all.first { !taken.contains($0) } ?? all[subjects.count % all.count]).stored
+        let taken = Set(subjects.compactMap(\.colour))
+        return offered.first { !taken.contains($0) } ?? offered[subjects.count % offered.count]
     }
+    private nonisolated static let offered = ["teal", "green", "orange", "purple", "pink", "blue", "yellow", "red"]
 
     /// `name`, or "name 2", "name 3" and on when a notebook has it already: two made on one day
     /// are told apart.

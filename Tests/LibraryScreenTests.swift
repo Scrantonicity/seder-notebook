@@ -78,16 +78,14 @@ struct LibraryScreenTests {
     }
 
     @Test func aNewSubjectTakesTheFirstColourNoSubjectHas() {
-        #expect(Library.nextColour(after: []) == "red")
-        #expect(Library.nextColour(after: [subject("א", "red"), subject("ב", "orange")]) == "yellow")
+        #expect(Library.nextColour(after: []) == "teal")
+        #expect(Library.nextColour(after: [subject("א", "teal"), subject("ב", "green")]) == "orange")
         // A colour that was let go is taken again; a subject with none takes none of them.
-        #expect(Library.nextColour(after: [subject("א", "orange"), subject("ב"), subject("ג", "mauve")]) == "red")
-        // A colour an older build gave counts as the one it is drawn in now.
-        #expect(Library.nextColour(after: [subject("א", "pink")]) == "orange")
-        // All six are taken: by turn.
-        let six = SubjectColour.allCases.map { subject($0.title, $0.stored) }
-        #expect(Library.nextColour(after: six) == "red")
-        #expect(Library.nextColour(after: six + [subject("שביעי", "red")]) == "orange")
+        #expect(Library.nextColour(after: [subject("א", "green"), subject("ב"), subject("ג", "mauve")]) == "teal")
+        // All are taken: by turn.
+        let all = Subject.palette.map { subject($0, $0) }
+        #expect(Library.nextColour(after: all) == "teal")
+        #expect(Library.nextColour(after: all + [subject("תשיעי", "red")]) == "green")
     }
 
     @Test func notebooksCanBeMovedToAnySubjectOrToNone() {

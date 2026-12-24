@@ -1,22 +1,5 @@
 import SwiftUI
 
-/// How a subject is told apart: its small picture, or a dot of its colour.
-struct SubjectMark: View {
-    let subject: Subject
-    var dot = Size.subjectDot
-
-    var body: some View {
-        Group {
-            if let emoji = subject.emoji {
-                Text(emoji).font(.app(.body))
-            } else {
-                Circle().fill(Color.subject(subject.colour, shade: subject.shade)).frame(width: dot, height: dot)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// What the library does for a subject, wherever the subject is shown.
 struct SubjectActs {
     /// Its name and look.
@@ -38,33 +21,33 @@ struct SubjectMenu: View {
     @Binding var deleting: UUID?
 
     var body: some View {
-        Button("עריכה", systemImage: "pencil") { acts.edit(subject) }
+        Button("עריכה", icon: "pencil") { acts.edit(subject) }
         if store.chain(to: subject.id).count < Library.levels {
-            Button("נושא חדש בתוכו", systemImage: "folder.badge.plus") { acts.add(subject.id) }
+            Button("נושא חדש בתוכו", icon: "folder.badge.plus") { acts.add(subject.id) }
         }
         let paths = Library.paths(store.subjects)
         let places = Library.tree(store.subjects).map(\.subject).filter { $0.id != subject.parent && Library.canMove(subject.id, into: $0.id, store.subjects) }
         if !places.isEmpty || subject.parent != nil {
             Menu {
-                if subject.parent != nil { Button("מחוץ לכל הנושאים", systemImage: "tray") { move(nil) } }
+                if subject.parent != nil { Button("מחוץ לכל הנושאים", icon: "tray") { move(nil) } }
                 ForEach(places) { place in
                     Button { move(place.id) } label: {
                         Label { Text(paths[place.id] ?? place.name) } icon: { ColourDot.image(place.colour, shade: place.shade, emoji: place.emoji) }
                     }
                 }
             } label: {
-                Label("העברה לתוך נושא", systemImage: "folder")
+                Label("העברה לתוך נושא", icon: "folder")
             }
         }
         if store.subjects.count > 1 {
-            Button("סידור הנושאים לפי א״ב", systemImage: "arrow.up.arrow.down") { store.sortSubjects() }
+            Button("סידור הנושאים לפי א״ב", icon: "arrow.up.arrow.down") { store.sortSubjects() }
         }
         if store.locks.isOn(subject.id) {
-            Button("הסרת הנעילה", systemImage: "lock.open") { acts.unlocked([], [subject.id]) { acts.removeLock(subject.id) } }
+            Button("הסרת הנעילה", icon: "lock.open") { acts.unlocked([], [subject.id]) { acts.removeLock(subject.id) } }
         } else {
-            Button("נעילה", systemImage: "lock") { acts.lock(.subject(subject.id)) }
+            Button("נעילה", icon: "lock") { acts.lock(.subject(subject.id)) }
         }
-        Button("מחיקה", systemImage: "trash", role: .destructive) {
+        Button("מחיקה", icon: "trash", role: .destructive) {
             acts.unlocked([], Array(Library.inside(subject.id, store.subjects))) { deleting = subject.id }
         }
     }
@@ -89,7 +72,7 @@ struct SubjectTile: View {
             HStack(spacing: Space.s3) {
                 SubjectMark(subject: subject)
                 Text(subject.name).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(1)
-                if store.locks.isOn(subject.id) { Image(systemName: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול") }
+                if store.locks.isOn(subject.id) { Image(icon: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול") }
                 Spacer(minLength: 0)
                 Text("\(count)").font(.app(.label)).foregroundStyle(Color.text3).monospacedDigit()
             }
@@ -182,7 +165,7 @@ struct SubjectSheet: View {
     private var content: some View {
         VStack(spacing: Space.s4) {
             HStack(spacing: Space.s3) {
-                SubjectMark(subject: marked, dot: Size.rowDot).frame(width: Size.iconColumn)
+                SubjectMark(subject: marked)
                 TextField("שם הנושא", text: $shown.name)
                     .focused($isTyping)
                     .submitLabel(.done)

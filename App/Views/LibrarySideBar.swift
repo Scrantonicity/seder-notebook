@@ -30,7 +30,7 @@ struct LibrarySideBar: View {
         let top = rows.filter { $0.shelf == .all } + quick
         VStack(alignment: .leading, spacing: 0) {
             Button(action: openSettings) {
-                Image(systemName: "gearshape").font(.iconBar).foregroundStyle(Color.icon).modifier(TapTarget())
+                Image(icon: "gearshape").font(.iconBar).foregroundStyle(Color.icon).modifier(TapTarget())
             }
             .buttonStyle(PressStyle(isKey: true))
             .accessibilityLabel("הגדרות")
@@ -84,7 +84,7 @@ struct LibrarySideBar: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.s2)
             Button { naming = SubjectNaming(open: true) } label: {
-                Image(systemName: "plus").font(.iconRow).foregroundStyle(Color.icon).modifier(TapTarget())
+                Image(icon: "plus").font(.iconRow).foregroundStyle(Color.icon).modifier(TapTarget())
             }
             .buttonStyle(PressStyle(isKey: true))
             .accessibilityLabel("נושא חדש")
@@ -140,7 +140,7 @@ struct LibrarySideBar: View {
             closed = Library.dragText(ids)
         } label: {
             // Closed it points on, which is to the left here, and it turns down as it opens.
-            Image(systemName: "chevron.down")
+            Image(icon: "chevron.down")
                 .font(.iconTiny)
                 .foregroundStyle(Color.text3)
                 .rotationEffect(.degrees(isClosed ? 90 : 0))
@@ -169,11 +169,11 @@ struct LibrarySideBar: View {
                 Group {
                     switch mark {
                     case .icon(let name):
-                        Image(systemName: name)
+                        Image(icon: name)
                             .symbolVariant(on ? .fill : .none)
                             .font(.iconBar)
                             .foregroundStyle(on ? Color.accent : Color.icon)
-                    case .subject(let subject): SubjectMark(subject: subject, dot: Size.rowDot)
+                    case .subject(let subject): SubjectMark(subject: subject)
                     }
                 }
                 .frame(width: Size.iconColumn)
@@ -183,7 +183,7 @@ struct LibrarySideBar: View {
                     .lineLimit(1)
                     .truncationMode(.middle) // "א" and "ב" of one course come last
                 if case .subject(let subject) = mark, store.locks.isOn(subject.id) {
-                    Image(systemName: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול")
+                    Image(icon: "lock").font(.iconTiny).foregroundStyle(Color.text3).accessibilityLabel("נעול")
                 }
                 Spacer(minLength: 0)
                 if on {
@@ -272,11 +272,11 @@ struct MoveMenu: View {
                 }
             })) {
                 Label { Text(target.title) } icon: {
-                    if target.subject == nil { Image(systemName: "tray") } else { ColourDot.image(target.colour, shade: target.shade, emoji: target.emoji) }
+                    if target.subject == nil { Image(icon: "tray") } else { ColourDot.image(target.colour, shade: target.shade, emoji: target.emoji) }
                 }
             }
         }
-        Button("נושא חדש", systemImage: "plus") { naming = SubjectNaming(open: true, moving: ids) }
+        Button("נושא חדש", icon: "plus") { naming = SubjectNaming(open: true, moving: ids) }
     }
 }
 
@@ -322,7 +322,7 @@ enum ColourDot {
             let text = NSAttributedString(string: emoji, attributes: [.font: UIFont.preferredFont(forTextStyle: .body)])
             return Image(uiImage: UIGraphicsImageRenderer(size: text.size()).image { _ in text.draw(at: .zero) }.withRenderingMode(.alwaysOriginal))
         }
-        return Image(uiImage: (UIImage(systemName: "circle.fill") ?? UIImage()).withTintColor(.subject(colour, shade: shade), renderingMode: .alwaysOriginal))
+        return Image(uiImage: (UIImage.icon("circle.fill") ?? UIImage()).withTintColor(.subject(colour, shade: shade), renderingMode: .alwaysOriginal))
     }
 }
 

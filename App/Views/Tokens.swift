@@ -22,18 +22,18 @@ nonisolated enum Space {
     static func steps(_ count: CGFloat) -> CGFloat { count * 4 }
 }
 
-/// Corners. A corner inside another is the outer one less the space between them, and never under `small`.
+/// Corners: a detail, a key, a card, a sheet. One inside another is never rounder than it.
 enum Radius {
     /// A tag, a small picture of a page, a key inside a bar.
-    static let small: CGFloat = 6
-    /// A row of the side bar and the field over it.
+    static let small: CGFloat = 8
+    /// A row of a list and the field over it.
     static let row: CGFloat = 8
-    /// A key, a field, a row.
-    static let key: CGFloat = 10
+    /// A key, a field.
+    static let key: CGFloat = 12
     /// A box that floats, a popover's card, a notebook's card.
-    static let surface: CGFloat = 14
-    /// A sheet the app draws itself.
-    static let sheet: CGFloat = 28
+    static let surface: CGFloat = 16
+    /// A sheet, and the page of the library on its dark frame.
+    static let sheet: CGFloat = 24
 }
 
 /// The sizes controls share.
@@ -67,6 +67,14 @@ nonisolated enum Size {
     static let dot: CGFloat = 8
     /// The column a row's picture stands in.
     static let iconColumn: CGFloat = 24
+    /// The small sign of a subject beside its name, and at the head of its screen.
+    static let sign: CGFloat = 24
+    static let signLarge: CGFloat = 40
+    /// The rail of the library: how wide it is, and a key in it with its word.
+    static let rail: CGFloat = 76
+    static let railKey = CGSize(width: 64, height: 56)
+    /// The air between the sheet and the edges of its dark frame.
+    static let frameEdge: CGFloat = 8
     /// The dot of a subject's colour beside its name.
     static let subjectDot: CGFloat = 12
     /// The same dot where the subject is a place to go: a row of the side bar.
@@ -141,49 +149,53 @@ enum Veil {
 }
 
 extension Color {
-    /// The dark blue of the lettering on a mark.
-    static let ink = Color(red: 0.102, green: 0.102, blue: 0.192)
-    /// The highlighter's stroke under the one current thing: the chosen row of the side bar, the
-    /// page on screen in the strip. On a dark screen it is dimmed, so the light word over it reads.
-    static let marker = Color(UIColor { UIColor(red: 0.863, green: 0.996, blue: 0.329, alpha: $0.userInterfaceStyle == .dark ? 0.35 : 1) })
-    /// The one colour of the interface: the key that acts, the ring of what is chosen, a sheet's tick.
-    static let accent = Color(red: 0.294, green: 0.463, blue: 0.961)
+    /// The ink: the key that acts, and what is written on paper.
+    static let ink = Color(UIColor.hex(0x141C29))
+    /// The one yellow mark of an area: under the page on screen, on what was ticked. On a dark
+    /// screen it is dimmed, so the light word over it reads.
+    static let marker = Color(UIColor { UIColor.hex(0xFFD54A).withAlphaComponent($0.userInterfaceStyle == .dark ? 0.35 : 1) })
+    /// The ring of what is chosen, a sheet's tick, a line that is dragged.
+    static let accent = Color(UIColor.pair(0x4C74D9, 0x7D9BE8))
     /// A picture on a key: at rest, on, and the body of a tool that is in hand.
-    static let icon = Color(UIColor.pair(0x464E5E, 0xC3C8D2))
-    static let iconOn = Color(UIColor.pair(0x14161C, 0xFFFFFF))
-    static let iconBody = Color(UIColor.pair(0xD9DCE3, 0x5A606C))
+    static let icon = Color(UIColor.pair(0x445063, 0xC3CBD9))
+    static let iconOn = Color(UIColor.pair(0x141C29, 0xFFFFFF))
+    static let iconBody = Color(UIColor.pair(0xD5DDEB, 0x4A566C))
     /// A line between two groups of keys of one box.
-    static let divide = Color(UIColor.pair(0xE3E6EB, 0x48484C))
-    /// A grey sheet, whose rows stand on white cards.
-    static let ground = Color(.systemGroupedBackground)
+    static let divide = Color(UIColor.line)
+    /// The ground of a sheet, whose rows stand on white cards.
+    static let ground = Color(UIColor.side)
     /// A box that floats over a page.
-    static let box = Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .white })
+    static let box = Color(UIColor.paper)
     /// The ground of the chosen row of a list.
-    static let chosen = Color(UIColor.pair(0xE8EBEF, 0x3A3A3E))
+    static let chosen = Color(UIColor.tint)
     /// The ground of the one key that acts on a screen; what is written on it is white.
-    static let keyFill = Color(red: 0.247, green: 0.42, blue: 0.933)
+    static let keyFill = Color(UIColor.pair(0x141C29, 0x4C74D9))
     /// For what can be taken back but is worth a second look: moving to the trash.
-    static let caution = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 0.961, green: 0.620, blue: 0.043, alpha: 1) : UIColor(red: 0.478, green: 0.306, blue: 0, alpha: 1) })
+    static let caution = Color(UIColor.pair(0x96490B, 0xF0A865))
     /// For what cannot be undone.
-    static let danger = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 1, green: 0.55, blue: 0.5, alpha: 1) : UIColor(red: 0.663, green: 0.196, blue: 0.149, alpha: 1) })
+    static let danger = Color(UIColor.pair(0xA63A1E, 0xFF9B80))
+
+    // The dark frame around the library's sheet, and what stands on it.
+    static let frame = Color(UIColor.pair(0x121A28, 0x0A0E16))
+    static let onFrame = Color(UIColor.hex(0xF3F5F9))
+    static let onFrame2 = Color(UIColor.hex(0xA9B3C4))
+    static let upFrame = Color.white.opacity(0.14)
 
     // The words: what is read first, what explains it, and what only accompanies.
     static let text = Color(UIColor.text)
     static let text2 = Color(UIColor.text2)
     static let text3 = Color(UIColor.text3)
     /// A line between two things, and the one around a thing.
-    static let hair = text.opacity(0.08)
-    static let edge = text.opacity(0.1)
+    static let hair = Color(UIColor.line)
+    static let edge = Color(UIColor.line)
     /// The outline of a control with nothing in it: an empty mark, a place to add a page.
-    static let outline = text.opacity(0.22)
+    static let outline = Color(UIColor.pair(0x7A8598, 0x75829A)).opacity(0.6)
     /// The ground a page lies on.
     static let desk = Color(UIColor.desk)
     /// The ground of a bar beside the content: the library's side bar, the page strip.
     static let side = Color(UIColor.side)
     /// A step up from the surface: a field to type in, a key that is on, a small picture's box.
-    static let field = Color(UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemBackground : UIColor(red: 0.941, green: 0.945, blue: 0.961, alpha: 1) })
+    static let field = Color(UIColor.tint)
     /// The colour the student gave a subject, by its name in `Subject.palette`.
     static func subject(_ name: String?, shade: Int? = nil) -> Color { Color(UIColor.subject(name, shade: shade)) }
     /// The ground of a small sign in a subject's colour, pale enough for dark words over it.
@@ -196,10 +208,10 @@ extension Color {
         self.init(.sRGB, red: part(0), green: part(1), blue: part(2), opacity: part(3))
     }
 
-    /// A word that is a key: the accent, a step darker where the screen is light, so that it reads.
-    static let link = Color(UIColor.pair(0x3B63DB, 0x8FAAFF))
+    /// A word that is a key.
+    static let link = Color(UIColor.pair(0x22335E, 0xA9BEF2))
     /// Over what is behind a bar or a card that was opened over it.
-    static let scrim = Color.black.opacity(0.25)
+    static let scrim = Color(UIColor.hex(0x121A28)).opacity(0.32)
 }
 
 extension UIColor {
@@ -207,42 +219,82 @@ extension UIColor {
     nonisolated static func pair(_ light: Int, _ dark: Int) -> UIColor {
         UIColor {
             let hex = $0.userInterfaceStyle == .dark ? dark : light
-            return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
+            return UIColor.hex(hex)
         }
     }
 
-    static let text = UIColor { $0.userInterfaceStyle == .dark ? .label : UIColor(red: 0.090, green: 0.098, blue: 0.122, alpha: 1) }
-    static let text2 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.275, green: 0.306, blue: 0.369, alpha: 1) }
-    static let text3 = UIColor { $0.userInterfaceStyle == .dark ? .secondaryLabel : UIColor(red: 0.357, green: 0.392, blue: 0.455, alpha: 1) }
-    static let desk = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.929, green: 0.933, blue: 0.949, alpha: 1) }
-    static let side = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.965, green: 0.965, blue: 0.973, alpha: 1) }
+    /// 0xRRGGBB.
+    nonisolated static func hex(_ code: Int) -> UIColor {
+        UIColor(red: CGFloat(code >> 16 & 255) / 255, green: CGFloat(code >> 8 & 255) / 255, blue: CGFloat(code & 255) / 255, alpha: 1)
+    }
+
+    static let text = pair(0x141C29, 0xEEF1F6)
+    static let text2 = pair(0x556072, 0xA9B3C4)
+    static let text3 = pair(0x616C7F, 0x9AA5B8)
+    static let line = pair(0xE1E6EE, 0x2C3547)
+    /// A card, a sheet's row, a box.
+    static let paper = pair(0xFFFFFF, 0x1C2434)
+    /// Under a key that is not the one that acts, and under the chosen row.
+    static let tint = pair(0xE8ECF4, 0x263043)
+    static let desk = pair(0xF1F4F9, 0x141B28)
+    static let side = pair(0xF5F7FB, 0x141B28)
     /// The line around a page on the desk.
-    static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
+    static let pageEdge = pair(0xDDE3EC, 0x2C3547)
     /// What a search found, marked on the page: light blue, over white slides and dark paper alike.
     static let found = UIColor(red: 0.30, green: 0.68, blue: 1, alpha: 1)
-    static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.1) }
-
-    /// The hues of the six colours of a subject, a little muted so that a dot of one sits
-    /// quietly beside a name on a light screen and on a dark one.
-    static func hue(_ colour: SubjectColour) -> UIColor {
-        switch colour {
-        case .red: UIColor(red: 0.784, green: 0.278, blue: 0.235, alpha: 1)
-        case .orange: UIColor(red: 0.851, green: 0.510, blue: 0.169, alpha: 1)
-        case .yellow: UIColor(red: 0.824, green: 0.667, blue: 0.157, alpha: 1)
-        case .green: UIColor(red: 0.306, green: 0.604, blue: 0.357, alpha: 1)
-        case .blue: UIColor(red: 0.231, green: 0.435, blue: 0.831, alpha: 1)
-        case .purple: UIColor(red: 0.478, green: 0.333, blue: 0.780, alpha: 1)
-        }
-    }
+    static let edge = line
 
     /// The colour of a subject by its stored name. A subject with no colour, or with one this
     /// build does not know, has a neutral dot.
     static func subject(_ name: String?, shade: Int? = nil) -> UIColor {
-        if let shade, Shade.has(shade) {
+        guard shade.map(Shade.has) ?? false || SubjectColour(stored: name) != nil else { return pair(0xB9C3D0, 0x64748B) }
+        return CourseTones(colour: name, shade: shade).main
+    }
+}
+
+/// A colour in the five tones a course is drawn in: its words and dark ground, itself, a soft one,
+/// a pale one for grounds, and the darkest, which the frame wears inside the course.
+nonisolated struct CourseTones: Equatable {
+    let deep, main, soft, pale, ink: UIColor
+
+    init(_ deep: Int, _ main: Int, _ soft: Int, _ pale: Int, _ ink: Int) {
+        (self.deep, self.main, self.soft, self.pale, self.ink) = (.hex(deep), .hex(main), .hex(soft), .hex(pale), .hex(ink))
+    }
+
+    /// The colour a subject keeps. One of the lively ones, or a name of theirs, has tones that were
+    /// chosen by eye; any other shade is mixed with white and black.
+    init(colour name: String?, shade: Int?) {
+        if let shade, Shade.has(shade), !Shade.vivid.contains(shade) {
             let (hue, saturation, brightness) = Shade.parts(shade)
-            return UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: 1)
+            let own = UIColor(hue: hue, saturation: saturation, brightness: min(max(brightness, 0.5), 0.86), alpha: 1)
+            (main, deep, ink) = (own, own.mixed(with: .black, 0.52), own.mixed(with: .black, 0.68))
+            (soft, pale) = (own.mixed(with: .white, 0.6), own.mixed(with: .white, 0.87))
+        } else {
+            let tone = shade.flatMap { Shade.has($0) ? Shade.tone($0) : nil } ?? name
+            self = tone.flatMap { Self.named[$0] } ?? Self.plain
         }
-        return SubjectColour(stored: name).map(hue) ?? UIColor { UIColor.text.resolvedColor(with: $0).withAlphaComponent(0.22) }
+    }
+
+    static let plain = CourseTones(0x2E3B4E, 0x64748B, 0xB9C3D0, 0xEAEEF3, 0x1C2635)
+    static let named: [String: CourseTones] = [
+        "purple": .init(0x45308C, 0x8C6CDC, 0xCDBDF6, 0xF0EBFD, 0x2F1F66), "blue": .init(0x1B4490, 0x4C86E8, 0xAECBF9, 0xE5EFFE, 0x112D63),
+        "green": .init(0x3E5512, 0x7D9F2C, 0xC4DB82, 0xEFF6DB, 0x2B3C0B), "pink": .init(0x873A5C, 0xDB6E98, 0xF6BDD1, 0xFDEBF1, 0x5F223E),
+        "teal": .init(0x0A4F55, 0x1C9C98, 0x86D6CF, 0xDDF5F2, 0x07393E), "orange": .init(0x84381A, 0xE27C4E, 0xF7C1A2, 0xFDECE1, 0x5A230D),
+        "yellow": .init(0x63440A, 0xB08218, 0xE0C67E, 0xF8F0DE, 0x432D05), "red": .init(0x6B1626, 0xA8304A, 0xE59DAA, 0xFBE9EB, 0x4A0D19),
+        "sky": .init(0x0B4866, 0x3DB2E3, 0x9CDCF5, 0xE0F3FB, 0x07324A),
+    ]
+    /// The ground of a small sign: between the colour and its dark.
+    var tile: UIColor { deep.mixed(with: main, 0.52) }
+}
+
+nonisolated extension UIColor {
+    /// This colour with a part of another in it.
+    func mixed(with other: UIColor, _ part: CGFloat) -> UIColor {
+        var (a, b) = ((r: CGFloat(0), g: CGFloat(0), b: CGFloat(0)), (r: CGFloat(0), g: CGFloat(0), b: CGFloat(0)))
+        getRed(&a.r, green: &a.g, blue: &a.b, alpha: nil)
+        other.getRed(&b.r, green: &b.g, blue: &b.b, alpha: nil)
+        func one(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * part }
+        return UIColor(red: one(a.r, b.r), green: one(a.g, b.g), blue: one(a.b, b.b), alpha: 1)
     }
 }
 
@@ -268,14 +320,13 @@ enum TextStep {
 
     var size: CGFloat {
         switch self {
-        case .title: 28
-        case .heading: 17
+        case .title: 32
+        case .heading: 18
         case .body: 16
         case .label: 15
-        case .name: 14.5
+        case .name: 16
         case .note: 14
-        case .small: 13
-        case .date: 12.5
+        case .small, .date: 13
         }
     }
 
@@ -304,8 +355,8 @@ enum TextStep {
 
 /// Two weights carry the interface; which thing matters more is said by size and colour.
 enum TextWeight: String {
-    case regular = "Rubik-Regular"
-    case medium = "Rubik-Medium"
+    case regular = "Assistant-Regular"
+    case medium = "Assistant-SemiBold"
 }
 
 extension Font {
@@ -315,9 +366,9 @@ extension Font {
         .custom(weight.rawValue, size: step.size, relativeTo: step.style)
     }
 
-    /// The name of a screen or a sheet: the one place the heavier weight is used.
+    /// The name of a screen or a sheet.
     static func appTitle(_ step: TextStep) -> Font {
-        .custom("Rubik-SemiBold", size: step.size, relativeTo: step.style)
+        .custom("Assistant-SemiBold", size: step.size, relativeTo: step.style)
     }
 
     // The system's pictures, in the few sizes the app uses.
@@ -345,35 +396,42 @@ extension UIFont {
 }
 
 /// How things move. What answers a hand springs, and can be turned midway; what only comes and
-/// goes fades. With Reduce Motion on nothing moves: it fades.
+/// goes fades. What is done dozens of times a day barely moves, and nothing loops. It overshoots
+/// only where a hand let go of something. With Reduce Motion on nothing moves: it fades.
 enum Motion {
     /// An answer to a touch.
-    static var quick: Animation? { curve(0.15) }
+    static var quick: Animation? { curve(0.14) }
     /// Something that arrives or leaves.
-    static var calm: Animation? { curve(0.25) }
-    /// A key under a finger: it gives, and comes back a little past itself.
-    static var give: Animation? { spring(0.25, 0.7) }
+    static var calm: Animation? { curve(0.2) }
+    /// A key under a finger: it gives at once, and comes back.
+    static var give: Animation? { spring(0.22, 0.8) }
     /// A box that grows, a line that slides from one tool to another, cards that make room.
-    static var move: Animation? { spring(0.32, 0.82) }
+    static var move: Animation? { spring(0.34, 0.9) }
     /// What opens from the pencil's tip or from under a finger.
-    static var open: Animation? { spring(0.3, 0.72) }
+    static var open: Animation? { spring(0.28, 0.82) }
+    /// What was carried and let go, and lands.
+    static var land: Animation? { spring(0.36, 0.72) }
+    /// The ground of the frame, as another course is entered.
+    static var tide: Animation? { curve(0.3) }
+    /// Between one thing and the next, where several arrive together, once.
+    static let step = 0.035
     /// How far a thing that arrives rises as it fades in.
     static let rise: CGFloat = Space.s2
     /// How much a pressed row or card gives, and a small key.
     static var press: CGFloat { isStill ? 1 : 0.97 }
-    static var pressKey: CGFloat { isStill ? 1 : 0.88 }
+    static var pressKey: CGFloat { isStill ? 1 : 0.93 }
     /// How small a thing is when it starts to open.
     static var seed: CGFloat { isStill ? 1 : 0.6 }
 
     /// A new card or row grows into its place, and one that goes only fades.
     static var grown: AnyTransition {
-        .asymmetric(insertion: .scale(scale: isStill ? 1 : 0.9).combined(with: .opacity), removal: .opacity)
+        .asymmetric(insertion: .scale(scale: isStill ? 1 : 0.94).combined(with: .opacity), removal: .opacity)
     }
 
     static var isStill: Bool { UIAccessibility.isReduceMotionEnabled }
 
     private static func curve(_ seconds: Double) -> Animation? {
-        isStill ? .easeOut(duration: 0.15) : .timingCurve(0.22, 1, 0.36, 1, duration: seconds)
+        isStill ? .easeOut(duration: 0.15) : .timingCurve(0.23, 1, 0.32, 1, duration: seconds)
     }
 
     private static func spring(_ response: Double, _ damping: Double) -> Animation? {
@@ -381,13 +439,17 @@ enum Motion {
     }
 }
 
-/// What floats over the page: a soft, colourless shadow on a light screen, and on a dark one only
-/// its line, since there depth is a step of the surface.
+/// What stands over something: a card just over its sheet, and `high` what floats over a page. On a
+/// dark screen there is only its line, since there depth is a step of the surface.
 struct Lifted: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
+    var high = true
 
     func body(content: Content) -> some View {
-        content.shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.13), radius: 7, y: 3)
+        let (ink, on) = (Color(UIColor.hex(0x1C2E54)), colorScheme == .dark ? 0.0 : 1.0)
+        content
+            .shadow(color: ink.opacity(on * (high ? 0.12 : 0.05)), radius: high ? 10 : 1, y: high ? 6 : 1)
+            .shadow(color: ink.opacity(on * (high ? 0.08 : 0.05)), radius: high ? 22 : 6, y: high ? 16 : 4)
     }
 }
 
@@ -409,9 +471,11 @@ struct PressStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .environment(\.isPressing, configuration.isPressed)
             .scaleEffect(configuration.isPressed ? (isKey ? Motion.pressKey : Motion.press) : 1)
-            .opacity(configuration.isPressed ? 0.75 : 1)
-            .animation(Motion.give, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            // It gives at once, and only the way back is a spring.
+            .animation(configuration.isPressed ? Motion.quick : Motion.give, value: configuration.isPressed)
     }
 }
 
@@ -472,12 +536,7 @@ nonisolated extension UIColor {
     }
 
     /// The stickers the app comes with: colours white letters are read on.
-    static let stickers: [UIColor] = [0xB3372F, 0x9A4A00, 0x8A6400, 0x2F6B3A, 0x2B5C9E, 0x6A4398].map { hex(UInt32($0)) }
-
-    private static func hex(_ code: UInt32) -> UIColor {
-        let red = CGFloat((code >> 16) & 255), green = CGFloat((code >> 8) & 255), blue = CGFloat(code & 255)
-        return UIColor(red: red / 255, green: green / 255, blue: blue / 255, alpha: 1)
-    }
+    static let stickers: [UIColor] = [0xB3372F, 0x9A4A00, 0x8A6400, 0x2F6B3A, 0x2B5C9E, 0x6A4398].map { hex($0) }
 
     /// The line around a note, so it stands out from a page of nearly its colour.
     static func noteEdge(dark: Bool) -> UIColor { UIColor(white: dark ? 1 : 0, alpha: 0.1) }
