@@ -10,17 +10,21 @@ struct TrashView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text("מה שנמחק נשאר כאן 30 יום. שחזור מחזיר אותו בדיוק למקומו. כדי למחוק לצמיתות, מחזיקים את המקש עד שהוא מתמלא.")
+                Text("מה שנמחק נשאר כאן 30 יום. למחיקה לתמיד מחזיקים את הפח.")
                     .font(.app(.label))
                     .lineSpacing(4)
                     .foregroundStyle(Color.text2)
                     .padding(.bottom, Space.s4)
                 if store.trashItems.count > 1 { choosing }
                 ForEach(store.trashItems) { item in
-                    row(item)
-                    Color.hair.frame(height: Size.hair)
+                    VStack(spacing: 0) {
+                        row(item)
+                        Color.hair.frame(height: Size.hair)
+                    }
+                    .transition(Motion.grown)
                 }
             }
+            .animation(Motion.move, value: store.trashItems.map(\.id))
             .padding(.horizontal, LibraryView.margin)
             .padding(.bottom, Space.s9)
         }
@@ -67,7 +71,8 @@ struct TrashView: View {
             if let cover = item.cover {
                 // One column for every picture: an upright page stands in it, a slide lies across it.
                 PageThumbnail(notebook: item.notebook.id, page: cover)
-                    .border(Color(UIColor.pageEdge))
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.small))
+                    .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color(UIColor.pageEdge)) }
                     .frame(width: cover.size.height < cover.size.width ? 90 : 60)
                     .frame(width: 96)
             }
@@ -77,20 +82,9 @@ struct TrashView: View {
             }
             Spacer(minLength: 12)
             HStack(spacing: Space.s2) {
-                Button { store.restore(item) } label: {
-                    HStack(spacing: Space.s2) {
-                        Image(systemName: "arrow.counterclockwise").font(.iconSmall).foregroundStyle(Color.text2)
-                        Text("שחזור")
-                    }
-                    .font(.app(.label, .medium))
-                    .foregroundStyle(Color.text)
-                    .padding(.horizontal, Space.s4)
-                    .frame(height: Size.control)
-                    .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityIdentifier("trash.restore")
+                Button("שחזור") { store.restore(item) }
+                    .buttonStyle(KeyStyle())
+                    .accessibilityIdentifier("trash.restore")
                 HoldToDelete(name: "מחיקה לצמיתות", square: true) { store.deleteForever(item) } label: {
                     Image(systemName: "trash").font(.iconRow)
                 }
@@ -131,9 +125,7 @@ struct HoldToDelete<Label: View>: View {
                     Color.danger.opacity(0.22).frame(width: holding ? key.size.width : 0)
                 }
             }
-            .background(Color(.systemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: Radius.key))
-            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(holding ? Color.danger.opacity(0.3) : Color.edge) }
+            .clipShape(Capsule())
             .contentShape(Rectangle())
             .overlay(alignment: hintBelow ? .bottomTrailing : .topTrailing) {
                 if holding {

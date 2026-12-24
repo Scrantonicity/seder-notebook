@@ -64,13 +64,11 @@ struct ImportSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: files.count == 1 ? "ייבוא קובץ" : "ייבוא \(files.count) קבצים") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("ביטול", "xmark") { dismiss() }
             } trailing: {
                 HStack(spacing: Space.s3) {
                     if working != nil { ProgressView().accessibilityLabel("מכינים את העמודים") }
-                    Button("ייבוא", action: start)
-                        .buttonStyle(KeyStyle(filled: true))
+                    RoundKey("ייבוא", "checkmark", filled: true, action: start)
                         .disabled(!isReady)
                         .accessibilityIdentifier("import.start")
                 }
@@ -78,6 +76,7 @@ struct ImportSheet: View {
             ScrollView { form }
         }
         .frame(idealWidth: 620)
+        .background(Color.box)
         .fittedSheet(vertical: false)
         .onDisappear {
             working?.cancel()

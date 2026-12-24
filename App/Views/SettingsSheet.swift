@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Every choice the app has, as one list: who writes and with which tools, what the pencil's own
-/// gestures do (as chosen in the iPad's settings, shown here and never changed), what fingers
-/// do, how a notebook is shown, and what a new one begins with.
+/// Every choice the app has: a short list that is seen whole, and behind each of its lines who
+/// writes and with which tools, what the pencil's own gestures do (as chosen in the iPad's
+/// settings, shown here and never changed), what fingers do, how a notebook is shown, and what a
+/// new one begins with.
 struct SettingsSheet: View {
     /// The writing tools, for what holding the pencil still does.
     @Bindable var tools: ToolState
@@ -49,7 +50,7 @@ struct SettingsSheet: View {
         NavigationStack { list.toolbar(.hidden, for: .navigationBar) }
             .tint(switchTint)
             .modifier(WearsLook()) // the sheet changes with what is chosen in it
-            .frame(idealWidth: 640)
+            .frame(idealWidth: Space.steps(145))
             .onChange(of: fresh) { fresh.save() }
             .sheet(isPresented: $arranging) { ToolOrderSheet(tools: tools).environment(\.layoutDirection, .rightToLeft) }
             // In a narrow window the sheet may stand at half height; the list scrolls.
@@ -60,63 +61,87 @@ struct SettingsSheet: View {
     private var list: some View {
         VStack(spacing: 0) {
             SheetBar(title: "הגדרות") {
-                EmptyView()
-            } trailing: {
-                Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
-                    .padding(.trailing, -Space.s2)
+                RoundKey("סגירה", "xmark", raised: true) { dismiss() }
                     .accessibilityIdentifier("settings.done")
-            }
+            } trailing: { EmptyView() }
             Form {
-                writing
-                pencil
-                gestures
-                view
-                night
-                newNotebook
-                safety
-                if let openTrash {
-                    Section {
+                Section {
+                    group("כתיבה", "pencil.tip", "writing") { writing }
+                    group("Apple Pencil", "pencil", "pencil") { pencil }
+                    group("מחוות", "hand.draw", "gestures") { gestures }
+                    group("תצוגה", "circle.lefthalf.filled", "view") { view; night }
+                    group("מחברת חדשה", "plus.square", "newNotebook") { newNotebook }
+                }
+                Section {
+                    if copies != nil { group("גיבוי, נעילה ומקום", "externaldrive", "safety") { safety } }
+                    if let lessons {
+                        NavigationLink { LessonSettings(desk: lessons) } label: { SettingRow(icon: "calendar", title: "שיעורי היום") }
+                            .accessibilityIdentifier("settings.lessons")
+                    }
+                    if let openTrash {
                         Button {
                             dismiss()
                             openTrash()
                         } label: {
-                            SettingRow(icon: "trash", title: "סל מחזור", text: "מה שנמחק נשאר כאן 30 יום.",
-                                       value: store.trashItems.isEmpty ? nil : "\(store.trashItems.count)")
+                            SettingRow(icon: "trash", title: "סל מחזור", value: store.trashItems.isEmpty ? nil : "\(store.trashItems.count)")
                         }
                         .accessibilityIdentifier("settings.trash")
                     }
                 }
-                Section("עזרה") {
-                    Button { showTips = true } label: {
-                        SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",
-                                   titleStyle: showTips ? AnyShapeStyle(Color.text) : AnyShapeStyle(Color.link), tick: showTips)
-                    }
-                    .disabled(showTips) // they are already on their way
-                    .accessibilityIdentifier("settings.showTips")
-                    NavigationLink { AboutScreen() } label: {
-                        SettingRow(icon: "info.circle", title: "על האפליקציה", text: "גרסה \(AboutScreen.version)")
-                    }
-                    .accessibilityIdentifier("settings.version")
-                }
-                Section {
-                    Button("איפוס ההגדרות", role: .destructive) { startingOver = true }
-                        .accessibilityIdentifier("settings.startOver")
-                } footer: {
-                    Text("העטים והבחירות חוזרים להיות כמו בהתחלה. המחברות לא משתנות.")
-                }
+                Section { group("עזרה ואיפוס", "questionmark.circle", "help") { help } }
             }
             .formStyle(.grouped)
-            .task { if ["copies", "lessons-settings"].contains(Launch.sample) { behind = Launch.sample } }
+            .environment(\.defaultMinListRowHeight, Size.line)
+            .listSectionSpacing(Space.s5)
+            .contentMargins(.top, Space.s2, for: .scrollContent)
+            .task { if ["copies", "lessons-settings", "settings-writing"].contains(Launch.sample) { behind = Launch.sample } }
             .navigationDestination(item: $behind) { screen in
                 if screen == "copies", let copies { CopyScreen(desk: copies) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
+                if screen == "settings-writing" { page("כתיבה") { writing } }
             }
-            .alert("לאפס את ההגדרות?", isPresented: $startingOver) {
-                Button("איפוס", role: .destructive) { startOver() }
-                Button("ביטול", role: .cancel) {}
-            } message: {
-                Text("העטים השמורים, הצבעים, סרגל הכלים וכל הבחירות שבהגדרות יחזרו להיות כמו בהתחלה. המחברות, הסיסמה, הגיבוי והיומן נשארים כמו שהם.")
+        }
+        .background(Color.ground)
+    }
+
+    /// A line of the short list, and the choices behind it.
+    private func group(_ title: String, _ icon: String, _ key: String, @ViewBuilder _ rows: () -> some View) -> some View {
+        NavigationLink { page(title, rows) } label: { SettingRow(icon: icon, title: title) }
+            .accessibilityIdentifier("settings.\(key)")
+    }
+
+    private func page(_ title: String, @ViewBuilder _ rows: () -> some View) -> some View {
+        Form { rows() }
+            .formStyle(.grouped)
+            .listSectionSpacing(Space.s5)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private var help: some View {
+        Section {
+            Button { showTips = true } label: {
+                SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",
+                           titleStyle: showTips ? AnyShapeStyle(Color.text) : AnyShapeStyle(Color.link), tick: showTips)
             }
+            .disabled(showTips) // they are already on their way
+            .accessibilityIdentifier("settings.showTips")
+            NavigationLink { AboutScreen() } label: {
+                SettingRow(icon: "info.circle", title: "על האפליקציה", text: "גרסה \(AboutScreen.version)")
+            }
+            .accessibilityIdentifier("settings.version")
+        }
+        Section {
+            Button("איפוס ההגדרות", role: .destructive) { startingOver = true }
+                .accessibilityIdentifier("settings.startOver")
+                .alert("לאפס את ההגדרות?", isPresented: $startingOver) {
+                    Button("איפוס", role: .destructive) { startOver() }
+                    Button("ביטול", role: .cancel) {}
+                } message: {
+                    Text("העטים השמורים, הצבעים, סרגל הכלים וכל הבחירות שבהגדרות יחזרו להיות כמו בהתחלה. המחברות, הסיסמה, הגיבוי והיומן נשארים כמו שהם.")
+                }
+        } footer: {
+            Text("העטים והבחירות חוזרים להיות כמו בהתחלה. המחברות לא משתנות.")
         }
     }
 
@@ -130,7 +155,7 @@ struct SettingsSheet: View {
     // MARK: Sections
 
     private var writing: some View {
-        Section("כתיבה") {
+        Section {
             toggle($fingerDraws, "fingerDraws", "hand.raised", "כתיבה באצבע", fingerDraws
                 ? "גם האצבע כותבת. גוללים ומגדילים בשתי אצבעות." : "רק העט כותב, והאצבע גוללת.")
             toggle($systemTools, "systemTools", "pencil.and.outline", "סרגל הכלים של Apple", systemTools
@@ -165,7 +190,7 @@ struct SettingsSheet: View {
     }
 
     private var pencil: some View {
-        Section("Apple Pencil") {
+        Section {
             SettingRow(icon: "pencil", title: "הקשה כפולה על העט", text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
             SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)", text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
             NavigationLink { ArcSettings(tools: tools) } label: { SettingRow(icon: "circle.dashed", title: ArcWords.title, text: ArcWords.text) }
@@ -180,7 +205,7 @@ struct SettingsSheet: View {
     }
 
     private var gestures: some View {
-        Section("מחוות") {
+        Section {
             toggle($pinchZoom, "pinchZoom", "arrow.up.left.and.arrow.down.right", "הגדלה בצביטה", pinchZoom
                 ? "שתי אצבעות מגדילות ומקטינות את הדף." : "הגודל לא משתנה באצבעות, רק בתפריט המחברת.")
             toggle($twoFingerUndo, "twoFingerUndo", "arrow.uturn.left", "הקשה בשתי אצבעות: ביטול", twoFingerUndo
@@ -199,7 +224,7 @@ struct SettingsSheet: View {
     /// What keeps the notebooks safe.
     @ViewBuilder private var safety: some View {
         if let copies {
-            Section("המחברות שלך") {
+            Section {
                 NavigationLink { CopyScreen(desk: copies) } label: {
                     SettingRow(icon: "externaldrive", title: "גיבוי ועותקים", text: copies.standing)
                 }
@@ -215,19 +240,10 @@ struct SettingsSheet: View {
                 .accessibilityIdentifier("settings.storage")
             }
         }
-        if let lessons {
-            Section("לימודים") {
-                NavigationLink { LessonSettings(desk: lessons) } label: {
-                    SettingRow(icon: "calendar", title: "שיעורי היום", text: lessons.isOn
-                        ? "השיעורים מהיומן של האייפד מופיעים בספרייה." : "אפשר להציג בספרייה את השיעורים מהיומן של האייפד.")
-                }
-                .accessibilityIdentifier("settings.lessons")
-            }
-        }
     }
 
     private var view: some View {
-        Section("תצוגה") {
+        Section {
             toggle($tabs, "tabs", "menubar.rectangle", "לשוניות", tabs
                 ? "המחברות הפתוחות מופיעות מעל הדף, כשיש יותר מאחת." : "עוברים בין מחברות ברשימת המחברות.")
             toggle($onePage, "onePage", "rectangle.portrait", "דף אחד בכל פעם", onePage
@@ -279,8 +295,6 @@ struct SettingsSheet: View {
             .accessibilityIdentifier("settings.newDate")
             Toggle("שעה בשם", isOn: $fresh.time)
                 .accessibilityIdentifier("settings.newTime")
-        } header: {
-            Text("מחברת חדשה")
         } footer: {
             Text("למשל: \(fresh.title())")
         }
@@ -313,12 +327,12 @@ struct SettingsSheet: View {
     private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
 }
 
-/// One row: a picture, what it is about, a line that says why, and at its end what the iPad's
-/// settings say or a tick.
+/// One row: a picture, what it is about, a line that says why where it is needed, and at its end
+/// what the iPad's settings say or a tick.
 struct SettingRow: View {
     let icon: String
     let title: String
-    let text: String
+    var text: String?
     var value: String?
     var titleStyle = AnyShapeStyle(Color.text)
     var tick = false
@@ -327,17 +341,16 @@ struct SettingRow: View {
         HStack(spacing: Space.s4) {
             Image(systemName: icon)
                 .font(.iconRow)
-                .foregroundStyle(Color.text)
-                .frame(width: Size.iconBox, height: Size.iconBox)
-                .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+                .foregroundStyle(Color.icon)
+                .frame(width: Size.iconColumn)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.s1) {
-                Text(title).font(.app(.body, .medium)).foregroundStyle(titleStyle)
-                Text(text).font(.app(.note)).lineSpacing(2).foregroundStyle(Color.text2)
+                Text(title).font(.app(.body)).foregroundStyle(titleStyle)
+                if let text { Text(text).font(.app(.note)).lineSpacing(2).foregroundStyle(Color.text2) }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 12)
+            Spacer(minLength: Space.s3)
             if let value {
                 Text(value).font(.app(.label)).foregroundStyle(Color.text2)
             }
@@ -345,8 +358,7 @@ struct SettingRow: View {
                 Image(systemName: "checkmark").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פועל")
             }
         }
-        .padding(.vertical, Space.s1)
-        .frame(minHeight: Size.control)
+        .padding(.vertical, text == nil ? 0 : Space.s1)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

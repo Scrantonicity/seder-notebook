@@ -156,6 +156,8 @@ extension Color {
     static let icon = Color(UIColor.pair(0x464E5E, 0xC3C8D2))
     static let iconOn = Color(UIColor.pair(0x14161C, 0xFFFFFF))
     static let iconBody = Color(UIColor.pair(0xD9DCE3, 0x5A606C))
+    /// A grey sheet, whose rows stand on white cards.
+    static let ground = Color(.systemGroupedBackground)
     /// A box that floats over a page.
     static let box = Color(UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : .white })
     /// The ground of the chosen row of a list.

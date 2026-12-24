@@ -189,13 +189,7 @@ struct SubjectSheet: View {
                     .onSubmit { if isReady { finish() } }
                     .accessibilityIdentifier("subject.name")
             }
-            .padding(.horizontal, Space.s4)
-            .frame(minHeight: Size.field)
-            .background {
-                RoundedRectangle(cornerRadius: Radius.key, style: .continuous)
-                    .strokeBorder(isTyping ? Color.accent : Color.hair, lineWidth: isTyping ? Size.ring : Size.hair)
-            }
-            .contentShape(Rectangle())
+            .outlined(isTyping: isTyping)
             .onTapGesture { isTyping = true }
             if more {
                 Picker("סימון", selection: $byPicture) {

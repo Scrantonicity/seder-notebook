@@ -44,7 +44,7 @@ struct LockScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "") {
-                Button(action: cancel) { Text("סגירה").modifier(LinkLook()) }.accessibilityIdentifier("lock.close")
+                RoundKey("סגירה", "xmark", action: cancel).accessibilityIdentifier("lock.close")
             } trailing: { EmptyView() }
             ScrollView {
                 VStack(spacing: Space.s5) {
@@ -59,9 +59,8 @@ struct LockScreen: View {
                                 .focused($typing)
                                 .submitLabel(.go)
                                 .onSubmit(check)
-                                .padding(.horizontal, Space.s4)
-                                .frame(height: Size.field)
-                                .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+                                .outlined(isTyping: typing)
+                                .onTapGesture { typing = true }
                                 .accessibilityIdentifier("lock.password")
                             if let wait {
                                 Text("אפשר לנסות שוב בעוד \(Words.wait(wait))").foregroundStyle(Color.caution).monospacedDigit()
@@ -130,9 +129,9 @@ struct PasswordSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "סיסמה למחברות") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
+                RoundKey("ביטול", "xmark", raised: true) { dismiss() }
             } trailing: {
-                Button(action: save) { Text("שמירה").modifier(LinkLook()) }
+                RoundKey("שמירה", "checkmark", filled: true, action: save)
                     .disabled(password.isEmpty || password != again)
                     .accessibilityIdentifier("password.save")
             }
@@ -150,7 +149,8 @@ struct PasswordSheet: View {
             }
             .formStyle(.grouped)
         }
-        .frame(idealWidth: 480)
+        .frame(idealWidth: Size.smallSheet)
+        .background(Color.ground)
         .onAppear { (hint, face) = (store.locks.kept?.hint ?? "", store.locks.kept?.face ?? true) }
         .fittedSheet(vertical: false)
     }

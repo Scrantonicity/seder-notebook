@@ -35,7 +35,7 @@ struct ArrivedSound: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "לאיזו מחברת להוסיף?") {
-                Button(action: close) { Text(said == nil ? "ביטול" : "סגירה").modifier(LinkLook()) }.buttonStyle(PressStyle()).disabled(busy)
+                RoundKey(said == nil ? "ביטול" : "סגירה", "xmark", action: close).disabled(busy)
             } trailing: { EmptyView() }
             if let said {
                 ContentUnavailableView(said, systemImage: "waveform")

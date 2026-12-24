@@ -36,16 +36,17 @@ struct KeyStyle: ButtonStyle {
 }
 
 /// A key at the head of a sheet: a picture in a circle, the one that keeps what was done on the
-/// accent. Its name is said, not written.
+/// accent. Its name is said, not written. On a grey sheet the circle is `raised`: white.
 struct RoundKey: View {
     let title: String
     let icon: String
     var filled = false
+    var raised = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, _ icon: String, filled: Bool = false, action: @escaping () -> Void) {
-        (self.title, self.icon, self.filled, self.action) = (title, icon, filled, action)
+    init(_ title: String, _ icon: String, filled: Bool = false, raised: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.icon, self.filled, self.raised, self.action) = (title, icon, filled, raised, action)
     }
 
     var body: some View {
@@ -55,7 +56,7 @@ struct RoundKey: View {
                 .font(.iconRow.weight(.medium))
                 .foregroundStyle(filled ? .white : Color.icon)
                 .frame(width: Size.control, height: Size.control)
-                .background(filled ? Color.accent : Color.field, in: Circle())
+                .background(filled ? Color.accent : raised ? Color.box : Color.field, in: Circle())
                 .contentShape(Circle())
                 .opacity(isEnabled ? 1 : 0.4)
         }
@@ -244,6 +245,18 @@ extension View {
             .environment(thumbnails)
             .environment(\.layoutDirection, .rightToLeft)
             .environment(\.locale, Locale(identifier: "he"))
+            .presentationCornerRadius(Radius.sheet)
+    }
+
+    /// A field to type in on a white sheet: a line around it, blue while it is typed in.
+    func outlined(isTyping: Bool) -> some View {
+        padding(.horizontal, Space.s4)
+            .frame(minHeight: Size.field)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.key, style: .continuous)
+                    .strokeBorder(isTyping ? Color.accent : Color.hair, lineWidth: isTyping ? Size.ring : Size.hair)
+            }
+            .contentShape(Rectangle())
     }
 
     /// The one current thing wears a highlighter stroke low behind its word, as a marker drawn
@@ -265,19 +278,22 @@ struct SheetBar<Leading: View, Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Text(title).font(.appTitle(.heading)).foregroundStyle(Color.text)
-                HStack {
-                    leading
-                    Spacer()
-                    trailing
-                }
+        ZStack {
+            Text(title)
+                .font(.appTitle(.heading))
+                .foregroundStyle(Color.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, Size.head) // never under the keys
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                leading
+                Spacer()
+                trailing
             }
-            .padding(.horizontal, Space.s5)
-            .frame(height: Size.head)
-            Color.hair.frame(height: Size.hair)
         }
+        .padding(.horizontal, Space.s4)
+        .frame(height: Size.head)
     }
 }
 

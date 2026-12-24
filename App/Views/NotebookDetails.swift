@@ -10,7 +10,10 @@ struct NotebookDetails: View {
     @State private var weight: Int?
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            SheetBar(title: "פרטים") {
+                RoundKey("סגירה", "xmark", raised: true, action: close).accessibilityIdentifier("details.done")
+            } trailing: { EmptyView() }
             Form {
                 if let notebook = store.notebook(notebookID) {
                     Section {
@@ -36,10 +39,8 @@ struct NotebookDetails: View {
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("פרטים")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("סיום", action: close) } }
         }
+        .background(Color.ground)
         .onDisappear(perform: save)
         .task {
             guard let notebook = store.notebook(notebookID) else { return }
