@@ -383,9 +383,10 @@ struct NotebookView: View {
             }
         case "manager": managing = true
         case "find", "find-none":
-            find.query = screen == "find" ? "ממוצע" : "אינטגרל"
+            find.query = screen == "find" ? "מחיר" : "אינטגרל"
             openFind()
             stripOpen = true
+        case "contents": contentsOpen = true
         case "paper": paperOpen = true
         case "focus": focused = true
         case "tools-more": open.more = true

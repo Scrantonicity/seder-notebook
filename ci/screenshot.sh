@@ -86,3 +86,11 @@ shoot 43-import-several 7 import-several
 shoot 44-import-locked 7 import-locked
 shoot 45-import-some-pages 7 import-some
 shoot 46-import-into-a-notebook 7 import-into
+shoot 60-find 9 find
+shoot 61-find-nothing 9 find-none turned
+shoot 62-contents 8 contents
+shoot 63-one-page 8 one-page turned
+shoot 64-paper-turned 8 paper turned
+shoot 65-page-manager-turned 8 manager turned
+shoot 66-settings-turned 7 settings turned
+shoot 67-new-notebook-turned 7 new turned

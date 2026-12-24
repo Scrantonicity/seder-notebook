@@ -191,6 +191,7 @@ struct LibraryView: View {
             case "bookmarks":
                 Launch.seedBookmarks(store, in: lecture)
                 path = [lecture]
+            case "find", "find-none", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
             default: path = [lecture]
             }
         }
