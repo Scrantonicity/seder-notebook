@@ -249,6 +249,8 @@ struct NotebookView: View {
         // Another screen over the page puts Apple's tray away: it floats over every
         // screen, and would lie on that screen's own keys.
         let trayAway = managing || historyOpen || settingsOpen || export != nil || recordings.list
+        let fresh = toolsShown && !typing && canvas.objects.mode == .ink && !canvas.writing.isOpen
+            && FreshPage.isFresh(notebook, wrote: canvas.canUndo, in: store)
         return ZStack {
             NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page,
                            focused: focused || trayAway || reading || textOnly, onePage: !notebook.isBoard && (notebook.onePage ?? onePage), night: isNight(notebook), reading: reading,
@@ -317,7 +319,12 @@ struct NotebookView: View {
                     .transition(.opacity.lettingGo)
             }
             MeasurePanel(tools: tools, canvas: canvas, top: focused ? 0 : ToolBarLayout.top)
-            if countsPages, !notebook.isBoard, !typing, !focused, !canvas.writing.isOpen, !textOnly, page != nil {
+            if fresh, let page {
+                FreshPage(notebookID: notebook.id, page: page) { bringing = $0 }
+                    .padding(.bottom, Space.s4 + foot(notebook))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .transition(Motion.opens(from: .bottom).lettingGo)
+            } else if countsPages, !notebook.isBoard, !typing, !focused, !canvas.writing.isOpen, !textOnly, page != nil {
                 PageCounter(page: index + 1, count: max(notebook.pageCount, index + 1), last: pages.count) { number in
                     guard pages.indices.contains(number - 1) else { return }
                     let page = pages[number - 1].id
@@ -335,6 +342,7 @@ struct NotebookView: View {
             }
         }
         .animation(Motion.calm, value: typing)
+        .animation(Motion.calm, value: fresh)
     }
 
     /// The way back in a circle, the box of tools, and the capsule with the rest.
@@ -431,8 +439,8 @@ struct NotebookView: View {
             .presented(with: store, thumbnails)
     }
 
-    /// What is asked for less, under the notebook's own name: the page, the way through the notebook,
-    /// how it is shown, and what is done with all of it.
+    /// What is asked for less, under the notebook's own name: sending and finding, the page on
+    /// screen, how the notebook is shown, and behind "עוד" what is needed once in a while.
     @ViewBuilder private func more(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
         let reads = notebook.readOnly == true
         Section(notebook.title) {
@@ -440,66 +448,68 @@ struct NotebookView: View {
                 Button(ToolWords.redo, icon: "arrow.uturn.forward") { canvas.view?.redo() }.disabled(!canvas.canRedo)
                 if !notebook.isBoard { Button("דפים", icon: "square.on.square") { toggleStrip() } }
             }
-            if !notebook.isBoard { ofPages(notebook, page: page, reads: reads) } // a board is one page with no edge
-        }
-        Section {
+            Button("שיתוף", icon: "square.and.arrow.up") { share(notebook, page: page) }.disabled(page == nil)
             Button(notebook.isBoard ? "חיפוש בלוח" : "חיפוש במחברת", icon: "magnifyingglass") { openFind() }
             if !notebook.isBoard { Button("תוכן וסימניות", icon: "list.bullet.indent") { contentsOpen = true } }
-            if sound != nil { Button("הקלטות", icon: "waveform") { recordings.list = true } }
-            Button("מעבר למחברת אחרת", icon: "rectangle.on.rectangle", action: place.onList)
         }
+        if !notebook.isBoard { Section { ofPages(notebook, page: page, reads: reads) } } // a board is one page with no edge
         Section {
+            Button("מעבר למחברת אחרת", icon: "rectangle.on.rectangle", action: place.onList)
             let night = Binding(get: { isNight(notebook) }, set: { setNight($0, notebook) })
             if notebook.isBoard {
                 BoardMenu(notebook: notebook, canvas: canvas, night: night) { focused = true }
             } else {
                 ViewMenu(notebook: notebook, canvas: canvas, night: night) { focused = true }
             }
-            Menu("כלים", icon: "pencil.and.ruler") {
-                Toggle(MeasureWords.title, icon: "ruler", isOn: Binding(get: { tools.measuring != nil }, set: { on in
-                    if on { canvas.measures.begin(with: tools) } else { tools.stopMeasuring() }
-                }))
-                Picker(ToolWords.place, selection: Binding(get: { kept }, set: { side in withAnimation(Motion.move) { kept = side } })) {
-                    ForEach([ToolBarDock.top, .bottom, .right, .left], id: \.self) { Text($0.moveName).tag($0) }
-                }
-                .pickerStyle(.menu)
-            }
-            .disabled(reads)
+            Menu("עוד", icon: "ellipsis") { rare(notebook, page: page, reads: reads) }
         }
+        Section { Button("הגדרות", icon: "gearshape") { settingsOpen = true } }
+    }
+
+    /// What is done to a notebook once in a while.
+    @ViewBuilder private func rare(_ notebook: Notebook, page: Page?, reads: Bool) -> some View {
         Section {
-            Button("שיתוף", icon: "square.and.arrow.up") { share(notebook, page: page) }.disabled(page == nil)
+            Button("שינוי שם", icon: "pencil") { renaming = Renaming(notebook) }
             Button("הדפסה", icon: "printer") { startPrinting() }.disabled(page == nil)
             Button("היסטוריה", icon: "clock.arrow.circlepath") {
                 canvas.view?.flush() // the version of now is read from disk
                 historyOpen = true
             }
-            Button("שינוי שם", icon: "pencil") { renaming = Renaming(notebook) }
-            Button("הגדרות", icon: "gearshape") { settingsOpen = true }
+            if sound != nil { Button("הקלטות", icon: "waveform") { recordings.list = true } }
         }
+        Section {
+            Toggle(MeasureWords.title, icon: "ruler", isOn: Binding(get: { tools.measuring != nil }, set: { on in
+                if on { canvas.measures.begin(with: tools) } else { tools.stopMeasuring() }
+            }))
+            Picker(ToolWords.place, selection: Binding(get: { kept }, set: { side in withAnimation(Motion.move) { kept = side } })) {
+                ForEach([ToolBarDock.top, .bottom, .right, .left], id: \.self) { Text($0.moveName).tag($0) }
+            }
+            .pickerStyle(.menu)
+            if store.canBecomeBoard(notebook.id) {
+                Button("הפיכה ללוח", icon: Words.boardIcon) {
+                    canvas.view?.flush() // a line that is not on disk yet keeps the notebook what it is
+                    store.becomeBoard(notebook.id)
+                }
+            }
+        }
+        .disabled(reads)
     }
 
     /// What only a notebook of pages has.
     @ViewBuilder private func ofPages(_ notebook: Notebook, page: Page?, reads: Bool) -> some View {
-        Button("עמוד חדש", icon: "doc.badge.plus") { addPage(to: notebook, after: page?.id) }.disabled(reads)
-        Button("נייר", icon: "doc.text") { paperOpen = true }.disabled(reads || page == nil)
         // The page on screen is marked to find again, or loses its mark.
         if let page {
             let key = Words.bookmark(on: page.isBookmarked)
             Button(key.title, icon: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
         }
+        Button("עמוד חדש", icon: "doc.badge.plus") { addPage(to: notebook, after: page?.id) }.disabled(reads)
+        Button("נייר", icon: "doc.text") { paperOpen = true }.disabled(reads || page == nil)
         Menu("הוספת דפים", icon: "square.and.arrow.down") {
             Button("מקובץ…", icon: "folder") { bringing = .file }
             if DocumentScanner.isSupported { Button("סריקה…", icon: "doc.viewfinder") { bringing = .scan } }
             Button("תבניות…", icon: "square.grid.2x2") { bringing = .template }.disabled(page == nil)
         }
         .disabled(reads)
-        if store.canBecomeBoard(notebook.id) {
-            Button("הפיכה ללוח", icon: Words.boardIcon) {
-                canvas.view?.flush() // a line that is not on disk yet keeps the notebook what it is
-                store.becomeBoard(notebook.id)
-            }
-            .disabled(reads)
-        }
     }
 
     /// Under the keys, over the page: what has something to say now, and nothing at any other time.

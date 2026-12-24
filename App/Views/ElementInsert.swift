@@ -13,6 +13,16 @@ struct InsertKey: View {
     var body: some View {
         Menu {
             Section {
+                Button("תמונות", icon: "photo.on.rectangle") { objects.insert(.photos) }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("צילום", icon: "camera") { objects.insert(.camera) }
+                }
+                if DocumentScanner.isSupported {
+                    Button("סריקת מסמך…", icon: "doc.viewfinder") { objects.show(.scan) }
+                }
+                Button("הדבקה", icon: "doc.on.clipboard") { objects.insert(.paste) }
+            }
+            Section {
                 Menu("פתק", icon: "note") {
                     ForEach(TextBody.Note.allCases, id: \.self) { note in
                         Button { objects.insert(.note(note, TextBody.Ground.Pattern(rawValue: pattern))) } label: {
@@ -24,31 +34,17 @@ struct InsertKey: View {
                         ForEach(TextBody.Ground.Pattern.allCases, id: \.self) { Label($0.title, icon: $0.icon).tag($0.rawValue) }
                     }
                 }
-            }
-            Section {
                 Button("טבלה…", icon: "tablecells") { objects.ask(.table) }
                 Button("נוסחה…", icon: "function") { objects.ask(.formula("")) }
-                Button("גרף…", icon: "chart.xyaxis.line") { objects.ask(.graph(GraphBody())) }
-                Button("קוד", icon: "chevron.left.forwardslash.chevron.right") { objects.insert(.code) }
-            }
-            Section {
-                Button("כתב יד לטקסט…", icon: "text.viewfinder") { objects.ask(.handwriting) }
-            }
-            Section {
-                Button("תמונות", icon: "photo.on.rectangle") { objects.insert(.photos) }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("צילום", icon: "camera") { objects.insert(.camera) }
-                }
-                if DocumentScanner.isSupported {
-                    Button("סריקת מסמך…", icon: "doc.viewfinder") { objects.show(.scan) }
-                }
-                Button("תמונה מקובץ", icon: "folder") { objects.insert(.file) }
-                Button("קישור לאתר או לסרטון…", icon: "link") { objects.show(.link(LinkAsk())) }
                 Button("מדבקות", icon: "face.smiling") { objects.openStickers() }
-                if PictureMaker.isAvailable {
-                    Button("ציור לפי תיאור…", icon: "paintbrush.pointed") { objects.show(.draw) }
+                // What is asked for once in a while, one step away.
+                Menu("עוד", icon: "ellipsis") {
+                    Button("גרף…", icon: "chart.xyaxis.line") { objects.ask(.graph(GraphBody())) }
+                    Button("קוד", icon: "chevron.left.forwardslash.chevron.right") { objects.insert(.code) }
+                    Button("קישור לאתר או לסרטון…", icon: "link") { objects.show(.link(LinkAsk())) }
+                    Button("תמונה מקובץ", icon: "folder") { objects.insert(.file) }
+                    Button("כתב יד לטקסט…", icon: "text.viewfinder") { objects.ask(.handwriting) }
                 }
-                Button("הדבקה", icon: "doc.on.clipboard") { objects.insert(.paste) }
             }
             Section {
                 Button("בחירה והזזה", icon: "hand.point.up.left") { objects.mode = .objects }

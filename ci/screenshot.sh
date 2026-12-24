@@ -273,3 +273,4 @@ shoot 215-text-box-marks 9 typed-box
 shoot 216-text-box-marks-night 9 typed-night
 shoot 217-table-handles 9 typed-table
 shoot 218-no-pencil 8 what-writes
+shoot 219-fresh-page 9 fresh

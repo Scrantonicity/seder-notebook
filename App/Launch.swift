@@ -59,7 +59,7 @@ enum Launch {
     /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
     /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
-    /// "copying" the library while a copy is made.
+    /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;

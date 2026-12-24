@@ -78,7 +78,7 @@ struct NotebookSwitcher: View {
                     Text(notebook.title).font(.app(.label, .medium)).foregroundStyle(Color.text).lineLimit(2)
                     Text(Words.pages(notebook.pageCount)).font(.app(.small)).foregroundStyle(Color.text3)
                 }
-                Spacer(minLength: 0)
+                Spacer(minLength: open.isSplit || isHere ? 0 : Size.control)
             }
             .padding(Space.s2)
             .background { if isHere { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field) } }
@@ -89,6 +89,16 @@ struct NotebookSwitcher: View {
         .onDrag { NotebookDrag.provider([notebook.id]) } preview: { DragPicture(image: picture, count: 1) }
         .accessibilityAddTraits(isHere ? .isSelected : [])
         .accessibilityIdentifier("switcher.notebook")
+        // The exercises beside the notebook they are solved in, with one tap.
+        .overlay(alignment: .trailing) {
+            if !open.isSplit, !isHere {
+                let wide = size.width > size.height
+                BarKey("פתיחת \(notebook.title) לצד המחברת הזאת", wide ? "rectangle.split.2x1" : "rectangle.split.1x2") {
+                    act { $0.open(notebook.id, on: wide ? .left : .bottom) }
+                }
+                .accessibilityIdentifier("switcher.beside")
+            }
+        }
     }
 
     /// What a long press on a notebook of the list offers.
