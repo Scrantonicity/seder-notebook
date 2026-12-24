@@ -168,12 +168,6 @@ struct PageManager: View {
         .onTapGesture {
             if isChosen { chosen.remove(page.id) } else { chosen.insert(page.id) }
         }
-        .onDrag {
-            dragged = page.id
-            return NSItemProvider(object: page.id.uuidString as NSString)
-        } preview: {
-            DragPicture(image: picture, count: PageLayout.moving(page.id, chosen: chosen).count)
-        }
         .contextMenu {
             // On one of the chosen pages, for all of them.
             let on = isChosen ? chosenInOrder : [page.id]
@@ -181,6 +175,13 @@ struct PageManager: View {
                 Button(one.key.title, systemImage: one.key.icon, role: one == .trash ? .destructive : nil) { act(one, on: on) }
             }
             PaperButtons(page: page.id, on: on, notebookID: notebookID, ask: $template) { remember() }
+        }
+        // Around the menu, as in the strip: a page that is held and then moved is dragged, and the menu goes.
+        .onDrag {
+            dragged = page.id
+            return NSItemProvider(object: page.id.uuidString as NSString)
+        } preview: {
+            DragPicture(image: picture, count: PageLayout.moving(page.id, chosen: chosen).count)
         }
         .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
         .accessibilityElement(children: .ignore)

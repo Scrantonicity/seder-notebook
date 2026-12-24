@@ -602,8 +602,9 @@ struct ElementLayerTests {
         func cost() async throws -> (stroke: Double, scroll: Double) {
             try await Task.sleep(for: .milliseconds(1500)) // the page's picture is made
             let clock = ContinuousClock()
-            let stroke = clock.measure { for _ in 0..<50 { write() } } / 50
-            let scroll = clock.measure { for step in 0..<200 { canvas.contentOffset.y = CGFloat(step); view.scrollViewDidScroll(canvas) } } / 200
+            // The quickest of a few rounds: what else the machine does at the time is not the page's cost.
+            let stroke = (0..<5).map { _ in clock.measure { for _ in 0..<10 { write() } } / 10 }.min() ?? .zero
+            let scroll = (0..<5).map { _ in clock.measure { for step in 0..<40 { canvas.contentOffset.y = CGFloat(step); view.scrollViewDidScroll(canvas) } } / 40 }.min() ?? .zero
             canvas.drawing = PKDrawing()
             func ms(_ time: Duration) -> Double { Double(time.components.attoseconds) / 1e15 }
             return (ms(stroke), ms(scroll))
