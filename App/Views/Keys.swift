@@ -150,16 +150,31 @@ struct AppKeys: Commands {
 extension NotebookCanvasView {
     /// The keys with no ⌘, which are the page's only while nothing is typed: Space and the arrows
     /// move through it. ⌘ with the key of + zooms in with no need of Shift.
-    static let pageKeys: [UIKeyCommand] = {
-        @MainActor func key(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags = []) -> UIKeyCommand {
-            let key = UIKeyCommand(title: title, action: #selector(pageKey), input: input, modifierFlags: modifiers)
-            key.wantsPriorityOverSystemBehavior = true
-            return key
-        }
-        return [key("מסך קדימה", " "), key("מסך אחורה", " ", .shift),
-                key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command),
-                key("מצב לילה", "i", .command)] // while a text is typed it is that text's own key, for slanted letters
-    }()
+    static let pageKeys = [key("מסך קדימה", " "), key("מסך אחורה", " ", .shift),
+                           key("למעלה בדף", UIKeyCommand.inputUpArrow), key("למטה בדף", UIKeyCommand.inputDownArrow), key("", "=", .command),
+                           key("מצב לילה", "i", .command), // while a text is typed it is that text's own key, for slanted letters
+                           key("הדבקה", "v", .command)]
+    /// The keys of what is chosen on the page, there only while something is.
+    static let chosenKeys = [key(LassoAction.copy.title, "c", .command), key(LassoAction.cut.title, "x", .command),
+                             key(LassoAction.duplicate.title, "d", .command), key(LassoAction.delete.title, "\u{8}"),
+                             key("", "\u{7F}")]
+
+    private static func key(_ title: String, _ input: String, _ modifiers: UIKeyModifierFlags = []) -> UIKeyCommand {
+        let key = UIKeyCommand(title: title, action: #selector(pageKey), input: input, modifierFlags: modifiers)
+        key.wantsPriorityOverSystemBehavior = true
+        return key
+    }
+
+    /// Whether a key has something on the page to do its work with.
+    var hasChosen: Bool { lasso.selection != nil || things.doing == .chosen }
+
+    /// What the bar over the choice does: with all that the lasso holds, or with the one thing. A
+    /// locked thing is copied, and nothing else is done with it.
+    private func onChosen(_ all: LassoAction, _ one: ElementAction) {
+        if lasso.selection != nil { return lasso.perform(all) }
+        guard things.doing == .chosen, let element = things.chosen?.element, one == .copy || !element.locked else { return }
+        things.perform(one)
+    }
 
     @objc func pageKey(_ key: UIKeyCommand) {
         switch key.input {
@@ -167,7 +182,12 @@ extension NotebookCanvasView {
         case UIKeyCommand.inputUpArrow: move(by: -Size.head)
         case UIKeyCommand.inputDownArrow: move(by: Size.head)
         case "i": onNight?()
-        default: zoom(up: true)
+        case "c": onChosen(.copy, .copy)
+        case "x": onChosen(.cut, .cut)
+        case "d": onChosen(.duplicate, .duplicate)
+        case "v": things.paste()
+        case "=": zoom(up: true)
+        default: onChosen(.delete, .delete)
         }
     }
 }

@@ -56,6 +56,7 @@ struct HandwritingSheet: View {
             }
         }
         .onAppear {
+            guard ink == nil else { return }
             ink = layer?.writing()
             picture = ink.map { $0.picture(of: $0.strokes, onWhite: false) }
         }

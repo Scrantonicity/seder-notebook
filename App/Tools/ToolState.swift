@@ -81,6 +81,18 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         return steps.filter(widthRange.contains) // the ends of an ink are PencilKit's to say
     }
 
+    /// The width that is `share` of the way from the thinnest to the thickest, and the way to it.
+    func width(at share: Double) -> CGFloat {
+        let all = allWidths
+        return all.isEmpty ? 0 : all[Int((min(max(share, 0), 1) * Double(all.count - 1)).rounded())]
+    }
+
+    func share(of width: CGFloat) -> Double {
+        let all = allWidths
+        guard all.count > 1, let place = all.indices.min(by: { abs(all[$0] - width) < abs(all[$1] - width) }) else { return 0 }
+        return Double(place) / Double(all.count - 1)
+    }
+
     /// The widths the tool can have at all.
     var widthRange: ClosedRange<CGFloat> {
         switch self {

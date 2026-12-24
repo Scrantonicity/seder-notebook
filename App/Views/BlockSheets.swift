@@ -17,6 +17,7 @@ struct BlockSheets: ViewModifier {
 
     /// A text that was open under the screen goes on where it was.
     private func goOn() {
+        objects.layer?.aim = nil
         objects.write {
             $0.asksNoMore()
             $0.becomeFirstResponder()

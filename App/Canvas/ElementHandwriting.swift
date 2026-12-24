@@ -44,8 +44,14 @@ struct PageInk {
 
 /// Handwriting that becomes typed letters, a formula or a graph.
 extension ElementLayer {
-    /// What is written on the page the student looks at, without what was only marked in it.
+    /// What is written on the page the student looks at, without what was only marked in it; or
+    /// what the lasso went around, when that is what was asked about.
     func writing() -> PageInk? {
+        if let reads {
+            self.reads = nil
+            guard let first = reads.first, let page = layout.nearestPage(to: first.renderBounds.midY) else { return nil }
+            return PageInk(page: page, strokes: reads)
+        }
         guard let page = landing()?.page else { return nil }
         return PageInk(page: page, strokes: canvas.drawing.strokes.filter {
             $0.ink.inkType != .marker && layout.nearestPage(to: $0.renderBounds.midY) == page

@@ -106,7 +106,7 @@ extension ElementAction {
         case .back: LassoAction.back.title
         case .replace: "החלפת התמונה…"
         case .open: "פתיחת הקישור"
-        case .sticker: LassoAction.sticker.title
+        case .sticker: "שמירה כמדבקה"
         case .toInk: "הפיכה לכתב יד"
         case .relink: "שינוי הקישור"
         }

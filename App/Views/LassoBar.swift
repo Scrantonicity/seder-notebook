@@ -4,7 +4,12 @@ import SwiftUI
 enum LassoAction: Hashable {
     case duplicate, cut, copy, picture, group, ungroup, delete
     case front, forwards, backwards, back, flipAcross, flipDown, lock, sticker
-    case colour([CGFloat]), otherColour, width(Int), line(LineStyle)
+    /// The writing in it becomes typed letters, a formula or a graph.
+    case words
+    /// The tremor taken out of its lines, once more each time.
+    case steady
+    /// `width`: how far from the thinnest to the thickest its tool has, from 0 to 1.
+    case colour([CGFloat]), otherColour, width(Double), line(LineStyle), pattern(TapeBody.Pattern)
 
     var title: String {
         switch self {
@@ -22,11 +27,14 @@ enum LassoAction: Hashable {
         case .flipAcross: "היפוך לרוחב"
         case .flipDown: "היפוך לאורך"
         case .lock: "נעילה"
-        case .sticker: "שמירה כמדבקה"
+        case .sticker: "מדבקה"
+        case .words: "המרה"
+        case .steady: "החלקת הקווים"
         case .colour: ToolWords.colour
         case .otherColour: ToolWords.otherColour
-        case .width(let index): "\(ToolWords.width) \(index + 1)"
+        case .width: ToolWords.width
         case .line(let line): line.name
+        case .pattern(let pattern): pattern.name
         }
     }
 
@@ -47,8 +55,11 @@ enum LassoAction: Hashable {
         case .flipDown: "arrow.up.and.down.righttriangle.up.righttriangle.down"
         case .lock: "lock"
         case .sticker: "face.smiling"
+        case .words: "text.viewfinder"
+        case .steady: "scribble"
         case .colour, .otherColour: "paintpalette"
         case .width, .line: "lineweight"
+        case .pattern: "checkerboard.rectangle"
         }
     }
 }
@@ -63,13 +74,17 @@ final class LassoMenu {
     var groups = false
     /// It has something besides ink, which alone is raised by a step and locked.
     var hasThings = false
+    var hasInk = false
+    var hasTape = false
+    /// How wide the first line in it is, as `LassoAction.width` says it.
+    var width = 0.0
     /// The pens' colours as they are seen on the page's paper.
     var seen: ([CGFloat]) -> [CGFloat] = { $0 }
     @ObservationIgnored var perform: (LassoAction) -> Void = { _ in }
     @ObservationIgnored var changed: () -> Void = {}
 
-    var keys: [LassoAction] { [.duplicate, .cut, .copy] + (isGroup ? [.ungroup] : groups ? [.group] : []) }
-    var more: [LassoAction] { [.front] + (hasThings ? [.forwards, .backwards] : []) + [.back, .flipAcross, .flipDown] + (hasThings ? [.lock] : []) + [.picture, .sticker] }
+    var keys: [LassoAction] { [.duplicate, .cut, .copy] + (hasInk ? [.words] : []) + (isGroup ? [.ungroup] : groups ? [.group] : []) + [.sticker] }
+    var more: [LassoAction] { [.front] + (hasThings ? [.forwards, .backwards] : []) + [.back, .flipAcross, .flipDown] + (hasThings ? [.lock] : []) + [.picture] }
 }
 
 /// The keys of what the lasso chose, in one row: how it looks, its copies, the group, all that is
@@ -156,22 +171,36 @@ struct LassoBar: View {
             .buttonStyle(PressStyle())
             .accessibilityLabel(ToolWords.otherColour)
             .accessibilityIdentifier("lasso.colour.other")
-        ForEach(ToolKind.ballPen.widths.indices, id: \.self) { index in
-            let dot = WidthDots.dot(ToolKind.ballPen.widths[index], of: .ballPen)
-            Button { menu.perform(.width(index)) } label: {
-                Circle().fill(Color.text)
-                    .frame(width: dot, height: dot)
-                    .frame(width: Size.control, height: Size.control)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel(LassoAction.width(index).title)
-            .accessibilityIdentifier("lasso.width.\(index)")
-        }
+        LassoWidth(menu: menu)
         Menu {
             ForEach(LineStyle.allCases, id: \.self) { line in Button(line.name) { menu.perform(.line(line)) } }
+            if menu.hasInk { Button(LassoAction.steady.title, systemImage: LassoAction.steady.icon) { menu.perform(.steady) } }
+            if menu.hasTape {
+                Menu(ToolWords.pattern) {
+                    ForEach(TapeBody.Pattern.allCases, id: \.self) { pattern in Button(pattern.name) { menu.perform(.pattern(pattern)) } }
+                }
+            }
         } label: { Image(systemName: LassoAction.line(.solid).icon).modifier(BarKeyLook()) }
             .accessibilityLabel(ToolWords.line)
             .accessibilityIdentifier("lasso.line")
+    }
+}
+
+/// Any width for all of the lines, from the thinnest their tools have to the thickest. They
+/// change when the finger lifts, as one step to take back.
+private struct LassoWidth: View {
+    let menu: LassoMenu
+    @State private var share = 0.0
+
+    var body: some View {
+        Slider(value: $share, in: 0...1) { isMoving in
+            if !isMoving { menu.perform(.width(share)) }
+        }
+        .tint(.accent)
+        .frame(width: 3 * Size.control - 2 * Space.s2, height: Size.control)
+        .padding(.horizontal, Space.s2)
+        .onChange(of: menu.width, initial: true) { share = menu.width }
+        .accessibilityLabel(ToolWords.width)
+        .accessibilityIdentifier("lasso.width")
     }
 }
