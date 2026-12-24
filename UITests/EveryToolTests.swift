@@ -10,10 +10,10 @@ final class EveryToolTests: XCTestCase {
 
     @MainActor private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
-    @MainActor private func open(pages: Int) {
+    @MainActor private func open(pages: Int, with more: [String] = []) {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments = ["-uiTestDir"]
+        app.launchArguments = ["-uiTestDir"] + more
         app.launch()
         element("library.new").tap()
         XCTAssertTrue(element("canvas").waitForExistence(timeout: 10))
@@ -138,12 +138,16 @@ final class EveryToolTests: XCTestCase {
 
     /// What is said of a page that went is thrown away with a finger, and the page is still gone.
     @MainActor func testAMessageIsFlickedAway() {
-        open(pages: 2)
+        open(pages: 2, with: ["-uiTestLongMessages"]) // by itself it would stand for two minutes
         byTheKey()
         let words = app.staticTexts["הדף הועבר לסל"].firstMatch
-        XCTAssertTrue(words.waitForExistence(timeout: 3))
+        XCTAssertTrue(words.waitForExistence(timeout: 20))
+        let before = XCTAttachment(screenshot: app.screenshot())
+        before.name = "a message over the page"
+        before.lifetime = .keepAlways
+        add(before)
         words.swipeDown(velocity: .fast)
-        XCTAssertTrue(words.waitForNonExistence(timeout: 1.5), "it stays until its time is over")
+        XCTAssertTrue(words.waitForNonExistence(timeout: 30), "it stays until its time is over")
         answers("the message")
     }
 }

@@ -10,6 +10,8 @@ enum Launch {
     /// a test can close the app and find its notebooks at the next launch. The folder's name has
     /// a space, as the folder the notebooks are kept under on a device has.
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
+    /// How long a message stands over the page. A slow simulator needs more than five seconds to reach it with a finger.
+    static let messageStands: Duration = .seconds(isUITest && ProcessInfo.processInfo.arguments.contains("-uiTestLongMessages") ? 120 : 5)
 
     /// `-uiTestWindows`: the window shows again what it showed when the app was closed, as for a
     /// student. The other UI tests start from the library.

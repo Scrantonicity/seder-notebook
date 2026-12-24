@@ -34,7 +34,7 @@ struct UndoToast: View {
             .modifier(FlicksAway { store.lastTrashed = nil })
             .transition(.opacity.combined(with: .offset(y: Motion.rise)))
             .task(id: trashed) {
-                try? await Task.sleep(for: .seconds(5))
+                try? await Task.sleep(for: Launch.messageStands)
                 if !Task.isCancelled { store.lastTrashed = nil }
             }
         }
