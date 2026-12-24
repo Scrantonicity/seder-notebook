@@ -166,7 +166,7 @@ struct NotebookView: View {
                 }
             }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half"].contains(Launch.sample) ? 590 : .infinity)
             // The ground the page lies on, under the bar too.
             .background(Color.desk.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
@@ -509,6 +509,8 @@ struct NotebookView: View {
             if screen == "words-formula" { canvas.objects.ask(.formula("\\frac{a - P}{b} = \\sqrt{x}")) }
             if screen == "words-table" { canvas.objects.ask(.table) }
             if screen == "words-hand" { canvas.objects.ask(.handwriting) }
+        case _ where screen.hasPrefix("media"):
+            if let view = canvas.view, let page = pages.first?.id { Launch.showMedia(screen, view, canvas.objects, on: page) }
         case _ where screen.hasPrefix("sound-"): recordings = await Launch.showSound(screen, sound, in: notebookID)
         default:
             // "tools-highlighter": that tool in hand, with its choices open.

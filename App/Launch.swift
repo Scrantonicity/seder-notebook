@@ -55,6 +55,10 @@ enum Launch {
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
     /// "words-graph", "words-formula", "words-table" and "words-hand" open the screen of each.
     /// "lasso-" and "figures-lasso": the loop, a choice of many things, a figure's points, a fill, the eraser's ring.
+    /// Pictures (`LaunchMedia.swift`): "media" is a page of them; "media-chosen" and "media-half" one
+    /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
+    /// "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
+    /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -202,6 +206,7 @@ enum Launch {
         let lecture = seedLecture(store)
         if sample?.hasPrefix("things") == true { return seedThings(store) }
         if sample?.hasPrefix("words") == true { return seedWords(store) }
+        if sample?.hasPrefix("media") == true { return seedMedia(store) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
@@ -447,7 +452,7 @@ enum Launch {
     }
 
     /// A drawing of a cell, as a picture taken from a book.
-    private static func cell() -> UIImage {
+    static func cell() -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 700)).image { context in
             UIColor(red: 0.93, green: 0.95, blue: 0.96, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 1000, height: 700))

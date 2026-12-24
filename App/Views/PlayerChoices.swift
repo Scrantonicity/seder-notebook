@@ -97,6 +97,11 @@ struct PlayerToneKey: View {
             .popover(isPresented: $isOpen) {
                 PlayerTone(player: player).presentationCompactAdaptation(.popover)
             }
+            .task {
+                guard Launch.sample == "sound-tone" else { return }
+                try? await Task.sleep(for: .seconds(1)) // the bar has its place by now
+                isOpen = true
+            }
     }
 }
 
