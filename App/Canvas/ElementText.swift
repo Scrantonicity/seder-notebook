@@ -750,3 +750,22 @@ final class ElementTextView: UITextView, UIScribbleInteractionDelegate, UIGestur
         menus.contains { ($0 as? UICommand)?.action == action || ($0 as? UIMenu).map { has(action, in: $0.children) } == true }
     }
 }
+
+/// Shows the text being typed as large as the page is shown, and turned as its box is. The text view
+/// itself keeps its own size and stands straight: the system measures what it draws by the view's
+/// frame, so of one that was itself made smaller only a part would be drawn.
+final class TextStage: UIView {
+    func show(_ view: UIView, at place: CGPoint, _ look: CGAffineTransform) {
+        (center, transform) = (place, look)
+        view.center = .zero
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        subviews.contains { $0.point(inside: convert(point, to: $0), with: event) }
+    }
+
+    /// Only the text takes a touch.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        super.hitTest(point, with: event).flatMap { $0 === self ? nil : $0 }
+    }
+}
