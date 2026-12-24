@@ -45,7 +45,7 @@ final class LibrarySweep: NSObject {
             let now = Library.swept(from: from.notebook, to: last, order: order, chosen: from.chosen)
             guard chosen.wrappedValue != now else { return }
             chosen.wrappedValue = now
-            UISelectionFeedbackGenerator().selectionChanged()
+            if Feel.isOn(.standard) { UISelectionFeedbackGenerator().selectionChanged() }
         default:
             from = nil
             // The notebook under the fingers hears that they are up in this same moment, and does

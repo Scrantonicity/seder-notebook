@@ -195,7 +195,7 @@ struct SubjectPlace: ViewModifier {
                 }
             })
             .modifier(SubjectDeletion(subject: subject, asked: $deleting))
-            .sensoryFeedback(.impact(weight: .light), trigger: taken)
+            .felt(.impact(weight: .light), taken)
     }
 }
 
