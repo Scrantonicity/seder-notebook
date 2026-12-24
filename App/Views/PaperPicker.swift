@@ -16,12 +16,17 @@ struct PaperPicker: View {
             }
             .padding(.horizontal, -Space.s1)
             // A page with no lines has nothing between them.
-            Picker("מרווח בין השורות", selection: $spacing) {
-                ForEach(LineSpacing.allCases) { Text($0.title).tag($0) }
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text("מרווח בין השורות: \(spacing.title)")
+                    .font(.app(.note, .medium))
+                    .foregroundStyle(Color.text2)
+                Slider(value: step, in: 0...Double(LineSpacing.allCases.count - 1), step: 1)
+                    .frame(minHeight: Size.control)
+                    .accessibilityLabel("מרווח בין השורות")
+                    .accessibilityValue(spacing.title)
+                    .accessibilityIdentifier("paper.spacing")
             }
-            .pickerStyle(.segmented)
             .disabled(paper == .blank)
-            .accessibilityIdentifier("paper.spacing")
             VStack(alignment: .leading, spacing: Space.s1) {
                 Text("צבע הנייר: \(color.title)")
                     .font(.app(.note, .medium))
@@ -32,6 +37,14 @@ struct PaperPicker: View {
                 .padding(.horizontal, -Space.s1)
             }
         }
+    }
+
+    /// The spacing by its place from close to far.
+    private var step: Binding<Double> {
+        Binding(get: { Double(LineSpacing.allCases.firstIndex(of: spacing) ?? 0) }, set: { value in
+            let chosen = LineSpacing.allCases[Int(value.rounded())]
+            if chosen != spacing { spacing = chosen }
+        })
     }
 
     private func sample(_ paper: Paper) -> UIImage {
@@ -92,17 +105,22 @@ struct SheetPicker: View {
     @Binding var sideways: Bool
 
     var body: some View {
-        HStack(spacing: Space.s3) {
+        HStack(spacing: Space.s2) {
+            Text("גודל הדף").font(.app(.note, .medium)).foregroundStyle(Color.text2)
             Picker("גודל הדף", selection: $size) {
                 ForEach(PaperSize.allCases) { Text($0.title).tag($0) }
             }
+            .pickerStyle(.menu)
+            .frame(minHeight: Size.control)
             .accessibilityIdentifier("paper.size")
+            Spacer(minLength: 0)
             Picker("כיוון הדף", selection: $sideways) {
                 Text("לאורך").tag(false)
                 Text("לרוחב").tag(true)
             }
+            .pickerStyle(.segmented)
+            .fixedSize()
             .accessibilityIdentifier("paper.sideways")
         }
-        .pickerStyle(.segmented)
     }
 }

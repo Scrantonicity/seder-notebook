@@ -8,6 +8,7 @@ struct PageStyleTests {
     let store = NotebookStore(directory: tempDirectory(), now: { Date(timeIntervalSince1970: 1_800_000_000) })
 
     @Test(arguments: [(PaperSize.a4, false, 1086), (.a4, true, 543), (.letter, false, 994), (.letter, true, 593),
+                      (.legal, false, 1265), (.legal, true, 466), (.tabloid, false, 1187), (.tabloid, true, 497),
                       (.wide, false, 1365), (.wide, true, 432)])
     func everySheetIsAsWideAsTheCanvasAndIsKnownByItsHeight(sheet: PaperSize, sideways: Bool, height: Int) throws {
         let size = sheet.points(sideways: sideways)
@@ -16,8 +17,22 @@ struct PageStyleTests {
         #expect(found.sheet == sheet && found.sideways == sideways)
     }
 
+    @Test func theLinesAreAsFarApartAsARulerMeasuresOnTheSheet() {
+        // From close to far, as the slider goes; the paper's own distance is one of the steps.
+        let a4 = PaperSize.a4.points(sideways: false)
+        for own: CGFloat in [32, 24] {
+            let steps = LineSpacing.allCases.map { $0.points(own: own, on: a4) }
+            #expect(steps == steps.sorted())
+            #expect(steps.count == 11)
+        }
+        // Twenty-one centimetres of an upright A4, and twice eleven inches of a turned Letter.
+        #expect(abs(LineSpacing.mm10.points(own: 32, on: a4) * 21 - 768) < 0.01)
+        #expect(abs(LineSpacing.halfInch.points(own: 32, on: PaperSize.letter.points(sideways: true)) * 22 - 768) < 0.01)
+        #expect(LineSpacing.regular.points(own: 32, on: PaperSize.tabloid.points(sideways: true)) == 32)
+    }
+
     @Test func aNewPageIsLikeTheOneBeforeItAndAfterASlideItIsA4() throws {
-        let style = PageStyle(paper: .grid, color: .cream, spacing: .wide, size: .letter, sideways: true)
+        let style = PageStyle(paper: .grid, color: .cream, spacing: .mm15, size: .letter, sideways: true)
         let id = store.create(title: "סטטיסטיקה א", style: style).id
         let second = try #require(store.addPage(to: id))
         var pages = try #require(store.notebook(id)).pages
@@ -27,7 +42,7 @@ struct PageStyleTests {
         pages = try #require(store.notebook(id)).pages
         #expect(pages.last?.id == asked)
         #expect(pages.last?.size == CGSize(width: 768, height: 432))
-        #expect(pages.last?.lineSpacing == .wide)
+        #expect(pages.last?.lineSpacing == .mm15)
 
         var slides = try #require(store.notebook(id))
         slides.pages[2].background = PageBackground(source: "ab12.pdf", pageIndex: 0,
@@ -45,12 +60,12 @@ struct PageStyleTests {
     }
 
     @Test func thePaperOfAPageIsChangedAndItsSpacingStaysUnlessChosen() throws {
-        let id = store.create(title: "מאקרו", style: PageStyle(spacing: .narrow)).id
+        let id = store.create(title: "מאקרו", style: PageStyle(spacing: .mm5)).id
         store.setPaper(.dotted, color: .white, pages: nil, in: id)
-        #expect(store.notebook(id)?.pages[0].lineSpacing == .narrow)
+        #expect(store.notebook(id)?.pages[0].lineSpacing == .mm5)
         let revision = try #require(store.notebook(id)?.pages[0].revision)
-        store.setPaper(.dotted, color: .white, spacing: .wide, pages: nil, in: id)
-        #expect(store.notebook(id)?.pages[0].lineSpacing == .wide)
+        store.setPaper(.dotted, color: .white, spacing: .mm15, pages: nil, in: id)
+        #expect(store.notebook(id)?.pages[0].lineSpacing == .mm15)
         #expect(store.notebook(id)?.pages[0].revision == revision + 1) // its picture is made again
     }
 
@@ -80,7 +95,7 @@ struct PageStyleTests {
         #expect(NewNotebook.saved(in: defaults) == NewNotebook())
         var fresh = NewNotebook()
         fresh.word = "הרצאה"
-        fresh.page = PageStyle(paper: .grid, color: .dark, spacing: .narrow, size: .wide, sideways: true)
+        fresh.page = PageStyle(paper: .grid, color: .dark, spacing: .mm5, size: .wide, sideways: true)
         fresh.save(in: defaults)
         #expect(NewNotebook.saved(in: defaults) == fresh)
         // What cannot be read is as if nothing was chosen.
