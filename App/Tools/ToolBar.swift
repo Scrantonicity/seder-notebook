@@ -391,5 +391,7 @@ enum ToolWords {
     static let arrangeHint = "גוררים כדי לסדר. כלי שמוסתר נמצא מאחורי הכפתור \"עוד\"."
     static let hiddenTools = "מאחורי \"עוד\""
     static let ownOrder = "חזרה לסדר הרגיל"
+    static func hide(_ kind: ToolKind) -> String { "להסתיר: \(kind.name)" }
+    static func show(_ kind: ToolKind) -> String { "להחזיר לסרגל: \(kind.name)" }
     static let settings = "הגדרות"
 }
