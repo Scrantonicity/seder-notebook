@@ -1,0 +1,135 @@
+import AVFAudio
+import MediaPlayer
+import SwiftUI
+import UIKit
+
+/// The recorder, the player and the recordings of the app, and what the system does to them.
+/// One in the app, so that a recording goes on when the notebook on screen changes.
+@Observable
+final class SoundDesk {
+    let shelf: RecordingShelf
+    let recorder: Recorder
+    let player: Player
+
+    init(store: NotebookStore, microphone: Microphone, speaker: Speaker, settings: UserDefaults = .standard) {
+        shelf = RecordingShelf(store: store)
+        recorder = Recorder(shelf: shelf, microphone: microphone)
+        player = Player(shelf: shelf, speaker: speaker, settings: settings)
+        store.tieNewElements = { [weak self] notebook in
+            guard let self, self.hears(in: notebook) else { return nil }
+            return { ids in
+                guard !ids.isEmpty else { return }
+                self.shelf.change(notebook) { book in
+                    for id in ids where book.added[id.uuidString] == nil { book.added[id.uuidString] = Date() }
+                }
+            }
+        }
+    }
+
+    /// Something is recorded or played in the notebook: what is put on its pages now has a moment.
+    private func hears(in notebook: UUID) -> Bool {
+        (recorder.state == .running && recorder.notebook == notebook) || (player.isPlaying && player.notebook == notebook)
+    }
+
+    static func ofDevice(store: NotebookStore) -> SoundDesk {
+        let desk = SoundDesk(store: store, microphone: .ofDevice(), speaker: .ofDevice())
+        desk.followSystem()
+        desk.showOnLockScreen()
+        return desk
+    }
+
+    /// One tap: a recording starts in this notebook, or the one that runs ends. A recording
+    /// that a call holds goes on.
+    func record(in notebook: UUID) async {
+        switch recorder.state {
+        case .running: recorder.stop()
+        case .held: recorder.resume()
+        case .idle:
+            player.close()
+            await recorder.start(in: notebook)
+        }
+    }
+
+    /// Opens a recording in the player. Not while one is being recorded.
+    func play(_ recording: UUID, in notebook: UUID, at second: Double = 0, playing: Bool = true) async {
+        guard !recorder.isOn else { return }
+        await player.open(recording, in: notebook, at: second, playing: playing)
+    }
+
+    // MARK: The system
+
+    private func followSystem() {
+        follow(AVAudioSession.interruptionNotification) { desk, info in
+            switch info[AVAudioSessionInterruptionTypeKey].flatMap(AVAudioSession.InterruptionType.init) {
+            case .began:
+                desk.recorder.interrupted()
+                desk.player.pause()
+            case .ended:
+                desk.recorder.resume(last: false)
+            default: break
+            }
+        }
+        follow(AVAudioSession.routeChangeNotification) { desk, info in
+            // The headphones were pulled out: a lecture does not start to be heard by the whole room.
+            if info[AVAudioSessionRouteChangeReasonKey].flatMap(AVAudioSession.RouteChangeReason.init) == .oldDeviceUnavailable {
+                desk.player.pause()
+            }
+        }
+        follow(UIApplication.didBecomeActiveNotification) { desk, _ in desk.recorder.resume() }
+        follow(UIApplication.didEnterBackgroundNotification) { desk, _ in desk.player.keep() }
+        follow(UIApplication.willTerminateNotification) { desk, _ in
+            desk.recorder.stop()
+            desk.player.close()
+        }
+    }
+
+    /// Whatever thread the system tells of it on, it is dealt with on the main one.
+    private func follow(_ name: Notification.Name, _ act: @escaping @MainActor (SoundDesk, [String: UInt]) -> Void) {
+        NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+            var info: [String: UInt] = [:]
+            for (key, value) in notification.userInfo ?? [:] {
+                if let key = key as? String, let value = value as? UInt { info[key] = value }
+            }
+            MainActor.assumeIsolated { [info] in
+                if let self { act(self, info) }
+            }
+        }
+    }
+
+    /// The recording that plays, on the lock screen and in the control centre, with its keys.
+    private func showOnLockScreen() {
+        let keys = MPRemoteCommandCenter.shared()
+        func answer(_ key: MPRemoteCommand, _ act: @escaping @MainActor (Player, Double) -> Void) {
+            key.addTarget { [weak self] event in
+                let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime ?? 0
+                return MainActor.assumeIsolated {
+                    guard let player = self?.player, player.recording != nil else { return .noSuchContent }
+                    act(player, position)
+                    return .success
+                }
+            }
+        }
+        answer(keys.playCommand) { player, _ in player.play() }
+        answer(keys.pauseCommand) { player, _ in player.pause() }
+        answer(keys.togglePlayPauseCommand) { player, _ in player.toggle() }
+        keys.skipBackwardCommand.preferredIntervals = [NSNumber(value: Player.jump)]
+        keys.skipForwardCommand.preferredIntervals = [NSNumber(value: Player.jump)]
+        answer(keys.skipBackwardCommand) { player, _ in Task { await player.skip(-Player.jump) } }
+        answer(keys.skipForwardCommand) { player, _ in Task { await player.skip(Player.jump) } }
+        answer(keys.changePlaybackPositionCommand) { player, position in Task { await player.seek(to: position) } }
+        player.onState = { [weak self] in
+            guard let player = self?.player, let notebook = player.notebook,
+                  let recording = player.recording.flatMap({ self?.shelf.book(notebook).recording($0) }) else {
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+                return
+            }
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+                MPMediaItemPropertyTitle: recording.title,
+                MPMediaItemPropertyArtist: self?.shelf.store.notebook(notebook)?.title ?? "",
+                MPMediaItemPropertyPlaybackDuration: player.length,
+                MPNowPlayingInfoPropertyElapsedPlaybackTime: player.second,
+                MPNowPlayingInfoPropertyPlaybackRate: player.isPlaying ? player.rate : 0,
+            ]
+        }
+    }
+}
