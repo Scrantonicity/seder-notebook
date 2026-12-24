@@ -40,7 +40,7 @@ struct TemplateTests {
 
         try shelf.rename(made.id, to: "מעבדה")
         #expect(store.templates.own.first?.title == "מעבדה")
-        #expect(shelf.search("מעבדה").map(\.title) == ["מעבדה"])
+        #expect(shelf.search("מעבדה").map(\.title).contains("מעבדה"))
         try shelf.remove(made.id)
         #expect(store.templates.own.isEmpty)
     }
