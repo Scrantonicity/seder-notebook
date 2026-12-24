@@ -10,7 +10,7 @@ struct FormulaTests {
         "x^2+y^2=r^2", #"\frac{1}{2}"#, #"\sqrt[3]{x+1}"#, #"\int_{0}^{\infty} e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}"#, #"\sum_{i=1}^{n} i = \frac{n(n+1)}{2}"#,
         #"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"#, #"f(x)=\begin{cases} x & x \geq 0 \\ -x & x < 0 \end{cases}"#, #"\left( \frac{a}{b} \right)^{2}"#,
         #"\lim_{x \to 0} \frac{\sin x}{x} = 1"#, #"\vec{v} \cdot \hat{u} = |v||u|\cos\theta"#, #"\forall \varepsilon > 0 \; \exists \delta > 0"#, "f'(x)",
-        #"\overline{A \cup B} = \overline{A} \cap \overline{B}"#, #"A \xrightarrow{f} B"#, #"x \in \mathbb{R}"#, "1+1=2", #"\binom{n}{k}"#, #"P(\text{קלף אדום})=0.5"#,
+        #"\overline{A \cup B} = \overline{A} \cap \overline{B}"#, #"A \xrightarrow{f} B"#, #"A \xrightarrow[n \to \infty]{x^2+y^2+z^2} B \xleftarrow{} C"#, #"x \in \mathbb{R}"#, "1+1=2", #"\binom{n}{k}"#, #"P(\text{קלף אדום})=0.5"#,
     ])
     func isRead(_ latex: String) throws {
         let formula = try Formula(latex)

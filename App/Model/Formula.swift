@@ -217,6 +217,19 @@ private nonisolated struct Reader {
         }
     }
 
+    /// What stands between square brackets after a command; nil when they are not there.
+    private mutating func option() throws(Problem) -> Node? {
+        guard token == .sign("[") else { return nil }
+        at += 1
+        var parts: [Node] = []
+        while token != .sign("]") {
+            guard token != .end, token != .close else { throw .missing("]") }
+            parts.append(try scripted())
+        }
+        at += 1
+        return .row(parts)
+    }
+
     private mutating func braced() throws(Problem) -> Node {
         at += 1
         let inside = try row()
@@ -316,18 +329,11 @@ private nonisolated struct Reader {
             let over = try argument(of: written)
             return .fenced("(", .fraction(over, try argument(of: written), line: false, size: .asAround), ")")
         case "sqrt":
-            var index: Node?
-            if token == .sign("[") {
-                at += 1
-                var parts: [Node] = []
-                while token != .sign("]") {
-                    guard token != .end, token != .close else { throw .missing("]") }
-                    parts.append(try scripted())
-                }
-                at += 1
-                index = .row(parts)
-            }
+            let index = try option()
             return .root(try argument(of: written), of: index)
+        case "xrightarrow", "xleftarrow":
+            let below = try option()
+            return .scripts(.sign(name == "xrightarrow" ? "⟶" : "⟵", .relation), below: below, above: try argument(of: written), limits: true)
         case "text", "textrm", "mbox": return .words(try letters(of: written))
         case "operatorname": return .words(try letters(of: written))
         case "overline": return .line(try argument(of: written), above: true)
