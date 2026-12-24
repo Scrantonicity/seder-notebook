@@ -77,7 +77,7 @@ struct MarkdownTests {
         let found = try await MarkdownFile.open(Self.file)
         defer { try? FileManager.default.removeItem(at: found.folder) }
         let elements = found.record.notebook.pages.flatMap { PageElements.read(PageFiles(folder: found.folder, page: $0.id).url(.elements)) }
-        let table = try #require(elements.compactMap { $0.text?.table }.first)
+        let tables = elements.compactMap { $0.text?.table }, table = try #require(tables.first)
         #expect(table.rows.count == 3 && table.columns.count == 3 && table.header && table.rightToLeft)
         #expect(elements.first?.text?.lines[0]?.style == .title && elements.last?.text?.string == "סוף הסיכום.")
         // One under another, with nothing on anything else.
