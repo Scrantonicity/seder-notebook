@@ -57,21 +57,12 @@ struct SubjectMenu: View {
     }
 }
 
-/// In a narrow window a sheet comes from the bottom, and is no taller than it has to be. In a wide one
-/// it has no such stops: with them the iPad forgets how tall what it holds is.
-private struct FromBelow: ViewModifier {
-    let isNarrow: Bool, isLow: Bool
-
-    func body(content: Content) -> some View {
-        if isNarrow { content.presentationDetents(isLow ? [.medium, .large] : [.large]) } else { content }
-    }
-}
-
 /// A subject's name with its colour beside it, and the colours under it. For a subject that is
 /// already there also every shade, and small pictures in place of a colour, one key further in.
 struct SubjectSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var across
+    /// The window is, as the screen under the sheet says it: inside a sheet the iPad calls every width narrow.
+    private let isNarrow: Bool
     private let title: String
     private let offersMore: Bool
     private let save: (Subject) -> Void
@@ -86,8 +77,8 @@ struct SubjectSheet: View {
     @State private var tall: CGFloat = 480
 
     /// Changes a subject.
-    init(subject: Subject, more: Bool = false, save: @escaping (Subject) -> Void) {
-        (title, offersMore, self.save) = ("עריכת נושא", true, save)
+    init(subject: Subject, more: Bool = false, isNarrow: Bool, save: @escaping (Subject) -> Void) {
+        (title, offersMore, self.isNarrow, self.save) = ("עריכת נושא", true, isNarrow, save)
         _shown = State(initialValue: subject)
         _emoji = State(initialValue: subject.emoji ?? "")
         _byPicture = State(initialValue: subject.emoji != nil)
@@ -96,8 +87,8 @@ struct SubjectSheet: View {
     }
 
     /// Makes one.
-    init(newAfter subjects: [Subject], save: @escaping (Subject) -> Void) {
-        (title, offersMore, self.save) = ("נושא חדש", false, save)
+    init(newAfter subjects: [Subject], isNarrow: Bool, save: @escaping (Subject) -> Void) {
+        (title, offersMore, self.isNarrow, self.save) = ("נושא חדש", false, isNarrow, save)
         let colour = Library.nextColour(after: subjects)
         var fresh = Subject(id: UUID(), name: "", colour: colour, created: .now)
         fresh.shade = Shade.vivid.first { Shade.stored($0) == colour }
@@ -128,14 +119,15 @@ struct SubjectSheet: View {
                 content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tall = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(idealHeight: tall, maxHeight: across == .compact ? .infinity : tall)
+            .frame(idealHeight: tall, maxHeight: isNarrow ? .infinity : tall)
         }
         .animation(Motion.calm, value: more)
         .frame(idealWidth: Size.smallSheet)
-        .frame(maxHeight: across == .compact ? .infinity : nil, alignment: .top)
+        .frame(maxHeight: isNarrow ? .infinity : nil, alignment: .top)
         .background(Color.box)
         .fittedSheet()
-        .modifier(FromBelow(isNarrow: across == .compact, isLow: !more))
+        // In a narrow window the sheet comes from the bottom, and is no taller than it has to be.
+        .presentationDetents(isNarrow && !more ? [.medium, .large] : [.large])
         .task { if !offersMore { isTyping = true } }
     }
 
@@ -143,7 +135,7 @@ struct SubjectSheet: View {
         VStack(spacing: Space.s5) {
             // The folder as it will stand in the library: the drawing follows the name as it is typed.
             CourseFolder(subject: marked)
-                .frame(width: across == .compact ? Size.folder : Size.folderLarge)
+                .frame(width: isNarrow ? Size.folder : Size.folderLarge)
                 .padding(.bottom, Space.s1)
             HStack(spacing: Space.s3) {
                 TextField("שם הנושא", text: $shown.name)
