@@ -636,6 +636,22 @@ struct ElementLayerTests {
         #expect(onPage().count == 1) // it is in the trash with the page
     }
 
+    /// Its page goes while a finger moves it: the line it was held at goes too.
+    @Test func whatHeldAMovedThingGoesWithItsPage() async throws {
+        lay(try picture(CGRect(x: 100, y: 100, width: 200, height: 100)))
+        let lines = { (things.layer.sublayers ?? []).compactMap { $0 as? CAShapeLayer }.filter { !$0.isHidden && $0.path?.isEmpty == false }.count }
+        let before = lines()
+        tap(200, 150)
+        let middle = things.size(of: page).width / 2
+        drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: middle, y: 400), lifts: false)
+        #expect(things.chosen?.element.frame.midX == middle && lines() > before)
+        store.trashPages([page], in: notebook)
+        view.reload()
+        #expect(lines() == before)
+        things.drop()
+        #expect(lines() == before && onPage().count == 1)
+    }
+
     /// A page the pencil writes on costs what it did, whatever lies on it: its things are in one picture.
     @Test func strokesCostNothingMoreOverTwentyPictures() async throws {
         func cost() async throws -> (stroke: Double, scroll: Double) {

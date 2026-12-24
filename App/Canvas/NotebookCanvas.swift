@@ -215,6 +215,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         didSet {
             guard isReading != oldValue else { return }
             (things.isReading, steps.rest) = (isReading, isReading)
+            if isReading { closeArc() }
             followTools()
             reportHistory()
         }
@@ -488,6 +489,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             // A pencil that is gone fills nothing: no lift would come to let the next one write.
             self?.filling?.cancel()
             if self?.filled == true { self?.putInPlace([]) }
+            // Another tool was taken in the middle, and PencilKit may not tell that it let go of the stroke.
+            if let self, penDown, !canvas.drawingGestureRecognizer.isEnabled { canvasViewDidEndUsingTool(canvas) }
         }
         for name in [Notification.Name.NSUndoManagerDidCloseUndoGroup, .NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(self, selector: #selector(reportHistory), name: name, object: nil)
@@ -668,8 +671,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             toolPicker?.removeObserver(canvas)
             setRuler(false)
             addInteraction(pencil)
-            followTools()
         }
+        followTools() // the tray's tools all write: one of the bar that does not lets go of the page
     }
 
     // MARK: The pencil's own gestures
@@ -1024,7 +1027,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The half of the window this canvas is in was taken in use: the keys and Apple's tray are
     /// for it. Not under the touch that chose it, which may be a stroke.
     func comeForward() {
-        guard !writing, !penStroke else {
+        guard !writing, !isLanding else {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(100))
                 self?.comeForward()
@@ -1033,6 +1036,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
         if things.doing != .typing { showTools() }
     }
+
+    /// A stroke is under way, or lifted and not on the canvas yet. One that never lands holds nothing up for long.
+    private var isLanding: Bool { penStroke && !(lifted && Date().timeIntervalSince(liftedAt) > 0.5) }
 
     private func take(_ ink: PKDrawing, on page: UUID) {
         // A page that is not on this canvas is read from the store when it comes.
@@ -1047,7 +1053,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// And not while ink is compared: what that finds is put in the ledger as it was.
     private func takeWaiting() {
         guard !waiting.isEmpty else { return }
-        guard inHand == nil, !comparing, !writing, !penStroke || lifted && Date().timeIntervalSince(liftedAt) > 0.5 else {
+        guard inHand == nil, !comparing, !writing, !isLanding else {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(100))
                 self?.takeWaiting()
