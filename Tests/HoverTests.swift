@@ -78,6 +78,7 @@ struct HoverLayerTests {
         let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id, name = "hover-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(HoverChoice.on.rawValue, forKey: HoverChoice.key)
         let view = NotebookCanvasView(store: store, notebookID: id, settings: defaults), tools = ToolState(defaults: defaults)
         view.tools = tools
         view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
