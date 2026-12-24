@@ -100,10 +100,13 @@ private actor Renderer {
            kept.size.width >= job.width - 0.5 {
             return kept
         }
-        let ink = (try? Data(contentsOf: job.files.url(.ink))).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
+        let written = try? Data(contentsOf: job.files.url(.ink)), elements = PageElements.read(job.files.url(.elements))
+        let ink = written.flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
         let image = PageImage.image(job.page, ink: ink, source: job.source.flatMap { PDFDocument(url: $0) },
-                                    elements: PageElements.read(job.files.url(.elements)), media: job.media,
+                                    elements: elements, media: job.media,
                                     width: job.width, scale: job.scale)
+        // A diary has hundreds of pages: the ones with nothing on them are drawn when they are looked at.
+        if job.page.isDiary, written == nil, elements.isEmpty { return image }
         let folder = job.file.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let png = image.pngData(),

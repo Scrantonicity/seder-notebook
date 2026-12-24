@@ -184,6 +184,11 @@ struct PaperDrawTests {
         for group in PaperForm.Group.allCases {
             try sheet("forms-\(group)", group.forms.map { form in var style = PageStyle(); style.choose(form); return style }, across: 5, width: 380)
         }
+        let year = Diary(year: 2027), covers = Cover.designs.enumerated().map { $1.style(Cover.colours[$0 % Cover.colours.count].name) }
+        try sheet("covers", covers, across: 6, width: 220)
+        func form(_ page: DiaryPage) -> PageStyle { var style = PageStyle(); style.form = page.form; return style }
+        try sheet("diary", [year.page(.year, year.start), year.page(.month, Day(2027, 4, 1)), year.page(.week, Day(2027, 4, 18)), year.page(.day, Day(2027, 4, 22))].map(form),
+                  across: 2, width: 620)
         try sheet("tints", PaperTint.allCases.map { tint in var style = PageStyle(); style.choose(tint: tint.rawValue); return style }, across: 7, width: 200)
         try sheet("turned", [PaperForm.week, .timetable, .habits, .mindMap].map { form in var style = PageStyle(sideways: true); style.choose(form); return style }, across: 2, width: 600)
     }

@@ -220,6 +220,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var onePage = false {
         didSet { if onePage != oldValue { applyInputSettings() } }
     }
+    /// Follows the links of a diary's pages.
+    private(set) lazy var links = PageLinks(on: canvas, things: things, store: store, notebookID: notebookID) { [weak self] in
+        self?.scroll(to: $0, animated: false)
+    }
     private lazy var turning = PageTurn(on: self, canvas: canvas)
     /// The notebook's live pages, and those of them the canvas holds.
     private var live: [Page] = []
@@ -317,9 +321,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                                                name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(leave),
                                                name: UIScene.didEnterBackgroundNotification, object: nil)
-        // Opens on the page the student left.
+        _ = links
+        // Opens on the page the student left, and a diary on today.
         let live = store.notebook(notebookID)?.livePages ?? []
-        let last = store.notebook(notebookID)?.lastPage
+        let last = store.notebook(notebookID)?.opens()
         current = live.first { $0.id == last }?.id ?? live.first?.id
         openAt = current
         reload()

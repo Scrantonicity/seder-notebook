@@ -46,20 +46,7 @@ struct NewNotebookSheet: View {
         .frame(idealWidth: 680, idealHeight: formHeight + bars)
         .fittedSheet()
         .sheet(isPresented: $covering) {
-            let now: (Cover?, String?) = switch cover {
-            case .design(let design, let tint): (design, tint)
-            case .picture: (.picture, nil)
-            case nil: (nil, nil)
-            }
-            CoverPicker(design: now.0, tint: now.1) { cover = $0 }.presented(with: store, thumbnails)
-        }
-    }
-
-    private var coverTitle: String {
-        switch cover {
-        case .design(let design, _): design.title
-        case .picture: Cover.picture.title
-        case nil: "בלי כריכה"
+            CoverPicker(design: cover?.shown.design, tint: cover?.shown.tint) { cover = $0 }.presented(with: store, thumbnails)
         }
     }
 
@@ -87,9 +74,9 @@ struct NewNotebookSheet: View {
                 Text("גודל").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
                 SheetPicker(size: $style.size, sideways: $style.sideways)
                 Text("כריכה").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
-                Button { covering = true } label: { KeyWords(title: coverTitle, icon: "book.closed") }
+                Button { covering = true } label: { KeyWords(title: cover.title, icon: "book.closed") }
                     .buttonStyle(KeyStyle())
-                    .accessibilityLabel("כריכה: \(coverTitle)")
+                    .accessibilityLabel("כריכה: \(cover.title)")
                     .accessibilityIdentifier("newNotebook.cover")
             }
         }

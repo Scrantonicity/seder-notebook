@@ -5,6 +5,18 @@ import SwiftUI
 enum CoverChoice {
     case design(Cover, tint: String)
     case picture(UIImage)
+
+    /// What the picker shows as chosen.
+    var shown: (design: Cover, tint: String?) {
+        switch self {
+        case .design(let design, let tint): (design, tint)
+        case .picture: (.picture, nil)
+        }
+    }
+}
+
+extension CoverChoice? {
+    var title: String { self?.shown.design.title ?? "בלי כריכה" }
 }
 
 /// The covers: a design in a colour, a picture of the student's own, or none.

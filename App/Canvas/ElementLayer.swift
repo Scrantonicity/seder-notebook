@@ -604,7 +604,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// A hand that rests on the page while its pencil writes, or has just written, chooses and
     /// moves nothing.
     /// ponytail: the radius is read off a finger's and a palm's usual size; set it from a real iPad.
-    private func isPalm(_ touch: UITouch) -> Bool {
+    func isPalm(_ touch: UITouch) -> Bool {
         penDown || ProcessInfo.processInfo.systemUptime - penLiftedAt < Self.afterPen || touch.majorRadius > Self.palm
     }
 

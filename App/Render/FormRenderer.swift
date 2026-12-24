@@ -10,6 +10,10 @@ nonisolated enum FormRenderer {
             CoverRenderer.draw(cover, page: page, in: ctx)
             return true
         }
+        if let diary = DiaryPage(form: name) {
+            DiaryRenderer.draw(diary, page: page, in: ctx, weight: weight)
+            return true
+        }
         guard let form = PaperForm(rawValue: name) else { return false }
         if form.isRuling {
             rule(form, page: page, in: ctx, coarse: coarse, weight: weight)

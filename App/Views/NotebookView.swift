@@ -52,7 +52,7 @@ struct NotebookView: View {
     var body: some View {
         if let notebook = store.notebook(notebookID) {
             let pages = notebook.livePages
-            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.lastPage) } ?? 0
+            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.opens()) } ?? 0
             VStack(spacing: 0) {
                 if !focused {
                     GeometryReader { row in

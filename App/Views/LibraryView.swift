@@ -32,6 +32,7 @@ struct LibraryView: View {
     @State private var covering: Notebook?
     /// The templates are open, to start a notebook from one.
     @State private var fromTemplate = false
+    @State private var newDiary = false
     @State private var settingsOpen = false
     @State private var pickingFile = false
     @State private var picked: PickedFiles?
@@ -122,6 +123,7 @@ struct LibraryView: View {
                 TemplatePicker(adding: "צור", style: firstPage) { land(store.create(title: freeTitle, style: $0).id) }
                     .presented(with: store, thumbnails)
             }
+            .sheet(isPresented: $newDiary) { DiarySheet { land($0) }.presented(with: store, thumbnails) }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
                 SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
@@ -213,7 +215,7 @@ struct LibraryView: View {
 
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
-        !path.isEmpty || creating || fromTemplate || settingsOpen || pickingFile || scanning || naming.open
+        !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || pickingFile || scanning || naming.open
             || picked != nil || export != nil || renaming.notebook != nil
     }
 
@@ -285,6 +287,7 @@ struct LibraryView: View {
         // The open notebook is closed as its own key closes it, which writes its ink to disk.
         if let open = path.first { (left, path) = (open, []) }
         (creating, fromTemplate, settingsOpen, pickingFile, export, picked) = (false, false, false, false, nil, nil)
+        (newDiary, covering) = (false, nil)
         arriving?.cancel()
         arriving = Task {
             // For the files still to come, and for what was open to be gone.
@@ -477,6 +480,7 @@ struct LibraryView: View {
             Menu {
                 Button(Self.choosingPaper, systemImage: "square.and.pencil") { creating = true }
                 Button("מחברת מתבנית", systemImage: "square.grid.2x2") { fromTemplate = true }
+                Button("יומן חדש", systemImage: "calendar") { newDiary = true }
                 bringingIn
             } label: {
                 KeyWords(title: "חדש", icon: "plus", wordless: width < LibraryGrid.tight).modifier(KeyLook(filled: true))

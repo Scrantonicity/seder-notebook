@@ -342,6 +342,15 @@ final class NotebookStore {
         return notebook
     }
 
+    /// A notebook of pages that are ready, such as a diary's.
+    @discardableResult
+    func create(title: String, pages: [Page]) -> Notebook {
+        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(), pages: pages)
+        notebooks.append(notebook)
+        persistIndex()
+        return notebook
+    }
+
     /// A notebook that starts without pages, under an id the caller chose: an import copies
     /// its file into the notebook's folder first, and then adds the pages.
     func createEmpty(id: UUID, title: String, isSample: Bool) {
