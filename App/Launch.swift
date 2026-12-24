@@ -45,6 +45,7 @@ enum Launch {
     /// "sound-list" the recordings, "sound-clip" one that is trimmed, "sound-words" its words.
     /// The writing window: "window", "window-half" on half an iPad's width, "window-right" for
     /// writing from left to right, and "window-on" moved on along the second line.
+    /// "lasso-" and "figures-lasso": the loop, a choice of many things, a figure's points, a fill, the eraser's ring.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample

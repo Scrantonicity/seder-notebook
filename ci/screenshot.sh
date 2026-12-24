@@ -24,6 +24,9 @@
 # Last, a page of figures, lines that hold on to them and strips of tape: as it is; with a figure
 # and with a line chosen; the choices of the figures, of the tape and of the laser; the list the
 # bar is arranged in; every strip open; a strip chosen; half an iPad wide; and the page strip.
+# After it, taking hold of things: a loop around figures and writing, held at its end and once it
+# chose, also half an iPad wide; ink alone chosen; a figure's points; a box drawn in ink and
+# filled; and the ring of the eraser.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -120,3 +123,10 @@ shoot 91-tape-chosen 8 figures-tape
 shoot 92-figures-half-width 8 figures-half
 shoot 93-figures-page-strip 8 figures-strip
 shoot 94-hand 8 hand-hand
+shoot 130-lasso-loop 8 figures-lasso-loop
+shoot 131-lasso-chosen 8 figures-lasso
+shoot 132-lasso-half-width 8 figures-lasso-half
+shoot 133-lasso-ink 8 lasso-ink
+shoot 134-figure-points 8 figures-lasso-points
+shoot 135-ink-filled 8 lasso-fill
+shoot 136-eraser-ring 8 lasso-eraser

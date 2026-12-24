@@ -241,7 +241,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
 
     // MARK: The ring
 
-    private func follow(_ place: CGPoint) {
+    func follow(_ place: CGPoint) {
         guard style.eraser == .part else { return }
         let at = convert(place, from: canvas)
         if figure == nil {
