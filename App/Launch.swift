@@ -12,7 +12,7 @@ enum Launch {
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
-    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import";
+    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings" or "import";
     /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "search"
     /// shows a search in progress, and "chosen" the library with two notebooks chosen;
     /// "bookmarks" opens the lecture with its pages beside it, two of them marked.

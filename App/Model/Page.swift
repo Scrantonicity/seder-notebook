@@ -62,6 +62,12 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// build wrote.
     var spacing: LineSpacing?
 
+    /// True for an empty page the app put at the end by itself, for the student to go on to.
+    /// The first thing saved on it makes it a page like any other. Absent for every other page,
+    /// and in an index an earlier build wrote.
+    var spare: Bool?
+
+    var isSpare: Bool { spare ?? false }
     var lineSpacing: LineSpacing { spacing ?? .regular }
     var isBookmarked: Bool { bookmarked ?? false }
 

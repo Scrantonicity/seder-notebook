@@ -85,7 +85,7 @@ nonisolated struct ExportJob: Sendable {
         let waits = if case .saved = store.saveState { false } else { true }
         let asked = pages.map(Set.init)
         parts = notebooks.map { notebook in
-            Part(title: notebook.title, media: store.mediaFolder(notebook.id), sheets: notebook.livePages.enumerated().compactMap { place, page in
+            Part(title: notebook.title, media: store.mediaFolder(notebook.id), sheets: notebook.ownPages.enumerated().compactMap { place, page in
                 guard asked?.contains(page.id) ?? true else { return nil }
                 return Sheet(page: page, number: place + 1, files: store.files(notebook: notebook.id, page: page.id),
                              source: page.background.map { store.sourceURL(notebook: notebook.id, source: $0.source) },
