@@ -589,6 +589,18 @@ struct LassoLayerTests {
         #expect(!view.wordMarks.goesOn)
     }
 
+    /// Another tool is taken before the pencil lifts: the marks are on the page all the same.
+    @Test(.enabled(if: isInTheApp)) func marksAlongWordsOutliveTheToolThatMadeThem() async throws {
+        let page = try TextMarksTests.page()
+        try await take(.highlighter)
+        view.wordMarks.slide = { _ in (page, TextMarksTests.way) }
+        #expect(view.wordMarks.begin(at: CGPoint(x: 60, y: 110)))
+        view.wordMarks.go(to: CGPoint(x: 80, y: 160))
+        try await take(.eraser)
+        view.wordMarks.finish()
+        #expect(saved().map(\.ink.inkType) == [.marker, .marker])
+    }
+
     /// A finger rests on a word of the file, goes along the line, and what it chose is marked as
     /// the highlighter is set, whatever tool is in the hand.
     @Test(.enabled(if: isInTheApp)) func wordsAFingerRestsOnAreCopiedOrMarkedInOneStep() async throws {
