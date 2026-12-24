@@ -372,6 +372,22 @@ struct SaveStateTests {
     }
 
     #if canImport(UIKit)
+    // MARK: What the chip says
+
+    /// The store goes on trying to write a page. A picture it could not take in, or a page's
+    /// text and pictures it could not keep, it does not try again: no words promise that.
+    @Test func whatIsNotTriedAgainIsNotSaidToBe() throws {
+        #expect(SaveState.saving.byHand == nil && SaveState.saved(.now).byHand == nil)
+        #expect(SaveState.failed(NotebookStore.noSpace).byHand == nil)
+        #expect(SaveState.failed("השמירה לא הצליחה.").byHand == nil)
+        for reason in [NotebookStore.notKept, NotebookStore.pictureNotAdded, "\(NotebookStore.pictureNotAdded) \(NotebookStore.noSpace)"] {
+            let state = SaveState.failed(reason)
+            let words = try #require(state.byHand)
+            #expect(!words.contains("ננסה") && !state.label.contains("ננסה"), "\(reason)")
+            #expect(words.contains(NotebookStore.noSpace) == reason.hasSuffix(NotebookStore.noSpace))
+        }
+    }
+
     // MARK: The canvas
 
     /// A notebook of one page on a canvas the size of an iPad held sideways.

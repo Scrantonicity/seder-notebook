@@ -1,14 +1,17 @@
 import SwiftUI
 
-/// "עט ואצבע": who writes, what the pencil's own gestures do (as chosen in the iPad's settings,
-/// shown here and never changed), and the taps with two and three fingers.
+/// "עט ואצבע": who writes and with which tools, what the pencil's own gestures do (as chosen
+/// in the iPad's settings, shown here and never changed), and the taps with two and three fingers.
 struct SettingsSheet: View {
+    /// The writing tools, for what holding the pencil still does.
+    @Bindable var tools: ToolState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InputSettings.fingerDraws) private var fingerDraws = false
     @AppStorage(InputSettings.twoFingerUndo) private var twoFingerUndo = true
     @AppStorage(InputSettings.threeFingerRedo) private var threeFingerRedo = true
     @AppStorage(InputSettings.showTips) private var showTips = true
+    @AppStorage(InputSettings.systemTools) private var systemTools = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,12 +33,41 @@ struct SettingsSheet: View {
                     .tint(switchTint)
                     .accessibilityIdentifier("settings.fingerDraws")
                     line
+                    heading("כלי הכתיבה")
+                    Toggle(isOn: $systemTools) {
+                        SettingRow(icon: "pencil.and.outline", title: "סרגל הכלים של Apple", text: systemTools
+                            ? "פועל: כותבים עם הכלים של Apple, במקום סרגל הכלים של המחברת."
+                            : "כבוי: כותבים עם סרגל הכלים של המחברת.")
+                    }
+                    .tint(switchTint)
+                    .accessibilityIdentifier("settings.systemTools")
+                    line
+                    if !systemTools {
+                        Toggle(isOn: $tools.snapsOnHold) {
+                            SettingRow(icon: "line.diagonal", title: "קו ישר וצורות בהחזקה",
+                                       text: "בעט הכדורי ובמרקר: מציירים קו, חץ, עיגול, משולש או מלבן ומחזיקים את העט במקום, והציור מתיישר. ביטול אחד מחזיר את מה שציירת.")
+                        }
+                        .tint(switchTint)
+                        .accessibilityIdentifier("settings.snapsOnHold")
+                        line
+                        if tools.snapsOnHold {
+                            HStack(spacing: Space.s4) {
+                                SettingRow(icon: "timer", title: "כמה זמן מחזיקים", text: Words.seconds(tools.dwell))
+                                Slider(value: Binding(get: { tools.dwell }, set: { tools.setDwell($0) }), in: ToolState.dwellRange, step: 0.1)
+                                    .tint(switchTint)
+                                    .frame(width: 200)
+                                    .accessibilityLabel("כמה זמן מחזיקים")
+                                    .accessibilityIdentifier("settings.dwell")
+                            }
+                            line
+                        }
+                    }
                     heading("Apple Pencil")
                     SettingRow(icon: "pencil", title: "הקשה כפולה על העט",
-                               text: "כמו שבחרת בהגדרות האייפד. אנחנו לא משנים את הבחירה שלך.", value: InputSettings.doubleTap)
+                               text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
                     line
                     SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)",
-                               text: "כמו שבחרת בהגדרות האייפד: פותחת את הכלים ליד קצה העט.", value: InputSettings.squeeze)
+                               text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
                     line
                     heading("מחוות")
                     Toggle(isOn: $twoFingerUndo) {
@@ -70,6 +102,13 @@ struct SettingsSheet: View {
         // In a narrow window the sheet may stand at half height; the list scrolls.
         .presentationDetents([.medium, .large])
         .fittedSheet(vertical: false)
+    }
+
+    /// What a gesture of the pencil does here: the iPad's settings choose, and the tools in
+    /// use carry it out.
+    private func gesture(_ ask: PencilAsk) -> String {
+        systemTools ? "כמו שבחרת בהגדרות האייפד, בכלים של Apple. אנחנו לא משנים את הבחירה שלך."
+            : "כמו שבחרת בהגדרות האייפד: \(ask.does). אנחנו לא משנים את הבחירה שלך."
     }
 
     /// The line under a row.

@@ -1,7 +1,8 @@
 import Foundation
 import PencilKit
 
-/// A pen the student keeps to come back to: the kind of ink, its colour and its width.
+/// A pen the student keeps to come back to: the kind of ink, its colour and its width, whether
+/// its line is whole, dashed or dotted, and how much it is steadied.
 nonisolated struct FavouritePen: Codable, Hashable, Sendable {
     /// PencilKit's name for the ink: "com.apple.ink.pen", "com.apple.ink.marker", …
     var inkType: String
@@ -9,6 +10,22 @@ nonisolated struct FavouritePen: Codable, Hashable, Sendable {
     /// paper. On dark paper the canvas turns it, as it turns the ink.
     var colour: [CGFloat]
     var width: CGFloat
+    var line = LineStyle.solid
+    var smoothing = Smoothing.off
+
+    private enum CodingKeys: String, CodingKey { case inkType, colour, width, line, smoothing }
+}
+
+extension FavouritePen {
+    /// A pen saved before pens had a line and a smoothing has a whole line and none. So has
+    /// one whose line or smoothing this build does not know.
+    nonisolated init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(inkType: try values.decode(String.self, forKey: .inkType), colour: try values.decode([CGFloat].self, forKey: .colour),
+                  width: try values.decode(CGFloat.self, forKey: .width),
+                  line: (try? values.decode(LineStyle.self, forKey: .line)) ?? .solid,
+                  smoothing: (try? values.decode(Smoothing.self, forKey: .smoothing)) ?? .off)
+    }
 }
 
 /// The row of saved pens, kept on the iPad. At most `limit` of them, in the order they were saved.

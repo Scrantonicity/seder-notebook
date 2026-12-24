@@ -180,7 +180,8 @@ struct InkLedger {
 
     /// Everything PencilKit tells about a stroke, hashed: its ink, its place, when and how it
     /// was drawn, what the eraser left of it. A stroke the student moved, recoloured or partly
-    /// erased gets a new fingerprint. The path itself is taken by its length and its two ends.
+    /// erased gets a new fingerprint. The path itself is taken by its length, its two ends and
+    /// three points between them: a stroke that was steadied keeps all but the last three.
     private static func fingerprint(_ stroke: PKStroke) -> Int {
         var hasher = Hasher()
         hasher.combine(stroke.randomSeed)
@@ -201,6 +202,11 @@ struct InkLedger {
         hasher.combine(first?.y)
         hasher.combine(last?.x)
         hasher.combine(last?.y)
+        for quarter in 1...3 where !path.isEmpty {
+            let point = path[path.count * quarter / 4].location
+            hasher.combine(point.x)
+            hasher.combine(point.y)
+        }
         for range in stroke.maskedPathRanges {
             hasher.combine(range.lowerBound)
             hasher.combine(range.upperBound)

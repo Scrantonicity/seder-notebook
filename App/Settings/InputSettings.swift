@@ -11,11 +11,14 @@ enum InputSettings {
     static let threeFingerRedo = "input.threeFingerRedo"
     /// Whether the tips of the first use are still to be shown.
     static let showTips = "input.showTips"
+    /// On: Apple's own tray of tools in the place of the app's bar, with everything as the
+    /// tray does it.
+    static let systemTools = "input.systemTools"
 
-    /// A choice as it stands. Before the student chose, a finger does not write and
-    /// everything else is on.
+    /// A choice as it stands. Before the student chose, a finger does not write, the tools
+    /// are the app's own, and everything else is on.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? (key != fingerDraws)
+        defaults.object(forKey: key) as? Bool ?? (key != fingerDraws && key != systemTools)
     }
 }
 
@@ -40,6 +43,25 @@ extension InputSettings {
     }
 
     private static let asOnTheIPad = "לפי הגדרות האייפד"
+
+    /// What a gesture of the pencil asks of the app's tools when the iPad's settings give it
+    /// `action`. A shortcut is the iPad's own to run, and a choice a later system adds is not
+    /// guessed at: both ask nothing.
+    static func ask(for action: UIPencilPreferredAction) -> PencilAsk {
+        if #available(iOS 17.5, *), action == .showContextualPalette { return .palette }
+        return switch action {
+        case .switchEraser: .eraser
+        case .switchPrevious: .lastTool
+        case .showColorPalette, .showInkAttributes: .options
+        default: .nothing
+        }
+    }
+
+    /// What a double tap asks, and a squeeze, as the iPad is set now.
+    static var tapAsk: PencilAsk { ask(for: UIPencilInteraction.preferredTapAction) }
+    static var squeezeAsk: PencilAsk {
+        if #available(iOS 17.5, *) { ask(for: UIPencilInteraction.preferredSqueezeAction) } else { .nothing }
+    }
 
     static func words(for action: UIPencilPreferredAction) -> String {
         if #available(iOS 17.5, *) {

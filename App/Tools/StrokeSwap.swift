@@ -1,0 +1,123 @@
+#if canImport(UIKit)
+import PencilKit
+import UIKit
+
+/// How the canvas puts the strokes of `StrokeProcessor` in the place of the stroke the student
+/// drew.
+///
+/// A stroke the student asked to be made a line or a figure, by holding the pencil still at
+/// its end, is never out of reach: one undo brings the stroke back exactly as it was drawn,
+/// and a second removes it, as it would have without the swap. What writing with the pen does
+/// to every stroke (it is steadied, or cut into dashes or dots, and a highlighter set to
+/// straight lines draws one) is part of drawing it: one undo takes the stroke away.
+///
+/// PencilKit registers the drawing of a stroke with the canvas' undo manager as a step of its
+/// own. A swap that is a step of its own is registered as the step after it: undone, it puts
+/// the stroke as drawn where the clean one is, and redone, the clean one again. A swap that is
+/// one step with the drawing takes PencilKit's step back first and then registers one step
+/// that puts the clean stroke in. A step holds the strokes it exchanges and their place, never
+/// the rest of the drawing: what else is on the page when it is taken back stays there. It
+/// does not keep the canvas alive either, and does nothing once the canvas is gone. The canvas
+/// is set through `drawing`, so its delegate hears of the swap as of any change, and the swap
+/// is saved as ink is.
+extension PKCanvasView {
+    /// The pencil has lifted from the stroke that is last in the drawing: whatever its tool's
+    /// choices make of it is put in its place. Call it once for a stroke the pencil drew, and
+    /// never for strokes that were put there by a swap, by undo, or from a file. False when the
+    /// stroke stays as drawn.
+    ///
+    /// `rested` is how long the pencil stayed still at the stroke's end (`Rest`); `hold` is
+    /// `ToolState.hold`; `pages` are the pages' frames in the canvas' space; `busy` says whether
+    /// the pencil is writing again.
+    @discardableResult
+    func finishLastStroke(style: ToolStyle, rested: TimeInterval, hold: TimeInterval?, pages: [CGRect], undoManager manager: UndoManager? = nil,
+                          unless busy: @escaping @MainActor () -> Bool = { false }) -> Bool {
+        let strokes = drawing.strokes
+        guard let stroke = strokes.last,
+              let clean = StrokeProcessor.finish(stroke, style: style, rested: rested, hold: hold, zoom: zoomScale, pages: pages) else { return false }
+        // Held, and made a line or a figure: the stroke as drawn stays one undo away.
+        return swapStroke(at: strokes.count - 1, for: clean.strokes, joined: !clean.held, undoManager: manager, unless: busy)
+    }
+
+    /// Puts `strokes` where the stroke at `index` is, as an undo step of its own; when
+    /// `joined`, as one step with the drawing of that stroke, which must then be the last thing
+    /// done on the canvas. False, and nothing changes, when there is no such stroke, nothing to
+    /// put, no undo manager to bring the drawn stroke back with (`manager`, or else the
+    /// canvas' own), an undo or a redo under way, or a stroke under way (`busy`).
+    ///
+    /// When it is called while the step that drew the stroke is still open (in the same turn
+    /// of the run loop as the pencil's lift), the swap waits until that step has closed, so
+    /// that the steps are the ones described above whenever it is called. If the drawing has
+    /// changed by then, or `busy` says the pencil is writing again, the stroke stays as drawn:
+    /// the drawing is never set under a stroke that is being written.
+    @discardableResult
+    func swapStroke(at index: Int, for strokes: [PKStroke], joined: Bool = false, undoManager manager: UndoManager? = nil,
+                    unless busy: @escaping @MainActor () -> Bool = { false }) -> Bool {
+        let before = drawing.strokes
+        guard let manager = manager ?? undoManager, before.indices.contains(index), !strokes.isEmpty, !busy() else { return false }
+        // A stroke that undo or redo has just put back is not swapped again: it could never be reached.
+        guard !manager.isUndoing, !manager.isRedoing else { return false }
+        let (drawn, asked) = (before[index], before.count)
+        guard manager.groupingLevel > 0 else {
+            swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
+            return true
+        }
+        nonisolated(unsafe) var waiting: (any NSObjectProtocol)?
+        waiting = NotificationCenter.default.addObserver(forName: .NSUndoManagerDidCloseUndoGroup, object: manager, queue: nil) { [weak self, weak manager] _ in
+            MainActor.assumeIsolated {
+                if let manager, manager.groupingLevel > 0 { return } // a step within the step closed
+                if let waiting { NotificationCenter.default.removeObserver(waiting) }
+                guard let self, let manager, !manager.isUndoing, !manager.isRedoing, self.drawing.strokes.count == asked, !busy() else { return }
+                self.swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
+            }
+        }
+        return true
+    }
+
+    /// The swap itself. When `joined`, the step on top of the undo manager is taken to be the
+    /// one that drew the stroke: it is taken back, and when that leaves the strokes as they
+    /// were before it, one step is registered that puts the clean ones in. When it leaves
+    /// anything else, the step was not the stroke's: it is put back, and the swap is a step of
+    /// its own, as it is for a held stroke. Either way no stroke is lost and every step can be
+    /// taken back.
+    private func swap(_ strokes: [PKStroke], for drawn: PKStroke, at index: Int, joined: Bool, manager: UndoManager) {
+        if joined {
+            var before = drawing.strokes
+            before.remove(at: index)
+            let took = manager.canUndo
+            if took { manager.undo() }
+            if Self.same(drawing.strokes, before) {
+                exchange([], for: strokes, at: index, manager: manager)
+                return
+            }
+            if took, manager.canRedo { manager.redo() }
+        }
+        exchange([drawn], for: strokes, at: index, manager: manager)
+    }
+
+    /// Puts the strokes `new` where the strokes `old` are, from `index` on, and registers the
+    /// way back: the same exchange the other way round, which registers the way forward again.
+    /// Strokes that are not where the step left them are not touched, and nothing is
+    /// registered; strokes that only have to be put in always are, at the end if their place
+    /// is past it.
+    private func exchange(_ old: [PKStroke], for new: [PKStroke], at index: Int, manager: UndoManager) {
+        var strokes = drawing.strokes
+        let start = old.isEmpty ? min(index, strokes.count) : index
+        let end = start + old.count
+        guard end <= strokes.count, Self.same(strokes[start..<end], old) else { return }
+        // The manager is its own target: a step whose target is the canvas is a dangling
+        // pointer once the canvas is gone, and the manager is the window's, which outlives it.
+        manager.registerUndo(withTarget: manager) { [weak self] manager in
+            self?.exchange(new, for: old, at: start, manager: manager)
+        }
+        strokes.replaceSubrange(start..<end, with: new)
+        drawing = PKDrawing(strokes: strokes)
+    }
+
+    /// Whether these are the same strokes in the same order, by what tells one stroke from
+    /// another here: when it was drawn and how many points it has.
+    private static func same(_ a: some Collection<PKStroke>, _ b: some Collection<PKStroke>) -> Bool {
+        a.count == b.count && zip(a, b).allSatisfy { $0.path.creationDate == $1.path.creationDate && $0.path.count == $1.path.count }
+    }
+}
+#endif
