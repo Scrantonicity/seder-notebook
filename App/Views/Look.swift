@@ -419,13 +419,16 @@ private struct StaysOpen: UIViewRepresentable {
             isUserInteractionEnabled = false
             hush()
             // The system adds them as the screen arrives, which can be after this.
-            for wait in [0.1, 0.6, 1.5] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.hush() }
+            Task { [weak self] in
+                for wait in [0.1, 0.5, 1] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    self?.hush()
+                }
             }
         }
 
         func hush() {
-            for view in sequence(first: self as UIView, next: \.superview) {
+            for view in sequence(first: self as UIView, next: { $0.superview }) {
                 for gesture in view.gestureRecognizers ?? [] where gesture.name?.contains("ZoomInteractiveDismiss") == true {
                     gesture.isEnabled = false
                 }
