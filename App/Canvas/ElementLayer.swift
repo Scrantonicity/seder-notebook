@@ -60,7 +60,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     let notebookID: UUID
     private let settings: UserDefaults
     private let canvas: PKCanvasView
-    private let underlay: PageUnderlay
+    let underlay: PageUnderlay
     /// The undo history of the canvas.
     var history: () -> UndoManager? = { nil }
     /// While the writing window is open a tap on the page moves it there, whatever lies under it.
