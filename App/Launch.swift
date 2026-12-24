@@ -12,7 +12,7 @@ enum Launch {
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
-    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings", "saved" or "import";
+    /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings" or "import";
     /// "subjects" puts the sample notebooks under subjects first, and shows one of them; "search"
     /// shows a search in progress, and "chosen" the library with two notebooks chosen;
     /// "bookmarks" opens the lecture with its pages beside it, two of them marked.
@@ -20,6 +20,8 @@ enum Launch {
     /// name; "export" opens the choices for a notebook on its way out, and "import-several",
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
+    /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
+    /// one that is not, "contents" opens its contents, and "one-page" shows one page at a time.
     /// "start" makes nothing: it opens the notebook the first launch made.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
@@ -32,6 +34,11 @@ enum Launch {
     /// "things-picture", "things-note" and "things-half" (half an iPad wide) show one of them
     /// chosen, "things-crop" the picture while it is cropped, "things-text" the list while it is
     /// typed, "things-mode" the page while it is arranged, and "things-strip" the page strip.
+    /// The lecture with two recordings: "sound-record" while one is made, "sound-player" with
+    /// the player in the middle of one, "sound-half" the same in a window half an iPad wide,
+    /// "sound-list" the recordings, "sound-clip" one that is trimmed, "sound-words" its words.
+    /// The writing window: "window", "window-half" on half an iPad's width, "window-right" for
+    /// writing from left to right, and "window-on" moved on along the second line.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -51,6 +58,7 @@ enum Launch {
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
+        case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
             let pen = PKInkingTool.InkType.pen.rawValue
@@ -97,6 +105,59 @@ enum Launch {
         }
         PDFImportJob.pause = .milliseconds(500)
         _ = try? store.importPDF(at: url, options: ImportOptions(title: "\(slides) שקפים", margin: .side, blankAfterEach: false))
+    }
+
+    /// The recorder and the player. A UI test and the screenshot script get a made-up microphone
+    /// and a silent player: nothing asks for permission, and no sound is made.
+    static func soundDesk(store: NotebookStore) -> SoundDesk {
+        sample == nil && !isUITest ? .ofDevice(store: store) : SoundDesk(store: store, microphone: .madeUp(), speaker: .silent(), dictation: .madeUp(), settings: toolDefaults)
+    }
+
+    /// Two recordings in the lecture, and its ink as if it was written while the first ran, a
+    /// stroke every two seconds.
+    static func seedRecordings(_ desk: SoundDesk, in notebook: UUID) {
+        desk.shelf.open(notebook)
+        guard desk.shelf.book(notebook).recordings.isEmpty, let pages = desk.shelf.store.notebook(notebook)?.livePages else { return }
+        let began = Date.now.addingTimeInterval(-7200)
+        var second = 4.0
+        for page in pages {
+            let written = desk.shelf.store.drawing(notebook: notebook, page: page.id).strokes.map { stroke in
+                second += 2
+                return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: Array(stroke.path), creationDate: began.addingTimeInterval(second)))
+            }
+            desk.shelf.store.save(PKDrawing(strokes: written), notebook: notebook, page: page.id)
+        }
+        let sounds = [UUID(), UUID()]
+        desk.shelf.change(notebook) { book in
+            for (i, (sound, length)) in zip(sounds, [second + 20, 754]).enumerated() {
+                book.sounds.append(.init(id: sound, file: "\(sound.uuidString).aac", seconds: length))
+                book.spans.append(.init(sound: sound, at: began.addingTimeInterval(Double(i) * 3600), seconds: length))
+                book.recordings.append(.init(title: i == 0 ? "ההרצאה" : "שאלות אחרי ההרצאה", made: began.addingTimeInterval(Double(i) * 3600),
+                                             clips: [.init(sound: sound, from: 0, to: length)]))
+            }
+        }
+    }
+
+    /// One of the "sound-*" screens, on the notebook that is open.
+    static func showSound(_ screen: String, _ desk: SoundDesk?, in notebook: UUID) async -> RecordingOpen {
+        guard let desk else { return RecordingOpen() }
+        seedRecordings(desk, in: notebook)
+        guard let first = desk.shelf.book(notebook).live.first else { return RecordingOpen() }
+        switch screen {
+        case "sound-record": await desk.record(in: notebook)
+        case "sound-list", "sound-clip": return RecordingOpen(list: true)
+        case "sound-words":
+            let said = ["נתחיל מהחזרה על השיעור הקודם", "ממוצע המדגם הוא אומד חסר הטיה לתוחלת", "כלומר, בממוצע על פני כל המדגמים נקבל את התוחלת עצמה",
+                        "מה קורה כשהמדגם גדול? השונות של הממוצע קטנה", "זה משפט הגבול המרכזי, ה־central limit theorem", "עכשיו דוגמה עם נתונים אמיתיים"]
+            var words = SoundWords(language: "he-IL", upTo: first.seconds)
+            words.lines = said.enumerated().map { .init(from: Double($0) * 6, to: Double($0) * 6 + 5, text: $1) }
+            if let sound = first.clips.first?.sound {
+                try? JSONEncoder().encode(words).write(to: desk.transcriber.file(sound, in: notebook))
+            }
+            fallthrough
+        default: await desk.play(first.id, in: notebook, at: first.seconds / 3)
+        }
+        return RecordingOpen(words: screen == "sound-words")
     }
 
     static let sampleTitle = "סטטיסטיקה א · הרצאה 3"
@@ -164,6 +225,16 @@ enum Launch {
     static func seedBookmarks(_ store: NotebookStore, in notebook: UUID) {
         let pages = store.notebook(notebook)?.livePages ?? []
         for page in pages.indices where page == 0 || page == 2 { store.setBookmark(true, page: pages[page].id, in: notebook) }
+    }
+
+    /// The notebook made of slides, with one bookmark that has a name.
+    static func seedDeck(_ store: NotebookStore) -> UUID? {
+        guard let deck = store.liveNotebooks.first(where: { $0.title == "מבוא לכלכלה · הרצאה 4" }) else { return nil }
+        if let last = deck.livePages.last {
+            store.setBookmark(true, page: last.id, in: deck.id)
+            store.nameBookmark("לחזור לפני הבחינה", page: last.id, in: deck.id)
+        }
+        return deck.id
     }
 
     /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
@@ -310,7 +381,8 @@ enum Launch {
                 stroke([CGPoint(x: centre.x - 200, y: centre.y + 2), CGPoint(x: centre.x + 200, y: centre.y)], PKInk(.pen, color: blue), width: 2.4)]
     }
 
-    /// Three slides, as a lecturer's deck: a title slide and two with a heading and points.
+    /// Three slides, as a lecturer's deck: a title slide and two with a heading and points, and
+    /// a table of contents.
     static func slides() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: "sample-slides.pdf")
         let bounds = CGRect(x: 0, y: 0, width: 960, height: 540)
@@ -327,7 +399,10 @@ enum Launch {
             ("שיווי משקל", ["המחיר שבו הכמות המבוקשת שווה לכמות המוצעת", "מחיר גבוה ממנו: עודף היצע", "מחיר נמוך ממנו: עודף ביקוש"]),
             ("מחיר מקסימום", ["הממשלה קובעת מחיר שאסור לעבור", "מתחת לשיווי המשקל נוצר מחסור", "דוגמה: פיקוח על שכר דירה"]),
         ]
+        let table = decks.enumerated().map { [kCGPDFOutlineTitle: $1.0, kCGPDFOutlineDestination: $0 + 2] as [CFString: Any] }
         try UIGraphicsPDFRenderer(bounds: bounds).writePDF(to: url) { context in
+            CGPDFContextSetOutline(context.cgContext, [kCGPDFOutlineChildren: [
+                [kCGPDFOutlineTitle: "היצע וביקוש", kCGPDFOutlineDestination: 1, kCGPDFOutlineChildren: table] as [CFString: Any]]] as CFDictionary)
             context.beginPage()
             navy.setFill()
             context.fill(bounds)

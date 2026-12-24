@@ -66,7 +66,7 @@ nonisolated enum PageImage {
     /// made of this is good for one `Page.elementsRevision`.
     static func drawBackground(_ page: Page, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
                                packing: Packing? = nil, in ctx: CGContext) {
-        PaperRenderer.draw(page.paper, color: page.paperColor, in: ctx, size: page.size)
+        PaperRenderer.draw(page.paper, color: page.paperColor, in: ctx, size: page.size, spacing: page.lineSpacing)
         drawSlide(of: page, source: source, in: ctx)
         guard !elements.isEmpty else { return }
         UIGraphicsPushContext(ctx)
@@ -142,10 +142,7 @@ nonisolated enum PageImage {
 
     private static func drawSlide(of page: Page, source: PDFDocument?, in ctx: CGContext) {
         guard let background = page.background, let slide = source?.page(at: background.pageIndex) else { return }
-        let box = slide.bounds(for: .cropBox)
-        // The size the slide is seen at: a page turned a quarter is as wide as it was tall.
-        let size = slide.rotation % 180 == 0 ? box.size : CGSize(width: box.height, height: box.width)
-        guard size.width > 0, size.height > 0 else { return }
+        guard let place = background.placing(of: slide) else { return }
         let rect = background.slideRect
         ctx.saveGState()
         ctx.clip(to: rect)
@@ -153,8 +150,7 @@ nonisolated enum PageImage {
         ctx.fill(rect)
         // PDF space starts at the bottom left. Drawn as a PDF page, so it stays sharp at any zoom
         // and stays vector in an export.
-        ctx.translateBy(x: rect.minX, y: rect.maxY)
-        ctx.scaleBy(x: rect.width / size.width, y: -rect.height / size.height)
+        ctx.concatenate(place)
         slide.draw(with: .cropBox, to: ctx)
         ctx.restoreGState()
     }
@@ -172,6 +168,24 @@ nonisolated enum PageImage {
         UIGraphicsPushContext(ctx)
         picture.draw(in: rect)
         UIGraphicsPopContext()
+    }
+}
+
+extension PageBackground {
+    /// From the slide as it is read in its own file (upright, its origin at the bottom left) to
+    /// where it lies on the page, with the quarter turns the student gave it.
+    nonisolated func placing(of slide: PDFPage) -> CGAffineTransform? {
+        let box = slide.bounds(for: .cropBox)
+        // A page its file turns a quarter is as wide as it was tall.
+        let size = slide.rotation % 180 == 0 ? box.size : CGSize(width: box.height, height: box.width)
+        guard size.width > 0, size.height > 0 else { return nil }
+        let (w, h, rect) = (size.width, size.height, slideRect)
+        switch (turn ?? 0) % 4 {
+        case 1: return CGAffineTransform(a: 0, b: rect.height / w, c: rect.width / h, d: 0, tx: rect.minX, ty: rect.minY)
+        case 2: return CGAffineTransform(a: -rect.width / w, b: 0, c: 0, d: rect.height / h, tx: rect.maxX, ty: rect.minY)
+        case 3: return CGAffineTransform(a: 0, b: -rect.height / w, c: -rect.width / h, d: 0, tx: rect.maxX, ty: rect.maxY)
+        default: return CGAffineTransform(a: rect.width / w, b: 0, c: 0, d: -rect.height / h, tx: rect.minX, ty: rect.maxY)
+        }
     }
 }
 

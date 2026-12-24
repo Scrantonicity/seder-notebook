@@ -66,8 +66,8 @@ struct LibraryScreenTests {
             return Notebook(id: UUID(), title: "", created: start + after, modified: start, pages: pages, isSample: sample)
         }
         func last(_ notebooks: [Notebook]) -> [String] {
-            let (paper, color) = Library.lastPaper(notebooks)
-            return [paper.rawValue, color.rawValue]
+            let style = Library.lastPaper(notebooks)
+            return [style.paper.rawValue, style.color.rawValue]
         }
         #expect(last([]) == ["lined", "white"])
         #expect(last([made(2, .grid, .cream), made(1, .dotted, .white)]) == ["grid", "cream"])

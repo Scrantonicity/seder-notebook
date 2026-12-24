@@ -12,24 +12,17 @@ struct NewNotebookSheet: View {
     /// The name when the student leaves none.
     private let given: String
     @State private var title: String
-    @State private var paper: Paper
-    @State private var color: PaperColor
+    @State private var style: PageStyle
     /// The form's height as laid out; until then, about what it comes to.
     @State private var formHeight: CGFloat = 400
     /// The room the sheet's own bar takes above the form, and whatever the system keeps under it.
     @State private var bars: CGFloat = Size.head + Size.hair
 
-    init(title: String, paper: Paper, color: PaperColor, onCreate: @escaping (UUID) -> Void) {
+    init(title: String, style: PageStyle, onCreate: @escaping (UUID) -> Void) {
         given = title
         _title = State(initialValue: title)
-        _paper = State(initialValue: paper)
-        _color = State(initialValue: color)
+        _style = State(initialValue: style)
         self.onCreate = onCreate
-    }
-
-    /// "מחברת 6 בדצמ׳"
-    static func defaultTitle(_ date: Date = .now) -> String {
-        "מחברת " + date.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "he")))
     }
 
     var body: some View {
@@ -55,8 +48,7 @@ struct NewNotebookSheet: View {
     /// The first page as it will look, beside the name and the paper.
     var form: some View {
         HStack(alignment: .top, spacing: Space.s7) {
-            Image(uiImage: PageImage.image(Page(id: UUID(), paper: paper, paperColor: color), ink: PKDrawing(),
-                                           source: nil, width: 200, scale: 2))
+            Image(uiImage: PageImage.image(style.page(), ink: PKDrawing(), source: nil, width: 200, scale: 2))
                 .clipShape(RoundedRectangle(cornerRadius: Radius.key))
                 .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color(UIColor.pageEdge)) }
                 .accessibilityHidden(true)
@@ -73,7 +65,9 @@ struct NewNotebookSheet: View {
                     .onSubmit(create)
                     .accessibilityIdentifier("newNotebook.name")
                 Text("נייר").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
-                PaperPicker(paper: $paper, color: $color)
+                PaperPicker(paper: $style.paper, color: $style.color, spacing: $style.spacing)
+                Text("גודל").font(.app(.note, .medium)).foregroundStyle(Color.text2).padding(.top, Space.s3)
+                SheetPicker(size: $style.size, sideways: $style.sideways)
             }
         }
         .padding(.horizontal, Space.s7)
@@ -83,7 +77,7 @@ struct NewNotebookSheet: View {
 
     private func create() {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let notebook = store.create(title: name.isEmpty ? given : name, paper: paper, paperColor: color)
+        let notebook = store.create(title: name.isEmpty ? given : name, style: style)
         dismiss()
         onCreate(notebook.id)
     }

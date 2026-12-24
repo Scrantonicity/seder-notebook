@@ -6,6 +6,8 @@ struct PaperPopover: View {
     @Environment(NotebookStore.self) private var store
     let notebookID: UUID
     let pages: [UUID]
+    /// A new page of the sheet that was chosen, after the last of `pages`.
+    var onNewPage: ((PaperSize, Bool) -> Void)?
 
     var body: some View {
         let live = store.notebook(notebookID)?.livePages ?? []
@@ -25,16 +27,29 @@ struct PaperPopover: View {
                     }
                 }
                 Color.hair.frame(height: Size.hair)
-                PaperPicker(paper: Binding(get: { page.paper }, set: { set($0, page.paperColor, pages) }),
-                            color: Binding(get: { page.paperColor }, set: { set(page.paper, $0, pages) }))
+                PaperPicker(paper: Binding(get: { page.paper }, set: { set($0, page.paperColor, page.lineSpacing, pages) }),
+                            color: Binding(get: { page.paperColor }, set: { set(page.paper, $0, page.lineSpacing, pages) }),
+                            spacing: Binding(get: { page.lineSpacing }, set: { set(page.paper, page.paperColor, $0, pages) }))
                 // Said before it happens: a dark colour, or a light one in a dark notebook, changes every page.
                 Text("נייר כהה או בהיר נקבע לכל המחברת, כדי שהכתב ייראה בכל דף")
                     .font(.app(.note))
                     .foregroundStyle(Color.text3)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("החל על כל הדפים") { set(page.paper, page.paperColor, nil) }
+                Button("החל על כל הדפים") { set(page.paper, page.paperColor, page.lineSpacing, nil) }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityIdentifier("paper.allPages")
+                // A page that is there keeps its size: what is written on it would not fit another.
+                if let onNewPage {
+                    Menu {
+                        ForEach(PaperSize.allCases) { size in
+                            Button("\(size.title) לאורך", systemImage: "rectangle.portrait") { onNewPage(size, false) }
+                            Button("\(size.title) לרוחב", systemImage: "rectangle") { onNewPage(size, true) }
+                        }
+                    } label: {
+                        Text("עמוד חדש בגודל אחר").modifier(LinkLook()).frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("paper.newPage")
+                }
             }
             .padding(.horizontal, Space.s6)
             .padding(.top, Space.s4)
@@ -43,7 +58,7 @@ struct PaperPopover: View {
         }
     }
 
-    private func set(_ paper: Paper, _ color: PaperColor, _ pages: [UUID]?) {
-        store.setPaper(paper, color: color, pages: pages, in: notebookID, oneFamily: true)
+    private func set(_ paper: Paper, _ color: PaperColor, _ spacing: LineSpacing, _ pages: [UUID]?) {
+        store.setPaper(paper, color: color, spacing: spacing, pages: pages, in: notebookID, oneFamily: true)
     }
 }

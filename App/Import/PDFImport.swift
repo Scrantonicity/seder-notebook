@@ -144,7 +144,7 @@ final class PDFImportJob {
             // After the slide before it, and after the blank page that follows that slide.
             // With none before it, ahead of the first that came in after it, and else at the end.
             var at = notebook.pages.lastIndex { slide(on: $0).map { $0 < index } ?? false }.map { $0 + 1 }
-                ?? notebook.pages.firstIndex { slide(on: $0) != nil } ?? notebook.pages.count
+                ?? notebook.pages.firstIndex { slide(on: $0) != nil } ?? notebook.end
             if options.blankAfterEach, at > 0, at < notebook.pages.count, notebook.pages[at].background == nil { at += 1 }
             notebook.pages.insert(contentsOf: pages, at: at)
         }
@@ -161,7 +161,7 @@ final class PDFImportJob {
         // notebook. A slide the notebook holds, in the trash too, is not added again.
         let held = Set(notebook.pages.compactMap(slide(on:)))
         for index in next..<end where !held.contains(index) {
-            notebook.pages += pages(forSlide: index)
+            notebook.pages.insert(contentsOf: pages(forSlide: index), at: notebook.end) // the page that waits stays the last
         }
         store.update(notebook)
         try? Marker(source: source, options: options, nextIndex: end, before: before.isEmpty ? nil : before).write(to: store.importMarker(notebookID))

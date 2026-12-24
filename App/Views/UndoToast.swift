@@ -1,14 +1,20 @@
 import SwiftUI
 
-/// For five seconds after a page or a notebook went to the trash: what happened, and a way back.
+/// For five seconds after a page or a notebook went to the trash, or pages were changed: what
+/// happened, and a way back.
 struct UndoToast: View {
     @Environment(NotebookStore.self) private var store
+    /// Done before anything is taken back: what is on the canvas goes to disk.
+    var before: () -> Void = {}
 
     var body: some View {
         if let trashed = store.lastTrashed {
             HStack(spacing: Space.s4) {
                 Text(trashed.message)
-                Button { store.undoTrash() } label: {
+                Button {
+                    before()
+                    store.undoTrash()
+                } label: {
                     Text("ביטול")
                         .font(.app(.label, .medium))
                         .foregroundStyle(Color(red: 0.816, green: 0.773, blue: 0.984))

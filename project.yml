@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: 0.5.0
+    MARKETING_VERSION: "0.6.0"
     CURRENT_PROJECT_VERSION: 1 # CI sets the build number to the workflow run number
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -51,8 +51,15 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.image]
+          - CFBundleTypeName: הקלטה
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio, public.mpeg-4, com.apple.quicktime-movie]
         LSSupportsOpeningDocumentsInPlace: false
         NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר ולצילום תמונות אל המחברת.
+        NSMicrophoneUsageDescription: המיקרופון משמש להקלטת הרצאה בתוך מחברת. ההקלטה נשמרת באייפד.
+        NSSpeechRecognitionUsageDescription: זיהוי הדיבור משמש לתמלול הקלטות, באייפד עצמו. השמע לא נשלח לשום מקום.
+        UIBackgroundModes: [audio] # a recording goes on behind another app and with the screen locked
         UILaunchScreen: {}
         UIAppFonts: [Rubik-Regular.ttf, Rubik-Medium.ttf, Rubik-SemiBold.ttf]
         UIApplicationSupportsIndirectInputEvents: true

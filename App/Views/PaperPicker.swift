@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Paper by its look, then its colour. A choice takes effect at once.
+/// Paper by its look, the distance between its lines, then its colour. A choice takes effect at once.
 struct PaperPicker: View {
     @Binding var paper: Paper
     @Binding var color: PaperColor
+    @Binding var spacing: LineSpacing
     /// The samples are a few small drawings; each is made once.
     private static var samples: [String: UIImage] = [:]
 
@@ -14,6 +15,18 @@ struct PaperPicker: View {
                 ForEach(Paper.allCases) { tile($0) }
             }
             .padding(.horizontal, -Space.s1)
+            // A page with no lines has nothing between them.
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text("מרווח בין השורות: \(spacing.title)")
+                    .font(.app(.note, .medium))
+                    .foregroundStyle(Color.text2)
+                Slider(value: step, in: 0...Double(LineSpacing.allCases.count - 1), step: 1)
+                    .frame(minHeight: Size.control)
+                    .accessibilityLabel("מרווח בין השורות")
+                    .accessibilityValue(spacing.title)
+                    .accessibilityIdentifier("paper.spacing")
+            }
+            .disabled(paper == .blank)
             VStack(alignment: .leading, spacing: Space.s1) {
                 Text("צבע הנייר: \(color.title)")
                     .font(.app(.note, .medium))
@@ -26,10 +39,18 @@ struct PaperPicker: View {
         }
     }
 
+    /// The spacing by its place from close to far.
+    private var step: Binding<Double> {
+        Binding(get: { Double(LineSpacing.allCases.firstIndex(of: spacing) ?? 0) }, set: { value in
+            let chosen = LineSpacing.allCases[Int(value.rounded())]
+            if chosen != spacing { spacing = chosen }
+        })
+    }
+
     private func sample(_ paper: Paper) -> UIImage {
-        let key = "\(paper.rawValue)-\(color.rawValue)"
+        let key = "\(paper.rawValue)-\(color.rawValue)-\(spacing.rawValue)"
         if let image = Self.samples[key] { return image }
-        let image = PaperRenderer.sample(paper, color: color, width: 96)
+        let image = PaperRenderer.sample(paper, color: color, spacing: spacing, width: 96)
         Self.samples[key] = image
         return image
     }
@@ -75,5 +96,31 @@ struct PaperPicker: View {
         .accessibilityLabel(option.title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityIdentifier("paperColor.\(option.rawValue)")
+    }
+}
+
+/// The sheet of a new page, and which way it lies.
+struct SheetPicker: View {
+    @Binding var size: PaperSize
+    @Binding var sideways: Bool
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Text("גודל הדף").font(.app(.note, .medium)).foregroundStyle(Color.text2)
+            Picker("גודל הדף", selection: $size) {
+                ForEach(PaperSize.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .frame(minHeight: Size.control)
+            .accessibilityIdentifier("paper.size")
+            Spacer(minLength: 0)
+            Picker("כיוון הדף", selection: $sideways) {
+                Text("לאורך").tag(false)
+                Text("לרוחב").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .accessibilityIdentifier("paper.sideways")
+        }
     }
 }

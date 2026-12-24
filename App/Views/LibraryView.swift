@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The library: every notebook with its first page as its face, the trash, and whether
-/// everything is saved. A notebook opens over all of it.
+/// something failed to save. A notebook opens over all of it.
 struct LibraryView: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
@@ -19,6 +19,8 @@ struct LibraryView: View {
     @State private var chosen: Set<UUID>?
     /// What is typed in the field over the notebooks.
     @State private var query = ""
+    /// The notebooks that have those words on their pages.
+    @State private var found: Set<UUID> = []
     @AppStorage(Library.sortKey) private var sort = Library.Sort.recent
     @AppStorage(Library.layoutKey) private var layout = Library.Layout.grid
     /// The notebook opened last, by its id.
@@ -47,7 +49,12 @@ struct LibraryView: View {
     }
 
     private var notebooks: [Notebook] {
-        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, sort: sort)
+        Library.shown(store.notebooks, on: shelf, subjects: store.subjects, query: query, content: found, sort: sort)
+    }
+
+    /// The notebooks as the search sees them.
+    private var searched: [FindNotebook] {
+        store.liveNotebooks.map { FindNotebook($0, in: store.folder($0.id)) }
     }
 
     var body: some View {
@@ -72,7 +79,17 @@ struct LibraryView: View {
                 }
             }
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0) }
+            .navigationDestination(for: UUID.self) { NotebookView(notebookID: $0, finding: query, newNotebook: createAtOnce) }
+            // The words are looked for in the pages too: typed text, and the text of PDFs.
+            .task(id: query) {
+                guard !query.isEmpty else { return found = [] }
+                let notebooks = await Finder.shared.notebooks(with: query, in: searched)
+                if !Task.isCancelled { found = notebooks }
+            }
+            // What was brought in is read while nobody waits for it, so that the first search is quick.
+            .task(id: searched, priority: .utility) {
+                for notebook in searched where !Task.isCancelled { await Finder.shared.prepare(notebook) }
+            }
             .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
                 if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
             }
@@ -89,13 +106,12 @@ struct LibraryView: View {
                 .ignoresSafeArea()
             }
             .sheet(isPresented: $creating) {
-                let paper = Library.lastPaper(store.notebooks)
-                NewNotebookSheet(title: freeTitle, paper: paper.paper, color: paper.color) { land($0) }
+                NewNotebookSheet(title: freeTitle, style: firstPage) { land($0) }
                     .presented(with: store, thumbnails)
             }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
-                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
+                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)) { show(trash: true) }.presented(with: store, thumbnails)
             }
             .modifier(RenameAlert(renaming: $renaming))
             .alert(naming.subject == nil ? "נושא חדש" : "שם הנושא", isPresented: $naming.open) {
@@ -114,6 +130,14 @@ struct LibraryView: View {
         .overlay(alignment: .bottom) { UndoToast().padding(.bottom, path.isEmpty ? Space.s6 : Space.steps(34)) }
         .animation(Motion.calm, value: store.lastTrashed)
         .onOpenURL { arrive($0) }
+        .focusedSceneValue(\.libraryKeys, isCovered ? nil : KeyAnswer(notebook: nil) { key in
+            switch key {
+            case .newNotebook: createAtOnce()
+            case .choosePage: creating = true
+            case .settings: settingsOpen = true
+            default: break
+            }
+        })
         // Files that came while a page was being scanned wait for the scan.
         .onChange(of: scanning) { if !scanning, !arrived.isEmpty { showArrived() } }
         // The card is for the library: opening any notebook is an answer to it.
@@ -168,16 +192,23 @@ struct LibraryView: View {
             case "bookmarks":
                 Launch.seedBookmarks(store, in: lecture)
                 path = [lecture]
+            case "find", "find-none", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
             default: path = [lecture]
             }
         }
+    }
+
+    /// Something stands over the library, and the keys are its own.
+    private var isCovered: Bool {
+        !path.isEmpty || creating || settingsOpen || pickingFile || scanning || naming.open
+            || picked != nil || export != nil || renaming.notebook != nil
     }
 
     // MARK: The side bar
 
     private var sideBar: some View {
         LibrarySideBar(rows: Library.sidebar(store.notebooks, subjects: store.subjects), shelf: shelf, inTrash: inTrash, naming: $naming,
-                       show: { show($0) }, showTrash: { show(trash: true) }) {
+                       show: { show($0) }) {
             settingsOpen = true
             sideBarOpen = false
         }
@@ -232,6 +263,7 @@ struct LibraryView: View {
 
     /// A file from another app. It comes as a copy made for this one, and several come one by one.
     private func arrive(_ url: URL) {
+        guard !SoundImport.reads(url) else { return } // `RecordingArrival` asks where it goes
         arrived.append(url)
         if !scanning { showArrived() }
     }
@@ -614,10 +646,12 @@ struct LibraryView: View {
 
     /// One tap: a notebook named for today, with the paper used last, open to write in.
     private func createAtOnce() {
-        let paper = Library.lastPaper(store.notebooks)
-        land(store.create(title: freeTitle, paper: paper.paper, paperColor: paper.color).id)
+        land(store.create(title: freeTitle, style: firstPage).id)
     }
 
+    /// The page chosen in the settings for a new notebook, or that of the notebook made last.
+    private var firstPage: PageStyle { NewNotebook.saved().page ?? Library.lastPaper(store.notebooks) }
+
     /// Today's name, with a number when a notebook has it already.
-    private var freeTitle: String { Library.freeTitle(NewNotebookSheet.defaultTitle(), among: store.liveNotebooks.map(\.title)) }
+    private var freeTitle: String { Library.freeTitle(NewNotebook.saved().title(), among: store.liveNotebooks.map(\.title)) }
 }

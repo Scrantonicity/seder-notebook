@@ -5,7 +5,7 @@
 # named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page, the
 # library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
-# the pen and finger settings, what a tap on the save state opens, and the first page of the
+# the settings, and the first page of the
 # notebook the first launch made, and what is asked before a deck of slides comes in.
 # Every picture is of an upright iPad: only a test can turn it (UITests/SidewaysTests.swift).
 # The last ones put the sample notebooks under subjects, so they come after every other: the
@@ -52,7 +52,6 @@ shoot 7-trash 5 trash
 shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
-shoot 11-save-details 7 saved
 shoot 12-sample-notebook 7 start
 shoot 13-import 7 import
 shoot 16-subjects 5 subjects
@@ -87,3 +86,21 @@ shoot 54-things-note-chosen 8 things-note
 shoot 55-things-arranged 8 things-mode
 shoot 56-things-page-strip 8 things-strip
 shoot 57-things-half-width 8 things-half
+shoot 80-sound-record 8 sound-record
+shoot 81-sound-player 8 sound-player
+shoot 82-sound-half-width 8 sound-half
+shoot 83-sound-list 8 sound-list
+shoot 84-sound-clip 8 sound-clip
+shoot 85-sound-words 8 sound-words
+shoot 60-find 9 find
+shoot 61-find-nothing 9 find-none
+shoot 62-contents 8 contents
+shoot 63-one-page 8 one-page
+shoot 64-paper-turned 8 paper
+shoot 65-page-manager-turned 8 manager
+shoot 66-settings-turned 7 settings
+shoot 67-new-notebook-turned 7 new
+shoot 70-window 8 window
+shoot 72-window-half-width 8 window-half
+shoot 73-window-left-to-right 8 window-right
+shoot 74-window-next-line 8 window-on

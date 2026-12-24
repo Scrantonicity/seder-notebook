@@ -34,10 +34,10 @@ extension Library {
     /// The paper a new notebook begins with: that of the notebook made last, as the student has
     /// it now. A notebook that begins with a page of a file says nothing about paper, and neither
     /// does the sample. White and lined until there is one.
-    static func lastPaper(_ notebooks: [Notebook]) -> (paper: Paper, color: PaperColor) {
+    static func lastPaper(_ notebooks: [Notebook]) -> PageStyle {
         let made = notebooks.filter { !$0.isSample && ($0.livePages.first.map { $0.background == nil } ?? false) }
-        guard let page = made.max(by: { $0.created < $1.created })?.livePages.first else { return (.lined, .white) }
-        return (page.paper, page.paperColor)
+        guard let page = made.max(by: { $0.created < $1.created })?.livePages.first else { return PageStyle() }
+        return PageStyle(of: page)
     }
 
     /// How the notebooks are laid out. The raw value is what is kept in the iPad's settings.

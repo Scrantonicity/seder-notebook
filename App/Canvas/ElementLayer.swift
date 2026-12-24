@@ -63,6 +63,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private let underlay: PageUnderlay
     /// The undo history of the canvas.
     var history: () -> UndoManager? = { nil }
+    /// While the writing window is open a tap on the page moves it there, whatever lies under it.
+    var windowIsOpen: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
     var pasteboard: UIPasteboard = .general
     /// What the screen around the canvas knows of the elements.
@@ -570,6 +572,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard !windowIsOpen() else { return false }
         if touch.type == .pencil {
             if mode == .ink { return false } // it writes, whatever lies under it
         } else if isPalm(touch) {

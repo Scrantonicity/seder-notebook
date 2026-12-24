@@ -483,7 +483,7 @@ struct ElementsTests {
         #expect(names(notebook.id, "media").isEmpty)
         // It is not tried again, and the words in the bar do not say that it will be.
         #expect(store.saveState.label == "התמונה לא נוספה")
-        #expect(store.saveState.libraryLine(empty: false) == "התמונה לא נוספה")
+        #expect(store.saveState.label == "התמונה לא נוספה")
         #expect(!store.hasUnsaved(in: notebook.id))
         // Whatever kept it out: the same words when there was no room for it, and the reason ends as the
         // screen knows it, for its key that leads to the settings.

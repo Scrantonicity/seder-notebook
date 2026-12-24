@@ -360,12 +360,19 @@ private struct MorePanel: View {
             }
             row(ToolWords.ruler, "ruler", on: canvas.rulerOn) { canvas.view?.toggleRuler() }
                 .accessibilityIdentifier("tools.ruler")
+            row(WindowWords.title, "rectangle.and.pencil.and.ellipsis", on: canvas.writing.isOpen) {
+                open.close()
+                withAnimation(Motion.calm) {
+                    if canvas.writing.isOpen { canvas.writing.close() } else if let view = canvas.view { canvas.writing.open(on: view) }
+                }
+            }
+            .accessibilityIdentifier("tools.window")
             row(dock.other.moveName, dock == .top ? "arrow.down.to.line" : "arrow.up.to.line") {
                 open.close()
                 withAnimation(Motion.calm) { dock = dock.other }
             }
             .accessibilityIdentifier("tools.dock")
-            row(ToolWords.settings, "hand.draw") {
+            row(ToolWords.settings, "gearshape") {
                 toSettings = true
                 open.close()
             }

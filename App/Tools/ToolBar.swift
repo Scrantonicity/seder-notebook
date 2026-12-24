@@ -287,5 +287,5 @@ enum ToolWords {
     static let savedPen = "עט שמור"
     static let remove = "הסרה"
     static let ruler = "סרגל"
-    static let settings = "עט ואצבע"
+    static let settings = "הגדרות"
 }

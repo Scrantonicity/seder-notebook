@@ -81,10 +81,30 @@ enum Size {
     static let inkLine = CGSize(width: 16, height: 3)
     /// The short line a bar that can be dragged is held by.
     static let grip = CGSize(width: 28, height: 3)
+    /// The writing window's strip, until the student pulls it to another height.
+    static let window: CGFloat = 220
     /// A line between two things.
     static let hair: CGFloat = 1
     /// The frame around what is chosen.
     static let ring: CGFloat = 2
+    /// The line a recording's position is dragged along, the round grip on it, and the strips
+    /// that hold the two ends of the part to keep.
+    static let track: CGFloat = 4
+    static let knob: CGFloat = 16
+    static let clipEdge = CGSize(width: 12, height: 40)
+    /// A bar of the level meter, quiet and loud.
+    static let meterBar: CGFloat = 3
+    static let meter: ClosedRange<CGFloat> = 3...18
+    /// The words of a recording, open beside the page.
+    static let transcript: CGFloat = 320
+}
+
+/// What was not yet written at the second that is heard, under the page's own paper.
+enum Veil {
+    /// How much of the ink the paper covers: enough left to see that something will come.
+    static let strength: Float = 0.75
+    /// How much wider than the ink it lies, so the ink's soft edge is not left as an outline.
+    static let edge: CGFloat = 1.5
 }
 
 extension Color {
@@ -147,6 +167,8 @@ extension UIColor {
     static let side = UIColor { $0.userInterfaceStyle == .dark ? .secondarySystemBackground : UIColor(red: 0.957, green: 0.953, blue: 0.973, alpha: 1) }
     /// The line around a page on the desk.
     static let pageEdge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.08) }
+    /// What a search found, marked on the page: light blue, over white slides and dark paper alike.
+    static let found = UIColor(red: 0.30, green: 0.68, blue: 1, alpha: 1)
     static let edge = UIColor { $0.userInterfaceStyle == .dark ? .separator : UIColor(red: 0.078, green: 0.078, blue: 0.169, alpha: 0.1) }
 
     /// The hues of the six colours of a subject, a little muted so that a dot of one sits

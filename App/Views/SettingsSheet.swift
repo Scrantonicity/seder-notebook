@@ -1,130 +1,187 @@
 import SwiftUI
 
-/// "עט ואצבע": who writes and with which tools, what the pencil's own gestures do (as chosen
-/// in the iPad's settings, shown here and never changed), and the taps with two and three fingers.
+/// Every choice the app has, as one list: who writes and with which tools, what the pencil's own
+/// gestures do (as chosen in the iPad's settings, shown here and never changed), what fingers
+/// do, how a notebook is shown, and what a new one begins with.
 struct SettingsSheet: View {
     /// The writing tools, for what holding the pencil still does.
     @Bindable var tools: ToolState
+    /// Shows the trash in the library. Nil where the settings were opened from a notebook.
+    var openTrash: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InputSettings.fingerDraws) private var fingerDraws = false
+    @AppStorage(InputSettings.systemTools) private var systemTools = false
+    @AppStorage(InputSettings.pinchZoom) private var pinchZoom = true
     @AppStorage(InputSettings.twoFingerUndo) private var twoFingerUndo = true
     @AppStorage(InputSettings.threeFingerRedo) private var threeFingerRedo = true
+    @AppStorage(InputSettings.fourFingerFocus) private var fourFingerFocus = true
+    @AppStorage(InputSettings.onePage) private var onePage = false
+    @AppStorage(InputSettings.turnAnimation) private var turnAnimation = true
+    @AppStorage(InputSettings.stayAwake) private var stayAwake = false
+    @AppStorage(InputSettings.statusBar) private var statusBar = true
     @AppStorage(InputSettings.showTips) private var showTips = true
-    @AppStorage(InputSettings.systemTools) private var systemTools = false
+    /// What a new notebook begins with.
+    @State private var fresh = NewNotebook.saved()
+    @Environment(NotebookStore.self) private var store
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetBar(title: "עט ואצבע") {
+            SheetBar(title: "הגדרות") {
                 EmptyView()
             } trailing: {
                 Button { dismiss() } label: { Text("סיום").modifier(LinkLook()) }
                     .padding(.trailing, -Space.s2)
                     .accessibilityIdentifier("settings.done")
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    heading("מי כותב")
-                    Toggle(isOn: $fingerDraws) {
-                        SettingRow(icon: "hand.raised", title: "כתיבה באצבע", text: fingerDraws
-                            ? "פועל: גם האצבע כותבת. גוללים ומגדילים בשתי אצבעות."
-                            : "כבוי: רק העט כותב, והאצבע גוללת ומגדילה. כך היד שנחה על המסך לא משאירה סימנים.")
-                    }
-                    .tint(switchTint)
-                    .accessibilityIdentifier("settings.fingerDraws")
-                    line
-                    heading("כלי הכתיבה")
-                    Toggle(isOn: $systemTools) {
-                        SettingRow(icon: "pencil.and.outline", title: "סרגל הכלים של Apple", text: systemTools
-                            ? "פועל: כותבים עם הכלים של Apple, במקום סרגל הכלים של המחברת."
-                            : "כבוי: כותבים עם סרגל הכלים של המחברת.")
-                    }
-                    .tint(switchTint)
-                    .accessibilityIdentifier("settings.systemTools")
-                    line
-                    if !systemTools {
-                        Toggle(isOn: $tools.snapsOnHold) {
-                            SettingRow(icon: "line.diagonal", title: "קו ישר וצורות בהחזקה",
-                                       text: "בעט הכדורי ובמרקר: מציירים קו, חץ, עיגול, משולש או מלבן ומחזיקים את העט במקום, והציור מתיישר. ביטול אחד מחזיר את מה שציירת.")
+            Form {
+                writing
+                pencil
+                gestures
+                view
+                newNotebook
+                if let openTrash {
+                    Section {
+                        Button {
+                            dismiss()
+                            openTrash()
+                        } label: {
+                            SettingRow(icon: "trash", title: "סל מחזור", text: "מה שנמחק נשאר כאן 30 יום.",
+                                       value: store.trashItems.isEmpty ? nil : "\(store.trashItems.count)")
                         }
-                        .tint(switchTint)
-                        .accessibilityIdentifier("settings.snapsOnHold")
-                        line
-                        if tools.snapsOnHold {
-                            HStack(spacing: Space.s4) {
-                                SettingRow(icon: "timer", title: "כמה זמן מחזיקים", text: Words.seconds(tools.dwell))
-                                Slider(value: Binding(get: { tools.dwell }, set: { tools.setDwell($0) }), in: ToolState.dwellRange, step: 0.1)
-                                    .tint(switchTint)
-                                    .frame(width: 200)
-                                    .accessibilityLabel("כמה זמן מחזיקים")
-                                    .accessibilityIdentifier("settings.dwell")
-                            }
-                            line
-                        }
+                        .accessibilityIdentifier("settings.trash")
                     }
-                    heading("Apple Pencil")
-                    SettingRow(icon: "pencil", title: "הקשה כפולה על העט",
-                               text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
-                    line
-                    SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)",
-                               text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
-                    line
-                    heading("מחוות")
-                    Toggle(isOn: $twoFingerUndo) {
-                        SettingRow(icon: "arrow.uturn.left", title: "הקשה בשתי אצבעות: ביטול",
-                                   text: "הדרך המהירה לבטל קו, בלי להזיז את היד אל הכפתור.")
-                    }
-                    .tint(switchTint)
-                    .accessibilityIdentifier("settings.twoFingerUndo")
-                    line
-                    Toggle(isOn: $threeFingerRedo) {
-                        SettingRow(icon: "arrow.uturn.right", title: "הקשה בשלוש אצבעות: חזרה", text: "מחזירה את מה שביטלת.")
-                    }
-                    .tint(switchTint)
-                    .accessibilityIdentifier("settings.threeFingerRedo")
-                    line
-                    heading("עזרה")
+                }
+                Section("עזרה") {
                     Button { showTips = true } label: {
-                        SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים",
-                                   text: "הטיפים של הפעם הראשונה יופיעו שוב, כל אחד במקום שלו.",
+                        SettingRow(icon: "lightbulb", title: "להציג שוב את הטיפים", text: "כל טיפ יופיע שוב במקום שלו.",
                                    titleStyle: showTips ? AnyShapeStyle(Color.text) : AnyShapeStyle(Color.link), tick: showTips)
                     }
-                    .buttonStyle(PressStyle())
                     .disabled(showTips) // they are already on their way
                     .accessibilityIdentifier("settings.showTips")
+                    LabeledContent("גרסה", value: Self.version)
+                        .accessibilityIdentifier("settings.version")
                 }
-                .padding(.horizontal, Space.s7)
-                .padding(.top, Space.s2)
-                .padding(.bottom, Space.s6)
             }
+            .formStyle(.grouped)
+            .tint(switchTint)
         }
         .frame(idealWidth: 640)
+        .onChange(of: fresh) { fresh.save() }
         // In a narrow window the sheet may stand at half height; the list scrolls.
         .presentationDetents([.medium, .large])
         .fittedSheet(vertical: false)
     }
 
+    /// "0.4.0 (128)"
+    private static var version: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        return "\(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))"
+    }
+
+    // MARK: Sections
+
+    private var writing: some View {
+        Section("כתיבה") {
+            toggle($fingerDraws, "fingerDraws", "hand.raised", "כתיבה באצבע", fingerDraws
+                ? "גם האצבע כותבת. גוללים ומגדילים בשתי אצבעות." : "רק העט כותב, והאצבע גוללת.")
+            toggle($systemTools, "systemTools", "pencil.and.outline", "סרגל הכלים של Apple", systemTools
+                ? "הכלים של Apple מופיעים במקום סרגל הכלים של המחברת." : "כותבים עם סרגל הכלים של המחברת.")
+            if !systemTools {
+                toggle($tools.snapsOnHold, "snapsOnHold", "line.diagonal", "קו ישר וצורות בהחזקה", tools.snapsOnHold
+                    ? "מציירים, מחזיקים את העט במקום, והציור מתיישר." : "הציור נשאר כמו שצויר.")
+                if tools.snapsOnHold {
+                    HStack(spacing: Space.s4) {
+                        SettingRow(icon: "timer", title: "כמה זמן מחזיקים", text: Words.seconds(tools.dwell))
+                        Slider(value: Binding(get: { tools.dwell }, set: { tools.setDwell($0) }), in: ToolState.dwellRange, step: 0.1)
+                            .frame(width: 200)
+                            .accessibilityLabel("כמה זמן מחזיקים")
+                            .accessibilityIdentifier("settings.dwell")
+                    }
+                }
+            }
+        }
+    }
+
+    private var pencil: some View {
+        Section("Apple Pencil") {
+            SettingRow(icon: "pencil", title: "הקשה כפולה על העט", text: gesture(InputSettings.tapAsk), value: InputSettings.doubleTap)
+            SettingRow(icon: "pencil", title: "לחיצה על העט (Pencil Pro)", text: gesture(InputSettings.squeezeAsk), value: InputSettings.squeeze)
+        }
+    }
+
+    private var gestures: some View {
+        Section("מחוות") {
+            toggle($pinchZoom, "pinchZoom", "arrow.up.left.and.arrow.down.right", "הגדלה בצביטה", pinchZoom
+                ? "שתי אצבעות מגדילות ומקטינות את הדף." : "הגודל לא משתנה באצבעות, רק בתפריט המחברת.")
+            toggle($twoFingerUndo, "twoFingerUndo", "arrow.uturn.left", "הקשה בשתי אצבעות: ביטול", twoFingerUndo
+                ? "הקשה מבטלת את הקו האחרון." : "ביטול רק בכפתור.")
+            toggle($threeFingerRedo, "threeFingerRedo", "arrow.uturn.right", "הקשה בשלוש אצבעות: חזרה", threeFingerRedo
+                ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
+            toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
+                ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
+        }
+    }
+
+    private var view: some View {
+        Section("תצוגה") {
+            toggle($onePage, "onePage", "rectangle.portrait", "דף אחד בכל פעם", onePage
+                ? "מדפדפים הצידה, דף אחרי דף." : "כל הדפים בגלילה אחת.")
+            toggle($turnAnimation, "turnAnimation", "book.pages", "תנועה בדפדוף", turnAnimation
+                ? "הדף זז הצידה כשמדפדפים." : "הדף הבא מופיע מיד.")
+            toggle($statusBar, "statusBar", "clock", "שעה וסוללה במחברת", statusBar
+                ? "מוצגות למעלה גם כשמחברת פתוחה." : "מוסתרות כשמחברת פתוחה.")
+            toggle($stayAwake, "stayAwake", "sun.max", "המסך נשאר דלוק", stayAwake
+                ? "האייפד לא ננעל כשמחברת פתוחה." : "האייפד ננעל כמו שנקבע בהגדרות שלו.")
+        }
+    }
+
+    @ViewBuilder private var newNotebook: some View {
+        Section {
+            LabeledContent("שם") {
+                TextField(NewNotebook.plainWord, text: $fresh.word)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("שם של מחברת חדשה")
+                    .accessibilityIdentifier("settings.newName")
+            }
+            Picker("תאריך בשם", selection: $fresh.date) {
+                ForEach(NewNotebook.DatePlace.allCases) { Text($0.title).tag($0) }
+            }
+            .accessibilityIdentifier("settings.newDate")
+            Toggle("שעה בשם", isOn: $fresh.time)
+                .accessibilityIdentifier("settings.newTime")
+        } header: {
+            Text("מחברת חדשה")
+        } footer: {
+            Text("למשל: \(fresh.title())")
+        }
+        Section {
+            toggle(Binding(get: { fresh.page != nil }, set: { fresh.page = $0 ? Library.lastPaper(store.notebooks) : nil }),
+                   "newPaper", "doc.text", "נייר קבוע למחברות חדשות", fresh.page != nil
+                       ? "כל מחברת חדשה מתחילה בנייר הזה." : "מחברת חדשה מתחילה בנייר של המחברת הקודמת.")
+            if let page = fresh.page {
+                let style = Binding(get: { fresh.page ?? page }, set: { fresh.page = $0 })
+                PaperPicker(paper: style.paper, color: style.color, spacing: style.spacing)
+                    .buttonStyle(.plain)
+                SheetPicker(size: style.size, sideways: style.sideways)
+            }
+        }
+    }
+
+    /// A switch, with a line that says what happens as it stands now.
+    private func toggle(_ on: Binding<Bool>, _ key: String, _ icon: String, _ title: String, _ text: String) -> some View {
+        Toggle(isOn: on) { SettingRow(icon: icon, title: title, text: text) }
+            .accessibilityIdentifier("settings.\(key)")
+    }
+
     /// What a gesture of the pencil does here: the iPad's settings choose, and the tools in
     /// use carry it out.
     private func gesture(_ ask: PencilAsk) -> String {
-        systemTools ? "כמו שבחרת בהגדרות האייפד, בכלים של Apple. אנחנו לא משנים את הבחירה שלך."
-            : "כמו שבחרת בהגדרות האייפד: \(ask.does). אנחנו לא משנים את הבחירה שלך."
+        systemTools ? "לפי הגדרות האייפד, בכלים של Apple." : "לפי הגדרות האייפד: \(ask.does)."
     }
-
-    /// The line under a row.
-    private var line: some View { Color.hair.frame(height: Size.hair) }
 
     /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
     private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
-
-    private func heading(_ words: String) -> some View {
-        Text(words)
-            .font(.app(.note, .medium))
-            .foregroundStyle(Color.text3)
-            .padding(.top, Space.s5)
-            .padding(.bottom, Space.s2)
-            .accessibilityAddTraits(.isHeader)
-    }
 }
 
 /// One row: a picture, what it is about, a line that says why, and at its end what the iPad's
@@ -159,7 +216,7 @@ private struct SettingRow: View {
                 Image(systemName: "checkmark").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פועל")
             }
         }
-        .padding(.vertical, Space.s3)
+        .padding(.vertical, Space.s1)
         .frame(minHeight: Size.control)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

@@ -14,11 +14,27 @@ enum InputSettings {
     /// On: Apple's own tray of tools in the place of the app's bar, with everything as the
     /// tray does it.
     static let systemTools = "input.systemTools"
+    /// Two fingers that spread or close zoom the page.
+    static let pinchZoom = "input.pinchZoom"
+    /// A tap with four fingers leaves only the page, and brings the bars back.
+    static let fourFingerFocus = "input.fourFingerFocus"
+    /// Notebooks show one page at a time, unless a notebook has a choice of its own.
+    static let onePage = "view.onePage"
+    /// A page that is turned moves aside.
+    static let turnAnimation = "view.turnAnimation"
+    /// The iPad does not dim or lock while a notebook is open.
+    static let stayAwake = "view.stayAwake"
+
+    /// The time and the battery at the top of an open notebook.
+    static let statusBar = "view.statusBar"
+
+    /// What is off until the student turns it on: everything else is on.
+    static let offAtFirst: Set<String> = [fingerDraws, systemTools, onePage, stayAwake]
 
     /// A choice as it stands. Before the student chose, a finger does not write, the tools
-    /// are the app's own, and everything else is on.
+    /// are the app's own, the pages are one scroll and the iPad locks as it is set to.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? (key != fingerDraws && key != systemTools)
+        defaults.object(forKey: key) as? Bool ?? !offAtFirst.contains(key)
     }
 }
 
