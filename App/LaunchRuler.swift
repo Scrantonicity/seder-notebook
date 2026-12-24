@@ -36,7 +36,7 @@ extension Launch {
         case "ruler-on", "ruler-angle":
             view.toggleRuler()
             let middle = view.ruler.shown?.middle ?? .zero
-            // Two fingers a quarter of a right angle apart from where they came down.
+            // Two fingers turn it by fifteen degrees.
             view.ruler.down(1, at: CGPoint(x: middle.x - 150, y: middle.y), time: 0)
             view.ruler.down(2, at: CGPoint(x: middle.x + 150, y: middle.y), time: 0)
             view.ruler.move(2, to: CGPoint(x: middle.x + 130, y: middle.y - 75))
