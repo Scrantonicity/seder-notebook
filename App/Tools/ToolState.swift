@@ -168,9 +168,24 @@ final class ToolState {
     /// Whether resting the pencil at the end of a stroke straightens it or makes it a figure.
     var snapsOnHold: Bool { didSet { keepHold() } }
     private(set) var dwell: TimeInterval
+    /// The page is dark: PencilKit draws each ink in the colour that reads there (`shown`). The
+    /// canvas tells; it is not kept.
+    var darkPaper = false
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let notebook: UUID?
+
+    private static weak var last: ToolState?
+
+    /// The tools of `notebook`, for a view to hold. SwiftUI makes a view's first value each time
+    /// it makes the view and keeps only the first: while that one is held, it is given again and
+    /// nothing is read.
+    static func held(defaults: UserDefaults, notebook: UUID? = nil) -> ToolState {
+        if let last, last.defaults === defaults, last.notebook == notebook { return last }
+        let tools = ToolState(defaults: defaults, notebook: notebook)
+        last = tools
+        return tools
+    }
 
     /// The tools as they were left, and in hand what `notebook` had in hand. A notebook that
     /// was never written in starts with the ball pen.
@@ -277,12 +292,13 @@ final class ToolState {
         keepHold()
     }
 
-    /// The pencil lifted. After erasing, with the eraser's "back to my pen" on, the tool that
-    /// was in hand before the eraser is in hand again and is returned; else nil, and nothing changes.
+    /// The pencil lifted. After erasing, with the eraser's "back to my pen" on, the pen that was
+    /// in hand before the eraser is in hand again and is returned (the ball pen, when it was the
+    /// lasso); else nil, and nothing changes.
     @discardableResult
     func liftedAfterErasing() -> ToolKind? {
         guard tool == .eraser, style.backToPen, before != .eraser else { return nil }
-        tap(before)
+        tap(before.inkType == nil ? .ballPen : before)
         return tool
     }
 
@@ -405,6 +421,27 @@ final class ToolState {
 import UIKit
 
 extension ToolState {
+    // A colour is kept as it is on light paper, like the ink itself. On dark paper PencilKit
+    // draws every ink in another colour, black as white, by a rule of its own.
+
+    /// A kept colour as the ink of it looks on the paper.
+    func shown(_ ink: [CGFloat]) -> [CGFloat] {
+        darkPaper ? Self.convert(ink, from: .light, to: .dark) : ink
+    }
+
+    /// A colour picked for its look on the paper, as it is kept.
+    func kept(_ picked: [CGFloat]) -> [CGFloat] {
+        darkPaper ? Self.convert(picked, from: .dark, to: .light) : picked
+    }
+
+    private static func convert(_ colour: [CGFloat], from: UIUserInterfaceStyle, to: UIUserInterfaceStyle) -> [CGFloat] {
+        guard colour.count >= 3 else { return colour }
+        let converted = PKInkingTool.convertColor(UIColor(red: colour[0], green: colour[1], blue: colour[2], alpha: 1), from: from, to: to)
+        var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        guard converted.getRed(&red, green: &green, blue: &blue, alpha: nil) else { return colour }
+        return [red, green, blue].map { min(max($0, 0), 1) } + colour.dropFirst(3)
+    }
+
     /// The tool the canvas draws with (`PKCanvasView.tool`), for the tool in hand.
     var canvasTool: any PKTool { Self.canvasTool(tool, style) }
 

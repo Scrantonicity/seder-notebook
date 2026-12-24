@@ -44,7 +44,7 @@ struct NotebookCanvas: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: NotebookCanvasView, coordinator: ()) {
-        view.leave()
+        view.close()
     }
 }
 
@@ -83,6 +83,8 @@ final class RestWatcher: UIGestureRecognizer {
         cancelsTouchesInView = false
         delaysTouchesEnded = false
     }
+
+    var pencilDown: Bool { watch.pencilDown }
 
     var restedAtLift: TimeInterval { watch.restedAtLift(now: ProcessInfo.processInfo.systemUptime) }
 
@@ -138,7 +140,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
     /// The tools of the app's bar. The canvas draws with the one in hand, as it is set.
     var tools: ToolState? {
-        didSet { if tools !== oldValue { followTools() } }
+        didSet {
+            guard tools !== oldValue else { return }
+            followTools()
+            tellPaper()
+        }
     }
     /// Where the bar reads whether there is something to take back.
     weak var handle: CanvasHandle? {
@@ -150,6 +156,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// Where strokes are taken back and put back: the canvas' own undo manager, which is its
     /// window's. A value, so that a test without a window can give one.
     var history: @MainActor (PKCanvasView) -> UndoManager? = { $0.undoManager }
+    /// The undo manager of the window the canvas was last in: out of it, `history` finds none.
+    private weak var windowHistory: UndoManager?
     /// How long the pencil had rested at the end of the stroke it lifted from.
     lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
 
@@ -168,13 +176,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private(set) var systemTools = false
     /// Counts the times the canvas started to follow the tools: only the last one goes on.
     private var following = 0
-    /// The strokes in the drawing when the pencil came down with a pen; nil when no stroke of
-    /// a pen is under way or waits to be finished.
-    private var strokesAtBegin: Int?
-    /// The choices of the pen the stroke under way is drawn with, and when it began.
+    /// True while a stroke of a pen is under way, or waits to be finished.
+    private var penStroke = false
+    /// The choices of the pen the stroke under way is drawn with. The stroke was begun after
+    /// `strokeSince`: one that says it is older is another stroke.
     private var strokeStyle = ToolStyle()
-    private var strokeBegan = Date.distantPast
+    private var strokeSince = Date.distantPast
+    /// The pencil lifted from it, and when; and the drawing changed since it began.
     private var lifted = false
+    private var liftedAt = Date.distantPast
     private var added = false
     /// True from the pencil coming down with any tool until it lifts.
     private var penDown = false
@@ -354,7 +364,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func useSystemTools(_ on: Bool) {
         guard on != systemTools else { return }
         systemTools = on
-        strokesAtBegin = nil
+        rest.isEnabled = !on
+        penStroke = false
         if on {
             let picker = toolPicker ?? PKToolPicker()
             picker.showsDrawingPolicyControls = false // one switch for finger writing: the app's own
@@ -393,9 +404,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// What the pencil asked of the tools; `point` is where it hovers over this view, when
-    /// the iPad tells.
+    /// the iPad tells. Under another screen nothing: the student does not see the tools change.
     func pencilAsked(_ ask: PencilAsk, at point: CGPoint? = nil) {
-        guard !systemTools, let tools else { return }
+        guard !systemTools, !covered, let tools else { return }
         switch ask {
         case .nothing: break
         case .eraser:
@@ -410,13 +421,25 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
     }
 
+    private var screen: UIViewController? {
+        sequence(first: self as UIResponder, next: \.next).compactMap { $0 as? UIViewController }.first
+    }
+
+    /// A sheet or another screen lies over the page. A panel of the bar does not cover it, but
+    /// a sheet that a panel opened does.
+    private var covered: Bool {
+        var over = screen?.presentedViewController
+        while let open = over, open.modalPresentationStyle == .popover { over = open.presentedViewController }
+        return over != nil
+    }
+
     /// The small palette at the pencil's tip, or over the bar of tools when the iPad does not
     /// tell where the pencil is. Asked for while it is open, it closes.
     private func showPalette(at point: CGPoint?) {
-        guard let tools, let screen = sequence(first: self as UIResponder, next: \.next).compactMap({ $0 as? UIViewController }).first else { return }
+        guard let tools, let screen else { return }
         if let open = screen.presentedViewController {
             if open is UIHostingController<PencilPalette> { open.dismiss(animated: true) }
-            return // another screen covers the page: it is not the moment for a palette
+            return // a panel of the bar is open: it holds what the palette would
         }
         let palette = UIHostingController(rootView: PencilPalette(tools: tools))
         palette.modalPresentationStyle = .popover
@@ -552,12 +575,21 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rememberPage()
     }
 
+    /// The notebook is closed for good. What was drawn in it can no longer be taken back, and
+    /// its undo steps would stay with the window: they go with it, so that undo in the next
+    /// notebook takes back only what was done there.
+    func close() {
+        leave()
+        (history(canvas) ?? windowHistory)?.removeAllActions()
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else {
             toolPicker?.setVisible(false, forFirstResponder: canvas)
             return
         }
+        windowHistory = history(canvas)
         showTools()
     }
 
@@ -689,6 +721,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard canvas.overrideUserInterfaceStyle != style else { return }
         canvas.overrideUserInterfaceStyle = style
         toolPicker?.colorUserInterfaceStyle = style
+        tellPaper()
+    }
+
+    /// The bar shows each colour as the ink of it looks on this paper.
+    private func tellPaper() {
+        let dark = canvas.overrideUserInterfaceStyle == .dark
+        guard let tools, tools.darkPaper != dark else { return }
+        // Not from inside a layout pass: SwiftUI follows the tools.
+        Task { tools.darkPaper = dark }
     }
 
     private func rememberPage() {
@@ -705,14 +746,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let since = unsavedSince ?? now
         unsavedSince = since
         save(after: SaveTiming.wait(alreadyWaited: now - since))
-        // The stroke of this pen-down: one more than there were, and drawn since the pencil came
-        // down. A stroke before it that PencilKit tells of only now is not this one.
-        if let strokesAtBegin, !added {
-            let strokes = canvas.drawing.strokes
-            if strokes.count == strokesAtBegin + 1, let last = strokes.last, last.path.creationDate >= strokeBegan.addingTimeInterval(-Self.early) {
-                added = true
-            }
-        }
+        if penStroke { added = true }
         finishStroke()
         reportHistory()
     }
@@ -725,37 +759,57 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// PencilKit dates a stroke by the pencil's coming down, and tells of it a moment later.
     static let early: TimeInterval = 0.1
 
+    // The strokes of the drawing are not read when the pencil comes down, nor when it lifts
+    // from a stroke that stays as drawn: reading them takes longer the more there are.
+
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         opened = nil
         penDown = true
-        (lifted, added) = (false, false)
-        strokesAtBegin = nil
+        // The pen stroke before this one lifted, and nothing was told of it: PencilKit cancelled
+        // it, or tells of it only now that the pencil is down again.
+        let owed = penStroke && lifted && !added
+        (penStroke, lifted, added) = (false, false, false)
         guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
         rest.strokeBegan()
-        strokesAtBegin = canvas.drawing.strokes.count
+        penStroke = true
         strokeStyle = tools.style
-        strokeBegan = Date()
+        strokeSince = Date().addingTimeInterval(-Self.early)
+        // It was begun before it lifted, and this one after.
+        if owed { strokeSince = max(strokeSince, liftedAt) }
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         penDown = false
         // After erasing, the pen comes back to hand when the student set it so.
         if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
-        lifted = true
+        (lifted, liftedAt) = (true, Date())
         finishStroke()
     }
 
     /// What the pen's choices make of the stroke the pencil just lifted from is put in its
     /// place (`finishLastStroke`), and reaches the page's file as any ink does.
     private func finishStroke() {
-        guard lifted, added, strokesAtBegin != nil, let tools else { return }
-        strokesAtBegin = nil
-        (lifted, added) = (false, false)
+        guard penStroke, lifted, added, let tools else { return }
+        let (rested, hold) = (restedAtLift(), tools.hold)
+        guard strokeStyle.changesStrokes || hold.map({ rested >= $0 }) ?? false else {
+            penStroke = false // it stays as PencilKit drew it
+            return
+        }
+        // What was told of is another stroke: this one is still to come.
+        guard let last = canvas.drawing.strokes.last, last.path.creationDate > strokeSince else {
+            added = false
+            return
+        }
+        penStroke = false
         // If the swap has to wait and the pencil is down again by then, the stroke stays as
         // drawn: the drawing is never set under a stroke that is being written.
-        canvas.finishLastStroke(style: strokeStyle, rested: restedAtLift(), hold: tools.hold,
-                                pages: ledger.layout.slots.map(\.frame), undoManager: history(canvas)) { [weak self] in self?.penDown ?? true }
+        canvas.finishLastStroke(style: strokeStyle, rested: rested, hold: hold, pages: ledger.layout.slots.map(\.frame),
+                                undoManager: history(canvas)) { [weak self] in self?.writing ?? true }
     }
+
+    /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
+    /// is a moment earlier.
+    private var writing: Bool { penDown || rest.pencilDown }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()
@@ -792,6 +846,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        opened = nil
+    }
+
+    func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
         opened = nil
     }
 

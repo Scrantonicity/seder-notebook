@@ -47,15 +47,13 @@ struct ToolBarTests {
         for width in stride(from: CGFloat(320), through: 1400, by: 7) {
             for pens in 0...Favourites.limit {
                 let bar = ToolBarLayout(width: width, savedPens: pens)
-                for strip in [true, false] { // the lasso has no strip
-                    #expect(bar.width(strip: strip) <= width, "\(width) wide with \(pens) pens: the bar is \(bar.width(strip: strip))")
-                    // Every key is whole: six tools and the last key at the least.
-                    #expect(bar.width(strip: strip) >= 7 * ToolBarLayout.key)
-                }
+                #expect(bar.width <= width, "\(width) wide with \(pens) pens: the bar is \(bar.width)")
+                // Every key is whole: six tools and the last key at the least.
+                #expect(bar.width >= 7 * ToolBarLayout.key)
                 #expect(bar.stripWidth <= width && bar.pens <= pens)
                 // Whatever is not in the bar is behind the last key: no saved pen is out of reach.
                 #expect(bar.pensFolded == (bar.pens < pens))
-                if width >= 348 { #expect(bar.width(strip: true) <= width - 2 * ToolBarLayout.margin, "\(width), \(pens)") }
+                if width >= 348 { #expect(bar.width <= width - 2 * ToolBarLayout.margin, "\(width), \(pens)") }
             }
         }
         // The bar is one key of 64 points high; the strip as a row of its own adds its height.
@@ -63,11 +61,10 @@ struct ToolBarTests {
         #expect(ToolBarLayout(width: 820, savedPens: 0).height(strip: true) == 120)
         #expect(ToolBarLayout(width: 820, savedPens: 0).height(strip: false) == 64)
         // The widths, as they add up.
-        #expect(ToolBarLayout(width: 1180, savedPens: 0).width(strip: true) == 897)
-        #expect(ToolBarLayout(width: 1180, savedPens: 0).width(strip: false) == 483) // the lasso in hand: the strip takes no room
-        #expect(ToolBarLayout(width: 590, savedPens: 0).width(strip: true) == 430)
+        #expect(ToolBarLayout(width: 1180, savedPens: 0).width == 897)
+        #expect(ToolBarLayout(width: 590, savedPens: 0).width == 430)
         #expect(ToolBarLayout(width: 590, savedPens: 0).stripWidth == 421)
-        #expect(ToolBarLayout(width: 320, savedPens: 0).width(strip: true) == 316)
+        #expect(ToolBarLayout(width: 320, savedPens: 0).width == 316)
     }
 
     /// The quick strip of the tool in hand: five colours and a key to the rest, and the three
@@ -89,6 +86,24 @@ struct ToolBarTests {
         tools.chooseColour(0)
         tools.setColour([0.2, 0.4, 0.6, 1])
         #expect(tools.style.usesOtherColour(of: .ballPen))
+    }
+
+    /// The pencil's double tap takes another tool while a panel is open: the options of the
+    /// tool before it close, and a panel that is no tool's stays.
+    @Test func theOptionsCloseWhenAnotherToolComesToHand() throws {
+        let tools = try tools()
+        var open = ToolBarOpen()
+        open.showOptions(in: tools)
+        #expect(open.options == .ballPen)
+        open.toolChanged(to: .ballPen)
+        #expect(open.options == .ballPen)
+        open.toolChanged(to: .eraser)
+        #expect(open == ToolBarOpen())
+        // A tap on the bar opens the options of the tool it has just taken: they stay.
+        tools.tap(.highlighter)
+        open.showOptions(in: tools)
+        open.toolChanged(to: .highlighter)
+        #expect(open.options == .highlighter)
     }
 
     @Test func theBarDocksInTheHalfItIsLetGoInAndStartsAtTheBottom() throws {

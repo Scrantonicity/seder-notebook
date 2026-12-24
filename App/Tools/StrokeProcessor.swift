@@ -2,6 +2,11 @@ import CoreGraphics
 import Foundation
 import PencilKit
 
+extension ToolStyle {
+    /// Whether the choices change every stroke of the tool, also one the pencil lifted from at once.
+    nonisolated var changesStrokes: Bool { smoothing != .off || line != .solid || alwaysStraight }
+}
+
 /// What becomes of a stroke once the pencil has lifted from it: it is steadied, straightened,
 /// made a clean figure, or cut into dashes or dots, as its tool is set. Every function here
 /// takes the finished stroke and gives the strokes to put in its place, or nil for "leave it
@@ -69,12 +74,19 @@ nonisolated enum StrokeProcessor {
     /// - `pages`: the frames of the notebook's pages in the canvas' space. A stroke becomes a
     ///   line or a figure only when it, and the figure, lie on one page.
     static func process(_ stroke: PKStroke, style: ToolStyle, rested: TimeInterval, hold: TimeInterval?, zoom: CGFloat, pages: [CGRect]) -> [PKStroke]? {
+        finish(stroke, style: style, rested: rested, hold: hold, zoom: zoom, pages: pages)?.strokes
+    }
+
+    /// As `process`, and whether the stroke was made a line or a figure because it was `held`.
+    static func finish(_ stroke: PKStroke, style: ToolStyle, rested: TimeInterval, hold: TimeInterval?, zoom: CGFloat,
+                       pages: [CGRect]) -> (strokes: [PKStroke], held: Bool)? {
         guard stroke.mask == nil, zoom > 0, zoom.isFinite else { return nil }
         var clean: PKStroke?
         if let hold, rested >= hold { clean = snapped(stroke, zoom: zoom, pages: pages) }
+        let held = clean != nil
         if clean == nil, style.alwaysStraight { clean = straightened(stroke, pages: pages) }
         if clean == nil { clean = smoothed(stroke, level: style.smoothing, zoom: zoom) }
-        return dashed(clean ?? stroke, line: style.line) ?? clean.map { [$0] }
+        return (dashed(clean ?? stroke, line: style.line) ?? clean.map { [$0] }).map { ($0, held) }
     }
 
     // MARK: Hold to straighten

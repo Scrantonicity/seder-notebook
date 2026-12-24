@@ -95,7 +95,7 @@ struct LibraryView: View {
             }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen) {
-                SettingsSheet(tools: ToolState(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
+                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults)).presented(with: store, thumbnails)
             }
             .modifier(RenameAlert(renaming: $renaming))
             .alert(naming.subject == nil ? "נושא חדש" : "שם הנושא", isPresented: $naming.open) {

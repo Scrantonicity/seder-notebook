@@ -167,7 +167,8 @@ struct CanvasTests {
     /// The main actor goes to whatever was in line for it: the canvas's save gets as far as it
     /// can, to its end or to a wait that is not over.
     private func turn() async {
-        await Task {}.value
+        // More than once: a task put in line before another is not always begun before it.
+        for _ in 0..<5 { await Task {}.value }
     }
 
     /// The app is killed a second after the pen lifts. Nobody asked the canvas to save: the

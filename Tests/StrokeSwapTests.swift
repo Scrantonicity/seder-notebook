@@ -274,5 +274,105 @@ struct StrokeSwapTests {
         #expect(canvas.zoomScale == 2)
         #expect(canvas.finishLastStroke(style: ToolStyle(), rested: 1, hold: 0.6, pages: pages, undoManager: manager))
     }
+
+    /// The run loop turns until the undo step that is open closes. It is not closed by hand: the
+    /// undo manager opens one step for each turn, and would refuse the next one in this turn.
+    private func closeStep() {
+        for _ in 0..<100 where manager.groupingLevel > 0 {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+        }
+    }
+
+    /// The undo manager is the window's, and it outlives the canvas: another notebook opens in
+    /// the same window. A step of a canvas that is gone does nothing, and holds nothing of it.
+    @Test func aStepOutlivesItsCanvasAndThenDoesNothing() async throws {
+        weak var gone: PKCanvasView?
+        autoreleasepool {
+            let canvas = PKCanvasView(frame: CGRect(x: 0, y: 0, width: 768, height: 1000))
+            gone = canvas
+            canvas.drawing = PKDrawing(strokes: [drawn])
+            #expect(canvas.swapStroke(at: 0, for: earlier, undoManager: manager))
+            closeStep()
+            #expect(canvas.drawing.strokes.count == 2 && manager.canUndo)
+        }
+        // PencilKit lets go of a canvas a moment after the app does.
+        for _ in 0..<100 where gone != nil { try await turn() }
+        #expect(gone == nil)
+        manager.undo()
+        try await turn()
+        #expect(!manager.canRedo)
+    }
+
+    /// A page of writing with a steadied pen is hundreds of steps, in a notebook of thousands
+    /// of strokes. A step holds the strokes it exchanges and not the notebook. What the steps
+    /// hold is what is given back when they go: PencilKit keeps memory of its own for each
+    /// change of a drawing, with undo steps or without.
+    @Test func aStepHoldsTheStrokesItExchangesAndNotTheDrawing() throws {
+        let page: [PKStroke] = (0..<1500).map { i in
+            let start = CGPoint(x: CGFloat(60 + (i % 50) * 12), y: CGFloat(40 + (i / 50) * 16))
+            let end = CGPoint(x: start.x + 10, y: start.y + 8)
+            return Hand.stroke(Hand.path([start, end]))
+        }
+        canvas.drawing = PKDrawing(strokes: page)
+        let clean = try #require(StrokeProcessor.snapped(drawn, zoom: 1, pages: pages))
+        let steps = 20
+        for _ in 0..<steps {
+            autoreleasepool {
+                pencilDraws(drawn)
+                closeStep()
+                #expect(canvas.swapStroke(at: canvas.drawing.strokes.count - 1, for: [clean], joined: true, undoManager: manager))
+                closeStep()
+            }
+        }
+        #expect(canvas.drawing.strokes.count == 1500 + steps && manager.canUndo)
+        let before = Memory.used
+        autoreleasepool { manager.removeAllActions() }
+        let held = Double(before - Memory.used) / Double(steps) / 1024
+        #expect(held < 100, "a step holds \(held) KB") // a whole drawing of this size is 500
+    }
+
+    /// A step that finds the page other than it left it (a stroke that came with no step of
+    /// its own) exchanges its own strokes and leaves the others where they are.
+    @Test func undoAndRedoOfAStepNeverTakeAnotherStrokeAway() async throws {
+        var style = ToolStyle()
+        style.line = .dotted
+        pencilDraws(drawn)
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: nil, pages: pages, undoManager: manager))
+        try await turn()
+        try await turn()
+        let hand = Hand.stroke(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 500), CGPoint(x: 340, y: 522)]), by: 2), width: 4)
+        let other = PKStroke(ink: hand.ink, path: PKStrokePath(controlPoints: hand.path.map { $0 }, creationDate: Date(timeIntervalSinceReferenceDate: 5000)))
+        canvas.drawing.strokes.append(other) // no step of its own
+        #expect(canvas.finishLastStroke(style: style, rested: 0, hold: nil, pages: pages, undoManager: manager))
+        try await turn()
+        let all = canvas.drawing.strokes
+        while manager.canUndo {
+            manager.undo()
+            try await turn()
+        }
+        #expect(holds(earlier + [other])) // the first is undone, the second is as the hand drew it
+        while manager.canRedo {
+            manager.redo()
+            try await turn()
+        }
+        #expect(holds(all))
+    }
+
+    /// The pencil is down again: nothing is put under the stroke it writes.
+    @Test func nothingIsSwappedWhileThePencilWrites() throws {
+        let clean = try #require(StrokeProcessor.snapped(drawn, zoom: 1, pages: pages))
+        canvas.drawing.strokes.append(drawn)
+        #expect(!canvas.swapStroke(at: 2, for: [clean], undoManager: manager) { true })
+        #expect(holds(earlier + [drawn]) && !manager.canUndo)
+    }
+}
+
+/// What the test process holds in memory.
+enum Memory {
+    static var used: Int {
+        var statistics = malloc_statistics_t()
+        malloc_zone_statistics(nil, &statistics)
+        return statistics.size_in_use
+    }
 }
 #endif

@@ -55,6 +55,23 @@ nonisolated struct RestWatchTests {
         #expect(abs(watch.restedAtLift(now: 9) - 1) < 0.001)
     }
 
+    /// There is one pencil. When its last lift was never seen, the next time it comes down is
+    /// what is watched, and the canvas is not taken for busy for good.
+    @Test func aPencilWhoseLiftWasNotSeenGivesWayToItsNextTouch() {
+        var watch = RestWatch<Int>()
+        #expect(!watch.pencilDown)
+        watch.began(9, pencil: false, at: here, time: 0)
+        #expect(!watch.pencilDown) // a hand
+        watch.began(1, pencil: true, at: CGPoint(x: 100, y: 400), time: 1)
+        #expect(watch.pencilDown)
+        watch.began(2, pencil: true, at: here, time: 5) // and 1 never lifted
+        watch.began(8, pencil: false, at: CGPoint(x: 600, y: 700), time: 5.1)
+        #expect(watch.pencilDown)
+        watch.lifted(2, time: 5.6)
+        #expect(!watch.pencilDown)
+        #expect(abs(watch.restedAtLift(now: 9) - 0.6) < 0.001)
+    }
+
     /// A stroke whose touch was never seen counts as not held, whatever was measured before it.
     @Test func aStrokeWhoseTouchWasNotSeenIsNotHeld() {
         var watch = RestWatch<Int>()

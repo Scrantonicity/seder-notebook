@@ -188,6 +188,80 @@ struct ToolStateTests {
         #expect(tools.tool == .pencil)
     }
 
+    /// "Back to my pen" gives a pen, also when the eraser was taken after the lasso.
+    @Test func afterErasingALassoIsNotThePenThatComesBack() {
+        let tools = ToolState(defaults: defaults)
+        tools.tap(.lasso)
+        tools.tap(.eraser)
+        tools.style.backToPen = true
+        #expect(tools.liftedAfterErasing() == .ballPen)
+        #expect(tools.tool == .ballPen)
+    }
+
+    // MARK: Held by a view
+
+    /// SwiftUI makes a view's first value each time it makes the view. While the tools of that
+    /// notebook are held they are given again; else they are read as they were left.
+    @Test func whileAViewHoldsTheToolsTheyAreNotReadAgain() {
+        let notebook = UUID()
+        var held: ToolState? = ToolState.held(defaults: defaults, notebook: notebook)
+        #expect(ToolState.held(defaults: defaults, notebook: notebook) === held)
+        held?.tap(.highlighter)
+        #expect(ToolState.held(defaults: defaults, notebook: notebook).tool == .highlighter)
+        #expect(ToolState.held(defaults: defaults, notebook: UUID()) !== held) // another notebook's are its own
+        held = nil
+        #expect(ToolState.held(defaults: defaults, notebook: notebook).tool == .highlighter)
+    }
+
+    #if canImport(UIKit)
+    // MARK: Dark paper
+
+    /// The colour the ink of the tool in hand has on the page, as PencilKit draws it.
+    private func drawnInk(_ tools: ToolState) throws -> [CGFloat] {
+        let ink = try #require(ToolState.canvasTool(tools.tool, tools.style) as? PKInkingTool)
+        let colour = tools.darkPaper ? PKInkingTool.convertColor(ink.color, from: .light, to: .dark) : ink.color
+        var (red, green, blue): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
+        colour.getRed(&red, green: &green, blue: &blue, alpha: nil)
+        return [red, green, blue]
+    }
+
+    private func near(_ one: [CGFloat], _ other: [CGFloat], by gap: CGFloat = 0.03) -> Bool {
+        zip(one, other).allSatisfy { abs($0 - $1) <= gap }
+    }
+
+    @Test func aColourPickedOnDarkPaperIsTheColourThatIsDrawn() throws {
+        let tools = ToolState(defaults: defaults)
+        for dark in [false, true] {
+            tools.darkPaper = dark
+            for picked: [CGFloat] in [[1, 1, 1, 1], [1, 1, 0.7, 1], [0.2, 0.4, 0.9, 1], [0.9, 0.2, 0.2, 1]] {
+                tools.setColour(tools.kept(picked))
+                let drawn = try drawnInk(tools)
+                #expect(near(drawn, picked), "dark \(dark): \(picked) is drawn \(drawn)")
+                // And its swatch among the recent colours is that colour.
+                let recent = try #require(tools.recentColours.first)
+                #expect(near(tools.shown(recent), picked))
+            }
+        }
+    }
+
+    @Test func aSwatchShowsTheColourTheInkWillHaveOnThePaper() throws {
+        let tools = ToolState(defaults: defaults)
+        let black = ToolKind.ballPen.colours[0]
+        #expect(tools.shown(black) == black && tools.kept(black) == black) // light paper: as it is
+        tools.darkPaper = true
+        #expect(near(tools.shown(black), [1, 1, 1])) // black ink reads as white there
+        #expect(tools.shown([0, 0, 0, 0.4]).count == 4 && tools.shown([0, 0, 0, 0.4]).last == 0.4)
+        for kind in [ToolKind.ballPen, .fountainPen, .pencil, .highlighter] {
+            for index in kind.colours.indices {
+                tools.tap(kind)
+                tools.chooseColour(index)
+                let drawn = try drawnInk(tools)
+                #expect(near(drawn, tools.shown(kind.colours[index])), "\(kind) \(index)")
+            }
+        }
+    }
+    #endif
+
     @Test func aDoubleTapSwitchesToTheEraserOrToTheLastTool() {
         let tools = ToolState(defaults: defaults)
         tools.tap(.highlighter)
