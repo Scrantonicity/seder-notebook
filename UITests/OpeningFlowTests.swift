@@ -216,11 +216,12 @@ final class OpeningFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "opening.field").matching(NSPredicate(format: "label == %@", "כלכלה ומנהל עסקים")).firstMatch.isSelected)
     }
 
-    /// What is read out, in its order: which question, the question, the answers, and the keys last.
-    /// Every key has a name, and is large enough for a finger.
-    @MainActor func testWhatIsReadOutAndInWhichOrder() throws {
+    /// What is read out on each screen; every key has a name, and is large enough for a finger. The
+    /// order it is read in cannot be seen from here: a test is given what scrolls, and what is in a
+    /// grid, after all the rest. `accessibilitySortPriority` sets that one.
+    @MainActor func testWhatIsReadOut() throws {
         launch("platform")
-        continueAfterFailure = true // every screen's order is told, not the first wrong one alone
+        continueAfterFailure = true // every screen is looked at, not up to the first wrong one
         sees("opening.begin")
         reads(["title", "connect", "begin"])
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
@@ -240,7 +241,7 @@ final class OpeningFlowTests: XCTestCase {
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
     }
 
-    /// The parts of the screen in the order they are read, each name once.
+    /// The parts of the screen, each name once.
     @MainActor private func reads(_ names: [String], line: UInt = #line) {
         sleep(1) // the screen before is gone
         var order: [String] = []
@@ -248,7 +249,7 @@ final class OpeningFlowTests: XCTestCase {
             let name = String(part.identifier.dropFirst("opening.".count))
             if !order.contains(name) { order.append(name) }
         }
-        XCTAssertEqual(order, names, line: line)
+        XCTAssertEqual(Set(order), Set(names), line: line)
     }
 
     // MARK: Once more, from the settings
