@@ -391,6 +391,7 @@ struct LibraryView: View {
                 Launch.seedCovers(store)
                 atHome = false
             case "forms": path = [Launch.seedForms(store)]
+            case "pressure": path = [Launch.seedPressure(store)]
             case "fresh": path = [store.create(title: "הרצאה 5").id] // nothing is in it yet
             case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
             case "find", "find-none", "find-kinds", "find-heard", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
