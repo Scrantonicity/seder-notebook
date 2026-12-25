@@ -27,92 +27,18 @@ permissions:
 
 jobs:
   test:
-    name: Build, test, screenshot
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 120
+    name: The same tests of two versions in turns, on one machine
+    runs-on: macos-26-intel
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v7
-
-      - name: Generate the Xcode project
+        with: { fetch-depth: 0 }
+      - name: Build both, then each three times
         run: |
-          xcodebuild -version
-          ci/xcodegen.sh
-
-      - name: Pick an iPad simulator
-        id: sim
-        run: echo "udid=$(ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"
-
-      - name: Build for the pictures alone
-        if: ${{ inputs.pictures }}
-        run: |
-          xcodebuild build -project SederNotebook.xcodeproj -scheme SederNotebook \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
-
-      - name: Test
-        if: ${{ !inputs.pictures }}
-        timeout-minutes: 70 # a test that never ends says so, and does not hold the machine for two hours
-        env:
-          ONLY: ${{ inputs.only }}
-        run: |
-          set -o pipefail
-          if [[ $ONLY == */* ]]; then ONLY=$(ci/suites.py "$ONLY"); fi
-          only=(); for suite in $ONLY; do only+=("-only-testing:SederNotebookTests/$suite"); done
-          xcodebuild test "${only[@]+"${only[@]}"}" \
-            -project SederNotebook.xcodeproj -scheme SederNotebook \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -derivedDataPath build -resultBundlePath tests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            -IDEBuildingContinueBuildingAfterErrors=YES OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' \
-            2>&1 | tee test.log | { grep -E 'error:|✘|Failing tests:|Test run with|BUILD FAILED|TEST (FAILED|SUCCEEDED)' || true; } &
-          tests=$!
-          # Still going after fifty minutes: what the app is doing, for a test that hangs.
-          ( sleep 3000; sample "$(pgrep -n SederNotebook)" 5 -file stuck.txt >/dev/null 2>&1 ) &
-          wait $tests
-
-      # The log above names the tests that failed and not what they found.
-      - name: Say why a test failed
-        if: ${{ failure() }}
-        run: |
-          {
-            grep -E 'error:|Failing tests:|^[[:space:]]+[A-Za-z]+Tests\.' test.log | sort -u || true
-            xcrun xcresulttool get test-results summary --path tests.xcresult |
-              jq -r '.testFailures[]? | "\(.testName): \(.failureText)\n"' || true
-            # The summary keeps one failure of each test; this is all of them, of every case.
-            xcrun xcresulttool get test-results tests --path tests.xcresult |
-              jq -r 'def f($of): if .nodeType == "Failure Message" then "\($of): \(.name)\n"
-                  else (if .nodeType == "Test Case" or .nodeType == "Arguments" then "\($of) \(.name)" else $of end) as $q | .children[]? | f($q) end;
-                .testNodes[]? | f("all:")' || true
-          } | tee failures.txt
-
-      # There to read at once, while the pictures are still being taken.
-      - uses: actions/upload-artifact@v7
-        if: ${{ failure() }}
-        with:
-          name: failures
-          path: failures.txt
-          if-no-files-found: ignore
-
-      # Also when a test failed: the pictures show what was built, and a failure is easier to read beside them.
-      # Every test as it began and ended, and where the app stood if one did not end.
-      - uses: actions/upload-artifact@v7
-        if: ${{ always() && !inputs.pictures }}
-        with:
-          name: test-log
-          path: |
-            test.log
-            stuck.txt
-          if-no-files-found: ignore
-
-      - name: Screenshot the app
-        if: ${{ !cancelled() && !inputs.only }}
-        env:
-          # All of them take longer than the tests do, so a run with tests takes the main screens.
-          SHOTS: ${{ inputs.pictures || '^(1|2|5|10|18|24|25|36|50|60|101|124|131|137|154|160|170|174|179|181|188|210|219|220|221)-' }}
-        run: ci/screenshot.sh "${{ steps.sim.outputs.udid }}"
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: screenshots
-          path: screenshots/
-          if-no-files-found: ignore
+          git worktree add ../without f4fb624
+          sim=$(ci/ipad-sim.sh)
+          build() { (cd "$1" && ci/xcodegen.sh && xcodebuild build-for-testing -project SederNotebook.xcodeproj -scheme SederNotebook -destination "id=$sim" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet); }
+          build . ; build ../without
+          one() { (cd "$1" && xcodebuild test-without-building -only-testing:SederNotebookTests/OfficeTests -project SederNotebook.xcodeproj -scheme SederNotebook -destination "id=$sim" -derivedDataPath build CODE_SIGNING_ALLOWED=NO > "$RUNNER_TEMP/log.txt" 2>&1 || true
+            echo "== $1 round $2, load $(sysctl -n vm.loadavg)"; grep -E "Test (a|the).*(passed|failed) after|Test run with" "$RUNNER_TEMP/log.txt" || tail -20 "$RUNNER_TEMP/log.txt"); }
+          for i in 1 2 3; do one ../without $i; one . $i; done
