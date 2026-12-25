@@ -146,7 +146,7 @@ struct LibraryView: View {
                     if !wide { rail(isFlat: true) }
                 }
             }
-            .frame(maxWidth: Launch.sample == "home-half" ? 410 : nil)
+            .frame(maxWidth: Launch.sample == "home-half" ? 410 : Launch.sample == "platform-half" ? 590 : nil)
             // The frame wears the dark of the course that is entered.
             .background {
                 (subject.map { Color($0.tones.ink) } ?? Color.frame)
@@ -371,7 +371,8 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report":
+            case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
+            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":

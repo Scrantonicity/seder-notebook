@@ -53,6 +53,7 @@ struct SettingsSheet: View {
     @Environment(NotebookStore.self) private var store
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
+    @Environment(SederDesk.self) private var seder: SederDesk?
 
     var body: some View {
         // The screens behind some of the rows have the system's own bar, with its way back.
@@ -73,6 +74,12 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.done")
             } trailing: { EmptyView() }
             Form {
+                if let seder {
+                    Section {
+                        NavigationLink { SederScreen(desk: seder) } label: { SettingRow(icon: "link", title: SederScreen.title, value: SederScreen.brief(seder.connection.state)) }
+                            .accessibilityIdentifier("settings.seder")
+                    }
+                }
                 // What a newcomer looks for first, each with how it stands now.
                 Section {
                     if let copies {
@@ -137,7 +144,7 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
             .navigationDestination(item: $behind) { screen in
                 if screen == "copies", let copies { CopyScreen(desk: copies) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
@@ -145,6 +152,7 @@ struct SettingsSheet: View {
                 if screen == "settings-typing" { TypingSettings() }
                 if screen == "move-in" { MoveInScreen {} }
                 if screen == "report" { ReportScreen() }
+                if screen.hasPrefix("platform"), let seder { SederScreen(desk: seder) }
             }
         }
         .background(Color.ground)
