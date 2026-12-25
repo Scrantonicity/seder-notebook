@@ -190,7 +190,10 @@ struct OpeningView: View {
         (isConnecting, trouble) = (true, nil)
         Task {
             do {
-                try await desk.connect(device: UIDevice.current.name) { [sheet] in try await Launch.browser?($0) ?? sheet.open($0) }
+                try await desk.connect(device: UIDevice.current.name) { [sheet] page in
+                    guard let browser = Launch.browser else { return try await sheet.open(page) }
+                    return try await browser(page)
+                }
                 showConnected()
             } catch is CancellationError { // chosen on the platform's page, or the page was closed
                 trouble = "לא התחברת. אפשר לנסות שוב, או להתחיל בלי חשבון."

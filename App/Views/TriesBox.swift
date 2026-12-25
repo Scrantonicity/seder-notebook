@@ -132,33 +132,34 @@ struct TriesBox: View {
     }
 
     private var sign: some View {
-        Canvas { [at, done, hand] context, size in
-            let scale = min(size.width / 62, size.height / 58), blue = GraphicsContext.Shading.color(.accent)
+        let accent = Color.accent, circleOfDone = Color.iconOn, tick = CourseTones(colour: "blue", shade: nil).stage
+        return Canvas { [at, done, hand] context, size in
+            let scale = min(size.width / 62, size.height / 58), blue = GraphicsContext.Shading.color(accent)
             context.translateBy(x: (size.width - 62 * scale) / 2, y: (size.height - 58 * scale) / 2)
             context.scaleBy(x: scale, y: scale)
             func circle(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)) }
             func finger(_ x: CGFloat, _ y: CGFloat) {
-                context.fill(circle(x, y, 15), with: .color(.accent.opacity(0.2)))
+                context.fill(circle(x, y, 15), with: .color(accent.opacity(0.2)))
                 context.fill(circle(x, y, 8), with: blue)
             }
             func line(_ way: String, _ colour: Color, _ width: CGFloat) {
                 context.stroke(Glyph.Part(way).path, with: .color(colour), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
             }
             if done {
-                context.fill(circle(31, 29, 28), with: .color(.iconOn))
-                line("M18.500 30C22 32.500 25 35.500 27.500 40C31 30 37 22 45 16.500", CourseTones(colour: "blue", shade: nil).stage, 4.500)
+                context.fill(circle(31, 29, 28), with: .color(circleOfDone))
+                line("M18.500 30C22 32.500 25 35.500 27.500 40C31 30 37 22 45 16.500", tick, 4.500)
             } else if at == 1 {
-                line("M4 40C14 8 24 10 22 30C20 50 34 46 38 30C41 18 50 20 58 34", .accent, 5)
+                line("M4 40C14 8 24 10 22 30C20 50 34 46 38 30C41 18 50 20 58 34", accent, 5)
             } else if at == 2, hand.twoFingers {
                 finger(17, 37)
                 finger(45, 21)
             } else if at == 2 {
-                line("M20 12L8 24L20 36M8 24L40 24C60 24 60 50 40 50L28 50", .accent, 5)
+                line("M20 12L8 24L20 36M8 24L40 24C60 24 60 50 40 50L28 50", accent, 5)
             } else if hand.holds {
-                line("M56 46L20 18", .accent, 5)
+                line("M56 46L20 18", accent, 5)
                 finger(18, 16)
             } else {
-                for (x, colour) in [(12.0, Color.accent), (31, .accent.opacity(0.55)), (50, .accent.opacity(0.25))] { context.fill(circle(x, 29, 8), with: .color(colour)) }
+                for (x, colour) in [(12.0, accent), (31, accent.opacity(0.55)), (50, accent.opacity(0.25))] { context.fill(circle(x, 29, 8), with: .color(colour)) }
             }
         }
     }

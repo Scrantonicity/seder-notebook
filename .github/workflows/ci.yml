@@ -45,8 +45,9 @@ jobs:
       - name: Build for the pictures alone
         if: ${{ inputs.pictures }}
         run: |
+          set -o pipefail
           xcodebuild build -project SederNotebook.xcodeproj -scheme SederNotebook \
-            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+            -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet 2>&1 | tee test.log
 
       - name: Test
         if: ${{ !inputs.pictures }}
