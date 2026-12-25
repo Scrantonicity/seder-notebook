@@ -61,11 +61,16 @@ jobs:
           }
           run build-for-testing -quiet
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
-          test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
+          test() { rm -rf ui-tests.xcresult; run test-without-building -test-iterations 12 -collect-test-diagnostics never -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
           # What the app is doing: a test that finds it stuck comes with where it was.
           if [[ $STACKS == true ]]; then
             mkdir -p stacks
-            (while sleep 10; do sample "$(pgrep -x SederNotebook | tail -1)" 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1 || true; done) &
+            (set +e
+             while sleep 8; do
+               at=$(date +%H%M%S); { echo "== $at $(sysctl -n vm.loadavg)"; ps -Aro pcpu,pid,comm | head -8; } >> stacks/load.txt
+               app=$(pgrep -x SederNotebook | tail -1); [[ -n $app ]] || continue
+               perl -e 'alarm 45; exec @ARGV' sample $app 1 10 -mayDie -file stacks/$at.txt >/dev/null 2>&1
+             done) &
             trap "kill $! 2>/dev/null || true" EXIT
           fi
           # Once more only where no test began: the machine was not ready. A test that failed is not run again.
