@@ -215,6 +215,40 @@ final class OpeningFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "opening.field").matching(NSPredicate(format: "label == %@", "כלכלה ומנהל עסקים")).firstMatch.isSelected)
     }
 
+    /// What is read out, in its order: which question, the question, the answers, and the keys last.
+    /// Every key has a name, and is large enough for a finger.
+    @MainActor func testWhatIsReadOutAndInWhichOrder() throws {
+        launch("platform")
+        sees("opening.begin")
+        reads(["title", "connect", "begin"])
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
+        tap("opening.begin")
+        question("איפה לומדים?")
+        reads(["count", "question", "place.middle", "place.high", "place.degree", "place.further", "place.course", "place.nowhere", "back", "skip"])
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
+        tap("opening.place.degree")
+        question("מה לומדים?")
+        reads(["count", "question", "field", "another", "next", "back", "skip"])
+        tap("opening.next")
+        question("אילו קורסים יש הסמסטר?")
+        reads(["count", "question", "course", "another", "next", "back", "skip"])
+        tap("opening.next")
+        sees("opening.end")
+        reads(["end", "write", "back", "library", "signUp"])
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])
+    }
+
+    /// The parts of the screen in the order they are read, each name once.
+    @MainActor private func reads(_ names: [String], line: UInt = #line) {
+        sleep(1) // the screen before is gone
+        var order: [String] = []
+        for part in app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'opening.'")).allElementsBoundByIndex {
+            let name = String(part.identifier.dropFirst("opening.".count))
+            if !order.contains(name) { order.append(name) }
+        }
+        XCTAssertEqual(order, names, line: line)
+    }
+
     // MARK: Once more, from the settings
 
     /// Whoever has notebooks: no opening by itself, all of it from the settings, and nothing is made
