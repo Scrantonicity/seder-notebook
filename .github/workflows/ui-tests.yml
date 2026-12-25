@@ -61,7 +61,7 @@ jobs:
           }
           run build-for-testing -quiet
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
-          test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
+          test() { rm -rf ui-tests.xcresult; run test-without-building -test-iterations 12 -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
           # What the app is doing: a test that finds it stuck comes with where it was.
           if [[ $STACKS == true ]]; then
             mkdir -p stacks
