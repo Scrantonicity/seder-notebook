@@ -1,0 +1,41 @@
+{
+  "items": [
+    {
+      "id": "a798a745-f8d7-4d13-bfb3-9b4ca2fcd9cb",
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "title": "מצגת 4",
+      "kind": "slides",
+      "lesson": null,
+      "pages": null,
+      "addedAt": "2026-12-24T18:32:39Z"
+    },
+    {
+      "id": "8d91fccd-16d3-42ea-a786-624a8a369905",
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "title": "מצגת 5",
+      "kind": "slides",
+      "lesson": null,
+      "pages": null,
+      "addedAt": "2026-12-24T18:32:39Z"
+    },
+    {
+      "id": "3f35bbc6-6086-4eca-afd1-5f372493ae39",
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "title": "תרגיל 5",
+      "kind": "assignment",
+      "lesson": null,
+      "pages": null,
+      "addedAt": "2026-12-24T18:32:39Z"
+    },
+    {
+      "id": "7d81b680-e433-477c-ae74-f0b68e5333fe",
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "title": "מצגת 6: רווח סמך",
+      "kind": "slides",
+      "lesson": "f1711b75-a172-45a4-878e-6e2904792184",
+      "pages": null,
+      "addedAt": "2026-12-24T18:32:39Z"
+    }
+  ],
+  "next": null
+}

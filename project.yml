@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.7.3"
+    MARKETING_VERSION: "0.8.0"
     CURRENT_PROJECT_VERSION: 1 # CI sets the build number to the workflow run number
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -18,6 +18,7 @@ settings:
     DEVELOPMENT_TEAM: "" # CI passes it from the APPLE_TEAM_ID variable
     CODE_SIGN_STYLE: Automatic
     FAULTS_KEY: "" # where faults are sent; only a TestFlight build is given it, and without it none are
+    SEDER_ADDRESS: "" # the learning platform's address. While it is empty the app has no trace of the connection
 targets:
   SederNotebook:
     type: application
@@ -54,6 +55,7 @@ targets:
             NSUbiquitousContainerIsDocumentScopePublic: true
             NSUbiquitousContainerName: מחברת סדר
             NSUbiquitousContainerSupportedFolderLevels: Any
+        SederAddress: $(SEDER_ADDRESS)
         # Offered for these files in the share sheet and in "open in". A copy is handed over.
         CFBundleDocumentTypes:
           - CFBundleTypeName: PDF

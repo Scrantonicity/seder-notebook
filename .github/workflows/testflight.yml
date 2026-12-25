@@ -4,7 +4,8 @@ name: TestFlight
 # App Store Connect. Runs by hand (Actions → TestFlight → Run workflow) or on a v* tag.
 # Needs four repository secrets: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8
 # (an App Store Connect API team key with Admin access, for cloud signing). With a fifth, POSTHOG_KEY,
-# the build sends the faults it notes (App/Model/Troubles.swift).
+# the build sends the faults it notes (App/Model/Troubles.swift). With a variable, SEDER_ADDRESS, it can
+# connect to the learning platform there; without it the app has no trace of the connection.
 on:
   workflow_dispatch:
     inputs:
@@ -65,6 +66,7 @@ jobs:
       - name: Archive
         env:
           FAULTS_KEY: ${{ secrets.POSTHOG_KEY }}
+          SEDER_ADDRESS: ${{ vars.SEDER_ADDRESS }}
         run: |
           xcodebuild archive \
             -project SederNotebook.xcodeproj -scheme SederNotebook \
@@ -73,9 +75,11 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             FAULTS_KEY="$FAULTS_KEY" \
+            SEDER_ADDRESS="$SEDER_ADDRESS" \
             CODE_SIGNING_ALLOWED=NO \
             -quiet
           [ -n "$FAULTS_KEY" ] || echo "::warning::No POSTHOG_KEY: this build does not send the faults it notes."
+          echo "::notice::The learning platform: ${SEDER_ADDRESS:-not in this build}"
           codesign --force --sign - --entitlements ci/SederNotebook.entitlements \
             "$RUNNER_TEMP/SederNotebook.xcarchive/Products/Applications/SederNotebook.app"
 

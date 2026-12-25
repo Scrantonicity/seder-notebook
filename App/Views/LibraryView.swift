@@ -9,6 +9,7 @@ struct LibraryView: View {
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
+    @Environment(SederDesk.self) private var seder: SederDesk?
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     @Environment(Doorway.self) private var doorway: Doorway?
     /// What a window that was asked for opens on; nil in the first one.
@@ -146,7 +147,7 @@ struct LibraryView: View {
                     if !wide { rail(isFlat: true) }
                 }
             }
-            .frame(maxWidth: Launch.sample == "home-half" ? 410 : nil)
+            .frame(maxWidth: Launch.sample == "home-half" ? 410 : Launch.sample == "platform-half" ? 590 : nil)
             // The frame wears the dark of the course that is entered.
             .background {
                 (subject.map { Color($0.tones.ink) } ?? Color.frame)
@@ -371,7 +372,9 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about":
+            case "platform-home", "platform-half", "platform-quiet": break // the first screen
+            case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
+            case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
@@ -423,6 +426,11 @@ struct LibraryView: View {
     private var isCovered: Bool {
         !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || movingIn || storageOpen || pickingFile || scanning || naming.open
             || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil || detailed != nil
+    }
+
+    /// Opens a notebook that may have waited for its file, unless the student went elsewhere meanwhile.
+    private func arrive(_ notebook: UUID, at asked: LibraryPlace) {
+        if path.isEmpty, place == asked, !isCovered { path = [notebook] }
     }
 
     // MARK: Locks
@@ -695,6 +703,7 @@ struct LibraryView: View {
                     ScrollView {
                         over
                         nothing.padding(.horizontal, Self.margin).frame(maxWidth: .infinity, alignment: .leading)
+                        under
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 } else {
@@ -753,9 +762,11 @@ struct LibraryView: View {
             QuickWay(id: "record", title: "הקלטה", icon: "mic", isOff: sound?.recorder.isOn ?? true) { recordAtOnce() },
             QuickWay(id: "import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true },
         ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
+            if let seder { SederAgain(desk: seder) }
             if let lessons {
-                LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { path = [$0] } record: { record(in: $0) }
-                ComingDates(desk: lessons)
+                LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
+                    unlocked: { notebook, act in unlocked([notebook], act) }
+                ComingDates(desk: lessons, open: { arrive($0, at: .home) }, go: { go($0) })
             }
         } latest: {
             let latest = Library.latest(store.notebooks, opened: opened, count: 8), order = latest.map(\.id)
@@ -816,6 +827,16 @@ struct LibraryView: View {
         }
     }
 
+    /// Under the notebooks of a subject that is a course: the files the platform has of it.
+    @ViewBuilder private var under: some View {
+        if let seder, let subject, place != .search, let course = seder.course(of: subject.id) {
+            CourseFiles(desk: seder, course: course.id) { arrive($0, at: .subject(subject.id)) }
+                .id(course.id)
+                .padding(.horizontal, Self.margin)
+                .padding(.vertical, Space.steps(9))
+        }
+    }
+
     /// The notebooks, as pictures or as lines, under what stands over them.
     @ViewBuilder private func items(_ shown: [Notebook], width: CGFloat) -> some View {
         let order = shown.map(\.id)
@@ -836,6 +857,7 @@ struct LibraryView: View {
                     }
                 }
                 .padding(.horizontal, Self.margin)
+                under
             }
         case .list:
             // The system's own list, for the swipe that puts a notebook in the trash.
@@ -862,6 +884,10 @@ struct LibraryView: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: Self.margin, bottom: 0, trailing: Self.margin))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                under
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

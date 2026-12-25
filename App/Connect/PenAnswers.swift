@@ -1,0 +1,118 @@
+import Foundation
+
+// What the platform's answers hold, field by field as they are sent (`PenAPI`). Times are read
+// from any zone and ids in any case. Those that are `Codable` are also kept on the iPad.
+
+/// A value out of a list the platform may add to: one this build does not know is `.other`.
+nonisolated protocol OpenList: RawRepresentable, Codable, Sendable where RawValue == String {
+    static var other: Self { get }
+}
+
+extension OpenList {
+    nonisolated init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+    }
+}
+
+nonisolated struct PenToken: Codable, Equatable, Sendable {
+    let token: Secret
+    /// Who signed in, as a name that says nothing about them.
+    let account: String
+}
+
+nonisolated struct PenMe: Codable, Equatable, Sendable {
+    struct Institution: Codable, Equatable, Sendable { let name: String }
+    struct Course: Codable, Equatable, Identifiable, Sendable {
+        let id: UUID
+        let name: String
+        /// 1 to 6.
+        let colour: Int
+    }
+    /// What the institution has open. Of what the platform says here, this build reads the material alone.
+    struct Can: Codable, Equatable, Sendable { let material: Bool }
+    let account: String
+    let institution: Institution
+    let courses: [Course]
+    let can: Can
+}
+
+/// A part of a list. `next` goes back as it came, to ask for the part after.
+nonisolated struct PenList<Item: Decodable & Sendable>: Decodable, Sendable {
+    let items: [Item]
+    let next: String?
+}
+
+nonisolated enum PenFileKind: String, OpenList {
+    case lecture, slides, summary, pastExam = "past_exam", syllabus, announcement
+    case formulaSheet = "formula_sheet", assignment, handout, document, other
+}
+
+nonisolated struct PenFile: Codable, Hashable, Identifiable, Sendable {
+    let id: UUID
+    let course: UUID
+    let title: String
+    let kind: PenFileKind
+    /// Nil: of the course, and of no one lesson.
+    let lesson: UUID?
+    /// Nil in a list, and until the platform has read the file.
+    let pages: Int?
+    let addedAt: Date
+}
+
+/// A file with a signed link to its PDF, good for some minutes. All five are nil when it has no
+/// PDF. Never kept: the link opens the file for whoever holds it.
+nonisolated struct PenMaterial: Decodable, Equatable, Identifiable, Sendable {
+    let id: UUID
+    let course: UUID
+    let title: String
+    let kind: PenFileKind
+    let lesson: UUID?
+    let pages: Int?
+    let addedAt: Date
+    let mime: String?
+    let bytes: Int?
+    let sha256: String?
+    let url: URL?
+    let expiresAt: Date?
+}
+
+/// The lessons of this week, what is due, and the exams ahead.
+nonisolated struct PenToday: Codable, Equatable, Sendable {
+    enum LessonKind: String, OpenList { case lecture, tutorial, lab, other }
+    struct Lesson: Codable, Hashable, Sendable {
+        /// Nil for a meeting the platform has no lesson for yet: known by its course and `starts`.
+        let id: UUID?
+        let course: UUID
+        let kind: LessonKind
+        let title: String
+        /// What it is about, by the syllabus. Nil when that is not known, and from a platform that does not say.
+        let topic: String?
+        let starts: Date
+        let ends: Date
+        let room: String?
+        let material: [PenFile]
+    }
+    struct Due: Codable, Equatable, Sendable {
+        let key: String
+        let course: UUID?
+        let title: String
+        /// Nil for a day without an hour: then only `day`.
+        let due: Date?
+        /// "2026-12-28".
+        let day: String?
+        let material: UUID?
+    }
+    struct Exam: Codable, Equatable, Sendable {
+        let course: UUID
+        /// "מועד א׳".
+        let label: String
+        let day: String
+        /// "09:00", or nil when only the day is known.
+        let time: String?
+    }
+    let now: Date
+    let lessons: [Lesson]
+    let due: [Due]
+    /// Nil from a platform that does not say: none.
+    let exams: [Exam]?
+}

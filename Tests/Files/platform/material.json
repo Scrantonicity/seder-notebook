@@ -1,0 +1,14 @@
+{
+  "id": "7d81b680-e433-477c-ae74-f0b68e5333fe",
+  "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+  "title": "מצגת 6: רווח סמך",
+  "kind": "slides",
+  "lesson": "f1711b75-a172-45a4-878e-6e2904792184",
+  "pages": 1,
+  "addedAt": "2026-12-24T18:32:39Z",
+  "mime": "application/pdf",
+  "bytes": 227,
+  "sha256": "d7cf4bf7996b4cef834b7e090dc3081818e22808ff7799aba492bb093bad6cb3",
+  "url": "https://example.com/file.pdf?signature=x",
+  "expiresAt": "2026-12-24T18:37:51Z"
+}

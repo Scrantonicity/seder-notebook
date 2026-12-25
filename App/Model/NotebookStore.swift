@@ -136,6 +136,7 @@ struct PageClipboard: Equatable {
 ///     <directory>/lessons.json              the notebook of each lesson, by its name (`LessonDesk`)
 ///     <directory>/timetable.json            the lessons added by hand and the links of timetables, once there are any
 ///     <directory>/timetables/               the last file each link gave; a cache, safe to delete
+///     <directory>/connection/               who is connected to the learning platform, and what it said (`SederDesk`), once someone was
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
 ///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}

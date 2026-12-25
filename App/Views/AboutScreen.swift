@@ -4,8 +4,21 @@ import SwiftUI
 /// licence of the letters it is set in.
 struct AboutScreen: View {
     @Environment(NotebookStore.self) private var store
+    @Environment(SederDesk.self) private var seder: SederDesk?
     @State private var room: Int?
     @AppStorage(Troubles.sendsKey) private var sends = true
+
+    /// What is kept, and what goes out of the iPad. Only a build with the platform's address can
+    /// connect (`connects`), so only there it is told what connecting sends.
+    static func privacy(connects: Bool) -> String {
+        let kept = "המחברות, ההקלטות והתמלול נשמרים באייפד. עותק שלהם נשמר רק בחשבון ה־iCloud שלך, או בתיקייה שבחרת לגיבוי. אין לנו גישה אליהם."
+        let hours = "אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו."
+        guard connects else { return "\(kept) \(hours)" }
+        return """
+            \(kept) אם חיברת את סדר, נשלחים אליו פרטי ההתחברות ושם האייפד, וממנו מגיעים הקורסים, השיעורים, המועדים והקבצים. \
+            שום דבר ממה שכתבת לא נשלח לסדר, גם לא שמות המחברות. \(hours)
+            """
+    }
 
     var body: some View {
         Form {
@@ -14,7 +27,7 @@ struct AboutScreen: View {
                 LabeledContent("פועלת על", value: "אייפד עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {
-                Text("המחברות, ההקלטות והתמלול נשמרים באייפד. עותק שלהם נשמר רק בחשבון ה־iCloud שלך, או בתיקייה שבחרת לגיבוי. אין לנו גישה אליהם. אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו.")
+                Text(Self.privacy(connects: seder != nil))
             }
             Section {
                 Toggle("שליחת תקלות לצוות סדר", isOn: $sends).accessibilityIdentifier("about.sends")
