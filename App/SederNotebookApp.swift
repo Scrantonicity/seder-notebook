@@ -9,6 +9,8 @@ struct SederNotebookApp: App {
     @State private var sound: SoundDesk
     @State private var copies: CopyDesk
     @State private var lessons: LessonDesk
+    /// Nil in a build that was given no address of the learning platform.
+    @State private var seder: SederDesk?
     @State private var doorway: Doorway
     @Environment(\.scenePhase) private var phase
 
@@ -28,6 +30,9 @@ struct SederNotebookApp: App {
         _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults))
         let lessons = LessonDesk(store: store, source: Launch.lessonSource(), bell: Launch.isOrdinary ? .ofDevice() : .silent, settings: Launch.toolDefaults)
         _lessons = State(initialValue: lessons)
+        let seder = Launch.sederDesk(store: store, lessons: lessons)
+        _seder = State(initialValue: seder)
+        if let seder { Task { await seder.refresh() } }
         // A tap on a reminder opens the lesson's notebook, or the library when it has none yet.
         if Launch.isOrdinary { ReminderTap.shared.follow { doorway.asked = lessons.notebook(named: $0)?.id } }
         // What Shortcuts and Siri ask is done by the same store the screens show.
@@ -49,8 +54,13 @@ struct SederNotebookApp: App {
                 .environment(sound)
                 .environment(copies)
                 .environment(lessons)
+                .environment(seder)
                 .environment(doorway)
-                .onChange(of: phase) { if phase == .active { lessons.refresh() } }
+                .onChange(of: phase) {
+                    guard phase == .active else { return }
+                    lessons.refresh()
+                    if let seder { Task { await seder.refresh() } }
+                }
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))

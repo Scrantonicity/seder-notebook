@@ -83,6 +83,11 @@ enum Launch {
     /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
     /// a side, "ruler-bar-right" and "ruler-bar-left-half", its second page, "ruler-bar-page", and
     /// the list of its tools with the two pens, "ruler-order".
+    /// The learning platform (`LaunchPlatform.swift`): "platform-off", "platform-on" and
+    /// "platform-again" the screen of connecting before, after and when it is to be done again;
+    /// "platform-home" and "platform-half" the first screen with a day of lessons and dates,
+    /// "platform-quiet" with none; "platform-course" a course and its files, "platform-files" all
+    /// of them, and "platform-bare" a course that has none.
     /// Typing (`LaunchTyping.swift`): "typed-start" an empty page with the caret on it, "typed-over"
     /// a text that went over the page's end, "typed-lists" and "typed-half" titles, tasks and
     /// bullets, "typed-lasso" two of its lines in a loop, "typed-box" a box with marks, "typed-night"
@@ -125,6 +130,7 @@ enum Launch {
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
         case "lesson-new", "lessons-link", "dates": seedTimetable()
+        case _ where isPlatform: try? FileManager.default.removeItem(at: platformLibrary)
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
@@ -145,7 +151,7 @@ enum Launch {
     static let isOrdinary = !isUITest && sample == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
 
     static var directory: URL {
-        guard isUITest else { return NotebookStore.defaultDirectory }
+        guard isUITest else { return isPlatform ? platformLibrary : NotebookStore.defaultDirectory }
         return FileManager.default.temporaryDirectory.appending(path: "ui test-\(value(after: "-uiTestDir") ?? UUID().uuidString)",
                                                                 directoryHint: .isDirectory)
     }

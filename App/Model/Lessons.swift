@@ -25,6 +25,12 @@ nonisolated struct Lesson: Identifiable, Hashable, Sendable {
         if now >= start { return .now }
         return start.timeIntervalSince(now) <= 15 * 60 ? .soon : .later
     }
+
+    /// Whether another source has this very lesson: from the same minute, and until the same
+    /// minute or by the same name.
+    func isSame(as other: Lesson) -> Bool {
+        abs(start.timeIntervalSince(other.start)) < 60 && (abs(end.timeIntervalSince(other.end)) < 60 || Library.areAlike(title, other.title))
+    }
 }
 
 /// One of the iPad's calendars, for choosing which ones are shown.
@@ -93,7 +99,11 @@ final class LessonDesk {
     private(set) var silent: Set<UUID> = []
 
     /// Lessons come from somewhere: the iPad's calendar, a timetable's link, or the student's own hand.
-    var isInUse: Bool { isOn || !own.isEmpty || !timetables.isEmpty }
+    var isInUse: Bool { isOn || !own.isEmpty || !timetables.isEmpty || platform != nil }
+
+    /// The week's lessons by the platform the student connected to. Nil: to none. Shown among
+    /// today's, and in no reminder of ours: the platform sends its own.
+    var platform: [Lesson]? { didSet { if platform != oldValue { arrange() } } }
 
     /// Exams and what is to be handed in, by their days: from a syllabus, or added by hand.
     private(set) var dates: [OwnDate] = []
@@ -191,7 +201,10 @@ final class LessonDesk {
 
     /// Today, and the reminders of the days after it, from what is known now.
     private func arrange() {
-        today = Calendar.current.dateInterval(of: .day, for: now()).map { lessons(in: $0) } ?? []
+        today = Calendar.current.dateInterval(of: .day, for: now()).map { day in
+            let theirs = (platform ?? []).filter { $0.start >= day.start && $0.start < day.end }
+            return (theirs + lessons(in: day).filter { one in !theirs.contains { $0.isSame(as: one) } }).sorted { $0.start < $1.start }
+        } ?? []
         plan()
     }
 

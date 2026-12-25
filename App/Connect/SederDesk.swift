@@ -1,0 +1,223 @@
+import Foundation
+import Observation
+
+/// What the connection to the platform brings to the library: the courses as subjects, today's
+/// lessons, the dates ahead and the courses' files. The screens ask it, and it asks the platform
+/// through `SederConnection`.
+///
+/// It only reads. Nothing the student wrote is sent, and in no state is a notebook moved, renamed
+/// or deleted by it. A page is added to one only when the student asks for a file to be.
+///
+///     <library>/connection/<account>/ties.json            which subject and notebook belong to what (`Ties`)
+///     <library>/connection/<account>/kept/answers.json    what the platform last said (`KeptAnswers`)
+///     <library>/connection/<account>/kept/<sha256>.pdf    files brought ahead (`MaterialCache`)
+///
+/// `kept` is in no backup of the iPad. It is not in the system's caches either: those are emptied
+/// when the disk is full, and a lesson's slides are to be there in a room with no network.
+@Observable
+final class SederDesk {
+    let connection: SederConnection
+    private(set) var kept = KeptAnswers()
+    private(set) var ties = Ties()
+    /// The files on their way because the student asked, and since when.
+    var coming: [UUID: Date] = [:]
+    /// Why a file the student asked for did not come. Forgotten when the app comes to the front.
+    var failed: [UUID: PenError] = [:]
+    /// The files that have no PDF, and when the platform said so: it may still be making one.
+    var bare: [UUID: Date] = [:]
+
+    @ObservationIgnored let store: NotebookStore
+    @ObservationIgnored let lessons: LessonDesk
+    @ObservationIgnored let settings: UserDefaults
+    @ObservationIgnored let now: () -> Date
+    /// The courses whose files are being asked for.
+    var asking: Set<UUID> = []
+    @ObservationIgnored private var (isAsking, isWanted, isForced) = (false, false, false)
+    /// Files being brought ahead. Coming to the front again while it runs has it look again.
+    @ObservationIgnored var bringing: Task<Void, Never>?
+    @ObservationIgnored var isBringingWanted = false
+
+    init(connection: SederConnection, store: NotebookStore, lessons: LessonDesk, settings: UserDefaults = .standard, now: @escaping () -> Date = { .now }) {
+        (self.connection, self.store, self.lessons, self.settings, self.now) = (connection, store, lessons, settings, now)
+        load()
+    }
+
+    /// The desk of this build. None in a build that was given no address: there nothing is asked,
+    /// shown or written, and every screen is as it is without a platform.
+    static func ofThisBuild(store: NotebookStore, lessons: LessonDesk, settings: UserDefaults) -> SederDesk? {
+        SederConnection.builtInAddress.map {
+            SederDesk(connection: SederConnection(address: $0, library: store.directory), store: store, lessons: lessons, settings: settings)
+        }
+    }
+
+    /// Whether what the platform said is shown: to whoever is connected, also after their token
+    /// ended. Not while the institution has it closed.
+    var isShown: Bool { kept.me != nil && (connection.state == .connected || connection.state == .needsSignIn) }
+
+    /// Whether the courses' files are open to the student.
+    var hasFiles: Bool { isShown && kept.me?.can.material == true }
+
+    // MARK: Asking
+
+    /// At the opening and when the app comes to the front, and never by a timer. What was answered
+    /// in the last ten minutes is not asked again.
+    func refresh(anyway: Bool = false) async {
+        failed = [:]
+        show() // the day may have changed
+        guard connection.state != .signedOut else { return }
+        (isWanted, isForced) = (true, isForced || anyway)
+        // One that was under way when the app was put aside ends with no answer: it is asked again.
+        guard !isAsking else { return }
+        isAsking = true
+        defer { isAsking = false }
+        while isWanted {
+            isWanted = false
+            // Who comes back from giving a consent is not to wait for it.
+            if isForced || connection.missingConsent != nil || isOld(kept.asked) {
+                isForced = false
+                await ask()
+            }
+        }
+        bringAhead()
+    }
+
+    func isOld(_ asked: Date) -> Bool { !(0..<600).contains(now().timeIntervalSince(asked)) }
+
+    private func ask() async {
+        do {
+            kept.me = try await connection.whoAmI()
+            settleSubjects()
+            kept.today = try await connection.ask { try await $0.today() }
+            kept.asked = now()
+            settleLessons()
+        } catch PenError.closedByInstitution {
+            kept.asked = now()
+        } catch {} // no network, or a refusal the connection learned from: what was known stays
+        keepAnswers()
+        show()
+    }
+
+    /// Hands the lessons to the desk that shows them with those of every other source.
+    private func show() {
+        lessons.platform = isShown ? (kept.today?.lessons ?? []).map(card) : nil
+    }
+
+    // MARK: Connecting
+
+    /// Throws `CancellationError` when the student chose not to, or closed the page.
+    func connect(device: String, browser: SederConnection.Browser) async throws {
+        let before = connection.accountFolder
+        try await connection.signIn(device: device, browser: browser)
+        if connection.accountFolder != before {
+            leave(before)
+            load()
+        }
+        await refresh(anyway: true)
+    }
+
+    /// The subjects the student has not touched go, and so does what the platform said. Every
+    /// notebook stays where it is, and what it belongs to is known again to the same account.
+    func disconnect() async {
+        leave(connection.accountFolder)
+        show()
+        await connection.signOut()
+    }
+
+    /// Takes from the library what the connection of the account in `folder` made and the student never used.
+    private func leave(_ folder: URL?) {
+        for tie in ties.courses {
+            guard let subject = store.subjects.first(where: { $0.id == tie.subject }) else { continue }
+            if isUntouched(subject, as: tie.made) { store.deleteSubject(subject.id) }
+        }
+        ties.courses.removeAll { tie in !store.subjects.contains { $0.id == tie.subject } }
+        keepTies(in: folder)
+        if let folder { try? FileManager.default.removeItem(at: Self.kept(in: folder)) }
+        (kept, ties, coming, failed, bare) = (KeptAnswers(), Ties(), [:], [:], [:])
+    }
+
+    // MARK: Courses are subjects
+
+    /// Each course is a subject from the first time it is seen: the one of its name, or a new one.
+    /// From then on they are tied, and neither a rename nor a deletion by the student is undone.
+    private func settleSubjects() {
+        for course in kept.me?.courses ?? [] where !ties.courses.contains(where: { $0.course == course.id }) {
+            let name = Library.folded(course.name)
+            if let own = store.subjects.first(where: { subject in
+                Library.folded(subject.name) == name && !ties.courses.contains { $0.subject == subject.id }
+            }) {
+                ties.courses.append(.init(course: course.id, subject: own.id, made: nil))
+            } else {
+                let made = store.createSubject(name: course.name, colour: Self.colour(course.colour) ?? Library.nextColour(after: store.subjects))
+                ties.courses.append(.init(course: course.id, subject: made.id, made: made))
+            }
+        }
+        keepTies()
+    }
+
+    /// As the connection made it, with nothing in it, the trash included.
+    private func isUntouched(_ subject: Subject, as made: Subject?) -> Bool {
+        guard var made else { return false }
+        made.created = subject.created // the disk keeps whole seconds
+        return subject == made && !store.locks.isOn(subject.id)
+            && !store.notebooks.contains { $0.subject == subject.id } && !store.subjects.contains { $0.parent == subject.id }
+    }
+
+    /// The subject colour nearest to each of the platform's six.
+    static func colour(_ number: Int) -> String? {
+        let near = ["purple", "yellow", "green", "teal", "blue", "orange"]
+        return near.indices.contains(number - 1) ? near[number - 1] : nil
+    }
+
+    /// The student's subject of a course, by the student's own name for it. Nil when they deleted it.
+    func subject(of course: UUID?) -> Subject? {
+        guard let tie = ties.courses.first(where: { $0.course == course }) else { return nil }
+        return store.subjects.first { $0.id == tie.subject }
+    }
+
+    func course(of subject: UUID) -> PenMe.Course? {
+        guard isShown, let tie = ties.courses.first(where: { $0.subject == subject }) else { return nil }
+        return kept.me?.courses.first { $0.id == tie.course }
+    }
+
+    /// What a course is called here: as the student called its subject, else as the platform does.
+    func name(of course: UUID?) -> String {
+        subject(of: course)?.name ?? kept.me?.courses.first { $0.id == course }?.name ?? ""
+    }
+
+    // MARK: What is kept
+
+    static func kept(in folder: URL) -> URL { folder.appending(path: "kept", directoryHint: .isDirectory) }
+
+    /// The files brought ahead for whoever is connected.
+    var cache: MaterialCache? { connection.accountFolder.map { MaterialCache(folder: Self.kept(in: $0)) } }
+
+    private func load() {
+        guard let folder = connection.accountFolder else { return }
+        kept = ConnectFile.read(KeptAnswers.self, at: Self.kept(in: folder).appending(path: "answers.json")) ?? KeptAnswers()
+        ties = ConnectFile.read(Ties.self, at: folder.appending(path: "ties.json")) ?? Ties()
+        show()
+    }
+
+    func change(_ change: (inout KeptAnswers) -> Void) {
+        change(&kept)
+        keepAnswers()
+    }
+
+    private func keepAnswers() {
+        guard let folder = connection.accountFolder.map(Self.kept) else { return }
+        try? MaterialCache.make(folder)
+        try? ConnectFile.write(kept, to: folder.appending(path: "answers.json"))
+    }
+
+    func tie(_ change: (inout Ties) -> Void) {
+        change(&ties)
+        keepTies()
+    }
+
+    private func keepTies() { keepTies(in: connection.accountFolder) }
+
+    private func keepTies(in folder: URL?) {
+        guard let folder else { return }
+        try? ConnectFile.write(ties, to: folder.appending(path: "ties.json"))
+    }
+}

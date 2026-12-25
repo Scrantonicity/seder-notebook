@@ -264,9 +264,15 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
         await desk.bringing?.value
     }
 
-    /// A notebook once its pages are in it.
-    func pages(_ notebook: UUID?) async throws -> [Page] {
-        try await until { self.store.notebook(notebook ?? UUID())?.importing == nil }
-        return store.notebook(notebook ?? UUID())?.livePages ?? []
+    /// The pages of a notebook, once all of them are in it.
+    func pages(_ notebook: UUID?) async -> [Page] {
+        guard let notebook else { return [] }
+        await store.imports[notebook]?.task?.value
+        return (store.notebook(notebook)?.pages ?? []).filter { $0.deletedAt == nil }
     }
+
+    func subject(_ course: UUID) -> Subject? { desk.subject(of: course) }
+
+    /// The lesson behind each card of the day that the platform gave.
+    var today: [PenToday.Lesson] { lessons.today.compactMap(desk.lesson) }
 }

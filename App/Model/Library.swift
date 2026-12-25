@@ -31,6 +31,12 @@ enum Library {
     /// (ם is מ), and every run of anything else that is not a letter or a digit as one space.
     nonisolated static func folded(_ text: String) -> String { FoldedText(text).string }
 
+    /// Whether one name is the other, or is part of it.
+    nonisolated static func areAlike(_ a: String, _ b: String) -> Bool {
+        let (a, b) = (folded(a), folded(b))
+        return !a.isEmpty && !b.isEmpty && (a.contains(b) || b.contains(a))
+    }
+
     /// How `a` and `b` stand by name: by letters alone (points, accents and capitals
     /// do not count), with a number in a name read as a number.
     nonisolated static func nameOrder(_ a: String, _ b: String) -> ComparisonResult {
