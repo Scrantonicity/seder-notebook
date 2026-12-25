@@ -2,7 +2,7 @@ import MetricKit
 
 /// Hears from the system, at a launch, that the app stopped in the middle in a run before it, and notes
 /// it (`Troubles`): what kind of stop, and where in the code by its addresses. The system hands this to
-/// the app itself; nothing is sent from here.
+/// the app itself.
 nonisolated final class CrashWatch: NSObject, MXMetricManagerSubscriber, Sendable {
     static let shared = CrashWatch()
 
