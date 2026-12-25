@@ -4,6 +4,10 @@ import UniformTypeIdentifiers
 /// The files of an office suite that come in as pages: a document, a presentation, a spreadsheet,
 /// and rich text.
 nonisolated enum OfficeFile: CaseIterable, Sendable {
+    /// How long a file may take. The first one waits for the system's web process to start: about a
+    /// second on an iPad, up to half a minute on a loaded test machine, which has a longer wait set.
+    @MainActor static var patience = Duration.seconds(60)
+
     case document, slides, table, text
 
     var types: [UTType] {
@@ -133,7 +137,7 @@ private final class OfficeReader: NSObject, WKNavigationDelegate {
         guard let rules = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "office", encodedContentRuleList: shut) else { throw ImportError.unreadable }
         web.configuration.userContentController.add(rules)
         let late = Task { [weak self] in
-            try await Task.sleep(for: .seconds(60))
+            try await Task.sleep(for: OfficeFile.patience)
             self?.done(false)
         }
         defer { late.cancel() }

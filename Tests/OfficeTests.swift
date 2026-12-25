@@ -12,7 +12,10 @@ import WebKit
     private static let files = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Files")
     private let temporary = FileManager.default.temporaryDirectory.appending(path: "OfficeTests-\(UUID().uuidString)")
 
-    init() throws { try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true) }
+    init() throws {
+        OfficeFile.patience = .seconds(240) // these tests are of what is read, not of how fast the machine is
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+    }
     deinit { try? FileManager.default.removeItem(at: temporary) }
 
     /// The pages as pictures, beside the pictures of the screens, for a person to look at.
