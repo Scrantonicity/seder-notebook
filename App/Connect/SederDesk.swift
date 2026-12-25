@@ -32,7 +32,9 @@ final class SederDesk {
     @ObservationIgnored let now: () -> Date
     /// The courses whose files are being asked for.
     var asking: Set<UUID> = []
-    @ObservationIgnored private var (isAsking, isWanted, isForced) = (false, false, false)
+    @ObservationIgnored private var isAsking = false
+    @ObservationIgnored private var isWanted = false
+    @ObservationIgnored private var isForced = false
     /// Files being brought ahead. Coming to the front again while it runs has it look again.
     @ObservationIgnored var bringing: Task<Void, Never>?
     @ObservationIgnored var isBringingWanted = false
