@@ -3,7 +3,8 @@ name: TestFlight
 # Archives the app, signs it with Apple's cloud-managed certificate and uploads it to
 # App Store Connect. Runs by hand (Actions → TestFlight → Run workflow) or on a v* tag.
 # Needs four repository secrets: APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8
-# (an App Store Connect API team key with Admin access, for cloud signing).
+# (an App Store Connect API team key with Admin access, for cloud signing). With a fifth, POSTHOG_KEY,
+# the build sends the faults it notes (App/Model/Troubles.swift).
 on:
   workflow_dispatch:
     inputs:
@@ -57,6 +58,8 @@ jobs:
       # team with a registered device. The export step below signs for App Store Connect.
       # When the app gains an entitlement (iCloud, app groups), check the exported build carries it.
       - name: Archive
+        env:
+          FAULTS_KEY: ${{ secrets.POSTHOG_KEY }}
         run: |
           xcodebuild archive \
             -project SederNotebook.xcodeproj -scheme SederNotebook \
@@ -64,8 +67,10 @@ jobs:
             -archivePath "$RUNNER_TEMP/SederNotebook.xcarchive" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            FAULTS_KEY="$FAULTS_KEY" \
             CODE_SIGNING_ALLOWED=NO \
             -quiet
+          [ -n "$FAULTS_KEY" ] || echo "::warning::No POSTHOG_KEY: this build does not send the faults it notes."
 
       - name: Sign and upload to App Store Connect
         run: |
