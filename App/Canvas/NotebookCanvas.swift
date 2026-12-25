@@ -1267,7 +1267,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // A layout is not the student: what it did to the place is not where they went.
         if opened == nil, let origin = now.flatMap({ ledger.layout.origin(of: $0.sight.page) }) {
             if resized, before == nil, let sight = now?.sight { now?.seen.append((bounds.size, sight)) }
-            (now?.origin, now?.offset, now?.zoom) = (origin, canvas.contentOffset, canvas.zoomScale)
+            now?.origin = origin
+            now?.offset = canvas.contentOffset
+            now?.zoom = canvas.zoomScale
             put = now
         } else {
             put = nil
