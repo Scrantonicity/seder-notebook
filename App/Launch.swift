@@ -34,7 +34,8 @@ enum Launch {
     /// "opening-fields", "opening-courses" and "opening-ready" its screens, "opening-school" the
     /// courses of a school, "opening-long" long names among them and "opening-many" a full last screen;
     /// "opening-home" the first screen of whoever went by the questions;
-    /// "platform-opening" the first screen where there is a platform, and "platform-opened" what comes of signing in.
+    /// "platform-opening" the first screen where there is a platform, and "platform-opened" what comes of signing in;
+    /// "try" and "try-done" the second of the things to try on the first page, before and after it was done.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
     /// there with what is behind its last key; "tools-ballPen", "tools-fountainPen",
