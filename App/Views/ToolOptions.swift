@@ -153,7 +153,7 @@ struct ToolOptions: View {
 struct WidthSlider: View {
     let tools: ToolState
     var upright = false
-    /// How long the track is; nil for all the room there is.
+    /// How long it is with its number; nil for all the room there is.
     var length: CGFloat?
     /// Felt only under the finger that drags it: a width also changes with the tool.
     @State private var drags = false
@@ -169,7 +169,7 @@ struct WidthSlider: View {
                 .font(.app(.small, .medium)).monospacedDigit()
                 .foregroundStyle(drags ? Color.text : Color.text2)
                 .lineLimit(1).fixedSize()
-                .frame(width: Self.number, height: upright ? Space.s5 : nil)
+                .frame(width: Self.number, height: upright ? Self.numberHeight : nil)
         }
         .disabled(!counts)
         .opacity(counts ? 1 : 0.35)
@@ -183,6 +183,8 @@ struct WidthSlider: View {
 
     /// The room of the number: its longest, "2.5" or "80", does not move the slider.
     static let number: CGFloat = 26
+    /// And its height, under a slider that stands upright.
+    private static let numberHeight = Space.s5
 
     private func track(_ kind: ToolKind, _ width: CGFloat, _ share: Double) -> some View {
         GeometryReader { room in
@@ -222,7 +224,7 @@ struct WidthSlider: View {
                     .onEnded { _ in drags = false })
         }
         .environment(\.layoutDirection, .leftToRight) // the places are the finger's: from the left
-        .frame(width: upright ? Size.control : length, height: upright ? length : Size.control)
+        .frame(width: upright ? Size.control : length.map { $0 - Self.number }, height: upright ? length.map { $0 - Self.numberHeight } : Size.control)
     }
 
     /// How thick the line beside the slider is, in points: about as it looks on a page as wide as the screen,
