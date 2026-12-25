@@ -11,7 +11,7 @@ struct AboutScreen: View {
         Form {
             Section {
                 LabeledContent("גרסה", value: Troubles.version).accessibilityIdentifier("about.version")
-                LabeledContent("פועלת על", value: "iPad עם iPadOS 17 ומעלה")
+                LabeledContent("פועלת על", value: "אייפד עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {
                 Text("המחברות, ההקלטות והתמלול נשמרים באייפד. עותק שלהם נשמר רק בחשבון ה־iCloud שלך, או בתיקייה שבחרת לגיבוי. אין לנו גישה אליהם. אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו.")
@@ -19,7 +19,7 @@ struct AboutScreen: View {
             Section {
                 Toggle("שליחת תקלות לצוות סדר", isOn: $sends).accessibilityIdentifier("about.sends")
             } footer: {
-                Text("כשמשהו משתבש נשלחים אלינו סוג התקלה, מספר השגיאה, המקום בקוד שבו האפליקציה נעצרה, הגרסה ודגם האייפד. בלי שמות, בלי תוכן ובלי שום פרט שמזהה אותך.")
+                Text("כשמשהו משתבש נשלחים אלינו סוג התקלה, מספר השגיאה, המקום בקוד שבו האפליקציה נעצרה, הגרסה של האפליקציה ושל iPadOS ודגם האייפד. בלי שמות, בלי תוכן ובלי שום פרט שמזהה אותך.")
             }
             Section {
                 let details = Self.details(store, room: room)
