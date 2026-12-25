@@ -146,9 +146,10 @@ struct ToolOptions: View {
     }
 }
 
-/// How wide the tool in hand draws: a track that grows from thin to thick, and a knob with a dot of
-/// the ink, as large as the width is. Thin is at the right, or at the top. For the eraser it is its size, which
-/// counts only when it takes a part of a stroke: an eraser that takes whole strokes has none.
+/// How wide the tool in hand draws: a track that grows from thin to thick with a mark at each of its
+/// stops, a knob with a dot of the ink, as large as the width is, and the width's number beside it. The
+/// knob goes from stop to stop, each with a tick in the pencil. Thin is at the right, or at the top. For the
+/// eraser it is its size, which counts only when it takes a part of a stroke: one that takes whole strokes has none.
 struct WidthSlider: View {
     let tools: ToolState
     var upright = false
@@ -160,11 +161,43 @@ struct WidthSlider: View {
     var body: some View {
         let kind = tools.tool, width = tools.style.width(of: kind), share = kind.sliding(width)
         let counts = kind != .eraser || tools.style.eraser == .part
+        let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+        let number = Double(width).formatted(.number.precision(.fractionLength(0...1)))
+        along {
+            track(kind, width, share)
+            Text(number)
+                .font(.app(.small, .medium)).monospacedDigit()
+                .foregroundStyle(drags ? Color.text : Color.text2)
+                .lineLimit(1).fixedSize()
+                .frame(width: Self.number, height: upright ? Space.s5 : nil)
+        }
+        .disabled(!counts)
+        .opacity(counts ? 1 : 0.35)
+        .felt(.selection, width) { _, _ in drags }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
+        .accessibilityValue(number)
+        .accessibilityAdjustableAction { tools.setWidth(kind.stop(after: width, up: $0 == .increment)) }
+        .accessibilityIdentifier("tools.width")
+    }
+
+    /// The room of the number: its longest, "2.5" or "80", does not move the slider.
+    static let number: CGFloat = 26
+
+    private func track(_ kind: ToolKind, _ width: CGFloat, _ share: Double) -> some View {
         GeometryReader { room in
             let size = room.size, knob = Size.widthKnob, long = max((upright ? size.height : size.width) - knob, 1)
             let along = knob / 2 + long * (upright ? share : 1 - share)
             WidthTrack(upright: upright).fill(Color.field)
                 .overlay { WidthTrack(upright: upright).stroke(Color.edge, lineWidth: 0.5) }
+            Path { marks in
+                let last = max(kind.allWidths.count - 1, 1)
+                for stop in 0...last {
+                    let at = knob / 2 + long * CGFloat(stop) / CGFloat(last)
+                    marks.addEllipse(in: CGRect(x: (upright ? size.width / 2 : at) - 1, y: (upright ? at : size.height / 2) - 1, width: 2, height: 2))
+                }
+            }
+            .fill(Color.text3)
             Circle().fill(Color.box)
                 .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
                 .modifier(Lifted(high: false))
@@ -178,28 +211,27 @@ struct WidthSlider: View {
                 .scaleEffect(drags && !Motion.isStill ? 1.15 : 1)
                 .position(x: upright ? size.width / 2 : along, y: upright ? along : size.height / 2)
                 .animation(Motion.quick, value: drags)
+                .animation(Motion.quick, value: width)
             Color.clear.contentShape(Rectangle())
                 .highPriorityGesture(DragGesture(minimumDistance: 0)
                     .onChanged { drag in
                         drags = true
                         let share = ((upright ? drag.location.y : drag.location.x) - knob / 2) / long
-                        tools.setWidth(kind.width(sliding: upright ? share : 1 - share))
+                        tools.setWidth(kind.width(at: upright ? share : 1 - share))
                     }
                     .onEnded { _ in drags = false })
         }
         .environment(\.layoutDirection, .leftToRight) // the places are the finger's: from the left
         .frame(width: upright ? Size.control : length, height: upright ? length : Size.control)
-        .disabled(!counts)
-        .opacity(counts ? 1 : 0.35)
-        .felt(.selection, Int(share * Double(max(kind.allWidths.count - 1, 1)))) { _, _ in drags }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
-        .accessibilityValue(Double(width).formatted(.number.precision(.fractionLength(0...1))))
-        .accessibilityAdjustableAction { way in
-            let step = 1 / Double(max(kind.allWidths.count - 1, 1))
-            tools.setWidth(kind.width(sliding: share + (way == .increment ? step : -step)))
-        }
-        .accessibilityIdentifier("tools.width")
+    }
+
+    /// How thick the line beside the slider is, in points: about as it looks on a page as wide as the screen,
+    /// and at the thick end no more than the bar has room for. Every stop is thicker than the one before.
+    static func line(_ width: CGFloat, of kind: ToolKind) -> CGFloat {
+        let all = kind.allWidths
+        guard let thin = all.first, let thick = all.last, thin > 0, thick > thin, width > 0 else { return 2 }
+        let ends = (min(thin * 1.3, 4), CGFloat(14)), share = min(max(log(width / thin) / log(thick / thin), 0), 1)
+        return ends.0 * pow(ends.1 / ends.0, share)
     }
 
     /// How large the dot of a width is: from the thinnest the tool has to the thickest, by how many

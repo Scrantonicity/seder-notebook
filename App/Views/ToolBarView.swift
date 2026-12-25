@@ -422,7 +422,7 @@ struct ToolStrip: View {
         Group {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
-            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens).scaleEffect(0.7).frame(width: Size.control)
+            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens, width: WidthSlider.line(style.width(of: kind), of: kind) / 0.7).scaleEffect(0.7).frame(width: Size.control)
             default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
@@ -472,18 +472,21 @@ private struct StripPanel: ViewModifier {
 struct LineMark: View {
     let line: LineStyle
     var even = false
+    /// How thick, where it is pressed the most: the sample's own, or the tool's.
+    var width: CGFloat?
 
     var body: some View {
+        let thick = width ?? (line == .solid && !even ? 5 : 3.4)
         let dash: [CGFloat] = switch line {
         case .solid: []
-        case .dashed: [8, 7]
-        case .dotted: [0.1, 7]
+        case .dashed: [8, thick + 3.6]
+        case .dotted: [0.1, thick + 3.6]
         }
         let pressed = line == .solid && !even
         return ZStack {
             // Pressed in its middle: the same wave twice, a little apart, and what is between them.
-            if pressed { wave(1.7).fill(Color.icon) }
-            wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 1.6 : 3.4, lineCap: .round, lineJoin: .round, dash: dash))
+            if pressed { wave(0.34 * thick).fill(Color.icon) }
+            wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 0.32 * thick : thick, lineCap: .round, lineJoin: .round, dash: dash))
         }
             .frame(width: 52, height: 20)
             .environment(\.layoutDirection, .leftToRight)

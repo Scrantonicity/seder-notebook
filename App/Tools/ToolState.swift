@@ -51,7 +51,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     // ponytail: set from PencilKit's defaults, not under a hand; tune with a real Pencil.
     var widths: [CGFloat] {
         switch self {
-        case .ballPen: [1.3, 2.7, 5.4]
+        case .ballPen: [1, 3, 5]
         case .fountainPen: [2, 4, 8]
         case .calligraphy: [5, 8, 14] // the nib is no thinner
         case .pencil: [2.5, 4, 7]
@@ -64,19 +64,21 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// All the widths one of the three can be set to, thin to thick: twelve steps for a pen, from
-    /// the thinnest its ink has to the thickest. The three as they come are among them.
+    /// All the widths one of the three can be set to, thin to thick, from the thinnest its ink has to
+    /// the thickest: the stops of the slider, in numbers that are easy to remember. The three as they
+    /// come are among them.
     var allWidths: [CGFloat] {
         let steps: [CGFloat] = switch self {
-        case .ballPen: [0.9, 1.3, 2, 2.7, 4, 5.4, 7, 9, 12, 16, 20, 25]
+        case .ballPen: [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25]
         case .fountainPen: [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25]
         case .calligraphy: [2, 3, 4, 5, 6, 8, 10, 12, 14, 18, 24, 30]
-        case .pencil: [2.5, 3.2, 4, 5.5, 7, 10, 13, 16]
+        case .pencil: [2.5, 3, 4, 5, 7, 10, 13, 16]
         case .highlighter: [5, 8, 12, 16, 20, 26, 32, 40]
-        case .shapes: [1, 1.5, 2, 3, 4, 6, 9, 14]
+        case .shapes: [0.5, 1, 1.5, 2, 3, 4, 6, 9, 14]
         case .tape: [2, 4, 6, 8, 12, 18, 24, 30, 36, 42, 48, 64]
         case .laser: [2, 3, 4, 6, 10, 13]
-        case .eraser, .lasso, .hand: widths
+        case .eraser: [10, 14, 18, 24, 34, 46, 60, 80]
+        case .lasso, .hand: []
         }
         return steps.filter(widthRange.contains) // the ends of an ink are PencilKit's to say
     }
@@ -93,14 +95,12 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
         return Double(place) / Double(all.count - 1)
     }
 
-    /// The same on a slider, where every width between two steps can be had too.
-    func width(sliding share: Double) -> CGFloat {
-        let all = allWidths
-        guard all.count > 1 else { return all.first ?? 0 }
-        let place = min(max(share, 0), 1) * Double(all.count - 1), step = min(Int(place), all.count - 2)
-        return ((all[step] + (all[step + 1] - all[step]) * (place - Double(step))) * 10).rounded() / 10
+    /// The next stop up or down from a width, which may lie between two of them.
+    func stop(after width: CGFloat, up: Bool) -> CGFloat {
+        (up ? allWidths.first { $0 > width + 0.01 } ?? allWidths.last : allWidths.last { $0 < width - 0.01 } ?? allWidths.first) ?? width
     }
 
+    /// Where a width stands on the slider; one that is no stop, as an earlier build let be chosen, between two.
     func sliding(_ width: CGFloat) -> Double {
         let all = allWidths
         guard all.count > 1, let above = all.firstIndex(where: { $0 >= width }) else { return all.count > 1 ? 1 : 0 }

@@ -117,15 +117,23 @@ struct ToolStateTests {
         #expect(again.steadying == .medium && again.style(of: .pencil).smoothing == .medium && again.style(of: .shapes).smoothing == .off)
     }
 
-    /// Where the slider's knob stands and what it gives are the same width, at the steps and between them.
-    @Test func theSliderHasEveryWidth() {
+    /// The slider goes from stop to stop: where the knob stands is the width it gives, each number of
+    /// the pen that a student remembers is there, and each stop is a thicker line than the one before.
+    @Test func theSliderGoesFromStopToStop() {
         for kind in ToolKind.allCases where !kind.widths.isEmpty {
             let all = kind.allWidths
-            #expect(kind.width(sliding: 0) == all.first && kind.width(sliding: 1) == all.last && kind.width(sliding: 7) == all.last, "\(kind)")
-            for width in all { #expect(abs(kind.width(sliding: kind.sliding(width)) - width) < 0.06, "\(kind) \(width)") }
-            let some = stride(from: 0.0, through: 1, by: 0.01).map(kind.width(sliding:))
-            #expect(some == some.sorted() && Set(some).count > all.count, "\(kind)")
+            #expect(kind.width(at: 0) == all.first && kind.width(at: 1) == all.last && kind.width(at: 7) == all.last, "\(kind)")
+            for width in all { #expect(kind.width(at: kind.sliding(width)) == width, "\(kind) \(width)") }
+            let some = stride(from: 0.0, through: 1, by: 0.01).map(kind.width(at:))
+            #expect(some == some.sorted() && Set(some) == Set(all), "\(kind)")
+            for (thin, thick) in zip(all, all.dropFirst()) {
+                #expect(kind.stop(after: thin, up: true) == thick && kind.stop(after: thick, up: false) == thin, "\(kind)")
+            }
+            #expect(kind.stop(after: all[all.count - 1], up: true) == all.last && kind.stop(after: all[0], up: false) == all.first, "\(kind)")
         }
+        #expect(Set([1, 2, 3, 4, 5, 6]).isSubset(of: ToolKind.ballPen.allWidths))
+        // A width from an earlier build stands between two stops, and goes to the next one.
+        #expect(ToolKind.ballPen.stop(after: 2.7, up: true) == 3 && ToolKind.ballPen.stop(after: 2.7, up: false) == 2)
         #expect(ToolKind.ballPen.sliding(0.1) == 0 && ToolKind.ballPen.sliding(900) == 1)
     }
 
@@ -144,7 +152,7 @@ struct ToolStateTests {
 
         // The slider sets the chosen one of the three, within what the ink allows, and it stays so.
         tools.setWidth(3.3)
-        #expect(tools.style.width(of: .ballPen) == 3.3 && tools.style.width == 2 && tools.style.widths(of: .ballPen) == [1.3, 2.7, 3.3])
+        #expect(tools.style.width(of: .ballPen) == 3.3 && tools.style.width == 2 && tools.style.widths(of: .ballPen) == [1, 3, 3.3])
         tools.setWidth(500)
         #expect(tools.style.width(of: .ballPen) == ToolKind.ballPen.widthRange.upperBound)
         tools.setWidth(.nan)
