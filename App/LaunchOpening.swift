@@ -26,8 +26,9 @@ extension Launch {
     /// "opening-third-start" and the like, in a picture: a window a third of an iPad wide.
     static let openingWidth: CGFloat? = sample?.hasPrefix("opening-third") == true ? 375 : nil
 
+    /// A test that is not of the opening has none of it either, also right after one that is.
     static func prepareOpening() {
-        guard isOpening || openingTest != nil, openingTest != "keep" else { return }
+        guard isOpening || isUITest, openingTest != "keep" else { return }
         for key in OpeningAnswers.keys { toolDefaults.removeObject(forKey: key) }
     }
 
