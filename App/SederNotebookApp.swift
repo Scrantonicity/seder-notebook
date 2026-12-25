@@ -18,7 +18,7 @@ struct SederNotebookApp: App {
 
     init() {
         Launch.prepareSample()
-        if Launch.isUITest { KeyProbe.watch() }
+        KeyProbe.watch()
         // Before the store, which may find something to note as it opens.
         if Launch.isOrdinary {
             Troubles.shared.keep(in: URL.applicationSupportDirectory.appending(path: "troubles.json"))
