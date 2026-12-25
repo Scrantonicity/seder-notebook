@@ -84,19 +84,40 @@ private final class Writer {
     private var steps: [(place: CGPoint, force: CGFloat)] = []
     private var begun = Date()
 
+    /// The pencil comes down for the next stroke before PencilKit has told that this one ended.
+    func upAndDownAgain(at: CGPoint, force: CGFloat) {
+        touch.stage = .ended
+        watcher.touchesEnded([touch], with: UIEvent())
+        touchDown(at, force: force)
+        move(to: CGPoint(x: at.x, y: at.y + 4), force: force + 0.1)
+    }
+
+    /// PencilKit tells that the stroke before ended, and that the one under the pencil began.
+    func pencilKitFollows() {
+        canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
+        canvas.delegate?.canvasViewDidBeginUsingTool?(canvas)
+        begun = Date()
+    }
+
     init(_ canvas: PKCanvasView) {
         self.canvas = canvas
         watcher = canvas.gestureRecognizers!.compactMap { $0 as? RestWatcher }.first!
         landing = Landing(canvas)
     }
 
-    func down(_ at: CGPoint, force: CGFloat, finger: Bool = false) {
+    /// `early`: PencilKit tells of the stroke before the touch is seen.
+    func down(_ at: CGPoint, force: CGFloat, finger: Bool = false, early: Bool = false) {
+        if early { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
+        touchDown(at, force: force, finger: finger)
+        if !early { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
+        begun = Date()
+    }
+
+    private func touchDown(_ at: CGPoint, force: CGFloat, finger: Bool = false) {
         touch = Pencil()
         (touch.at, touch.press, touch.isFinger, touch.seconds) = (at, force, finger, ProcessInfo.processInfo.systemUptime)
         steps = [(at, force)]
         watcher.touchesBegan([touch], with: UIEvent())
-        canvas.delegate?.canvasViewDidBeginUsingTool?(canvas)
-        begun = Date()
     }
 
     func move(to at: CGPoint, force: CGFloat) {
@@ -133,7 +154,7 @@ private final class Writer {
     }
 
     /// It comes to the drawing.
-    func land() { landing.land(stroke) }
+    func land(_ made: PKStroke? = nil) { landing.land(made ?? stroke) }
 
     /// A line down the page, 30 steps long.
     func write(at x: CGFloat, as press: Press = .rising, finger: Bool = false, then lift: (Writer) -> Void = { $0.up() }) {
@@ -322,6 +343,63 @@ struct PressureLineTests {
         hand.land()
         try await pause()
         #expect(strokes.count == 1 && swells(strokes[0]))
+    }
+
+    // MARK: Touches that come faster than PencilKit tells of them
+
+    /// A line long enough that its beginning is drawn for good (`PressureLine.longest`).
+    private func long(at x: CGFloat) {
+        for i in 1...90 { hand.move(to: CGPoint(x: x + CGFloat(i % 3), y: 200 + CGFloat(i) * 2), force: 0.4 + 1.6 * CGFloat(i) / 90) }
+    }
+
+    @Test func thePencilIsDownAgainBeforePencilKitEndedTheStroke() async throws {
+        hand.down(CGPoint(x: 300, y: 200), force: 0.4)
+        long(at: 300)
+        let first = hand.stroke
+        hand.upAndDownAgain(at: CGPoint(x: 500, y: 200), force: 0.4)
+        hand.pencilKitFollows()
+        hand.land(first)
+        long(at: 500)
+        hand.up()
+        hand.land()
+        try await pause()
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+        try await until { view.line.isEmpty }
+    }
+
+    @Test func pencilKitTellsOfAStrokeBeforeItsTouchIsSeen() async throws {
+        for x in [300, 500] as [CGFloat] {
+            hand.down(CGPoint(x: x, y: 200), force: 0.4, early: true)
+            #expect(view.line.isEmpty || x == 500)
+            long(at: x)
+            #expect(!view.line.isEmpty)
+            hand.up()
+            hand.land()
+        }
+        try await pause()
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+    }
+
+    @Test func theWritingWindowIsWrittenInAsFast() async throws {
+        handle.writing.open(on: view)
+        let strip = handle.writing.strip
+        strip.frame = CGRect(x: 0, y: 0, width: 1180, height: handle.writing.height)
+        strip.layoutIfNeeded()
+        strip.restedAtLift = { 0 }
+        let hand = Writer(strip.canvas)
+        func long(at x: CGFloat) {
+            for i in 1...90 { hand.move(to: CGPoint(x: x + CGFloat(i % 3), y: 200 + CGFloat(i)), force: 0.4 + 1.6 * CGFloat(i) / 90) }
+        }
+        hand.down(CGPoint(x: 300, y: 200), force: 0.4)
+        long(at: 300)
+        let first = hand.stroke
+        hand.upAndDownAgain(at: CGPoint(x: 340, y: 200), force: 0.4)
+        hand.land(first)
+        hand.pencilKitFollows()
+        long(at: 340)
+        hand.up()
+        hand.land()
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
     }
 
     // MARK: What it joins
