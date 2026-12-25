@@ -76,7 +76,8 @@ final class OpeningFlowTests: XCTestCase {
         if !element("sideBar.settings").exists { tap("library.sideBar") }
         tap("sideBar.settings")
         sees("settings.lessons")
-        for _ in 0..<8 where !element("settings.showOpening").isHittable { app.swipeUp() }
+        for _ in 0..<4 where !element("settings.help").isHittable { app.swipeUp() }
+        tap("settings.help")
         tap("settings.showOpening")
         sees("opening.begin")
     }
@@ -219,6 +220,7 @@ final class OpeningFlowTests: XCTestCase {
     /// Every key has a name, and is large enough for a finger.
     @MainActor func testWhatIsReadOutAndInWhichOrder() throws {
         launch("platform")
+        continueAfterFailure = true // every screen's order is told, not the first wrong one alone
         sees("opening.begin")
         reads(["title", "connect", "begin"])
         try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait, .hitRegion])

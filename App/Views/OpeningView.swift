@@ -544,8 +544,11 @@ private struct OpeningQuestion<Answers: View>: View {
                 .padding(.bottom, Space.s4)
             }
             .scrollBounceBehavior(.basedOnSize)
-            foot
+            .accessibilitySortPriority(1)
+            // Read out after the answers: what scrolls is a container, and would come last.
+            foot.accessibilityElement(children: .contain).accessibilitySortPriority(0)
         }
+        .accessibilityElement(children: .contain)
     }
 }
 
