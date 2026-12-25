@@ -119,14 +119,33 @@ final class RestWatcher: UIGestureRecognizer {
     var onDown: () -> Void = {}
     /// Told of the first pencil that comes down.
     var onPencil: (() -> Void)?
-    /// Where the touch that writes has been since it came down.
-    private(set) var steps: [HeldFigure.Step] = []
+    /// The canvas is in the middle of a stroke, as PencilKit tells it.
+    var isStroking: () -> Bool = { false }
+
+    /// What is known of one touch that writes.
+    private struct Trace {
+        var steps: [HeldFigure.Step] = []
+        var ahead: [HeldFigure.Step] = []
+        var isPencil = false
+        /// The steps whose force the pencil has yet to tell for certain.
+        var guessed: [NSNumber: Int] = [:]
+        /// How long it had rested when it lifted, once another touch writes.
+        var rested: TimeInterval?
+        /// PencilKit told of its stroke.
+        var isTold = false
+    }
+
+    /// PencilKit tells that a stroke ended, or began, a moment after the touch did: a fast hand has
+    /// the pencil down again by then. Until the canvas is told of the next stroke, `now` stays the
+    /// one it is in the middle of, and `next` gathers the touch that came after it.
+    private var now = Trace(), next: Trace?
+
+    /// Where the touch of the stroke has been since it came down.
+    var steps: [HeldFigure.Step] { now.steps }
     /// Where it is expected to go from there; when it lifted, where it did.
-    private(set) var ahead: [HeldFigure.Step] = []
-    /// The touch that writes, or was the last to, is the pencil's.
-    private(set) var isPencil = false
-    /// The steps whose force the pencil has yet to tell for certain.
-    private var guessed: [NSNumber: Int] = [:]
+    var ahead: [HeldFigure.Step] { now.ahead }
+    /// The touch of the stroke, or of the last one, is the pencil's.
+    var isPencil: Bool { now.isPencil }
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -136,9 +155,21 @@ final class RestWatcher: UIGestureRecognizer {
 
     var pencilDown: Bool { watch.pencilDown }
 
-    var restedAtLift: TimeInterval { watch.restedAtLift(now: ProcessInfo.processInfo.systemUptime) }
+    var restedAtLift: TimeInterval { now.rested ?? watch.restedAtLift(now: ProcessInfo.processInfo.systemUptime) }
 
-    func strokeBegan() { watch.strokeBegan() }
+    /// The canvas tells that a stroke began: from here on `steps` are those of its touch.
+    func strokeBegan() {
+        watch.strokeBegan()
+        // One that was told of and is gone is the stroke before: the touch of this one is still to be seen.
+        if let next { now = next } else if now.isTold, !watch.isDown { now = Trace() }
+        next = nil
+        now.isTold = !now.steps.isEmpty
+    }
+
+    /// Changes what is known of the touch that writes.
+    private func change(_ change: (inout Trace) -> Void) {
+        if next != nil { change(&next!) } else { change(&now) }
+    }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         // In the screen's points: the window's.
@@ -147,9 +178,17 @@ final class RestWatcher: UIGestureRecognizer {
             pencilCame()
         }
         for touch in touches {
+            let rested = restedAtLift
             watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp)
             if watch.isWriting(ObjectIdentifier(touch)) {
-                (steps, ahead, guessed, isPencil) = ([], [], [:], touch.type == .pencil)
+                let came = Trace(isPencil: touch.type == .pencil), stroking = isStroking()
+                if stroking, now.isTold {
+                    if next == nil { now.rested = rested }
+                    next = came
+                } else {
+                    (now, next) = (came, nil)
+                    now.isTold = stroking
+                }
                 add([touch])
             }
         }
@@ -162,7 +201,8 @@ final class RestWatcher: UIGestureRecognizer {
             let writes = watch.isWriting(ObjectIdentifier(touch))
             if writes {
                 add(event.coalescedTouches(for: touch) ?? [touch])
-                ahead = (event.predictedTouches(for: touch) ?? []).map(step)
+                let ahead = (event.predictedTouches(for: touch) ?? []).map(step)
+                change { $0.ahead = ahead }
             }
             onMove(touch, event)
             if writes { onSteps() }
@@ -171,8 +211,11 @@ final class RestWatcher: UIGestureRecognizer {
 
     private func add(_ touches: [UITouch]) {
         for touch in touches {
-            if touch.estimatedPropertiesExpectingUpdates.contains(.force), let index = touch.estimationUpdateIndex { guessed[index] = steps.count }
-            steps.append(step(touch))
+            let step = step(touch), index = touch.estimatedPropertiesExpectingUpdates.contains(.force) ? touch.estimationUpdateIndex : nil
+            change {
+                if let index { $0.guessed[index] = $0.steps.count }
+                $0.steps.append(step)
+            }
         }
     }
 
@@ -181,10 +224,13 @@ final class RestWatcher: UIGestureRecognizer {
         super.touchesEstimatedPropertiesUpdated(touches)
         var changed = false
         for touch in touches {
-            guard let index = touch.estimationUpdateIndex, let at = guessed[index], steps.indices.contains(at) else { continue }
-            if !touch.estimatedPropertiesExpectingUpdates.contains(.force) { guessed[index] = nil }
-            changed = changed || steps[at].force != touch.force
-            steps[at].force = touch.force
+            guard let index = touch.estimationUpdateIndex else { continue }
+            change {
+                guard let at = $0.guessed[index] else { return }
+                if !touch.estimatedPropertiesExpectingUpdates.contains(.force) { $0.guessed[index] = nil }
+                changed = changed || $0.steps[at].force != touch.force
+                $0.steps[at].force = touch.force
+            }
         }
         if changed { onSteps() }
     }
@@ -204,15 +250,16 @@ final class RestWatcher: UIGestureRecognizer {
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         if let touch = touches.first(where: { watch.isWriting(ObjectIdentifier($0)) }) {
-            ahead = [step(touch)]
+            let end = step(touch)
+            change { $0.ahead = [end] }
             onSteps()
         }
         lift(touches, event)
     }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
         if touches.contains(where: { watch.isWriting(ObjectIdentifier($0)) }) {
-            ahead = []
-            onCancel()
+            change { $0.ahead = [] }
+            if next == nil { onCancel() } // else the stroke under way is the one before it, which lifted
         }
         lift(touches, event)
     }
@@ -555,6 +602,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             }
             if ruler.follows { ruler.penWent(rest.steps) }
         }
+        rest.isStroking = { [weak self] in self?.penDown ?? false }
         rest.onSteps = { [weak self] in self?.pressed() }
         rest.onCancel = { [weak self] in self?.dropLine() }
         steps.onUndo = { [weak line] in line?.clear() }
@@ -1706,6 +1754,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         opened = nil
         penDown = true
+        rest.strokeBegan()
         steps.began(pencil: rest.pencilDown)
         things.penCameDown()
         turning.stop()
@@ -1720,7 +1769,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         line.drop()
         if press == nil { line.clear() } // what lies there may go under this tool
         guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
-        rest.strokeBegan()
         penStroke = true
         strokeStyle = tools.style
         strokeSince = Date().addingTimeInterval(-Self.early)

@@ -99,6 +99,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         content.addSubview(underlay)
         content.addSubview(canvas)
         content.addSubview(line)
+        rest.isStroking = { [weak self] in self?.down ?? false }
         rest.onSteps = { [weak self] in self?.pressed() }
         rest.onCancel = { [weak self] in self?.line.drop() }
         addSubview(content)
@@ -235,11 +236,11 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         pausing?.cancel()
         content.layer.removeAnimation(forKey: Self.slideKey)
         down = true
+        rest.strokeBegan()
         (erasing, erased) = (canvas.tool is PKEraserTool, false)
         line.drop()
         guard !erasing, let page else { return line.clear() }
         press = page.penPress
-        rest.strokeBegan()
         // The stroke before this one, when it is still to land, was drawn with the same pen.
         style = page.tools?.style
         pressed()

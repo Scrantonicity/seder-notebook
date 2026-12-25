@@ -79,6 +79,14 @@ jobs:
           codesign --force --sign - --entitlements ci/SederNotebook.entitlements \
             "$RUNNER_TEMP/SederNotebook.xcarchive/Products/Applications/SederNotebook.app"
 
+      # What turns the places of a stop that a student's iPad noted ("SederNotebook+7702024") into lines
+      # of code: ci/places.sh <run number> <the line>.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: symbols-${{ github.run_number }}
+          path: ${{ runner.temp }}/SederNotebook.xcarchive/dSYMs/SederNotebook.app.dSYM
+          retention-days: 90
+
       # Signed as for the store and kept here first: a build that lost its iCloud entitlement would
       # run, and quietly back nothing up.
       - name: Sign, and check that it carries the iCloud entitlement
