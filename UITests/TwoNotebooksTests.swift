@@ -46,10 +46,16 @@ final class TwoNotebooksTests: XCTestCase {
         wait(first, for: 2, "a stroke of the second half is in the first")
         draw(on: first, at: 0.6)
         wait(last, for: 3, "a stroke of the first half is in the second")
-        // Two fingers in the first half take back its own stroke, and the other's stays.
+        draw(on: last, at: 0.4)
+        wait(first, for: 4, "the next stroke of the second half is in the first")
+        // Two fingers in the first half take back its own stroke, also when the other wrote after it,
+        // and the other's stay. Three put it back.
         first.tap(withNumberOfTaps: 1, numberOfTouches: 2)
-        wait(first, for: 2, "undo took more or less than one stroke")
-        wait(last, for: 2, "the undo did not reach the other half")
+        wait(first, for: 3, "undo took more or less than one stroke")
+        wait(last, for: 3, "the undo did not reach the other half")
+        first.tap(withNumberOfTaps: 1, numberOfTouches: 3)
+        wait(first, for: 4, "the stroke did not come again")
+        wait(last, for: 4, "it did not come again in the other half")
     }
 
     /// The app is closed behind the student's back while a notebook is open: it opens on it.
