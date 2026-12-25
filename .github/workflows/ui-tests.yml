@@ -60,7 +60,7 @@ jobs:
           }
           run build-for-testing -quiet
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
-          test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
+          test() { rm -rf ui-tests.xcresult; run test-without-building -test-iterations 12 -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
           # What the app is doing: a test that finds it stuck comes with where it was.
           if [[ $STACKS == true ]]; then
             mkdir -p stacks
@@ -69,6 +69,26 @@ jobs:
           fi
           # Once more only where no test began: the machine was not ready. A test that failed is not run again.
           test || { grep -q 'failed to initialize for UI testing' test.log && test; }
+
+      # Where the app stopped, when it did: a test only says that a screen is not there.
+      - name: Stops of the app
+        if: always()
+        run: |
+          sleep 5
+          mkdir -p stops
+          cp ~/Library/Logs/DiagnosticReports/SederNotebook*.ips stops/ 2>/dev/null || true
+          for stop in stops/*.ips; do
+            [[ -e $stop ]] || continue
+            echo "== $stop"
+            tail -n +2 "$stop" | jq -r '.captureTime, (.exception | tostring), (.asi // {} | tostring), (.threads[.faultingThread] | .queue // .name // "", (.frames[:40][] | "\(.symbol // "?") \(.sourceFile // "") \(.sourceLine // "")"))' || head -c 6000 "$stop"
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stops
+          path: stops
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v7
         if: always()
