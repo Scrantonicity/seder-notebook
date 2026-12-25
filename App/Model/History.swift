@@ -123,7 +123,7 @@ actor History {
             leaf.files[part.rawValue] = name
             if part == .elements { leaf.beside += (PageElements.decode(data) ?? []).compactMap(\.pictureFile).filter(PageElements.isFileName) }
         }
-        if let pdf = page.background?.source { leaf.beside.append(pdf) }
+        if let pdf = page.background?.source, PageElements.isFileName(pdf) { leaf.beside.append(pdf) }
         // Named by their content already. A copy on the same disk takes no room until the notebook drops its own.
         for name in leaf.beside where !exists(files.appending(path: name)) {
             if let own = own(name, in: notebook) { try fm.copyItem(at: own, to: files.appending(path: name)) }

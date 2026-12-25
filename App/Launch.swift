@@ -56,7 +56,8 @@ enum Launch {
     /// What keeps the notebooks: "history" opens the lecture's earlier versions, "copies" the copy
     /// of everything, "locked" the lecture behind its password, "storage" what takes room and
     /// "low-room" the library when little of it is left and "low-room-page" a page then, "backup" the
-    /// library while nothing is copied out of it, "details" what is known of the lecture.
+    /// library while nothing is copied out of it, "backup-behind" while the copy has not kept up, "crashed" after the app
+    /// stopped in the middle, "report" the screen that tells of it, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
     /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
     /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,

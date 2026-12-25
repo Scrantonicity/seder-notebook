@@ -242,4 +242,59 @@ struct CopiesTests {
         #expect(copies + pages == [0, 0.25, 0.5, 0.5, 0.75])
         #expect(Progress(done: 0, of: 0).share == 0)
     }
+
+    /// One notebook that cannot be copied does not keep the others out, is named, and is tried again.
+    @Test func oneNotebookThatCannotBeCopiedDoesNotStopTheOthers() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name)), fm = FileManager.default
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let bad = store.create(title: "התקולה"), good = store.create(title: "התקינה")
+        for notebook in [bad, good] { store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id) }
+        let ink = store.pageURL(notebook: bad.id, page: bad.pages[0].id).path(percentEncoded: false)
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: ink)
+        try fm.createDirectory(at: place, withIntermediateDirectories: true)
+        await desk.keep(in: place)
+        #expect(try await desk.copier.find(in: place).map(\.id) == [good.id])
+        #expect(desk.failure?.contains("התקולה") == true && desk.failure?.contains("התקינה") == false && desk.last == nil)
+        #expect(desk.isBehind())
+
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: ink)
+        await desk.run()
+        #expect(Set(try await desk.copier.find(in: place).map(\.id)) == [good.id, bad.id])
+        #expect(desk.failure == nil && !desk.isBehind())
+        #expect(desk.cloud == .none) // a folder on the machine is not in iCloud
+    }
+
+    @Test func aCopyIsBehindAfterADayThatItMissed() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store), day = 24 * 3600.0
+        #expect(!desk.isBehind()) // there is none
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        await desk.keep(in: place)
+        // Nothing changed: however long ago it was, everything is in it.
+        #expect(!desk.isBehind() && !desk.isBehind(now: .now + 9 * day))
+        store.save(testInk(at: 40, to: 300), notebook: notebook.id, page: notebook.livePages[0].id)
+        #expect(!desk.isBehind() && desk.isBehind(now: .now + 2 * day))
+        // The folder went.
+        try FileManager.default.removeItem(at: place)
+        await desk.run()
+        #expect(desk.failure != nil && desk.isBehind(now: .now + 2 * day))
+    }
+
+    @Test func theWayToICloudIsToldAsItIs() {
+        let full = CocoaError(.ubiquitousFileNotUploadedDueToQuota)
+        #expect(CloudState.of([]) == .none)
+        #expect(CloudState.of([(true, nil), (true, nil)]) == .sent)
+        #expect(CloudState.of([(true, nil), (false, nil)]) == .waiting(1))
+        #expect(CloudState.of([(false, nil), (false, full)]) == .full)
+    }
+
+    @Test func theOfferOfACopyComesBackAfterTwoWeeks() {
+        let day = 24 * 3600.0, now = Date.now
+        #expect(BackupLine.isOffered(told: false, at: 0, now: now))
+        #expect(!BackupLine.isOffered(told: true, at: now.timeIntervalSince1970 - 3 * day, now: now))
+        #expect(BackupLine.isOffered(told: true, at: now.timeIntervalSince1970 - 15 * day, now: now))
+    }
 }

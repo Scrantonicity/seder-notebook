@@ -706,7 +706,8 @@ struct ElementsTests {
         let (id, pages, shared, own) = try threePages(made)
         // A page that holds only text, no ink.
         made.save([text("רק טקסט")], notebook: id, page: pages[2])
-        try fm.removeItem(at: dir.appending(path: "notebooks.json"))
+        // No index is left that knew it.
+        for index in ["notebooks.json", "notebooks.earlier.json"] { try fm.removeItem(at: dir.appending(path: index)) }
         let root = dir.path(percentEncoded: false)
         let before = try fm.subpathsOfDirectory(atPath: root).sorted()
 
@@ -720,7 +721,7 @@ struct ElementsTests {
         #expect(store.elements(notebook: id, page: pages[2]).count == 1)
         #expect(store.drawing(notebook: id, page: pages[0]).strokes.count == 1)
         // No file was moved, renamed or removed; the index was written.
-        #expect(try fm.subpathsOfDirectory(atPath: root).sorted() == (before + ["notebooks.json"]).sorted())
+        #expect(try fm.subpathsOfDirectory(atPath: root).sorted() == (before + ["notebooks.earlier.json", "notebooks.json"]).sorted())
         // The next launch reads it from the index, as any notebook (its dates there are whole seconds).
         #expect(NotebookStore(directory: dir).notebooks.map(\.pages) == store.notebooks.map(\.pages))
     }

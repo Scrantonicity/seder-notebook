@@ -159,11 +159,11 @@ struct SubjectsTests {
         #expect(later.notebooks.map(\.id) == [notebook.id])
         #expect(later.subjects == [subject])
 
-        // A notebook the index lost comes back under its subject: the subjects are not in the index.
+        // A notebook the index lost comes back by its name, and under its subject: the subjects are not in the index.
         try fm.removeItem(at: indexURL)
         let recovered = NotebookStore(directory: dir, now: { clock })
         #expect(recovered.lastError == nil)
-        #expect(recovered.notebooks.map(\.title) == ["מחברת ששוחזרה"])
+        #expect(recovered.notebooks.map(\.title) == ["סטטיסטיקה א"])
         #expect(recovered.notebooks.map(\.subject) == [subject.id])
         #expect(recovered.subjects == [subject])
         #expect(recovered.drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes.count == 1)
@@ -280,16 +280,16 @@ struct SubjectsTests {
             store.setSubject(nil, notebooks: [notebook.id])
             store.deleteSubject(UUID())
             #expect(try Data(contentsOf: url) == damaged)
-            #expect(try names() == ["notebooks.json", "subjects.json"])
+            #expect(try names() == ["notebooks.earlier.json", "notebooks.json", "subjects.json"])
 
             // The student makes a subject. What was there is kept beside the new file.
             let subject = store.createSubject(name: "כלכלה")
-            #expect(try names() == ["notebooks.json", "subjects.json", "subjects.json.corrupt-\(Int(start.timeIntervalSince1970))"])
+            #expect(try names() == ["notebooks.earlier.json", "notebooks.json", "subjects.json", "subjects.json.corrupt-\(Int(start.timeIntervalSince1970))"])
             #expect(try Data(contentsOf: url.appendingPathExtension("corrupt-\(Int(start.timeIntervalSince1970))")) == damaged)
             #expect(NotebookStore(directory: dir, now: { start }).subjects == [subject])
             // Once only.
             store.renameSubject(subject.id, to: "מאקרו")
-            #expect(try names().count == 3)
+            #expect(try names().count == 4)
         }
     }
 
@@ -382,7 +382,7 @@ struct SubjectsTests {
         // gone too, and the index holds the notebooks and nothing of subjects.
         #expect(try text(subjectsURL) == Self.subjectsFileV1)
         #expect(try text(indexURL) == plainIndex)
-        #expect(try names() == ["notebooks.json", "subjects.json"])
+        #expect(try names() == ["notebooks.earlier.json", "notebooks.json", "subjects.json"])
         // A change and its opposite write the same text back.
         store.setSubject(economics, notebooks: [ids[1]])
         store.setSubject(nil, notebooks: [ids[1]])

@@ -71,6 +71,22 @@ nonisolated enum CopyError: LocalizedError {
     }
 }
 
+/// How far what lies in a folder has come on its way to iCloud. A file that is written there is only on
+/// the iPad until the system has sent it up, and with no room in the account it never does.
+nonisolated enum CloudState: Equatable, Sendable {
+    /// The folder is not in iCloud.
+    case none
+    case sent, waiting(Int), full
+
+    /// Of each file that is in iCloud: whether it was sent, and what stopped it.
+    static func of(_ files: [(sent: Bool, error: (any Error)?)]) -> CloudState {
+        guard !files.isEmpty else { return .none }
+        let left = files.filter { !$0.sent }
+        if left.contains(where: { ($0.error as? CocoaError)?.code == .ubiquitousFileNotUploadedDueToQuota }) { return .full }
+        return left.isEmpty ? .sent : .waiting(left.count)
+    }
+}
+
 /// Copies notebooks to a folder outside the app and back. In that folder:
 ///
 ///     <name> <id>/notebook.json        the notebook's record and its subject (`CopyRecord`)
@@ -243,6 +259,19 @@ actor Copier {
         }
     }
 
+    /// ponytail: asks about every file of the copies each time; ask about those just written if a
+    /// folder of many thousands makes it slow.
+    func cloud(in target: URL) -> CloudState {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isUbiquitousItemKey, .ubiquitousItemIsUploadedKey, .ubiquitousItemUploadingErrorKey]
+        var files: [(sent: Bool, error: (any Error)?)] = []
+        for case let url as URL in fm.enumerator(at: target, includingPropertiesForKeys: Array(keys)) ?? .init() {
+            guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true, values.isUbiquitousItem == true,
+                  let sent = values.ubiquitousItemIsUploaded else { continue }
+            files.append((sent, values.ubiquitousItemUploadingError))
+        }
+        return .of(files)
+    }
+
     // MARK: Other apps' folders
 
     /// A folder in a cloud is read and written in turn with the app it belongs to.
@@ -335,6 +364,8 @@ final class CopyDesk {
     private(set) var last: Date?
     /// Why the last automatic copy did not finish, in plain words. Nil when it did.
     private(set) var failure: String?
+    /// How far what was copied has come on its way to iCloud, as the last run of the copy found it.
+    private(set) var cloud = CloudState.none
     /// How far the copy that is running has come.
     private(set) var progress: Progress?
     /// Locked notebooks go to the copies too, where nothing hides them.
@@ -372,6 +403,8 @@ final class CopyDesk {
     @ObservationIgnored var make: ((CopyExtra, Notebook) async throws -> CopyExtra.Made)?
     /// The notebooks that did not get one in the last copy, by name.
     private var without: [CopyExtra: [String]] = [:]
+    /// The notebooks that could not be copied in the last copy. The others were.
+    private var missed: [Notebook] = []
 
     @ObservationIgnored let store: NotebookStore
     @ObservationIgnored let copier = Copier.shared
@@ -394,8 +427,12 @@ final class CopyDesk {
 
     /// The notebooks that go to a copy.
     private var going: [Notebook] { takesLocked ? store.liveNotebooks : store.liveNotebooks.filter { !store.hasLock($0) } }
-    /// What is to be said of a copy that has everything but what goes along with it. Nil: nothing.
+    /// What is to be said of a copy that some notebooks, or what goes along with them, are not in. Nil: nothing.
     var trouble: String? {
+        if !missed.isEmpty {
+            let names = missed.prefix(3).map { "„\($0.title)”" }.joined(separator: ", ")
+            return "לא הועתקו: \(names)\(missed.count > 3 ? " ועוד \(missed.count - 3)" : ""). כל השאר הועתק."
+        }
         let lines = CopyExtra.allCases.compactMap { extra in without[extra].map { extra.trouble($0.map { "„\($0)”" }.joined(separator: ", ")) } }
         return lines.isEmpty ? nil : "הכול הועתק, אבל \(lines.joined(separator: " "))"
     }
@@ -418,16 +455,28 @@ final class CopyDesk {
         let make = self.extras.isEmpty ? nil : self.make, extras = CopyExtra.allCases.filter(self.extras.contains)
         progress = Progress(done: 0, of: notebooks.count, hasPDF: make != nil)
         defer { progress = nil }
-        without = [:]
+        (without, missed) = ([:], [])
+        var reason: (any Error)?
         for (i, notebook) in notebooks.enumerated() {
-            try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
-            if make == nil { after(notebook) }
+            do {
+                try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
+                if make == nil { after(notebook) }
+            } catch where !(error is CancellationError) && !NotebookStore.isOutOfSpace(error) {
+                // One notebook that cannot be copied does not keep the others out of the copy.
+                missed.append(notebook)
+                reason = error
+            }
             progress?.done = i + 1
+        }
+        if let reason {
+            if missed.count == notebooks.count { throw reason } // not of a notebook, then, but of the folder
+            Troubles.shared.note(.backupFailed, reason, count: missed.count)
         }
         // What brings a notebook back is all there before the first of these is made.
         guard let make else { return }
-        for (i, notebook) in notebooks.enumerated() {
-            progress = Progress(done: i, of: notebooks.count, making: true, hasPDF: true)
+        let there = notebooks.filter { notebook in !missed.contains { $0.id == notebook.id } }
+        for (i, notebook) in there.enumerated() {
+            progress = Progress(done: i, of: there.count, making: true, hasPDF: true)
             for extra in extras where !notebook.livePages.isEmpty {
                 // Without a list of recordings there is nothing to hear.
                 guard let changed = extra == .sound ? sound(notebook.id) : notebook.modified,
@@ -455,7 +504,7 @@ final class CopyDesk {
             defaults.set(bookmark, forKey: "copy.bookmark")
             defaults.set(folder.lastPathComponent, forKey: "copy.place")
             defaults.removeObject(forKey: "copy.last")
-            (place, last, copied) = (folder.lastPathComponent, nil, [:])
+            (place, last, copied, cloud) = (folder.lastPathComponent, nil, [:], .none)
         } catch {
             return end(with: "אי אפשר לשמור בתיקייה הזאת. כדאי לבחור אחרת.")
         }
@@ -465,7 +514,7 @@ final class CopyDesk {
     /// No more automatic copies. What was copied stays where it is.
     func stop() {
         for key in ["copy.bookmark", "copy.place", "copy.last", "copy.failure"] { defaults.removeObject(forKey: key) }
-        (place, last, failure, copied) = (nil, nil, nil, [:])
+        (place, last, failure, copied, cloud) = (nil, nil, nil, [:], .none)
     }
 
     /// Copies what changed since the last time. Called when a notebook is left, when the app
@@ -474,10 +523,10 @@ final class CopyDesk {
         guard let bookmark = defaults.data(forKey: "copy.bookmark") else { return }
         guard progress == nil else { return again = true }
         var stale = false
-        guard let folder = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else { return end(with: CopyError.noFolder.localizedDescription) }
+        guard let folder = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else { return lost() }
         let inside = folder.startAccessingSecurityScopedResource()
         defer { if inside { folder.stopAccessingSecurityScopedResource() } }
-        guard (try? folder.checkResourceIsReachable()) == true else { return end(with: CopyError.noFolder.localizedDescription) }
+        guard (try? folder.checkResourceIsReachable()) == true else { return lost() }
         if stale, let fresh = try? folder.bookmarkData() { defaults.set(fresh, forKey: "copy.bookmark") }
         do {
             repeat {
@@ -485,12 +534,29 @@ final class CopyDesk {
                 let changed = going.filter { keeps($0.subject) }.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
                 try await copy(changed, to: folder.appending(path: Self.folder, directoryHint: .isDirectory)) { copied[$0.id] = ($0, sound($0.id)) }
             } while again
-            end(with: nil)
+            end(with: missed.isEmpty ? nil : trouble)
             failure = trouble
+            cloud = await copier.cloud(in: folder.appending(path: Self.folder, directoryHint: .isDirectory))
+            if cloud == .full { Troubles.shared.note(.backupFailed, detail: "cloud full") }
         } catch is CancellationError {
         } catch {
+            Troubles.shared.note(.backupFailed, error)
             end(with: NotebookStore.isOutOfSpace(error) ? "אין מספיק מקום בתיקייה שנבחרה." : "הגיבוי לא הסתיים: \(error.localizedDescription)")
         }
+    }
+
+    private func lost() {
+        Troubles.shared.note(.backupFailed, detail: "no folder")
+        end(with: CopyError.noFolder.localizedDescription)
+    }
+
+    /// Whether there is an automatic copy, and it has not kept up: nothing reached iCloud for want of
+    /// room, or for a day it did not end well or did not run at all while the notebooks changed.
+    func isBehind(now: Date = .now) -> Bool {
+        guard place != nil, progress == nil else { return false }
+        if cloud == .full { return true }
+        guard last.map({ now.timeIntervalSince($0) > 24 * 3600 }) ?? true else { return false }
+        return failure != nil || going.contains { keeps($0.subject) && $0.modified > last ?? .distantPast }
     }
 
     /// The recordings change without the notebook's record: their list does.

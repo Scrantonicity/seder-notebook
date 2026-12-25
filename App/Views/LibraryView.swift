@@ -351,7 +351,7 @@ struct LibraryView: View {
             case "locked":
                 Launch.seedLock(store, on: lecture)
                 path = [lecture]
-            case "lessons", "low-room", "backup", "calendar-offered", "dates": _ = Launch.seedSubjects(store)
+            case "lessons", "low-room", "backup", "backup-behind", "crashed", "calendar-offered", "dates": _ = Launch.seedSubjects(store)
             case "inner": if let subject = Launch.seedInnerSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "new-subject":
                 _ = Launch.seedSubjects(store)
@@ -371,7 +371,7 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in":
+            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
@@ -599,6 +599,7 @@ struct LibraryView: View {
             if !inTrash {
                 LowRoomLine { storageOpen = true }
                 BackupLine()
+                CrashLine()
                 if place == .home, let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
             }
             // What was there goes at once, and what comes rises a little into its place.
