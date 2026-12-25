@@ -30,8 +30,10 @@ nonisolated enum PenPressure {
     static func size(ofWidth width: CGFloat) -> CGFloat { width / 2 + 2 }
     static func width(ofSize size: CGFloat) -> CGFloat { 2 * (size - 2) }
 
-    /// The pen the canvas draws with under the live line: nowhere wider than it, and never too fine to be seen.
-    static func thin(_ pen: CGFloat) -> CGFloat { min(pen, max(PKInk.InkType.pen.validWidthRange.lowerBound, 0.7 * pen)) }
+    /// The pen the canvas draws with under the live line, never too fine to be seen. PencilKit's line
+    /// is wider where the hand is slow: with half the pen it stays under ours. Only the finest pens,
+    /// for which PencilKit has none that fine, look a little wider until they lift where a slow hand hardly presses.
+    static func thin(_ pen: CGFloat) -> CGFloat { min(pen, max(PKInk.InkType.pen.validWidthRange.lowerBound, 0.5 * pen)) }
 
     typealias Mark = (place: CGPoint, time: TimeInterval, force: CGFloat)
 
