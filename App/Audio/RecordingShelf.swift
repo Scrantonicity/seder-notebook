@@ -16,8 +16,8 @@ final class RecordingShelf {
     /// Recordings that were cut short by the app being closed and were found since, by
     /// notebook: said to the student once.
     var found: [UUID: UUID] = [:]
-    /// The recordings as they were before each change to their arrangement, by notebook.
-    private var before: [UUID: [[RecordingBook.Recording]]] = [:]
+    /// The recordings as they were before and after each change to their arrangement, by notebook.
+    private var before: [UUID: [(was: [RecordingBook.Recording], made: [RecordingBook.Recording])]] = [:]
 
     @ObservationIgnored let store: NotebookStore
     private let now: () -> Date
@@ -46,7 +46,7 @@ final class RecordingShelf {
             return
         }
         var book = RecordingBook()
-        if let data = try? Data(contentsOf: listURL(notebook)) {
+        if let data = Data.kept(at: listURL(notebook)) {
             if let read = try? JSONDecoder().decode(RecordingBook.self, from: data), read.version == RecordingBook.current {
                 book = read
             } else {
@@ -138,14 +138,20 @@ final class RecordingShelf {
     func arrange(_ notebook: UUID, _ change: (inout RecordingBook) -> Void) {
         let was = book(notebook).recordings
         self.change(notebook, change)
-        if book(notebook).recordings != was { before[notebook, default: []].append(was) }
+        let made = book(notebook).recordings
+        if made != was { before[notebook, default: []].append((was, made)) }
     }
 
     func canUndo(_ notebook: UUID) -> Bool { !(before[notebook] ?? []).isEmpty }
 
+    /// Takes back what the step changed and nothing else. A recording that it left as it was may have
+    /// ended since: that one stays as it is now.
     func undo(_ notebook: UUID) {
-        guard let was = before[notebook]?.popLast() else { return }
-        change(notebook) { $0.recordings = was }
+        guard let (was, made) = before[notebook]?.popLast() else { return }
+        change(notebook) { book in
+            let here = book.recordings
+            book.recordings = was.compactMap { old in made.contains(old) ? here.first { $0.id == old.id } : old }
+        }
     }
 
     /// From here on the steps before cannot be taken back: a recording was added or deleted for

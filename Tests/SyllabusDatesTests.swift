@@ -21,6 +21,8 @@ import Testing
         ("Final exam: January 28, 2027 at 09:00", "Final exam", "2027-01-28", 540),
         ("Assignment 2 due 3rd of March 2027", "Assignment 2 due", "2027-03-03", nil),
         ("מבחן \u{200F}28.1.2027\u{200E}", "מבחן", "2027-01-28", nil),
+        ("הגשת כל המטלות: 5.1", "הגשת כל המטלות", "2027-01-05", nil),
+        ("מטלות 3, 4: 12.1", "מטלות 3, 4", "2027-01-12", nil),
     ] as [(String, String, String, Int?)])
     func aDateIsReadWithItsNameAndItsHour(line: String, title: String, day: String, minute: Int?) throws {
         let found = try only(line)
@@ -55,7 +57,7 @@ import Testing
         #expect(found.title == "מבחן הסיום" && found.day.name == "2027-01-28" && found.minute == 540 && found.isLikely, "\(found)")
     }
 
-    @Test func theLastDayOfSomethingIsWork() throws { #expect(try only("עד 5/1 ב־Moodle").isLikely) }
+    @Test func theLastDayOfSomethingIsWork() throws { #expect(try only("עד 5/1 באתר הקורס").isLikely) }
 
     @Test func whatHasPassedIsCountedAndNotOffered() {
         let read = SyllabusDates.read("הגשת תרגיל 1: 5.11.2026\nהגשת תרגיל 2: 20.11\nמבחן: 28.1.2027\nמבחן: 28.1.2027", today: today)

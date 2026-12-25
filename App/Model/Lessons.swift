@@ -135,7 +135,7 @@ final class LessonDesk {
         before = settings.integer(forKey: "lessons.remind")
         // Only a convenience: one that does not read is begun again, and notebooks are found by name.
         links = (try? JSONDecoder().decode([String: UUID].self, from: Data(contentsOf: url))) ?? [:]
-        if let data = try? Data(contentsOf: keptURL) {
+        if let data = Data.kept(at: keptURL) {
             if let kept = try? JSONDecoder().decode(Kept.self, from: data) {
                 (own, timetables, dates) = (kept.own, kept.links, kept.dates ?? [])
             } else {

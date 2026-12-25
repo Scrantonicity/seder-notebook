@@ -40,7 +40,7 @@ final class Locks {
 
     init(directory: URL, now: @escaping () -> Date = Date.init, rounds: Int = 300_000) {
         (url, self.now, self.rounds) = (directory.appending(path: "locks.json"), now, rounds)
-        guard let data = try? Data(contentsOf: url) else { trouble = nil; return }
+        guard let data = Data.kept(at: url) else { trouble = nil; return }
         if let read = try? JSONDecoder().decode(Kept.self, from: data) {
             trouble = nil
             kept = read

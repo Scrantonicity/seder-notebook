@@ -124,6 +124,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
     /// The notebook is only read: nothing is pasted or dropped on its pages.
     var isReading = false
+    /// The notebook is closed: ink that comes to its canvas from now on is kept by no one.
+    var isClosed = false
     /// Whether the tool in hand takes this touch and draws with it itself (`PageDrawing`).
     var toolTakes: (UITouch) -> Bool = { _ in false }
     /// A finger that is none of the page's: it holds the ruler.
@@ -179,6 +181,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var asksBox = false
 
     private let stage = UIView()
+    private let textStage = TextStage()
     private var lifted: LiftedElement?
     private var liftedPage: UUID?
     private let guides = CAShapeLayer()
@@ -473,6 +476,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func forget() {
         let page = outOfPage?.page
         if let typing { close(typing) }
+        if drag != nil {
+            showGuides(ElementGeometry.Guides(), on: nil)
+            showHolds(nil)
+            onSnap(nil, .zero)
+        }
         (chosen, drag, typing, crop, outOfPage, hiddenIDs, held) = (nil, nil, nil, nil, nil, [], nil)
         putDown()
         putInkBack()
@@ -1056,7 +1064,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         self.chosen?.element = element
         let least = element.isNote || element.shape != nil ? element.frame.height : 0
         typing = Typing(view: view, before: before, from: from, least: least, written: before, drawn: drawn)
-        addSubview(view)
+        textStage.addSubview(view)
+        addSubview(textStage)
         fitText()
         if element.hasGround { lift() } else { hide() }
         arrange()
@@ -1172,7 +1181,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         view.leave = { [weak self] in self?.go(by: $0) }
         view.bounds.size = box.size
         typing = Typing(view: view, before: before, from: nil, least: 0, written: before, cell: cell)
-        addSubview(view)
+        textStage.addSubview(view)
+        addSubview(textStage)
         lift()
         arrange()
         start(view, at: point)
@@ -1437,7 +1447,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         let before = others.removeValue(forKey: page) ?? now
         chosen = Chosen(page: page, element: element)
         typing = Typing(view: view, before: before, from: nil, least: 0, written: now, drawn: true, others: others)
-        addSubview(view)
+        textStage.addSubview(view)
+        addSubview(textStage)
         fitText()
         hide()
         scrollThrough(true)
@@ -1838,9 +1849,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
             // The middle of a cell, or of a figure's letters, is not always its own.
             let cell = typing?.cell.flatMap { cell in shown.text?.table.map { TableLayout($0).inside(cell).offsetBy(dx: shown.frame.minX, dy: shown.frame.minY) } }
             let room = cell ?? shown.room, aside = ElementGeometry.turned(CGPoint(x: room.midX - middle.x, y: room.midY - middle.y), by: shown.angle)
-            view.center = CGPoint(x: centre.x + aside.x * zoom, y: centre.y + aside.y * zoom)
-            view.transform = turn.scaledBy(x: zoom, y: zoom)
-            // Never less sharp than the screen: in a page shown small the system draws only a part of the text then.
+            textStage.show(view, at: CGPoint(x: centre.x + aside.x * zoom, y: centre.y + aside.y * zoom), turn.scaledBy(x: zoom, y: zoom))
             let screen = max(1, traitCollection.displayScale)
             view.sharpen(max(screen, min(zoom * screen, LiftedElement.longestSide / max(view.bounds.width, view.bounds.height, 1))))
         }

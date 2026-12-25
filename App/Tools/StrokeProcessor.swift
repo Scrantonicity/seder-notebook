@@ -155,6 +155,7 @@ nonisolated enum StrokeProcessor {
 
     // MARK: Onto the dots
 
+    #if canImport(UIKit)
     /// The stroke with its ends on the dots of a board nearest to them, and all between them moved
     /// along, so that its shape stays. The dots lie around `origin`. Nil for a stroke whose ends are
     /// closer than two dots, as most letters are: it would no longer be what was written.
@@ -178,6 +179,7 @@ nonisolated enum StrokeProcessor {
         }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: new, creationDate: stroke.path.creationDate), transform: stroke.transform)
     }
+    #endif
 
     /// The point somewhere else, with everything else it carries.
     private static func moved(_ point: PKStrokePoint, to location: CGPoint) -> PKStrokePoint {

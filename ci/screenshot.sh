@@ -72,6 +72,8 @@ shoot() {
   # A small file is a screen with nothing on it yet: again, a little later.
   for _ in 1 2 3 4; do
     [[ $(stat -f %z "screenshots/$1.png") -lt 150000 ]] || break
+    # Where the app stands while its screen is empty, once: beside the picture.
+    [[ -e screenshots/$1.txt ]] || sample "$(pgrep -n SederNotebook)" 3 -file "screenshots/$1.txt" >/dev/null 2>&1 || echo "$1: empty, and no app to ask"
     sleep 6
     xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
   done
@@ -287,7 +289,7 @@ shoot 222-pencil-menu-width 8 tools-palette-width
 shoot 223-pencil-menu-colours 8 tools-palette-colours
 shoot 230-move-in 8 move-in
 shoot 231-calendar-offered 7 calendar-offered
-shoot 232-settings-typing 8 settings-typing
+shoot 232-settings-typing 20 settings-typing
 shoot 233-dates 8 dates
 shoot 234-syllabus 9 syllabus
 shoot 240-backup-behind 7 backup-behind

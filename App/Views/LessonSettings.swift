@@ -11,6 +11,7 @@ struct LessonSettings: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @State private var changing: OwnLesson?
+    @State private var syllabus: SyllabusFile?
     @State private var address = ""
     @State private var isConnecting = false
     @State private var trouble: Timetable.Trouble?
@@ -20,16 +21,18 @@ struct LessonSettings: View {
             fromCalendar
             fromLink
             byHand
-            DatesSection(desk: desk)
+            DatesSection(desk: desk, syllabus: $syllabus)
             reminders
         }
         .formStyle(.grouped)
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $changing) { OwnLessonSheet(desk: desk, lesson: $0).presented(with: store, thumbnails) }
+        .sheet(item: $syllabus) { SyllabusSheet(desk: desk, file: $0).presented(with: store, thumbnails) }
         .task {
             // The pictures of what stands over this screen, and of a link that was not one.
             if Launch.sample == "lesson-new" { changing = Launch.ownLesson }
+            if Launch.sample == "syllabus" { syllabus = SyllabusFile(url: URL(filePath: "/סילבוס סטטיסטיקה א.pdf"), text: Launch.syllabus) }
             if Launch.sample == "lessons-link" {
                 address = "https://example.org/calendar"
                 try? await Task.sleep(for: .seconds(1)) // after the change of the address, which clears it

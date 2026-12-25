@@ -172,7 +172,7 @@ final class TemplateShelf {
         let fm = FileManager.default
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if let data = try? Data(contentsOf: list) {
+        if let data = Data.kept(at: list) {
             if let read = try? decoder.decode([OwnTemplate].self, from: data) {
                 own = read.filter { fm.fileExists(atPath: file($0.id).path(percentEncoded: false)) }
             } else {
