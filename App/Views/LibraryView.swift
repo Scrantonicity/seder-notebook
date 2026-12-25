@@ -425,6 +425,11 @@ struct LibraryView: View {
             || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil || detailed != nil
     }
 
+    /// Opens a notebook that may have waited for its file, unless the student went elsewhere meanwhile.
+    private func arrive(_ notebook: UUID, at asked: LibraryPlace) {
+        if path.isEmpty, place == asked, !isCovered { path = [notebook] }
+    }
+
     // MARK: Locks
 
     /// Does `act`, after the password when any of these is locked and was not opened.
@@ -754,8 +759,9 @@ struct LibraryView: View {
             QuickWay(id: "import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true },
         ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
             if let lessons {
-                LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { path = [$0] } record: { record(in: $0) }
-                ComingDates(desk: lessons)
+                LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
+                    unlocked: { notebook, act in unlocked([notebook], act) }
+                ComingDates(desk: lessons, open: { arrive($0, at: .home) }, go: { go($0) })
             }
         } latest: {
             let latest = Library.latest(store.notebooks, opened: opened, count: 8), order = latest.map(\.id)

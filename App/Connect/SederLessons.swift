@@ -51,9 +51,12 @@ extension SederDesk {
     /// The lesson's own notebook: the one it has, or one made now of the file the card names, or
     /// of a blank page when there is none. Nil when that file did not come. The card then says so,
     /// and the next tap opens the lesson without it, as does a second tap while it is on its way.
-    func open(_ lesson: PenToday.Lesson, blank style: PageStyle) async -> UUID? {
+    /// `waits`: whether for a file that is not on the iPad yet.
+    func open(_ lesson: PenToday.Lesson, blank style: PageStyle, waits: Bool = true) async -> UUID? {
         if let notebook = notebook(of: lesson) { return tie(lesson, to: notebook.id) }
-        guard let file = file(of: lesson) else { return begin(lesson, store.create(title: Words.notebook(of: lesson), style: style).id) }
+        guard let file = file(of: lesson), waits || ties.hashes[file.id].flatMap({ cache?.file($0) }) != nil else {
+            return begin(lesson, store.create(title: Words.notebook(of: lesson), style: style).id)
+        }
         if let since = coming[file.id], now().timeIntervalSince(since) < 1 { return nil } // the second half of a double tap
         if coming[file.id] != nil || failed[file.id] != nil {
             return begin(lesson, store.create(title: Words.notebook(of: lesson), style: style).id)
@@ -75,7 +78,8 @@ extension SederDesk {
         return tie(lesson, to: notebook)
     }
 
-    private func tie(_ lesson: PenToday.Lesson, to notebook: UUID) -> UUID {
+    /// Whatever the student opens for the lesson from now on is this notebook.
+    @discardableResult func tie(_ lesson: PenToday.Lesson, to notebook: UUID) -> UUID {
         if let at = place(of: lesson) {
             if ties.lessons[at].notebook != notebook { tie { $0.lessons[at].notebook = notebook } }
         } else {

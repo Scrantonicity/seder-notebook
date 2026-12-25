@@ -1,10 +1,12 @@
 import SwiftUI
 
 /// Today's lessons over the notebooks: a tap opens a lesson's notebook, or makes one with its name,
-/// and the microphone on it does that and records in it.
+/// and the microphone on it does that and records in it. A lesson that the platform gave opens on
+/// its slides, and its card says which file that is.
 struct LessonsRow: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
+    @Environment(SederDesk.self) private var seder: SederDesk?
     let desk: LessonDesk
     /// The page a notebook made here begins with.
     let style: PageStyle
@@ -12,8 +14,12 @@ struct LessonsRow: View {
     let isRecording: Bool
     let open: (UUID) -> Void
     let record: (UUID) -> Void
+    /// Does it once the notebook is unlocked.
+    let unlocked: (UUID, @escaping () -> Void) -> Void
     /// The lesson by hand whose sheet is open.
     @State private var changing: OwnLesson?
+    /// The file last chosen from a lesson's menu, by the lesson's card: what became of it is said there.
+    @State private var chosen: [String: PenFile] = [:]
 
     var body: some View {
         if !desk.today.isEmpty {
@@ -38,11 +44,14 @@ struct LessonsRow: View {
     }
 
     private func card(_ lesson: Lesson, now: Date) -> some View {
-        let notebook = desk.notebook(of: lesson), isOver = lesson.standing(at: now) == .over
+        let theirs = seder?.lesson(lesson)
+        let notebook = theirs.flatMap { seder?.notebook(of: $0) } ?? (theirs == nil ? desk.notebook(of: lesson) : nil)
+        let isOver = lesson.standing(at: now) == .over
         // Not on a lesson that ended, nor on something to hand in.
         let canRecord = !isOver && !lesson.isMoment
-        let subject = notebook.flatMap { Library.subject(of: $0, in: store.subjects) }
-        return Button { open(desk.open(lesson, style: style)) } label: {
+        let subject = notebook.flatMap { Library.subject(of: $0, in: store.subjects) } ?? theirs.flatMap { seder?.subject(of: $0.course) }
+        let late = theirs.flatMap { seder?.late($0) }
+        return Button { open(lesson, theirs) } label: {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(spacing: Space.s2) {
                     if let subject { SubjectMark(subject: subject) }
@@ -53,12 +62,21 @@ struct LessonsRow: View {
                 }
                 .font(.app(.label))
                 Text(lesson.title.isEmpty ? "ללא שם" : lesson.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(1)
+                if let theirs { Text(Words.about(theirs)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(2) }
                 if let place = lesson.place, !place.isEmpty { Text(place).font(.app(.label)).foregroundStyle(Color.text3).lineLimit(1) }
-                Label(notebook == nil ? "מחברת חדשה" : "פתיחת המחברת", icon: notebook == nil ? "plus" : "book.closed")
-                    .font(.app(.label, .medium))
-                    .foregroundStyle(Color.link)
-                    .padding(.top, Space.s1)
-                    .padding(.trailing, canRecord ? Size.control : 0)
+                Group {
+                    if let theirs, let seder {
+                        wayIn(theirs, notebook, seder)
+                    } else {
+                        Label(notebook == nil ? "מחברת חדשה" : "פתיחת המחברת", icon: notebook == nil ? "plus" : "book.closed")
+                    }
+                }
+                .font(.app(.label, .medium))
+                .foregroundStyle(Color.link)
+                .padding(.top, Space.s1)
+                .padding(.trailing, canRecord && late == nil ? Size.control : 0)
+                // The key itself lies over the card: a key inside a key is not pressed.
+                if let late { adding(late).padding(.trailing, canRecord ? Size.control : 0).hidden() }
             }
             .padding(Space.s4)
             .frame(width: Space.steps(52), alignment: .leading)
@@ -71,21 +89,101 @@ struct LessonsRow: View {
             if let own = desk.own.first(where: { $0.id == lesson.own }) {
                 Button("עריכת השיעור", icon: "pencil") { changing = own }
             }
+            if let theirs, let seder, case let others = seder.others(of: theirs), !others.isEmpty {
+                Section("קבצים של השיעור") {
+                    ForEach(others) { file in
+                        Button { open(file, of: lesson, seder) } label: {
+                            Text(file.title)
+                            Text(Words.kind(file.kind))
+                            Image(icon: "doc.text")
+                        }
+                    }
+                }
+            }
             Menu("מחברת אחרת לשיעור הזה", icon: "book.closed") {
                 ForEach(Library.shown(store.notebooks, subjects: store.subjects).prefix(30)) { other in
-                    Button(other.title) { desk.link(lesson, to: other.id) }
+                    Button(other.title) {
+                        if let theirs { seder?.tie(theirs, to: other.id) } else { desk.link(lesson, to: other.id) }
+                    }
                 }
             }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("library.lesson")
+        .overlay(alignment: .bottomLeading) {
+            if let late, let notebook, let seder {
+                Button { unlocked(notebook.id) { Task { await seder.add(late, to: notebook.id) } } } label: { adding(late) }
+                    .buttonStyle(PressStyle())
+                    .disabled(seder.coming[late.id] != nil)
+                    .padding(Space.s4)
+                    .padding(.trailing, canRecord ? Size.control : 0)
+                    .accessibilityIdentifier("library.lesson.add")
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if canRecord {
-                RoundKey("הקלטת השיעור \(lesson.title)", "mic") { record(desk.open(lesson, style: style)) }
-                    .disabled(isRecording)
-                    .padding(Space.s2)
-                    .accessibilityIdentifier("library.lesson.record")
+                RoundKey("הקלטת השיעור \(lesson.title)", "mic") {
+                    guard let theirs, let seder else { return record(desk.open(lesson, style: style)) }
+                    // It records at once: a file that is not here yet can be added later.
+                    Task { if let notebook = await seder.open(theirs, blank: style, waits: false) { record(notebook) } }
+                }
+                .disabled(isRecording)
+                .padding(Space.s2)
+                .accessibilityIdentifier("library.lesson.record")
             }
+        }
+    }
+
+    private func open(_ lesson: Lesson, _ theirs: PenToday.Lesson?) {
+        guard let theirs, let seder else { return open(desk.open(lesson, style: style)) }
+        chosen[lesson.id] = nil
+        Task { if let notebook = await seder.open(theirs, blank: style) { open(notebook) } }
+    }
+
+    private func open(_ file: PenFile, of lesson: Lesson, _ seder: SederDesk) {
+        chosen[lesson.id] = file
+        Task { if let notebook = await seder.open(file.id, title: file.title, of: file.course) { open(notebook) } }
+    }
+
+    /// What a tap on the platform's lesson opens, and over it why a file is not here.
+    @ViewBuilder private func wayIn(_ lesson: PenToday.Lesson, _ notebook: Notebook?, _ seder: SederDesk) -> some View {
+        let file = seder.file(of: lesson), other = chosen[SederDesk.key(lesson)]
+        let isComing = [file, other].contains { $0.map { seder.coming[$0.id] != nil } ?? false }
+        if !isComing, let said = [other, file].lazy.compactMap({ $0.flatMap { Words.trouble(of: $0.id, seder) } }).first {
+            Text(said).fontWeight(.regular).foregroundStyle(Color.caution)
+        }
+        HStack(spacing: Space.s2) {
+            if notebook != nil {
+                Label("פתיחת המחברת", icon: "book.closed")
+            } else if let file {
+                if seder.coming[file.id] != nil || seder.failed[file.id] != nil {
+                    Label("פתיחה בלי הקובץ", icon: "plus")
+                } else {
+                    Label(file.title, icon: "doc.text").lineLimit(2)
+                }
+            } else {
+                Label("מחברת חדשה", icon: "plus")
+            }
+            if isComing { ProgressView().controlSize(.small).accessibilityLabel("הקובץ בדרך") }
+        }
+    }
+
+    private func adding(_ file: PenFile) -> some View {
+        Label(file.kind == .slides ? "להוסיף את המצגת" : "להוסיף את הקובץ", icon: "plus")
+            .font(.app(.label, .medium)).foregroundStyle(Color.link)
+            .frame(minHeight: Size.control, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
+extension Words {
+    /// Why a file that was asked for is not here. Nil while nothing is wrong with it.
+    static func trouble(of file: UUID, _ desk: SederDesk) -> String? {
+        if desk.bare[file] != nil { return "אפשר לפתוח אותו בסדר במחשב" }
+        return switch desk.failed[file] {
+        case nil: nil
+        case .offline: "אין רשת, והקובץ עוד לא כאן"
+        default: "הקובץ לא הגיע"
         }
     }
 }
