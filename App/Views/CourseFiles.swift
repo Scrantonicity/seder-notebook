@@ -107,7 +107,8 @@ private struct CourseFileRows: View {
                             .frame(width: Size.iconColumn)
                         VStack(alignment: .leading, spacing: Space.s1) {
                             Text(file.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
-                            Text("\(Words.kind(file.kind)), \(Words.day(file.addedAt, now: .now))").font(.app(.note)).foregroundStyle(Color.text3)
+                            // As it is: a line of values alone, as words to translate, is laid out left to right.
+                            Text(verbatim: "\(Words.kind(file.kind)), \(Words.day(file.addedAt, now: .now))").font(.app(.note)).foregroundStyle(Color.text3)
                             if let said = Words.trouble(of: file.id, desk) { Text(said).font(.app(.note)).foregroundStyle(Color.caution) }
                         }
                         .multilineTextAlignment(.leading)
