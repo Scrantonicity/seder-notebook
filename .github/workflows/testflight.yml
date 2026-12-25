@@ -93,7 +93,14 @@ jobs:
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/asc.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" && exit 0
+          # What Apple answered is only in Xcode's own log. These runs are public: of that log only the
+          # words of the errors are shown, without tokens, addresses and long identifiers.
+          find "${TMPDIR:-/tmp}" -path '*.xcdistributionlogs/*' -name '*.log' -exec cat {} + 2>/dev/null |
+            grep -aiE '"?(detail|title|code|status|resultCode|resultString|userString|httpCode)"? *[:=]|NSLocalizedDescription|NSLocalizedRecoverySuggestion|not (authorized|allowed|permitted)|forbidden' |
+            sed -E -e 's/eyJ[A-Za-z0-9_.-]+/<token>/g' -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<address>/g' -e 's/[A-Za-z0-9+\/=_-]{24,}/<long>/g' |
+            cut -c1-300 | awk '!seen[$0]++' | head -60 || true
+          exit 1
           EOF
           bash "$RUNNER_TEMP/export.sh" export
           unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
