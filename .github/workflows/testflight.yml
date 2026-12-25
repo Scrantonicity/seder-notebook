@@ -100,6 +100,10 @@ jobs:
             grep -aiE '"?(detail|title|code|status|resultCode|resultString|userString|httpCode)"? *[:=]|NSLocalizedDescription|NSLocalizedRecoverySuggestion|not (authorized|allowed|permitted)|forbidden' |
             sed -E -e 's/eyJ[A-Za-z0-9_.-]+/<token>/g' -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/<address>/g' -e 's/[A-Za-z0-9+\/=_-]{24,}/<long>/g' |
             cut -c1-300 | awk '!seen[$0]++' | head -60 || true
+          echo "What was asked of Apple, in order, without the identifiers:"
+          find "${TMPDIR:-/tmp}" -path '*.xcdistributionlogs/*' -name '*.log' -exec cat {} + 2>/dev/null |
+            grep -aoE '(GET|POST|PATCH|DELETE)[^A-Za-z]|https://[a-z.]*apple\.com/[A-Za-z0-9/._-]+|"status" : "[0-9]+"|status code: [0-9]+' |
+            sed -E -e 's/[A-Z0-9]{8,}/<id>/g' -e 's/[0-9a-f-]{20,}/<id>/g' | uniq | head -80 || true
           exit 1
           EOF
           bash "$RUNNER_TEMP/export.sh" export
