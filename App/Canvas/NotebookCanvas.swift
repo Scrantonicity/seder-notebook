@@ -585,10 +585,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addInteraction(pencil)
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
         canvas.addGestureRecognizer(rest)
+        canvas.drawingGestureRecognizer.addTarget(self, action: #selector(traceDrawing))
         // The system may say nothing to a hover that ends in a touch until the pencil lifts.
         rest.onDown = { [weak self] in
             guard let self else { return }
             hover.leave()
+            trace("touch")
             if rest.pencilDown { steps.isPencil = true } // the canvas may have told of its stroke already
         }
         rest.onMove = { [weak self] in
@@ -607,8 +609,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rest.onCancel = { [weak self] in self?.dropLine() }
         steps.onUndo = { [weak line] in line?.clear() }
         held.pen = { [weak self] in self.flatMap { page in page.pressurePen ?? (page.canvas.tool as? PKInkingTool).map { Nib($0) } } }
-        held.onTake = { [weak self] in self?.dropLine() }
+        held.onTake = { [weak self] in self?.trace("HELD"); self?.dropLine() }
         rest.onLift = { [weak self] in
+            self?.trace("lift")
             self?.edgeScroll?.cancel()
             self?.held.finish()
             self?.wordMarks.finish()
@@ -669,7 +672,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         live = (store.notebook(notebookID)?.livePages ?? []).map { $0.shown(night: night) }
         let pages = held(was)
         let layout = NotebookLayout(pages: pages)
+        trace("reload")
         if layout != ledger.layout {
+            trace("layout \(ledger.layout.slots.count)>\(layout.slots.count)")
             lasso.letGo() // the ink it has in the hand is back on the canvas
             things.putInkBack()
             eraser.stop()
@@ -706,6 +711,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                 ledger.move(to: layout)
             } else {
                 let drawings = ledger.split(canvas.drawing).merging(added) { _, fromDisk in fromDisk }
+                trace("SETDRAWING")
                 canvas.drawing = StrokeSplitter.merge(drawings, layout: layout)
                 line.clear()
                 ledger = InkLedger(drawings, layout: layout, canvas: canvas.drawing)
@@ -757,6 +763,23 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
     }
 
+    // PROBE: what happened to the stroke, read by the test from the canvas' label.
+    private var trail: [String] = [], trailFrom = Date()
+    func trace(_ what: String) {
+        trail.append(String(format: "%.2f ", Date().timeIntervalSince(trailFrom)) + what)
+        canvas.accessibilityLabel = trail.suffix(60).joined(separator: " | ")
+    }
+    @objc private func traceDrawing(_ g: UIGestureRecognizer) { trace("g\(g.state.rawValue)") }
+    private func traceAfter() {
+        for wait in [0.3, 1, 3, 6] {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self else { return }
+                trace("+\(wait): n\(canvas.drawing.strokes.count) g\(canvas.drawingGestureRecognizer.state.rawValue)\(canvas.drawingGestureRecognizer.isEnabled ? "" : "off") down\(penDown) stroke\(penStroke) lifted\(lifted) added\(added) held\(held.isOn) undo\(history(canvas)?.canUndo ?? false) lines\(!line.isEmpty) steps\(rest.steps.count)")
+            }
+        }
+    }
+
     private func reportStrokes() {
         if Launch.isUITest { canvas.accessibilityValue = "strokes: \(canvas.drawing.strokes.count)" }
     }
@@ -767,6 +790,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func showTools() {
         applyInputSettings()
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
+        trace("showTools")
         toolPicker?.setVisible(systemTools && !toolsAway, forFirstResponder: canvas)
         canvas.becomeFirstResponder()
     }
@@ -924,6 +948,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let turn = following
         let kind: ToolKind? = withObservationTracking {
             guard !systemTools, let tools else { return nil }
+            trace("tool")
             canvas.tool = canvasTool(tools)
             _ = tools.style // a figure that was just drawn follows it
             _ = tools.measuring
@@ -1049,6 +1074,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// A UI test has no pencil: there a finger always writes.
     private func applyInputSettings() {
         let fingerDraws = Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws, in: settings)
+        trace("policy")
         canvas.drawingPolicy = InputSettings.drawingPolicy(fingerDraws: fingerDraws)
         applyHand()
         matchPen()
@@ -1347,6 +1373,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                 now?.sight = sight
                 look(at: sight)
             } else {
+                trace("fit \(scale)")
                 canvas.zoomScale = scale
                 updateContentSize()
                 canvas.contentOffset.x = 0
@@ -1548,6 +1575,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let dark = pages.first { $0.id == current }?.paperColor.isDark ?? false
         let style: UIUserInterfaceStyle = dark ? .dark : .light
         guard canvas.overrideUserInterfaceStyle != style else { return }
+        trace("style")
         canvas.overrideUserInterfaceStyle = style
         toolPicker?.colorUserInterfaceStyle = style
         tellPaper()
@@ -1717,6 +1745,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     // MARK: PKCanvasViewDelegate
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        trace("CHANGE n\(canvas.drawing.strokes.count)")
         steps.inkChanged(at: rest.steps.first?.place)
         dirty = true
         inkChanges += 1
@@ -1753,6 +1782,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         opened = nil
+        trace("BEGAN")
         penDown = true
         rest.strokeBegan()
         steps.began(pencil: rest.pencilDown)
@@ -1785,6 +1815,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        trace("ENDED")
+        traceAfter()
         liftLine()
         penDown = false
         steps.lifted()
@@ -1999,6 +2031,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func matchPen() {
         guard !writing, pressurePen != nil, let drawn = canvas.tool as? PKInkingTool, let tools,
               let tool = canvasTool(tools) as? PKInkingTool, drawn.width != tool.width else { return }
+        trace("matchPen")
         canvas.tool = tool
         handle?.writing.toolChanged()
     }
@@ -2069,6 +2102,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     private func settled(_ found: (drawing: PKDrawing?, left: [PenPressure.Owed])) {
         owed = found.left
+        trace("settled \(found.drawing != nil)")
         if let drawing = found.drawing { canvas.drawing = drawing }
         line.settled()
         matchPen()

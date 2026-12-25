@@ -20,7 +20,7 @@ on:
 
 concurrency:
   # One class beside another; the same one again takes the place of the first.
-  group: ui-tests-${{ github.ref }}-${{ inputs.only }}
+  group: ui-tests-${{ github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -61,7 +61,7 @@ jobs:
           }
           run build-for-testing -quiet
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
-          test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
+          test() { rm -rf ui-tests.xcresult; run test-without-building -test-iterations 10 -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
           # What the app is doing: a test that finds it stuck comes with where it was.
           if [[ $STACKS == true ]]; then
             mkdir -p stacks
