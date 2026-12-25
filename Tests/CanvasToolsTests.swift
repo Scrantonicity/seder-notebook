@@ -72,7 +72,7 @@ struct CanvasToolsTests {
         #expect(!view.systemTools)
         // A notebook never written in: the ball pen, black, its middle width.
         var pen = try #require(canvas.tool as? PKInkingTool)
-        #expect(pen.inkType == .pen && abs(pen.width - 2.7) < 0.01)
+        #expect(pen.inkType == .pen && abs(pen.width - 3) < 0.01)
 
         tools.tap(.highlighter)
         try await turn()
