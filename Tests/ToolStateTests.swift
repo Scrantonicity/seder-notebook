@@ -256,33 +256,6 @@ struct ToolStateTests {
         #expect(tools.style.penLine == .even && tools.pen == saved)
     }
 
-    /// The line by direction is the fountain pen's ink in the ball pen: the same colour and the same
-    /// width, also a width the fountain pen itself does not offer, and nobody has it without asking.
-    @Test func aPenCanDrawByDirectionAndStayTheSamePen() throws {
-        let tools = ToolState(defaults: defaults)
-        #expect(!ToolStyle().nib && tools.style.penLine == .pressed)
-        tools.chooseColour(1)
-        tools.chooseWidth(0)
-        let pressed = try #require(tools.pen)
-        tools.style.penLine = .nib
-        let nib = try #require(tools.pen)
-        #expect(tools.tool == .ballPen && nib.inkType == PKInk.InkType.fountainPen.rawValue && nib.nib)
-        #expect(nib.colour == pressed.colour && nib.width == pressed.width && nib.width == 1.3)
-        #expect(tools.savePen())
-        // Dashes are the ball pen's ink again, and the pressed line gives back the pen as it was.
-        tools.style.penLine = .dashed
-        #expect(tools.style.ink(for: .ballPen) == .pen)
-        tools.style.penLine = .pressed
-        #expect(tools.pen == pressed)
-        // Saved, and read the next time, it is the ball pen's still; the fountain pen's own is the fountain pen's.
-        let again = ToolState(defaults: defaults)
-        again.tap(.eraser)
-        again.take(again.savedPens[0])
-        #expect(again.tool == .ballPen && again.style.penLine == .nib && again.pen == nib)
-        again.tap(.fountainPen)
-        #expect(again.pen?.nib == false && again.pen?.kind == .fountainPen)
-    }
-
     // MARK: The eraser and the pencil's double tap
 
     @Test func liftingAfterErasingGivesThePenBackUnlessTheEraserIsToStay() {

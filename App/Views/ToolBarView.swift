@@ -422,7 +422,7 @@ struct ToolStrip: View {
         Group {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
-            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens, nib: style.nib).scaleEffect(0.7).frame(width: Size.control)
+            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens).scaleEffect(0.7).frame(width: Size.control)
             default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
@@ -472,7 +472,6 @@ private struct StripPanel: ViewModifier {
 struct LineMark: View {
     let line: LineStyle
     var even = false
-    var nib = false
 
     var body: some View {
         let dash: [CGFloat] = switch line {
@@ -480,28 +479,15 @@ struct LineMark: View {
         case .dashed: [8, 7]
         case .dotted: [0.1, 7]
         }
-        let nib = nib && line == .solid, pressed = line == .solid && !even && !nib
+        let pressed = line == .solid && !even
         return ZStack {
-            if nib {
-                // The same line side by side with itself: wide where it goes down, thin where it goes across.
-                ForEach(0..<7, id: \.self) { hooks.offset(x: CGFloat($0) * 0.8 - 2.4).stroke(Color.icon, style: StrokeStyle(lineWidth: 1.2, lineCap: .round)) }
-            } else {
-                // Pressed in its middle: the same wave twice, a little apart, and what is between them.
-                if pressed { wave(1.7).fill(Color.icon) }
-                wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 1.6 : 3.4, lineCap: .round, lineJoin: .round, dash: dash))
-            }
+            // Pressed in its middle: the same wave twice, a little apart, and what is between them.
+            if pressed { wave(1.7).fill(Color.icon) }
+            wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 1.6 : 3.4, lineCap: .round, lineJoin: .round, dash: dash))
         }
             .frame(width: 52, height: 20)
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
-    }
-
-    private var hooks: Path {
-        var path = Path()
-        path.move(to: CGPoint(x: 6, y: 4))
-        path.addCurve(to: CGPoint(x: 26, y: 16), control1: CGPoint(x: 22, y: 0), control2: CGPoint(x: 10, y: 20))
-        path.addCurve(to: CGPoint(x: 46, y: 16), control1: CGPoint(x: 42, y: -8), control2: CGPoint(x: 30, y: 20))
-        return path
     }
 
     /// The wave, or the band around it that is `by` wide to each side between its ends.
@@ -540,7 +526,7 @@ struct PenKey: View {
     let tools: ToolState
 
     var body: some View {
-        let kind = pen.kind
+        let kind = ToolKind(inkType: pen.inkType)
         let inHand = tools.pen == pen
         Button { tools.take(pen) } label: {
             GlyphView(glyph: kind.glyph, on: true, ink: Color(ink: tools.shown(pen.colour)))
