@@ -150,4 +150,22 @@ final class EveryToolTests: XCTestCase {
         XCTAssertTrue(words.waitForNonExistence(timeout: 30), "it stays until its time is over")
         answers("the message")
     }
+
+    /// Probe: the page's menu and the notebook's, with the canvas as it is and with one that has no keyboard.
+    @MainActor func testProbeKeys() {
+        for turn in 0..<4 {
+            open(pages: 2, with: turn % 2 == 0 ? [] : ["-noKeys"])
+            continueAfterFailure = true
+            for way in ["strip.pageMenu", "notebook.more", "strip.pageMenu"] {
+                _ = take("pencil"); draw(0.33)
+                let from = Date()
+                element(way).tap()
+                let took = Date().timeIntervalSince(from)
+                sleep(4)
+                print("PROBE turn \(turn) \(turn % 2 == 0 ? "as is" : "no keys") \(way): menu \(app.buttons["העברה לסל"].firstMatch.exists || app.buttons["נייר"].firstMatch.exists) keyboard \(app.keyboards.count) opened after \(took)")
+                element("canvas").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
+                sleep(2)
+            }
+        }
+    }
 }
