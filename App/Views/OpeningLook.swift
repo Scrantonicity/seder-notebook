@@ -108,7 +108,12 @@ struct OpeningTick: View {
 
     var body: some View {
         Circle().fill(Color.accent)
-            .overlay { Image(icon: "checkmark").resizable().scaledToFit().foregroundStyle(.white).frame(width: size * 0.5, height: size * 0.5) }
+            // Drawn, because the set's own mark comes in one weight, too light to be seen on a cover.
+            .overlay {
+                Path { $0.addLines([CGPoint(x: size * 0.29, y: size * 0.52), CGPoint(x: size * 0.44, y: size * 0.67), CGPoint(x: size * 0.71, y: size * 0.36)]) }
+                    .stroke(.white, style: StrokeStyle(lineWidth: size * 0.1, lineCap: .round, lineJoin: .round))
+                    .environment(\.layoutDirection, .leftToRight)
+            }
             .frame(width: size, height: size)
             .transition(.scale(scale: Motion.seed).combined(with: .opacity))
             .accessibilityHidden(true)

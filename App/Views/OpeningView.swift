@@ -293,15 +293,13 @@ private struct OpeningStart: View {
                 HStack(spacing: Space.s4) {
                     unseen.fixedSize()
                     if canConnect { Spacer(minLength: 0) }
-                    RestoreLink(closed: restored).fixedSize()
+                    RestoreLink(fit: fit, closed: restored).fixedSize()
                 }
                 VStack(alignment: .leading, spacing: Space.s2) {
                     unseen
-                    RestoreLink(closed: restored)
+                    RestoreLink(fit: fit, closed: restored)
                 }
             }
-            // The link has room around it for a finger: its words stand on the margin.
-            .padding(.horizontal, canConnect ? 0 : -Space.s2)
         }
         .padding(.horizontal, fit.isAcross ? fit.at(72) : fit.margin)
         .padding(.bottom, fit.bottom)
@@ -483,7 +481,8 @@ struct OpeningFoot: View {
                     if key != nil {
                         going.frame(maxWidth: fit.at(400))
                         Spacer(minLength: 0)
-                        backLink
+                        // Two ways that are not the same one stand apart.
+                        backLink.padding(.trailing, fit.at(64))
                     } else {
                         backLink
                         Spacer(minLength: 0)
@@ -837,6 +836,7 @@ struct OpeningCoverRow: View {
 
 /// A large card in the colour of a course, with the first page already on it, and the key over its edge.
 struct OpeningCard<Words: View>: View {
+    @Environment(\.colorScheme) private var scheme
     let fit: OpeningFit
     let tones: CourseTones
     let key: String
@@ -881,6 +881,8 @@ struct OpeningCard<Words: View>: View {
             .scaleEffect(scale, anchor: .topLeading)
             .frame(width: 520 * scale, height: 900 * scale, alignment: .topLeading)
             .background(.white, in: RoundedRectangle(cornerRadius: 16 * scale, style: .continuous))
+            // Where the ground is dark there is no shadow, and two white pages would be one.
+            .overlay { RoundedRectangle(cornerRadius: 16 * scale, style: .continuous).strokeBorder(Color(UIColor.hex(0xCBD5E6)), lineWidth: 1).opacity(scheme == .dark ? 1 : 0) }
             .modifier(Lifted())
     }
 }

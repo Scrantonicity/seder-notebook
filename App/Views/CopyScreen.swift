@@ -49,6 +49,8 @@ struct BackupLine: View {
 
 /// For who comes with a backup from another iPad: the way to bring the notebooks back from it.
 struct RestoreLink: View {
+    /// In the opening the words are at its size, and stand on its margin.
+    var fit: OpeningFit?
     /// The screen it opened is closed again.
     var closed: () -> Void = {}
     @Environment(NotebookStore.self) private var store
@@ -58,7 +60,9 @@ struct RestoreLink: View {
 
     var body: some View {
         if let copies {
-            Button { open = true } label: { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
+            Button { open = true } label: {
+                if let fit { Text("החזרת מחברות מגיבוי").modifier(OpeningLink(fit: fit)) } else { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
+            }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("library.restore")
                 .sheet(isPresented: $open, onDismiss: closed) {

@@ -149,7 +149,7 @@ private struct FirstSubjects: View {
             Text("נוגעים בנושא, והוא נוסף למחברות.").font(.app(.body)).foregroundStyle(Color.text2).openingWords()
                 .padding(.top, Space.s1)
                 .padding(.bottom, Space.s5)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 156 : 128, maximum: 172), spacing: Space.s5, alignment: .top)], alignment: .leading, spacing: Space.s7) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 156 : 132, maximum: 172), spacing: Space.s5, alignment: .top)], alignment: .leading, spacing: Space.s7) {
                 ForEach(Self.offered, id: \.0) { name, colour in
                     let on = picked[name] != nil
                     Button { touch(name, colour) } label: {
