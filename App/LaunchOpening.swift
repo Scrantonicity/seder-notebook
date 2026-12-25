@@ -13,6 +13,13 @@ extension Launch {
     static let isOpening = sample?.hasPrefix("opening-") == true || sample == "platform-opening" || sample == "platform-opened"
     static let showsOpening = isOrdinary || openingTest != nil || isOpening
 
+    /// Whether the opening comes by itself over this library. "platform-opened" shows what comes of
+    /// signing in, and "opening-home" the first screen of whoever went by the questions.
+    static func opens(_ store: NotebookStore) -> Bool {
+        if sample == "opening-home" { _ = store.createForToday() }
+        return sample == "platform-opened" || showsOpening && OpeningAnswers.isDue(store, defaults: toolDefaults)
+    }
+
     /// The made-up platform has no student yet.
     static let isSignedOut = sample == "platform-off" || sample == "platform-opening" || openingTest == "platform"
 
@@ -31,7 +38,7 @@ extension Launch {
     static var openingAnswers: OpeningAnswers? {
         guard isOpening, let screen = sample?.split(separator: "-").last else { return nil }
         var answers = OpeningAnswers()
-        guard screen != "start", screen != "opening", screen != "opened" else { return nil }
+        guard !["start", "opening", "opened", "home"].contains(screen) else { return nil }
         answers.begin()
         answers.choose(screen == "school" ? .high : .degree)
         guard screen != "place" else { return answers }

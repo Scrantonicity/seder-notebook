@@ -168,8 +168,11 @@ nonisolated struct OpeningAnswers: Codable, Equatable, Sendable {
     /// Whether the student learns for a degree is kept: the offer to sign up depends on it.
     static let forDegree = "opening.degree"
 
+    /// An account was offered, and answered one way or the other: it is not offered again.
+    static let wasOffered = "opening.offered"
+
     /// Everything that is kept of the opening.
-    static let keys = [key, done, forDegree]
+    static let keys = [key, done, forDegree, wasOffered, Tries.key]
 
     func finish(in defaults: UserDefaults) {
         defaults.set(true, forKey: Self.done)

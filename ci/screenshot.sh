@@ -321,6 +321,11 @@ shoot 305-opening-ready 7 opening-ready
 shoot 306-opening-school 7 opening-school
 shoot 307-opening-long 7 opening-long
 shoot 308-opening-many 7 opening-many
+shoot 309-opening-connected 8 platform-opened
+shoot 310-opening-home 7 opening-home
+# The first page after it: one thing to try, and what is said once it was done.
+shoot 318-try 9 try
+shoot 319-try-done 9 try-done
 shoot 311-opening-third-start 7 opening-third-start
 shoot 312-opening-third-courses 7 opening-third-courses
 shoot 313-opening-third-ready 7 opening-third-ready

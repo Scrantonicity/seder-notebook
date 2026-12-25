@@ -33,6 +33,7 @@ enum Launch {
     /// The first opening (`LaunchOpening.swift`), over an empty library: "opening-start", "opening-place",
     /// "opening-fields", "opening-courses" and "opening-ready" its screens, "opening-school" the
     /// courses of a school, "opening-long" long names among them and "opening-many" a full last screen;
+    /// "opening-home" the first screen of whoever went by the questions;
     /// "platform-opening" the first screen where there is a platform, and "platform-opened" what comes of signing in.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"

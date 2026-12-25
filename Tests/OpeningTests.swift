@@ -196,4 +196,36 @@ struct OpeningTests {
         #endif
         #expect(CourseLists.fields.count == 12 && CourseLists.fields.allSatisfy { $0.courses.count == 14 && Set($0.courses).count == 14 })
     }
+
+    /// Once more, after three notebooks were written in, and only to whoever learns for a degree.
+    @Test func anAccountIsOfferedOnceMoreAndThenNotAgain() throws {
+        let store = NotebookStore(directory: tempDirectory()), kept = try scratch()
+        at(.degree).finish(in: kept)
+        func isDue(_ state: SederConnection.State = .signedOut) -> Bool { SederDesk.offersSignUp(store, state: state, settings: kept) }
+        for number in 1...3 {
+            #expect(!isDue())
+            let made = store.create(title: "מחברת \(number)")
+            store.save([PageElement(frame: CGRect(x: 0, y: 0, width: 100, height: 40), kind: .text(TextBody(string: "שלום")))], notebook: made.id, page: made.pages[0].id)
+        }
+        #expect(isDue() && !isDue(.connected) && !isDue(.needsSignIn))
+        kept.set(true, forKey: OpeningAnswers.wasOffered)
+        #expect(!isDue())
+        kept.removeObject(forKey: OpeningAnswers.wasOffered)
+        at(.high).finish(in: kept)
+        #expect(!isDue())
+    }
+
+    /// The box on the first page says only what is so on this iPad.
+    @Test func whatIsTriedGoesByTheSettings() throws {
+        let kept = try scratch()
+        Tries.start(in: kept)
+        #expect(kept.integer(forKey: Tries.key) == 1 && Tries.after(1) == 2 && Tries.after(2) == 3 && Tries.after(3) == 0)
+        #expect(!Tries.Hand(snaps: true, defaults: kept).holds) // no pencil was here yet
+        kept.set(true, forKey: InputSettings.pencilSeen)
+        #expect(Tries.Hand(snaps: true, defaults: kept) == Tries.Hand() && !Tries.Hand(snaps: false, defaults: kept).holds)
+        #expect(Tries.words(2, done: false, .init()).title.contains("בשתי אצבעות"))
+        #expect(!Tries.words(2, done: false, .init(twoFingers: false)).title.contains("אצבעות"))
+        #expect(Tries.words(2, done: true, .init(threeFingers: false)).line.isEmpty)
+        #expect(Tries.words(3, done: false, .init()).title != Tries.words(3, done: false, .init(holds: false)).title)
+    }
 }

@@ -55,7 +55,7 @@ extension Launch {
         }
         let day = Day(of: .now)
         let today = sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: []) : PenToday(now: .now, lessons: [
-            lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: -45, "מעבדה 204", [deck]),
+            lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: sample == "platform-opened" ? 240 : -45, "מעבדה 204", [deck]),
             lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 30, "אולם 3", Array(files.prefix(2))),
             lesson(long, "תרגול", nil, in: 150, nil),
         ], due: [
@@ -77,6 +77,13 @@ extension Launch {
         answers.today = today
         answers.files = [statistics: .init(files: files, asked: .now)]
         for course in courses.dropFirst() { answers.files[course.id] = .init(files: [], asked: .now) }
+        // The slides of the next lesson were brought already.
+        if sample == "platform-opened", let deck = try? slides() {
+            let hash = String(repeating: "5", count: 64), kept = SederDesk.kept(in: folder)
+            try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: deck, to: kept.appending(path: "\(hash).pdf"))
+            ties.hashes[files[0].id] = hash
+        }
         try ConnectFile.write(ties, to: folder.appending(path: "ties.json"))
         try ConnectFile.write(answers, to: SederDesk.kept(in: folder).appending(path: "answers.json"))
         let desk = SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults)

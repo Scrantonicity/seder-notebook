@@ -27,6 +27,9 @@ struct OpeningView: View {
     @State private var typed = ""
     @State private var sheet = SignInSheet()
     @State private var isConnecting = false
+    /// The student signed in, and what came of it is on the screen.
+    @State private var isConnected = Launch.sample == "platform-opened"
+    @State private var isOpeningLesson = false
     @State private var trouble: String?
 
     /// A name that is not in the list.
@@ -42,7 +45,11 @@ struct OpeningView: View {
             let size = CGSize(width: box.size.width + box.safeAreaInsets.leading + box.safeAreaInsets.trailing,
                               height: box.size.height + box.safeAreaInsets.top + box.safeAreaInsets.bottom)
             let fit = OpeningFit(window: size, insets: box.safeAreaInsets, isLarge: textSize.isAccessibilitySize)
-            ZStack { step(fit) }
+            ZStack {
+                if isConnected, let desk {
+                    OpeningConnected(fit: fit, desk: desk) { open($0) } library: { finish(.library) }.transition(slide)
+                } else { step(fit) }
+            }
                 .frame(width: size.width, height: size.height)
                 .ignoresSafeArea(.container)
         }
@@ -84,7 +91,7 @@ struct OpeningView: View {
             } another: { ask(.course) }
             .transition(slide)
         case .ready:
-            OpeningReady(fit: fit, made: answers.made, canWrite: !isAgain || !answers.made.isEmpty) { write() } library: {
+            OpeningReady(fit: fit, made: answers.made, canWrite: !isAgain || !answers.made.isEmpty, signUp: signUp) { write() } library: {
                 _ = store.make(answers.made)
                 finish(.library)
             } back: { go(back: true) { $0.back(from: .ready) } }
@@ -147,16 +154,44 @@ struct OpeningView: View {
         ended = true
         turning?.cancel()
         if !isAgain { answers.finish(in: Launch.toolDefaults) }
+        Tries.start(in: Launch.toolDefaults)
         end(way)
+    }
+
+    /// The courses are here: the opening is behind the student, also if the app closes now.
+    private func showConnected() {
+        guard !ended else { return }
+        if !isAgain { answers.finish(in: Launch.toolDefaults) }
+        isBack = false
+        withAnimation(Motion.move) { isConnected = true }
+        AccessibilityNotification.ScreenChanged().post()
+    }
+
+    /// The notebook of a lesson, on the slides that are here; a tap does not wait for a network.
+    private func open(_ lesson: PenToday.Lesson) {
+        guard let desk, !isOpeningLesson, !ended else { return }
+        isOpeningLesson = true
+        Task {
+            let id = await desk.open(lesson, blank: PageStyle(), waits: false)
+            finish(id.map(OpeningEnd.notebook) ?? .library)
+        }
+    }
+
+    /// The way to an account: for a degree, where there is a platform and the student is not in it.
+    private var signUp: (() -> Void)? {
+        guard let desk, desk.connection.state == .signedOut, answers.place?.isDegree == true else { return nil }
+        return { desk.showSignUp(in: sheet) }
     }
 
     private func connect() {
         guard let desk, !isConnecting else { return }
+        // Shown again to a student who is connected: they do not sign in a second time.
+        guard desk.connection.state != .connected else { return showConnected() }
         (isConnecting, trouble) = (true, nil)
         Task {
             do {
                 try await desk.connect(device: UIDevice.current.name) { [sheet] in try await Launch.browser?($0) ?? sheet.open($0) }
-                finish(.library)
+                showConnected()
             } catch is CancellationError { // chosen on the platform's page, or the page was closed
                 trouble = "לא התחברת. אפשר לנסות שוב, או להתחיל בלי חשבון."
             } catch { trouble = Words.connecting(error) }
@@ -688,6 +723,7 @@ private struct OpeningReady: View {
     let made: [OpeningAnswers.Made]
     /// False when nothing was chosen and nothing is to be made: there is no page to go to.
     let canWrite: Bool
+    let signUp: (() -> Void)?
     let write: () -> Void
     let library: () -> Void
     let back: () -> Void
@@ -707,6 +743,7 @@ private struct OpeningReady: View {
                 Button(action: back) { Text("חזרה").modifier(OpeningLink(fit: fit)) }.buttonStyle(PressStyle()).accessibilityIdentifier("opening.back")
                 if canWrite { Button(action: library) { Text("לכל המחברות").modifier(OpeningLink(fit: fit)) }.buttonStyle(PressStyle()).accessibilityIdentifier("opening.library") }
             }
+            if let signUp { SignUpStrip(fit: fit, act: signUp) }
         }
     }
 
@@ -756,7 +793,7 @@ struct OpeningEndScreen<Top: View, Card: View, Under: View>: View {
             }
             .padding(.top, fit.top)
             .padding(.bottom, fit.bottom)
-            .frame(minHeight: fit.window.height)
+            .frame(minHeight: fit.window.height, alignment: .top)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
@@ -785,7 +822,7 @@ struct OpeningCoverRow: View {
         .scrollClipDisabled()
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .felt(.selection, landed)
-        .task {
+        .task(id: covers.count) {
             guard !Motion.isStill, landed < covers.count else { return landed = covers.count }
             while landed < covers.count, !Task.isCancelled {
                 withAnimation(Motion.land) { landed += 1 }
@@ -849,6 +886,8 @@ struct OpeningCard<Words: View>: View {
 struct OpeningPage: View {
     let title: String?
     let squared: Bool
+    /// The first of the lecturer's slides, over the lines.
+    var slide: UIImage?
 
     var body: some View {
         Canvas { context, size in
@@ -857,7 +896,10 @@ struct OpeningPage: View {
             if squared { for x in stride(from: CGFloat(26), to: size.width, by: 36) { context.fill(Path(CGRect(x: x, y: 118, width: 1, height: size.height)), with: line) } }
         }
         .overlay(alignment: .topLeading) {
-            if let title {
+            if let slide {
+                Image(uiImage: slide).resizable().scaledToFit().frame(maxWidth: .infinity)
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16))
+            } else if let title {
                 HStack(alignment: .firstTextBaseline, spacing: 24) {
                     Text(Date.now, format: .dateTime.day().month(.wide).locale(Locale(identifier: "he")))
                         .font(.custom("Assistant-Regular", fixedSize: 18)).foregroundStyle(Color(UIColor.hex(0x556072))).fixedSize()

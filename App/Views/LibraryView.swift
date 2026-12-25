@@ -625,7 +625,11 @@ struct LibraryView: View {
                 LowRoomLine { storageOpen = true }
                 BackupLine()
                 CrashLine()
-                if place == .home, let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
+                if place == .home {
+                    SignUpOffer(desk: seder) {
+                        if let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
+                    }
+                }
             }
             // What was there goes at once, and what comes rises a little into its place.
             ZStack(alignment: .top) {

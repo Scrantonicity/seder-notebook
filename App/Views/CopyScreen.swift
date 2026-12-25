@@ -22,6 +22,11 @@ struct BackupLine: View {
     /// Whether it may be offered: never put away, or long enough ago.
     static func isOffered(told: Bool, at: Double, now: Date = .now) -> Bool { !told || now.timeIntervalSince1970 - at > 14 * 24 * 3600 }
 
+    /// Whether the line that offers a copy is on the screen: another offer waits for it.
+    static func stands(_ copies: CopyDesk?, _ store: NotebookStore, told: Bool, at: Double) -> Bool {
+        Launch.isOrdinary && copies != nil && copies?.place == nil && isOffered(told: told, at: at) && isDue(store.liveNotebooks)
+    }
+
     var body: some View {
         if let copies, Launch.isOrdinary || Launch.sample == "backup" || Launch.sample == "backup-behind" {
             Group {
@@ -70,6 +75,8 @@ struct OfferLine: View {
     let way: String
     /// What a test calls the way by.
     let key: String
+    /// What the key that puts it away says; a cross where nothing is given.
+    var later: String?
     let act: () -> Void
     let close: () -> Void
 
@@ -83,7 +90,11 @@ struct OfferLine: View {
             Button(action: act) { Text(way).modifier(LinkLook()) }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier(key)
-            RoundKey("לא עכשיו", "xmark", action: close)
+            if let later {
+                Button(action: close) { Text(later).modifier(LinkLook()) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityIdentifier(key + ".later")
+            } else { RoundKey("לא עכשיו", "xmark", action: close) }
         }
         .padding(.leading, Space.s4)
         .frame(minHeight: Size.control)

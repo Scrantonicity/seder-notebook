@@ -25,7 +25,7 @@ struct SederNotebookApp: App {
         }
         let store = NotebookStore(directory: Launch.directory)
         _store = State(initialValue: store)
-        _isNew = State(initialValue: Launch.showsOpening && OpeningAnswers.isDue(store, defaults: Launch.toolDefaults))
+        _isNew = State(initialValue: Launch.opens(store))
         _thumbnails = State(initialValue: Thumbnails(store: store))
         let sound = Launch.soundDesk(store: store), doorway = Doorway()
         _sound = State(initialValue: sound)
