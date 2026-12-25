@@ -1,0 +1,272 @@
+import CoreGraphics
+import CryptoKit
+import Foundation
+@testable import SederNotebook
+
+/// An answer of the platform as a real one gave it, with made-up names and links.
+nonisolated func fixture(_ name: String) throws -> Data {
+    try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Files/platform/\(name).json"))
+}
+
+/// A platform that is not there: it answers what a test tells it to, and remembers what it was
+/// asked. Each has an address of its own, so tests that run side by side do not meet.
+nonisolated final class StubPlatform: @unchecked Sendable {
+    struct Asked: Sendable {
+        let method: String
+        let url: URL
+        let headers: [String: String]
+        let body: Data
+        /// "PUT pages/…": what was asked, without the address every call begins with.
+        var call: String { "\(method) \(url.path().replacingOccurrences(of: "/api/pen/v1/", with: ""))" }
+        var json: [String: Any] { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:] }
+    }
+    enum Answer: Sendable {
+        case status(Int, Data = Data(), [String: String] = [:])
+        case redirect(URL)
+        case noNetwork
+        /// The test changes something, or waits, before the answer is there.
+        case after(@Sendable () async -> Void, status: Int, Data = Data())
+    }
+
+    let origin: URL
+    private let lock = NSLock()
+    private var _asked: [Asked] = []
+    private var _answer: @Sendable (Asked) -> Answer
+
+    /// Every call that came, in order.
+    var asked: [Asked] { lock.withLock { _asked } }
+    var calls: [String] { asked.map(\.call) }
+
+    init(_ answer: @escaping @Sendable (Asked) -> Answer = { _ in .status(204) }) {
+        origin = URL(string: "https://\(UUID().uuidString.lowercased()).example")!
+        _answer = answer
+        StubProtocol.platforms.withLock { $0[origin.host()!] = self }
+    }
+
+    func answers(_ answer: @escaping @Sendable (Asked) -> Answer) { lock.withLock { _answer = answer } }
+    func forget() { lock.withLock { _asked = [] } }
+
+    var api: PenAPI { api(token: "spn_test") }
+    func api(token: String?) -> PenAPI { PenAPI(origin: origin, token: token.map(Secret.init), session: Self.session) }
+
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StubProtocol.self]
+        return URLSession(configuration: configuration)
+    }()
+
+    fileprivate func ask(_ request: Asked) -> Answer {
+        let answer = lock.withLock { _asked.append(request); return _answer }
+        return answer(request)
+    }
+
+    /// The platform's own refusal, as it writes one.
+    static func refusal(_ status: Int, _ code: String, _ more: [String: any Sendable] = [:], headers: [String: String] = [:]) -> Answer {
+        let error = more.merging(["code": code, "message": "x", "requestId": "r"]) { mine, _ in mine }
+        return .status(status, (try? JSONSerialization.data(withJSONObject: ["error": error])) ?? Data(), headers)
+    }
+}
+
+nonisolated final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func withLock<T>(_ body: (inout Value) -> T) -> T { lock.withLock { body(&value) } }
+}
+
+private nonisolated final class StubProtocol: URLProtocol, @unchecked Sendable {
+    static let platforms = Locked<[String: StubPlatform]>([:])
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let platform = Self.platforms.withLock({ $0[url.host() ?? ""] }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
+            return
+        }
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { body.append(contentsOf: buffer[..<count]) }
+            stream.close()
+        }
+        let asked = StubPlatform.Asked(method: request.httpMethod ?? "", url: url, headers: request.allHTTPHeaderFields ?? [:], body: body)
+        switch platform.ask(asked) {
+        case .status(let status, let data, let headers): finish(url, status, data, headers)
+        case .noNetwork: client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+        case .redirect(let to):
+            let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil, headerFields: ["Location": to.absoluteString])!
+            var next = request
+            next.url = to
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            finish(url, 302, Data(), ["Location": to.absoluteString])
+        case .after(let wait, let status, let data):
+            // The class under it is not Sendable; nothing else here touches it while the answer waits.
+            nonisolated(unsafe) let me = self
+            Task { await wait(); me.finish(url, status, data, [:]) }
+        }
+    }
+
+    private func finish(_ url: URL, _ status: Int, _ data: Data, _ headers: [String: String]) {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!,
+                            cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// Everything there is under a folder, by its path in it.
+nonisolated func files(under folder: URL) -> [String] {
+    (FileManager.default.enumerator(atPath: folder.path(percentEncoded: false))?.allObjects as? [String] ?? []).sorted()
+}
+
+/// The student signs in on the platform's page as `account`.
+nonisolated func signs(in account: String) -> SederConnection.Browser {
+    { page in
+        let state = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value ?? ""
+        return URL(string: "seder-notebook://connected?code=\(account)&state=\(state)")!
+    }
+}
+
+/// A platform with one student's courses, as the saved answers have them. A test changes what it
+/// says between one asking and the next.
+nonisolated final class Campus: Sendable {
+    static let statistics = UUID(uuidString: "79c43a77-eac1-4f08-9eb2-7d36c1d53759")!
+    static let economics = UUID(uuidString: "8518973a-e9d1-40d7-b7ce-1bc02c49534f")!
+
+    struct Says: Sendable {
+        var me: PenMe
+        var today: PenToday
+        /// Of each course, the newest first.
+        var files: [UUID: [PenFile]] = [:]
+        /// A file that is not here has no PDF.
+        var pdfs: [UUID: Data] = [:]
+        /// Said to every call but signing in and out.
+        var instead: StubPlatform.Answer?
+    }
+    let says: Locked<Says>
+    let platform = StubPlatform()
+
+    init() throws {
+        let says = Locked(Says(me: try PenAPI.decoder.decode(PenMe.self, from: fixture("me")),
+                               today: try PenAPI.decoder.decode(PenToday.self, from: fixture("today"))))
+        self.says = says
+        platform.answers { [origin = platform.origin] asked in says.withLock { Self.answer(asked, $0, origin) } }
+    }
+
+    /// The courses, by name and colour. Those of the saved answers have their ids first.
+    func has(courses: [(id: UUID, name: String, colour: Int)]) {
+        says.withLock { $0.me = PenMe(account: $0.me.account, institution: $0.me.institution, courses: courses.map { .init(id: $0.id, name: $0.name, colour: $0.colour) }, can: $0.me.can) }
+    }
+
+    func has(lessons: [PenToday.Lesson]? = nil, due: [PenToday.Due]? = nil, exams: [PenToday.Exam]? = nil) {
+        says.withLock { $0.today = PenToday(now: $0.today.now, lessons: lessons ?? $0.today.lessons, due: due ?? $0.today.due, exams: exams ?? $0.today.exams) }
+    }
+
+    private static func answer(_ asked: StubPlatform.Asked, _ says: Says, _ origin: URL) -> StubPlatform.Answer {
+        let parts = (asked.call.split(separator: " ").last ?? "").split(separator: "/").map(String.init)
+        let id = parts.count > 1 ? UUID(uuidString: parts[1]) : nil
+        switch (asked.method, parts.first) {
+        case ("POST", "token"):
+            let account = asked.json["code"] as? String ?? ""
+            return .status(200, Data(#"{"token":"spn_\#(account)","account":"\#(account)"}"#.utf8))
+        case ("DELETE", "token"): return .status(204)
+        case _ where says.instead != nil: return says.instead ?? .noNetwork
+        case ("GET", "me"): return json(says.me)
+        case ("GET", "today"): return json(says.today)
+        case ("GET", "courses"):
+            guard let id, let files = says.files[id] else { break }
+            struct Part: Encodable { let items: [PenFile], next: String? }
+            let from = Int(URLComponents(url: asked.url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "after" }?.value ?? "") ?? 0
+            return json(Part(items: Array(files.dropFirst(from).prefix(50)), next: from + 50 < files.count ? "\(from + 50)" : nil))
+        case ("GET", "material"):
+            guard let id, let file = (says.today.lessons.flatMap(\.material) + says.files.values.joined()).first(where: { $0.id == id }) else { break }
+            var answer = (try? JSONSerialization.jsonObject(with: PenAPI.encoder.encode(file))) as? [String: Any] ?? [:]
+            if let pdf = says.pdfs[id] {
+                answer.merge(["url": "\(origin)/pdf/\(id)", "sha256": SHA256.hash(data: pdf).map { String(format: "%02x", $0) }.joined(),
+                              "bytes": pdf.count, "mime": "application/pdf", "expiresAt": "2099-01-01T00:00:00Z"]) { $1 }
+            }
+            return .status(200, (try? JSONSerialization.data(withJSONObject: answer)) ?? Data())
+        case ("GET", "pdf"): if let id, let pdf = says.pdfs[id] { return .status(200, pdf) }
+        default: break
+        }
+        return StubPlatform.refusal(404, "SDR-PEN-004")
+    }
+
+    private static func json(_ value: some Encodable) -> StubPlatform.Answer { .status(200, (try? PenAPI.encoder.encode(value)) ?? Data()) }
+}
+
+/// A PDF of so many slides. No two are the same file.
+nonisolated func testPDF(_ slides: Int) throws -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 1280, height: 720)
+    guard let consumer = CGDataConsumer(data: data), let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { throw CocoaError(.fileWriteUnknown) }
+    for _ in 0..<slides {
+        context.beginPDFPage(nil)
+        context.setFillColor(CGColor(gray: .random(in: 0...1), alpha: 1))
+        context.fill(box)
+        context.endPDFPage()
+    }
+    context.closePDF()
+    return data as Data
+}
+
+/// A student's iPad over a made-up platform, an hour before the first of the day's lessons.
+@MainActor final class StudentIPad {
+    let campus: Campus
+    let library = tempDirectory()
+    let settings = UserDefaults(suiteName: "platform \(UUID())")!
+    let held: Locked<PenToken?>
+    private let vault: TokenVault
+    private let calendar: [Lesson]
+    private let clock = Locked(Date(timeIntervalSince1970: 1_798_096_500)) // 2026-12-24, 07:15 in Greenwich
+    private(set) var store: NotebookStore
+    private(set) var lessons: LessonDesk
+    private(set) var desk: SederDesk
+
+    /// `calendar`: the lessons the iPad's own calendar has.
+    init(calendar: [Lesson] = []) throws {
+        campus = try Campus()
+        self.calendar = calendar
+        (vault, held) = TokenVault.memory()
+        settings.set(!calendar.isEmpty, forKey: "lessons.on")
+        (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock)
+    }
+
+    /// The app is closed, and opened again.
+    func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock) }
+
+    private static func launch(_ library: URL, _ campus: Campus, _ vault: TokenVault, _ calendar: [Lesson], _ settings: UserDefaults,
+                               _ clock: Locked<Date>) -> (NotebookStore, LessonDesk, SederDesk) {
+        let now = { clock.withLock { $0 } }
+        let store = NotebookStore(directory: library)
+        let source = LessonSource(isAllowed: { true }, ask: { true }, calendars: { [LessonCalendar(id: "c", title: "לימודים", account: "")] },
+                                  lessons: { _, _ in calendar })
+        let lessons = LessonDesk(store: store, source: source, settings: settings, now: now)
+        let connection = SederConnection(address: campus.platform.origin, library: library, vault: vault, session: StubPlatform.session, now: now)
+        return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now))
+    }
+
+    func wait(minutes: Double) { clock.withLock { $0 += minutes * 60 } }
+
+    /// The student signs in, and everything that comes by itself has come.
+    func connect(as account: String = "one") async throws {
+        try await desk.connect(device: "iPad", browser: signs(in: account))
+        await desk.bringing?.value
+    }
+
+    /// The app comes to the front.
+    func front(anyway: Bool = false) async {
+        await desk.refresh(anyway: anyway)
+        await desk.bringing?.value
+    }
+
+    /// A notebook once its pages are in it.
+    func pages(_ notebook: UUID?) async throws -> [Page] {
+        try await until { self.store.notebook(notebook ?? UUID())?.importing == nil }
+        return store.notebook(notebook ?? UUID())?.livePages ?? []
+    }
+}

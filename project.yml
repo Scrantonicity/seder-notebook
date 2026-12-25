@@ -17,6 +17,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "2" # iPad only in v0.x
     DEVELOPMENT_TEAM: "" # CI passes it from the APPLE_TEAM_ID variable
     CODE_SIGN_STYLE: Automatic
+    SEDER_ADDRESS: "" # the learning platform's address. While it is empty the app has no trace of the connection
 targets:
   SederNotebook:
     type: application
@@ -45,6 +46,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
+        SederAddress: $(SEDER_ADDRESS)
         # Offered for these files in the share sheet and in "open in". A copy is handed over.
         CFBundleDocumentTypes:
           - CFBundleTypeName: PDF
