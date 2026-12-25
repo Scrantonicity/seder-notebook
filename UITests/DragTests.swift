@@ -138,4 +138,29 @@ final class DragTests: XCTestCase {
         sleep(1)
         XCTAssertTrue(element("notebook.home", in: app).isHittable)
     }
+
+    // Probe, on a check branch only.
+    @MainActor func testProbeFolderShort() { library(holding: 1, sample: "library", onto: "library.subject") }
+    @MainActor func testProbeFolderLong() { library(holding: 7, sample: "library", onto: "library.subject") }
+    @MainActor func testProbeHomeOntoTheRail() { library(holding: 3, sample: "library") }
+    /// The second gesture on a warm app: the first screen was left and come back to.
+    @MainActor func testProbeFolderWarm() {
+        let app = launch(sample: "library")
+        tap("sideBar.all", in: app)
+        sleep(2)
+        tap("sideBar.home", in: app)
+        sleep(4)
+        let subject = app.buttons.matching(NSPredicate(format: "identifier == 'library.subject' AND label CONTAINS 'שיטות מחקר'")).firstMatch
+        XCTAssertTrue(subject.waitForExistence(timeout: 10))
+        let before = subject.label
+        drag(card(in: app), to: subject, holding: 3)
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: subject)
+        XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 15), .completed, "the subject still says \(subject.label)")
+    }
+    @MainActor func testProbeHeldOnTheFirstScreen() {
+        let app = launch(sample: "library")
+        XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
+        card(in: app).press(forDuration: 1.4)
+        XCTAssertTrue(app.buttons["שינוי שם"].waitForExistence(timeout: 15))
+    }
 }
