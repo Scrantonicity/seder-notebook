@@ -137,7 +137,7 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about"].contains(Launch.sample) { behind = Launch.sample } }
             .navigationDestination(item: $behind) { screen in
                 if screen == "copies" || screen == "copies-cloud", let copies { CopyScreen(desk: copies) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
@@ -145,6 +145,7 @@ struct SettingsSheet: View {
                 if screen == "settings-typing" { TypingSettings() }
                 if screen == "move-in" { MoveInScreen {} }
                 if screen == "report" { ReportScreen() }
+                if screen == "about" { AboutScreen() }
             }
         }
         .background(Color.ground)
