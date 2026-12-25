@@ -179,10 +179,10 @@ struct LessonsRow: View {
 extension Words {
     /// Why a file that was asked for is not here. Nil while nothing is wrong with it.
     static func trouble(of file: UUID, _ desk: SederDesk) -> String? {
-        if desk.bare[file] != nil { return "אפשר לפתוח אותו בסדר במחשב" }
+        if desk.bare[file] != nil { return "לא נפתח כאן. אפשר לפתוח אותו בסדר במחשב." }
         return switch desk.failed[file] {
         case nil: nil
-        case .offline: "אין רשת, והקובץ עוד לא כאן"
+        case .offline: "הקובץ יגיע כשתהיה רשת"
         default: "הקובץ לא הגיע"
         }
     }

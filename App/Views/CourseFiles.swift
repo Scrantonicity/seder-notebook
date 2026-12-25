@@ -76,7 +76,7 @@ private struct AllCourseFiles: View {
                 .padding(.vertical, Space.s3)
             ScrollView {
                 if found.isEmpty {
-                    Text("לא נמצאו קבצים.").font(.app(.body)).foregroundStyle(Color.text2)
+                    Text("לא נמצאו קבצים. אפשר לנסות מילה אחרת.").font(.app(.body)).foregroundStyle(Color.text2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, Space.s3)
                 }

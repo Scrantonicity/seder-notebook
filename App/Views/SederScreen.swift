@@ -36,7 +36,7 @@ struct SederScreen: View {
                 Section { signIn("להתחבר שוב") } header: { Text("צריך להתחבר שוב") } footer: { Text("מה שכבר הגיע נשאר כאן. \(Words.unseen)") }
                 leaving
             case .closedByInstitution:
-                Section { Text("המוסד שלך לא פתח את סדר במחברת.") }
+                Section { Text("החיבור לסדר לא פתוח במוסד שלך. מה שכבר הגיע נשאר כאן.") }
                 leaving
             case .connected:
                 Section {
@@ -49,7 +49,7 @@ struct SederScreen: View {
                 } footer: { Text(Words.unseen) }
                 if connection.missingConsent != nil {
                     Section {
-                        Button("לאישור בסדר") { openURL(connection.address.appending(path: "privacy")) }
+                        Button("לאישור באתר של סדר") { openURL(connection.address.appending(path: "privacy")) }
                             .accessibilityIdentifier("seder.consent")
                     } header: { Text("חסר אישור שלך") } footer: { Text("בלי האישור סדר לא יכול לשלוח לכאן את הקבצים.") }
                 }
@@ -66,7 +66,7 @@ struct SederScreen: View {
             HStack {
                 Text(title)
                 Spacer(minLength: Space.s3)
-                if isBusy { ProgressView().accessibilityLabel("מתחבר") }
+                if isBusy { ProgressView().accessibilityLabel("מתחברים") }
             }
             .contentShape(Rectangle())
         }
@@ -129,7 +129,7 @@ extension Words {
     /// Why connecting did not work, and what to do.
     static func connecting(_ error: any Error) -> String {
         switch error as? PenError {
-        case .offline: "אין חיבור לרשת."
+        case .offline: "אין חיבור לרשת. אפשר לנסות שוב כשיהיה."
         case .tooOften(let wait) where wait > 60: "אפשר לנסות שוב בעוד \(Int((wait / 60).rounded(.up))) דקות."
         case .tooOften: "אפשר לנסות שוב בעוד דקה."
         default: "ההתחברות לא הושלמה. אפשר לנסות שוב."
