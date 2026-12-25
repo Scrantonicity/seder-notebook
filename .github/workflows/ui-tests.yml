@@ -33,85 +33,40 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
-
-      - name: Generate the Xcode project
-        run: |
-          xcodebuild -version
-          ci/xcodegen.sh
-
+        with: { path: new }
+      - uses: actions/checkout@v7
+        with: { path: old, ref: nb/check-drag-old }
       - name: Pick an iPad simulator
         id: sim
-        run: echo "udid=$(ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"
-
-      # On from the start, so that a slow machine is done with its first minutes when the tests begin.
-      - name: Start the simulator
-        run: xcrun simctl boot "${{ steps.sim.outputs.udid }}"
-
-      - name: UI tests
-        env:
-          ONLY: ${{ inputs.only }}
-          STACKS: ${{ inputs.stacks }}
+        run: echo "udid=$(new/ci/ipad-sim.sh)" >> "$GITHUB_OUTPUT"
+      - run: xcrun simctl boot "${{ steps.sim.outputs.udid }}"
+      # The same test on the same machine, the two versions by turns, each on a fresh library.
+      - name: By turns
+        env: { SIM: "${{ steps.sim.outputs.udid }}" }
         run: |
-          set -o pipefail
-          run() {
-            xcodebuild "$@" ${ONLY:+"-only-testing:SederNotebookUITests/$ONLY"} \
-              -project SederNotebook.xcodeproj -scheme SederNotebookUITests \
-              -destination "id=${{ steps.sim.outputs.udid }}" \
-              -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-          }
-          run build-for-testing -quiet
-          xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
-          test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
-          # What the app is doing: a test that finds it stuck comes with where it was.
-          if [[ $STACKS == true ]]; then
-            mkdir -p stacks
-            (while sleep 10; do sample "$(pgrep -x SederNotebook | tail -1)" 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1 || true; done) &
-            trap "kill $! 2>/dev/null || true" EXIT
-          fi
-          # Once more only where no test began: the machine was not ready. A test that failed is not run again.
-          test || { grep -q 'failed to initialize for UI testing' test.log && test; }
-
-      # Where the app stopped, when it did: a test only says that a screen is not there.
-      - name: Stops of the app
-        if: always()
-        run: |
-          sleep 5
-          mkdir -p stops
-          cp ~/Library/Logs/DiagnosticReports/SederNotebook*.ips stops/ 2>/dev/null || true
-          for stop in stops/*.ips; do
-            [[ -e $stop ]] || continue
-            echo "== $stop"
-            tail -n +2 "$stop" | jq -r '.captureTime, (.exception | tostring), (.asi // {} | tostring), (.threads[.faultingThread] | .queue // .name // "", (.frames[:40][] | "\(.symbol // "?") \(.sourceFile // "") \(.sourceLine // "")"))' || head -c 6000 "$stop"
+          for v in old new; do
+            (cd $v && ci/xcodegen.sh && xcodebuild build-for-testing -quiet -project SederNotebook.xcodeproj -scheme SederNotebookUITests \
+              -destination "id=$SIM" -derivedDataPath build CODE_SIGNING_ALLOWED=NO > ../build-$v.txt 2>&1) || { grep error: build-$v.txt; exit 1; }
           done
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: stops
-          path: stops
-          if-no-files-found: ignore
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ui-tests-result
-          path: ui-tests.xcresult
-          if-no-files-found: ignore
-
+          xcrun simctl bootstatus "$SIM"
+          mkdir -p results
+          for turn in 1 2 3 4 5; do
+            for v in $([[ $((turn % 2)) == 1 ]] && echo old new || echo new old); do
+              for t in testANotebookIntoAFolder testANotebookOntoASubject; do
+                xcrun simctl uninstall "$SIM" study.seder.notebook || true
+                (cd $v && xcodebuild test-without-building -project SederNotebook.xcodeproj -scheme SederNotebookUITests -destination "id=$SIM" \
+                  -derivedDataPath build -collect-test-diagnostics never -only-testing:SederNotebookUITests/DragTests/$t \
+                  -resultBundlePath ../results/$turn-$v-$t.xcresult CODE_SIGNING_ALLOWED=NO > ../results/$turn-$v-$t.txt 2>&1) || true
+                echo "TURN $turn $v $t load $(sysctl -n vm.loadavg) $(grep -oE "Test Case .*(passed|failed) \(.*" results/$turn-$v-$t.txt | grep -oE "(passed|failed).*") $(grep -c "notification not received" results/$turn-$v-$t.txt) $(grep -oE "the subject still says.*" results/$turn-$v-$t.txt | head -1)"
+              done
+            done
+          done
       - name: The pictures the tests kept
         if: always()
-        run: xcrun xcresulttool export attachments --path ui-tests.xcresult --output-path ui-pictures
-
+        run: for r in results/*.xcresult; do xcrun xcresulttool export attachments --path $r --output-path pictures/$(basename $r .xcresult) || true; done
       - uses: actions/upload-artifact@v7
         if: always()
-        with:
-          name: ui-pictures
-          path: ui-pictures
-          if-no-files-found: ignore
-
+        with: { name: ui-pictures, path: pictures }
       - uses: actions/upload-artifact@v7
         if: always()
-        with:
-          name: stacks
-          path: stacks
-          if-no-files-found: ignore
+        with: { name: logs, path: results/*.txt }
