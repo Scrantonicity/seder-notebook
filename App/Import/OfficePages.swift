@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 /// The files of an office suite that come in as pages: a document, a presentation, a spreadsheet,
 /// and rich text.
 nonisolated enum OfficeFile: CaseIterable, Sendable {
-    /// How long a file may take. The first one waits for the system's web process to start: about a
-    /// second on an iPad, up to half a minute on a loaded test machine, which has a longer wait set.
+    /// How long a file may take. The first one waits for the system's web process to start, which took
+    /// up to 24 seconds on a loaded test machine; the tests set a longer wait.
     @MainActor static var patience = Duration.seconds(60)
 
     case document, slides, table, text
