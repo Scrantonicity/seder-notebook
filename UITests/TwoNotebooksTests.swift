@@ -55,14 +55,24 @@ final class TwoNotebooksTests: XCTestCase {
         wait(last, for: 3, "a stroke of the first half is in the second")
         draw(on: last, at: 0.4)
         wait(first, for: 4, "the next stroke of the second half is in the first")
-        // Two fingers in the first half take back its own stroke, also when the other wrote after it,
-        // and the other's stay. Three put it back.
-        first.tap(withNumberOfTaps: 1, numberOfTouches: 2)
+        // Each half has its own undo and redo. By their keys: the test cannot place a tap of two fingers in a half.
+        let undo = app.buttons.matching(identifier: "tools.undo"), redo = app.buttons.matching(identifier: "tools.redo")
+        XCTAssertEqual([undo.count, redo.count], [2, 2])
+        // The first half takes back its own stroke, also when the other wrote after it, and gives it back.
+        undo.element(boundBy: 0).tap()
         wait(first, for: 3, "undo took more or less than one stroke")
         wait(last, for: 3, "the undo did not reach the other half")
-        first.tap(withNumberOfTaps: 1, numberOfTouches: 3)
+        redo.element(boundBy: 0).tap()
         wait(first, for: 4, "the stroke did not come again")
         wait(last, for: 4, "it did not come again in the other half")
+        // The second half takes back its two and has nothing more to take: the first half's two stay.
+        let own = undo.element(boundBy: 1)
+        own.tap()
+        wait(first, for: 3, "the second half's undo did not reach the first")
+        own.tap()
+        wait(first, for: 2, "the second half did not take back its first stroke")
+        let spent = expectation(for: NSPredicate(format: "enabled == false"), evaluatedWith: own)
+        XCTAssertEqual(XCTWaiter.wait(for: [spent], timeout: 10), .completed, "the second half offers to take back what the first one wrote")
     }
 
     /// The pull that opens the list is for the list alone. Where a finger writes it draws on the page too.
