@@ -78,7 +78,8 @@ final class DragTests: XCTestCase {
     /// Onto the sign of a subject on the rail, or onto its folder on the first screen.
     @MainActor private func library(holding: Double, sample: String = "subjects", onto place: String = "sideBar.subject") {
         let app = launch(sample: sample)
-        let subject = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH 'שיטות מחקר'", place)).firstMatch
+        // Contains and not begins: a name inside a sentence comes between marks of direction.
+        let subject = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS 'שיטות מחקר'", place)).firstMatch
         XCTAssertTrue(subject.waitForExistence(timeout: 10))
         let before = subject.label
         drag(element("library.notebook", in: app), to: subject, holding: holding)
