@@ -9,6 +9,7 @@ struct LibraryView: View {
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
+    @Environment(SederDesk.self) private var seder: SederDesk?
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     @Environment(Doorway.self) private var doorway: Doorway?
     /// What a window that was asked for opens on; nil in the first one.
@@ -700,6 +701,7 @@ struct LibraryView: View {
                     ScrollView {
                         over
                         nothing.padding(.horizontal, Self.margin).frame(maxWidth: .infinity, alignment: .leading)
+                        under
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 } else {
@@ -758,6 +760,7 @@ struct LibraryView: View {
             QuickWay(id: "record", title: "הקלטה", icon: "mic", isOff: sound?.recorder.isOn ?? true) { recordAtOnce() },
             QuickWay(id: "import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true },
         ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
+            if let seder { SederAgain(desk: seder) }
             if let lessons {
                 LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
                     unlocked: { notebook, act in unlocked([notebook], act) }
@@ -822,6 +825,16 @@ struct LibraryView: View {
         }
     }
 
+    /// Under the notebooks of a subject that is a course: the files the platform has of it.
+    @ViewBuilder private var under: some View {
+        if let seder, let subject, place != .search, let course = seder.course(of: subject.id) {
+            CourseFiles(desk: seder, course: course.id) { arrive($0, at: .subject(subject.id)) }
+                .id(course.id)
+                .padding(.horizontal, Self.margin)
+                .padding(.vertical, Space.steps(9))
+        }
+    }
+
     /// The notebooks, as pictures or as lines, under what stands over them.
     @ViewBuilder private func items(_ shown: [Notebook], width: CGFloat) -> some View {
         let order = shown.map(\.id)
@@ -842,6 +855,7 @@ struct LibraryView: View {
                     }
                 }
                 .padding(.horizontal, Self.margin)
+                under
             }
         case .list:
             // The system's own list, for the swipe that puts a notebook in the trash.
@@ -868,6 +882,10 @@ struct LibraryView: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: Self.margin, bottom: 0, trailing: Self.margin))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                under
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)

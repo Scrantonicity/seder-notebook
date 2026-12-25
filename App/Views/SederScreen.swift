@@ -94,6 +94,35 @@ struct SederScreen: View {
     }
 }
 
+/// On the first screen, once the platform asks who this is again: what it sent stays, and gets old.
+struct SederAgain: View {
+    let desk: SederDesk
+    @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    @State private var open = false
+    @State private var told = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if desk.connection.state == .needsSignIn, !told {
+                OfferLine(text: "כדי להתעדכן מסדר צריך להתחבר שוב.", way: "להתחבר", key: "library.seder") { open = true } close: { told = true }
+            }
+        }
+        .sheet(isPresented: $open) {
+            VStack(spacing: 0) {
+                SheetBar(title: SederScreen.title) {
+                    RoundKey("סגירה", "xmark", raised: true) { open = false }
+                } trailing: { EmptyView() }
+                SederScreen(desk: desk)
+            }
+            .background(Color.ground)
+            .frame(idealWidth: Space.steps(145), idealHeight: Space.steps(110))
+            .fittedSheet()
+            .presented(with: store, thumbnails)
+        }
+    }
+}
+
 extension Words {
     static let unseen = "סדר לא רואה מה שכותבים במחברת."
 
