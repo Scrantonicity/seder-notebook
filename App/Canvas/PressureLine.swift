@@ -20,6 +20,8 @@ final class PressureLine: UIView {
     private let sheet = CALayer()
     /// Lines whose strokes lifted, and wait to get their widths in the drawing.
     private var lifted: [CALayer] = []
+    /// Those whose strokes have them, for the moment until the canvas shows it.
+    private var going: [CALayer] = []
     private var live: Live?
 
     private struct Live {
@@ -47,7 +49,7 @@ final class PressureLine: UIView {
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
     /// Nothing is shown, neither under the pencil nor lifted.
-    var isEmpty: Bool { live == nil && lifted.isEmpty }
+    var isEmpty: Bool { (sheet.sublayers ?? []).isEmpty }
 
     func follow(_ canvas: UIScrollView) {
         frame = canvas.frame
@@ -103,8 +105,8 @@ final class PressureLine: UIView {
 
     /// What lifted is not in the drawing any more, or lies elsewhere.
     func clear() {
-        lifted.forEach { $0.removeFromSuperlayer() }
-        lifted = []
+        (lifted + going).forEach { $0.removeFromSuperlayer() }
+        (lifted, going) = ([], [])
     }
 
     /// The strokes that lifted have their widths in the drawing: their lines go once the canvas shows them.
@@ -112,9 +114,11 @@ final class PressureLine: UIView {
         let gone = lifted
         lifted = []
         guard !gone.isEmpty else { return }
-        Task {
+        going += gone
+        Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             gone.forEach { $0.removeFromSuperlayer() }
+            self?.going.removeAll { layer in gone.contains { $0 === layer } }
         }
     }
 

@@ -1815,7 +1815,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: Array(strokes.dropLast()))
         return canvas.swapStroke(at: strokes.count - 1, for: [], joined: true, undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }) { [weak self] in
             guard let self else { return }
-            canvas.change(change, undoManager: history(canvas), and: things.leaving(figures))
+            // What still waits for its widths comes back with them.
+            canvas.change(change, of: PenPressure.settle(owed, in: canvas.drawing).drawing, undoManager: history(canvas), and: things.leaving(figures))
             tools?.scribbled()
             drawing.feeler.made(at: CGPoint(x: box.midX * zoom, y: box.midY * zoom))
         }
