@@ -62,11 +62,14 @@ jobs:
           run build-for-testing -quiet
           xcrun simctl bootstatus "${{ steps.sim.outputs.udid }}"
           test() { rm -rf ui-tests.xcresult; run test-without-building -resultBundlePath ui-tests.xcresult 2>&1 | tee test.log; }
+          # The simulator goes through its sample photos on its own and takes more than a processor for it.
+          # It goes last in the line, and is not ended: an app may ask for it. A new one starts now and then.
+          (while sleep 5; do pgrep -x mediaanalysisd | xargs -n1 taskpolicy -b -p || true; uptime; done >machine.log 2>&1) &
+          trap 'kill $(jobs -p) 2>/dev/null || true; tail -n 1 machine.log' EXIT
           # What the app is doing: a test that finds it stuck comes with where it was.
           if [[ $STACKS == true ]]; then
             mkdir -p stacks
             (while sleep 10; do sample "$(pgrep -x SederNotebook | tail -1)" 1 -mayDie -file "stacks/$(date +%H%M%S).txt" >/dev/null 2>&1 || true; done) &
-            trap "kill $! 2>/dev/null || true" EXIT
           fi
           # Once more only where no test began: the machine was not ready. A test that failed is not run again.
           test || { grep -q 'failed to initialize for UI testing' test.log && test; }
