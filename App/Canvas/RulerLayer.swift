@@ -262,9 +262,9 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     /// A pen came down on the page. On the ruler, its line is the edge's as it moves; beside it, when
     /// it goes along it: words are still written close to a ruler.
     func penBegan(at first: HeldFigure.Step?) {
-        guard let ruler, let first, let tool = canvas.tool as? PKInkingTool,
+        guard let ruler, let first, let drawn = canvas.tool as? PKInkingTool,
               let side = ruler.side(of: first.place, near: RulerLook.near / canvas.zoomScale) else { return }
-        line = (side, false, [first], tool)
+        line = (side, false, [first], pen() ?? drawn)
     }
 
     /// The pen went on; `steps` are all of its stroke.
@@ -304,7 +304,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
 
     /// A line the pencil held (`HeldFigure`) is put on the edge when it was drawn along the ruler.
     func settled(_ shape: RecognizedShape) -> RecognizedShape {
-        guard case .line(let a, let b) = shape, let ruler, let tool = canvas.tool as? PKInkingTool,
+        guard case .line(let a, let b) = shape, let ruler, let tool = pen() ?? canvas.tool as? PKInkingTool,
               let edge = ruler.takes(a, b, near: RulerLook.far / canvas.zoomScale, width: tool.width) else { return shape }
         return .line(edge.0, edge.1)
     }

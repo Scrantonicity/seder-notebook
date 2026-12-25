@@ -61,6 +61,35 @@ nonisolated enum PenPressure {
                         mask: stroke.mask, randomSeed: stroke.randomSeed)
     }
 
+    // MARK: The strokes PencilKit put in the drawing
+
+    /// A stroke that lifted, and is to get the widths its force gives it: when it was begun and
+    /// lifted, and the pen it was drawn with. `thin` as in `shaped`.
+    struct Owed: Sendable {
+        var begun: Date
+        var lifted: Date
+        var pen: CGFloat
+        var thin: Bool
+    }
+
+    /// `drawing` with the widths of the strokes in `owed`, nil when nothing in it changes; and
+    /// those of `owed` that are still to come. One that began before another that is here is not:
+    /// it was given up, or taken back for good.
+    static func settle(_ owed: [Owed], in drawing: PKDrawing) -> (drawing: PKDrawing?, left: [Owed]) {
+        var strokes = drawing.strokes, changed = false, last = Date.distantPast
+        // What was just written lies at the end.
+        for i in strokes.indices.suffix(owed.count + 100) {
+            let date = strokes[i].path.creationDate
+            guard let one = owed.last(where: { $0.begun < date && date <= $0.lifted }) else { continue }
+            last = max(last, date)
+            guard let new = shaped(strokes[i], pen: one.pen, thin: one.thin) else { continue }
+            (strokes[i], changed) = (new, true)
+        }
+        return (changed ? PKDrawing(strokes: strokes) : nil, owed.filter { $0.begun >= last })
+    }
+
+    @concurrent static func settling(_ owed: [Owed], in drawing: PKDrawing) async -> (drawing: PKDrawing?, left: [Owed]) { settle(owed, in: drawing) }
+
     // MARK: The live line
 
     /// The outline of a line through `marks`, as wide as each of them says, and round between

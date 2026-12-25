@@ -15,8 +15,18 @@ final class InkSteps: UndoManager {
     var rest = false
     override var canUndo: Bool { !rest && super.canUndo }
     override var canRedo: Bool { !rest && super.canRedo }
-    override func undo() { if canUndo, isClear(or: { $0.undo() }) { super.undo() } }
+    override func undo() {
+        let swaps = isSwapping
+        isSwapping = false
+        guard canUndo, isClear(or: { $0.undo() }) else { return }
+        if !swaps { onUndo() }
+        super.undo()
+    }
     override func redo() { if canRedo, isClear(or: { $0.redo() }) { super.redo() } }
+
+    /// Told before a step is taken back, and not when another only takes its place.
+    var onUndo: () -> Void = {}
+    private var isSwapping = false
 
     /// The canvas whose steps these are.
     weak var canvas: PKCanvasView?
@@ -111,6 +121,7 @@ final class InkSteps: UndoManager {
     /// for this knows that no stroke is under way.
     func leaveNewestToPencilKit() {
         newest?.back = nil
+        isSwapping = true
         gaveUp()
     }
 

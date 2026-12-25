@@ -109,6 +109,10 @@ final class RestWatcher: UIGestureRecognizer {
     private var watch = RestWatch<ObjectIdentifier>()
     /// Told of each step of a touch. It is the canvas' touch: nothing here takes it.
     var onMove: (UITouch, UIEvent) -> Void = { _, _ in }
+    /// Told when there is more to know of the touch that writes: `steps`, or `ahead`.
+    var onSteps: () -> Void = {}
+    /// Told when the touch that wrote was taken away, before `onLift`.
+    var onCancel: () -> Void = {}
     /// Told when the touch that wrote is gone, however it went.
     var onLift: () -> Void = {}
     /// Told each time a touch comes down.
@@ -117,6 +121,12 @@ final class RestWatcher: UIGestureRecognizer {
     var onPencil: (() -> Void)?
     /// Where the touch that writes has been since it came down.
     private(set) var steps: [HeldFigure.Step] = []
+    /// Where it is expected to go from there; when it lifted, where it did.
+    private(set) var ahead: [HeldFigure.Step] = []
+    /// The touch that writes, or was the last to, is the pencil's.
+    private(set) var isPencil = false
+    /// The steps whose force the pencil has yet to tell for certain.
+    private var guessed: [NSNumber: Int] = [:]
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -138,7 +148,10 @@ final class RestWatcher: UIGestureRecognizer {
         }
         for touch in touches {
             watch.began(ObjectIdentifier(touch), pencil: touch.type == .pencil, at: touch.location(in: nil), time: touch.timestamp)
-            if watch.isWriting(ObjectIdentifier(touch)) { steps = [step(touch)] }
+            if watch.isWriting(ObjectIdentifier(touch)) {
+                (steps, ahead, guessed, isPencil) = ([], [], [:], touch.type == .pencil)
+                add([touch])
+            }
         }
         onDown()
     }
@@ -146,9 +159,34 @@ final class RestWatcher: UIGestureRecognizer {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         for touch in touches {
             watch.moved(ObjectIdentifier(touch), to: touch.location(in: nil), time: touch.timestamp)
-            if watch.isWriting(ObjectIdentifier(touch)) { steps += (event.coalescedTouches(for: touch) ?? [touch]).map(step) }
+            let writes = watch.isWriting(ObjectIdentifier(touch))
+            if writes {
+                add(event.coalescedTouches(for: touch) ?? [touch])
+                ahead = (event.predictedTouches(for: touch) ?? []).map(step)
+            }
             onMove(touch, event)
+            if writes { onSteps() }
         }
+    }
+
+    private func add(_ touches: [UITouch]) {
+        for touch in touches {
+            if touch.estimatedPropertiesExpectingUpdates.contains(.force), let index = touch.estimationUpdateIndex { guessed[index] = steps.count }
+            steps.append(step(touch))
+        }
+    }
+
+    /// The pencil tells its force a moment after its place.
+    override func touchesEstimatedPropertiesUpdated(_ touches: Set<UITouch>) {
+        super.touchesEstimatedPropertiesUpdated(touches)
+        var changed = false
+        for touch in touches {
+            guard let index = touch.estimationUpdateIndex, let at = guessed[index], steps.indices.contains(at) else { continue }
+            if !touch.estimatedPropertiesExpectingUpdates.contains(.force) { guessed[index] = nil }
+            changed = changed || steps[at].force != touch.force
+            steps[at].force = touch.force
+        }
+        if changed { onSteps() }
     }
 
     /// Where a touch is on the page, whatever the page is shown at.
@@ -164,8 +202,20 @@ final class RestWatcher: UIGestureRecognizer {
         onLift()
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { lift(touches, event) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first(where: { watch.isWriting(ObjectIdentifier($0)) }) {
+            ahead = [step(touch)]
+            onSteps()
+        }
+        lift(touches, event)
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        if touches.contains(where: { watch.isWriting(ObjectIdentifier($0)) }) {
+            ahead = []
+            onCancel()
+        }
+        lift(touches, event)
+    }
 
     private func lift(_ touches: Set<UITouch>, _ event: UIEvent) {
         for touch in touches {
@@ -292,6 +342,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private let rest = RestWatcher(target: nil, action: nil)
     /// The figure the stroke in hand became, while the pencil is still down.
     let held: HeldFigure
+    /// The pen's line under the pencil, as wide as the hand presses.
+    let line = PressureLine()
+    /// The pen of the stroke under way when force makes its line; nil for any other, and once
+    /// the stroke became something else.
+    private var press: PenPress?
+    /// The strokes that lifted and wait for the widths their force gives them.
+    private(set) var owed: [PenPressure.Owed] = []
+    private var settle: Task<Void, Never>?
     let lasso: LassoLayer
     let eraser: EraserLayer
     let hover: HoverLayer
@@ -448,6 +506,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.media = store.mediaFolder(notebookID)
         addSubview(underlay)
         addSubview(canvas)
+        addSubview(line)
         addSubview(things)
         addSubview(drawing)
         addSubview(eraser)
@@ -496,6 +555,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             }
             if ruler.follows { ruler.penWent(rest.steps) }
         }
+        rest.onSteps = { [weak self] in self?.pressed() }
+        rest.onCancel = { [weak self] in self?.dropLine() }
+        steps.onUndo = { [weak line] in line?.clear() }
+        held.pen = { [weak self] in self.flatMap { $0.pressurePen ?? $0.canvas.tool as? PKInkingTool } }
+        held.onTake = { [weak self] in self?.dropLine() }
         rest.onLift = { [weak self] in
             self?.edgeScroll?.cancel()
             self?.held.finish()
@@ -595,6 +659,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             } else {
                 let drawings = ledger.split(canvas.drawing).merging(added) { _, fromDisk in fromDisk }
                 canvas.drawing = StrokeSplitter.merge(drawings, layout: layout)
+                line.clear()
                 ledger = InkLedger(drawings, layout: layout, canvas: canvas.drawing)
                 // Undo would put strokes back where their pages no longer are.
                 history(canvas)?.removeAllActions()
@@ -807,10 +872,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// the tool or to its choices.
     private func followTools() {
         following += 1
+        settleNow() // the next tool is to find the ink as it stays
         let turn = following
         let kind: ToolKind? = withObservationTracking {
             guard !systemTools, let tools else { return nil }
-            canvas.tool = tools.canvasTool
+            canvas.tool = canvasTool(tools)
             _ = tools.style // a figure that was just drawn follows it
             _ = tools.measuring
             return tools.tool
@@ -936,6 +1002,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let fingerDraws = Launch.isUITest || InputSettings.isOn(InputSettings.fingerDraws, in: settings)
         canvas.drawingPolicy = InputSettings.drawingPolicy(fingerDraws: fingerDraws)
         applyHand()
+        matchPen()
         turning.set(on: onePage, fingerDraws: fingerDraws && !things.isHand)
         applyPinch()
         for tap in stepTaps { tap.numberOfTapsRequired = InputSettings.isOn(InputSettings.tapsTwice, in: settings) ? 2 : 1 }
@@ -983,6 +1050,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private var inHand: PKDrawing? { lasso.whole ?? eraser.whole ?? things.wholeInk }
 
     private func writeInk(later: Bool) {
+        if !later { settleNow() }
         things.flush()
         saveTask?.cancel() // also one that compares: `dirty` still says what it was to save
         comparing = false
@@ -1352,6 +1420,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
+        line.follow(canvas)
         held.show()
         wordMarks.show()
         words.show()
@@ -1616,6 +1685,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             if let step = rest.steps.last, let page = ledger.layout.nearestPage(to: step.place.y) { underlay.fill(page) }
         }
         finishStroke()
+        settleSoon()
         reportHistory()
         handle?.writing.inkChanged()
         audience?.inkChanged()
@@ -1645,6 +1715,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rubbing = !systemTools && canvas.tool is PKEraserTool
         erasing = rubbing && (canvas.tool as? PKEraserTool)?.eraserType == .vector
         if rubbing { eraser.canvasBegan() }
+        press = penPress
+        line.drop()
+        if press == nil { line.clear() } // what lies there may go under this tool
         guard !systemTools, let tools, canvas.tool is PKInkingTool else { return }
         rest.strokeBegan()
         penStroke = true
@@ -1659,9 +1732,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             held.watch(hold: hold, rested: { [weak self] in self?.restedAtLift() ?? 0 }, steps: { [weak self] in self?.rest.steps ?? [] },
                        pages: ledger.layout.slots.map(\.frame))
         }
+        pressed()
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        liftLine()
         penDown = false
         steps.lifted()
         held.stopWatching()
@@ -1684,32 +1759,37 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func finishStroke() {
         guard penStroke, lifted, added, let tools else { return }
         let (rested, hold) = (restedAtLift(), tools.hold)
-        if scribbled() { return }
+        if scribbled() { return line.clear() }
         let onDots = InputSettings.isOn(InputSettings.inkToDots, in: settings) && layout.isBoard && pages.first?.paper == .dotted
         guard strokeStyle.changesStrokes || onDots || hold.map({ rested >= $0 }) ?? false else {
             penStroke = false // it stays as PencilKit drew it
             return
         }
         // What was told of is another stroke: this one is still to come.
-        guard let last = canvas.drawing.strokes.last, last.path.creationDate > strokeSince else {
+        guard var last = canvas.drawing.strokes.last, last.path.creationDate > strokeSince else {
             added = false
             return
         }
         penStroke = false
+        // What is made of it is made of the line as it was seen, and that is the line that undo brings back.
+        if let one = owed.last, one.begun < last.path.creationDate {
+            last = PenPressure.shaped(last, pen: one.pen, thin: one.thin) ?? last
+            owed[owed.count - 1].thin = false // a figure keeps the width it is made with
+        }
         // If the swap has to wait and the pencil is down again by then, the stroke stays as
         // drawn: the drawing is never set under a stroke that is being written.
         let pages = ledger.layout.slots.map(\.frame)
         if let hold, rested >= hold, StrokeProcessor.snapped(last, zoom: canvas.zoomScale, pages: pages) != nil,
            let add = ShapeRecognizer.recognize(last, zoom: canvas.zoomScale).flatMap({ thing($0, like: last) }) {
-            canvas.swapStroke(at: canvas.drawing.strokes.count - 1, for: [], undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }, and: add)
+            canvas.swapStroke(at: canvas.drawing.strokes.count - 1, as: last, for: [], undoManager: history(canvas), unless: { [weak self] in self?.writing ?? true }, and: add)
             return
         }
         if onDots, let set = StrokeProcessor.onDots(last, from: Board.middle) {
-            canvas.swapStroke(at: canvas.drawing.strokes.count - 1, for: StrokeProcessor.dashed(set, line: strokeStyle.line) ?? [set], joined: true,
+            canvas.swapStroke(at: canvas.drawing.strokes.count - 1, as: last, for: StrokeProcessor.dashed(set, line: strokeStyle.line) ?? [set], joined: true,
                               undoManager: history(canvas)) { [weak self] in self?.writing ?? true }
             return
         }
-        canvas.finishLastStroke(style: strokeStyle, rested: rested, hold: hold, pages: pages,
+        canvas.finishLastStroke(last, style: strokeStyle, rested: rested, hold: hold, pages: pages,
                                 undoManager: history(canvas)) { [weak self] in self?.writing ?? true }
     }
 
@@ -1743,6 +1823,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pencil lifted from a figure it had made by resting (`HeldFigure`).
     private func put(_ figure: PKStroke, of shape: RecognizedShape, for drawn: PKStroke) {
+        let pen = press
+        dropLine()
         penStroke = false
         steps.gaveUp()
         if penDown {
@@ -1756,7 +1838,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let strokes = canvas.drawing.strokes
         // PencilKit was told to let go of the stroke. When it kept it all the same, that is the one.
         if let last = strokes.last, last.path.creationDate > strokeSince {
-            canvas.swapStroke(at: strokes.count - 1, for: new, undoManager: history(canvas), and: add)
+            canvas.swapStroke(at: strokes.count - 1, as: pen.flatMap { PenPressure.shaped(last, pen: $0.pen.width, thin: $0.thin) }, for: new, undoManager: history(canvas), and: add)
         } else {
             canvas.add(drawn, as: new, undoManager: history(canvas), and: add)
         }
@@ -1819,6 +1901,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The pencil that PencilKit was told to let go of lifted: `new` takes the place of its stroke,
     /// and the pen writes again.
     private func putInPlace(_ new: [PKStroke]) {
+        dropLine()
         filled = false
         penStroke = false
         steps.gaveUp()
@@ -1835,6 +1918,112 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if !change.isEmpty { canvas.change(change, undoManager: history(canvas)) }
     }
 
+    // MARK: The pen's line under the force of the hand (`PenPressure`)
+
+    // PencilKit writes the stroke as ever, under a line drawn here (`PressureLine`), and it is
+    // in the drawing, seen and saved, from the lift on. Its own widths come into the drawing a
+    // moment later, when the hand rests: the drawing is not set after each stroke of a word.
+
+    /// The pen in hand, when it is one whose line answers the hand's force: the ballpoint with a
+    /// plain line that nothing is seen through.
+    var pressurePen: PKInkingTool? {
+        guard PenPressure.isOn, !systemTools, let tools, tools.tool == .ballPen, tools.style.line == .solid,
+              let pen = tools.canvasTool as? PKInkingTool, pen.inkType == .pen, pen.color.cgColor.alpha > 0.99 else { return nil }
+        return pen
+    }
+
+    /// The same, and whether the canvas draws with the finer pen.
+    var penPress: PenPress? {
+        guard let pen = pressurePen, let drawn = canvas.tool as? PKInkingTool else { return nil }
+        return PenPress(pen: pen, thin: drawn.width < pen.width)
+    }
+
+    /// Under a line of ours PencilKit's is finer, so that it is nowhere seen beside it. Only
+    /// where nothing but a pencil that tells its force writes: any other line is PencilKit's alone.
+    private func canvasTool(_ tools: ToolState) -> PKTool {
+        guard let pen = pressurePen, canvas.drawingPolicy == .pencilOnly, settings.bool(forKey: InputSettings.pencilPresses) else { return tools.canvasTool }
+        return PKInkingTool(pen.inkType, color: pen.color, width: PenPressure.thin(pen.width))
+    }
+
+    /// The canvas has the pen it is to have after the settings changed, or the pencil.
+    private func matchPen() {
+        guard !writing, pressurePen != nil, let drawn = canvas.tool as? PKInkingTool, let tools,
+              let tool = canvasTool(tools) as? PKInkingTool, drawn.width != tool.width else { return }
+        canvas.tool = tool
+        handle?.writing.toolChanged()
+    }
+
+    /// Whether the pencil tells its force, as its last stroke shows. A touch too short for that says nothing.
+    func pencilWrote(_ steps: [HeldFigure.Step]) {
+        guard let first = steps.first else { return }
+        let presses = steps.contains { abs($0.force - first.force) > 0.005 }
+        if presses || steps.count > 12, presses != settings.bool(forKey: InputSettings.pencilPresses) { settings.set(presses, forKey: InputSettings.pencilPresses) }
+    }
+
+    private func pressed() {
+        guard penDown, rest.isPencil, let press else { return }
+        if held.isOn || filled || ruler.isDrawing { return dropLine() }
+        line.go(rest.steps, ahead: rest.ahead, with: press, on: canvas)
+    }
+
+    /// The stroke under the pencil has no line of ours: it was taken away, or is something else now.
+    private func dropLine() {
+        press = nil
+        line.drop()
+    }
+
+    private func liftLine() {
+        guard penStroke, rest.isPencil, !held.isOn, !filled, !ruler.isDrawing, let pen = penPress else { return dropLine() }
+        if let press {
+            line.go(rest.steps, ahead: rest.pencilDown ? [] : rest.ahead, with: press, on: canvas)
+            line.lift()
+        }
+        let one = press ?? pen
+        press = nil
+        pencilWrote(rest.steps)
+        // Also when the touch was taken away: PencilKit may keep the stroke.
+        owed.append(PenPressure.Owed(begun: strokeSince, lifted: Date(), pen: one.pen.width, thin: one.thin))
+        settleSoon()
+    }
+
+    /// The strokes get their widths when the hand rests a little, sooner when many wait.
+    private func settleSoon() {
+        guard settle == nil, !owed.isEmpty else { return }
+        let rest: Duration = .milliseconds(owed.count > 20 ? 50 : 300)
+        settle = Task { [weak self] in
+            try? await Task.sleep(for: rest)
+            while await self?.settleAside() == false { try? await Task.sleep(for: .milliseconds(100)) }
+            self?.settle = nil
+        }
+    }
+
+    /// Never under a stroke, or before one landed: PencilKit loses it when the drawing is set.
+    private var canSettle: Bool { inHand == nil && !writing && !isLanding }
+
+    /// False when it has to be tried again. The strokes are read and made away from the main thread.
+    private func settleAside() async -> Bool {
+        guard canSettle else { return false }
+        let (asked, before) = (owed, inkChanges)
+        guard !asked.isEmpty else { return true }
+        let found = await PenPressure.settling(asked, in: canvas.drawing)
+        guard canSettle, inkChanges == before, owed.count == asked.count else { return false }
+        settled(found)
+        return true
+    }
+
+    /// At once, before the ink is written for good or another tool goes over it.
+    private func settleNow() {
+        guard !owed.isEmpty, canSettle else { return }
+        settled(PenPressure.settle(owed, in: canvas.drawing))
+    }
+
+    private func settled(_ found: (drawing: PKDrawing?, left: [PenPressure.Owed])) {
+        owed = found.left
+        if let drawing = found.drawing { canvas.drawing = drawing }
+        line.settled()
+        matchPen()
+    }
+
     // MARK: Filling a closed place
 
     /// How long a pen rests where it came down before it fills the place around it.
@@ -1848,6 +2037,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard !Task.isCancelled, let self, penDown, !held.isOn, !wordMarks.isOn, let first = rest.steps.first?.place,
                   rest.steps.allSatisfy({ hypot($0.place.x - first.x, $0.place.y - first.y) * canvas.zoomScale <= 2 * Rest.slack }), fill(at: first) else { return }
             filled = true
+            dropLine()
             held.stopWatching()
             // PencilKit lets go of the dot, and takes no other stroke until the pencil has lifted.
             canvas.drawingGestureRecognizer.isEnabled = false
