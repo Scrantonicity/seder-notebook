@@ -193,10 +193,10 @@ import Testing
 
     @Test func aConsentThatIsMissingIsAskedAboutAgainAtOnce() async throws {
         try await iPad.connect()
-        iPad.campus.says.withLock { $0.instead = StubPlatform.refusal(403, "SDR-PEN-003", ["scope": "moodle_store"]) }
+        iPad.campus.says.withLock { $0.instead = StubPlatform.refusal(403, "SDR-PEN-003", ["scope": "materials"]) }
         iPad.wait(minutes: 11)
         await iPad.front()
-        #expect(iPad.desk.connection.missingConsent == "moodle_store" && iPad.today.count == 2)
+        #expect(iPad.desk.connection.missingConsent == "materials" && iPad.today.count == 2)
         iPad.campus.says.withLock { $0.instead = nil }
         await iPad.front()
         #expect(iPad.desk.connection.missingConsent == nil && iPad.desk.connection.state == .connected)
