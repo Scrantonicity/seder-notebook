@@ -299,7 +299,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// the pencil was held still at its end. That last is a second step, as on the page, so
     /// that one undo brings back the stroke as drawn.
     private func put(_ drawn: PKStroke, on page: NotebookCanvasView) {
-        let own = press.flatMap { rest.isPencil ? PenPressure.shaped(drawn, pen: $0.pen.width, thin: $0.thin) : nil }, stroke = own ?? drawn
+        let own = press.flatMap { rest.isPencil || $0.pen.isFine ? PenPressure.shaped(drawn, pen: $0.pen.width, thin: $0.thin) : nil }, stroke = own ?? drawn
         if own != nil { stale = true }
         let clean = style.flatMap {
             StrokeProcessor.finish(stroke, style: $0, rested: rested, hold: page.tools?.hold, zoom: canvas.zoomScale, pages: page.layout.slots.map(\.frame))

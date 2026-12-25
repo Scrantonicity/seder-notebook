@@ -21,7 +21,7 @@ final class HeldFigure {
 
     private let canvas: PKCanvasView
     /// The pen in hand. The canvas may draw with a finer one (`PenPressure.thin`).
-    lazy var pen: () -> PKInkingTool? = { [weak canvas] in canvas?.tool as? PKInkingTool }
+    lazy var pen: () -> Nib? = { [weak canvas] in (canvas?.tool as? PKInkingTool).map { Nib($0) } }
     private let feeler: Feeler
     private let preview = CAShapeLayer()
     private var watching: Task<Void, Never>?
@@ -134,7 +134,9 @@ final class HeldFigure {
     /// The stroke PencilKit would have made of the touch.
     /// ponytail: the pencil's and the marker's are as wide as the tool all along; if that differs
     /// from the ink around it on an iPad, take the size from a stroke of the same tool.
-    static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? {
+    static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? { stroke(steps, tool: Nib(tool)) }
+
+    static func stroke(_ steps: [Step], tool: Nib) -> PKStroke? {
         guard let first = steps.first else { return nil }
         var before: CGPoint?
         // Of these inks PencilKit draws a line as wide as `PenPressure.width(ofSize:)`, and none of 2 or less.
@@ -146,7 +148,7 @@ final class HeldFigure {
             return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: size, height: size), opacity: 1,
                                  force: step.force, azimuth: step.azimuth, altitude: step.altitude)
         }
-        let stroke = PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
         return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width, thin: true) ?? stroke : stroke
     }
 }

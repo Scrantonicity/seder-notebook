@@ -131,7 +131,7 @@ struct ToolStateTests {
             }
             #expect(kind.stop(after: all[all.count - 1], up: true) == all.last && kind.stop(after: all[0], up: false) == all.first, "\(kind)")
         }
-        #expect(Set([1, 2, 3, 4, 5, 6]).isSubset(of: ToolKind.ballPen.allWidths))
+        #expect(Set([0.3, 0.5, 1, 2, 3, 4, 5, 6]).isSubset(of: ToolKind.ballPen.allWidths))
         // A width from an earlier build stands between two stops, and goes to the next one.
         #expect(ToolKind.ballPen.stop(after: 2.7, up: true) == 3 && ToolKind.ballPen.stop(after: 2.7, up: false) == 2)
         #expect(ToolKind.ballPen.sliding(0.1) == 0 && ToolKind.ballPen.sliding(900) == 1)

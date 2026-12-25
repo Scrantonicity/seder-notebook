@@ -558,7 +558,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rest.onSteps = { [weak self] in self?.pressed() }
         rest.onCancel = { [weak self] in self?.dropLine() }
         steps.onUndo = { [weak line] in line?.clear() }
-        held.pen = { [weak self] in self.flatMap { $0.pressurePen ?? $0.canvas.tool as? PKInkingTool } }
+        held.pen = { [weak self] in self.flatMap { page in page.pressurePen ?? (page.canvas.tool as? PKInkingTool).map { Nib($0) } } }
         held.onTake = { [weak self] in self?.dropLine() }
         rest.onLift = { [weak self] in
             self?.edgeScroll?.cancel()
@@ -971,7 +971,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         ruler.pen = { [weak self] in
             guard let tools = self?.tools else { return nil }
             let kind = [tools.tool, tools.before, .ballPen].first { $0.inkType != nil } ?? .ballPen
-            return ToolState.canvasTool(kind, tools.style(of: kind)) as? PKInkingTool
+            let style = tools.style(of: kind)
+            return (ToolState.canvasTool(kind, style) as? PKInkingTool).map { Nib($0, width: style.width(of: kind)) }
         }
         ruler.onStamp = { [weak self] stroke in
             guard let self, let tools = self.tools else { return }
@@ -1927,16 +1928,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The pen in hand, when it is one whose line answers the hand's force: the ballpoint with a
     /// plain line that nothing is seen through.
-    var pressurePen: PKInkingTool? {
+    var pressurePen: Nib? {
         guard PenPressure.isOn, !systemTools, let tools, tools.tool == .ballPen, tools.style.line == .solid,
               let pen = tools.canvasTool as? PKInkingTool, pen.inkType == .pen, pen.color.cgColor.alpha > 0.99 else { return nil }
-        return pen
+        return Nib(pen, width: tools.style.width(of: .ballPen))
     }
 
-    /// The same, and whether the canvas draws with the finer pen.
+    /// The same, and whether the canvas draws with another width: the finer pen, or the finest it has.
     var penPress: PenPress? {
         guard let pen = pressurePen, let drawn = canvas.tool as? PKInkingTool else { return nil }
-        return PenPress(pen: pen, thin: drawn.width < pen.width)
+        return PenPress(pen: pen, thin: abs(drawn.width - pen.width) > 0.001)
     }
 
     /// Under a line of ours PencilKit's is finer, so that it is nowhere seen beside it. Only
@@ -1974,14 +1975,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     private func liftLine() {
-        guard penStroke, rest.isPencil, !held.isOn, !filled, !ruler.isDrawing, let pen = penPress else { return dropLine() }
-        if let press {
+        guard penStroke, !held.isOn, !filled, !ruler.isDrawing, let pen = penPress, rest.isPencil || pen.pen.isFine else { return dropLine() }
+        if let press, rest.isPencil {
             line.go(rest.steps, ahead: rest.pencilDown ? [] : rest.ahead, with: press, on: canvas)
             line.lift()
         }
         let one = press ?? pen
         press = nil
-        pencilWrote(rest.steps)
+        if rest.isPencil { pencilWrote(rest.steps) }
         // Also when the touch was taken away: PencilKit may keep the stroke.
         owed.append(PenPressure.Owed(begun: strokeSince, lifted: Date(), pen: one.pen.width, thin: one.thin))
         settleSoon()

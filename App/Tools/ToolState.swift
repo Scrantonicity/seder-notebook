@@ -69,7 +69,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     /// come are among them.
     var allWidths: [CGFloat] {
         let steps: [CGFloat] = switch self {
-        case .ballPen: [1, 1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25]
+        case .ballPen: [0.3, 0.5, 0.7, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25]
         case .fountainPen: [1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25]
         case .calligraphy: [2, 3, 4, 5, 6, 8, 10, 12, 14, 18, 24, 30]
         case .pencil: [2.5, 3, 4, 5, 7, 10, 13, 16]
@@ -111,6 +111,7 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     /// The widths the tool can have at all.
     var widthRange: ClosedRange<CGFloat> {
         switch self {
+        case .ballPen: 0.3...PKInk.InkType.pen.validWidthRange.upperBound // finer than PencilKit's: see `Nib`
         case .eraser: PKEraserTool.EraserType.fixedWidthBitmap.validWidthRange
         case .shapes: 0.5...24
         case .tape: 2...64

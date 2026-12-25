@@ -228,6 +228,30 @@ struct PressureLineTests {
         #expect(widths(strokes[2]) == before)
     }
 
+    /// A pen finer than PencilKit has writes as fine as it says, under a pencil that presses, one
+    /// whose force says nothing, and a finger; and it is seen.
+    @Test(arguments: [0.3, 0.5, 0.7] as [CGFloat]) func aPenFinerThanPencilKitsWritesAsFineAsItSays(_ fine: CGFloat) async throws {
+        tools.setWidth(fine)
+        (view.tools, view.tools) = (nil, tools)
+        #expect(tools.style.width(of: .ballPen) == fine && view.pressurePen?.width == fine)
+        hand.write(at: 300)
+        hand.land()
+        try await pause()
+        let pressed = widths(strokes[0])
+        #expect(pressed.last! > 1.5 * pressed[0] && pressed.min()! > 0)
+        hand.write(at: 400, as: .level)
+        hand.land()
+        try await pause()
+        #expect(widths(strokes[1]).allSatisfy { abs($0 - PenPressure.middle(fine)) < 0.01 })
+        hand.write(at: 500, as: .level, finger: true)
+        hand.land()
+        try await pause()
+        #expect(widths(strokes[2]).allSatisfy { abs($0 - PenPressure.middle(fine)) < 0.01 })
+        // As fine when the notebook is opened again.
+        let again = try PKDrawing(data: view.paper.drawing.dataRepresentation()).strokes
+        #expect(again.map(widths) == strokes.map(widths))
+    }
+
     @Test func aForceThatThePencilCorrectsIsTheOneThatCounts() {
         let watcher = view.paper.gestureRecognizers!.compactMap { $0 as? RestWatcher }.first!
         hand.down(CGPoint(x: 300, y: 200), force: 0.4)

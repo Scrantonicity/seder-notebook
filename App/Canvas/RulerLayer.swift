@@ -27,12 +27,12 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     private(set) var angle: RulerAngle?
     /// The line a pen draws along it: which edge, whether PencilKit has let go of the stroke, and
     /// the pen, which may be out of the hand before the pencil lifts.
-    private var line: (side: CGFloat, taken: Bool, steps: [HeldFigure.Step], pen: PKInkingTool)?
+    private var line: (side: CGFloat, taken: Bool, steps: [HeldFigure.Step], pen: Nib)?
 
     /// It was put away with the fingers.
     var onClose: () -> Void = {}
     /// The line between its triangles is to go on the page, drawn by the pen in hand.
-    var pen: () -> PKInkingTool? = { nil }
+    var pen: () -> Nib? = { nil }
     var onStamp: (PKStroke) -> Void = { _ in }
     /// A pen draws along it from here on: nothing else is made of its stroke.
     var onBegan: () -> Void = {}
@@ -264,7 +264,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     func penBegan(at first: HeldFigure.Step?) {
         guard let ruler, let first, let drawn = canvas.tool as? PKInkingTool,
               let side = ruler.side(of: first.place, near: RulerLook.near / canvas.zoomScale) else { return }
-        line = (side, false, [first], pen() ?? drawn)
+        line = (side, false, [first], pen() ?? Nib(drawn))
     }
 
     /// The pen went on; `steps` are all of its stroke.
@@ -304,7 +304,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
 
     /// A line the pencil held (`HeldFigure`) is put on the edge when it was drawn along the ruler.
     func settled(_ shape: RecognizedShape) -> RecognizedShape {
-        guard case .line(let a, let b) = shape, let ruler, let tool = pen() ?? canvas.tool as? PKInkingTool,
+        guard case .line(let a, let b) = shape, let ruler, let tool = pen() ?? (canvas.tool as? PKInkingTool).map({ Nib($0) }),
               let edge = ruler.takes(a, b, near: RulerLook.far / canvas.zoomScale, width: tool.width) else { return shape }
         return .line(edge.0, edge.1)
     }

@@ -5,8 +5,22 @@ import UIKit
 /// The pen of a stroke whose line answers the hand's force, and whether PencilKit draws it with
 /// the finer one (`PenPressure.thin`).
 struct PenPress {
-    var pen: PKInkingTool
+    var pen: Nib
     var thin: Bool
+}
+
+/// The pen in hand and the width the student gave it. PencilKit has no ballpoint finer than 0.88
+/// and says so of any that is asked for; the app's own widths go below that (`PenPressure`).
+struct Nib {
+    var tool: PKInkingTool
+    var width: CGFloat
+
+    init(_ tool: PKInkingTool, width: CGFloat? = nil) { (self.tool, self.width) = (tool, width ?? tool.width) }
+
+    var inkType: PKInkingTool.InkType { tool.inkType }
+    var color: UIColor { tool.color }
+    /// Finer than PencilKit can write: each stroke has to get its width from the app, a finger's too.
+    var isFine: Bool { inkType == .pen && width < PKInk.InkType.pen.validWidthRange.lowerBound }
 }
 
 /// The pen's line while it is written, as wide as the hand presses (`PenPressure`).
