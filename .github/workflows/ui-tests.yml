@@ -19,7 +19,8 @@ on:
         default: false
 
 concurrency:
-  group: ui-tests-${{ github.ref }}
+  # One class beside another; the same one again takes the place of the first.
+  group: ui-tests-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 permissions:
