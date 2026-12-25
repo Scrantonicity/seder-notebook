@@ -281,6 +281,15 @@ final class RestWatcher: UIGestureRecognizer {
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
 
+/// The canvas of the pages. It holds the keys of the page without typing, and when a menu opens over a
+/// first responder that names no input view the system brings its keyboard up: over the menu, and long to load.
+final class PageCanvas: PKCanvasView {
+    private let noKeyboard = UIView()
+
+    /// Only its own: a text on the page looks for an input view up the chain, and is to find the keyboard.
+    override var inputView: UIView? { isFirstResponder ? noKeyboard : super.inputView }
+}
+
 /// Owns the one canvas of a notebook, the pages behind it and the save cycle.
 /// In the canvas the pages are stacked in one space (`NotebookLayout`); on disk each page
 /// keeps its own ink (`StrokeSplitter`, `InkLedger`).
@@ -372,7 +381,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private let notebookID: UUID
     /// Where the student's choices of the "pen and finger" sheet are kept.
     private let settings: UserDefaults
-    let canvas = PKCanvasView()
+    let canvas: PKCanvasView = PageCanvas()
     private let underlay = PageUnderlay()
     /// What lies on the pages with the ink, over the canvas while a hand works on it.
     let things: ElementLayer

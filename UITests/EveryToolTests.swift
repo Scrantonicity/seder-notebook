@@ -136,6 +136,28 @@ final class EveryToolTests: XCTestCase {
         }
     }
 
+    /// A menu over the page opens by itself: the keyboard does not come up with it, and over it.
+    @MainActor func testAMenuBringsNoKeyboard() {
+        open(pages: 2)
+        for way in ["strip.pageMenu", "notebook.more"] {
+            XCTAssertTrue(take("pencil"))
+            draw(0.33)
+            element(way).tap()
+            XCTAssertTrue(app.buttons[way == "notebook.more" ? "נייר" : "העברה לסל"].firstMatch.waitForExistence(timeout: 10), "\(way): no menu")
+            XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 4), "\(way): the keyboard came with the menu")
+            element("canvas").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
+            sleep(1)
+        }
+    }
+
+    /// And a text on the page still brings it.
+    @MainActor func testTypingBringsTheKeyboard() {
+        open(pages: 1)
+        XCTAssertTrue(take("text"))
+        element("canvas").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "there is nothing to type with")
+    }
+
     /// What is said of a page that went is thrown away with a finger, and the page is still gone.
     @MainActor func testAMessageIsFlickedAway() {
         open(pages: 2, with: ["-uiTestLongMessages"]) // by itself it would stand for two minutes
