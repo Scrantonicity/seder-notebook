@@ -11,7 +11,7 @@ extension Launch {
 
     /// Nil in a build that was given no address (`SederDesk.ofThisBuild`).
     static func sederDesk(store: NotebookStore, lessons: LessonDesk) -> SederDesk? {
-        guard isPlatform else { return .ofThisBuild(store: store, lessons: lessons, settings: toolDefaults) }
+        guard isPlatform || isSignedOut else { return .ofThisBuild(store: store, lessons: lessons, settings: toolDefaults) }
         return try? madeUpPlatform(store, lessons)
     }
 
@@ -30,7 +30,7 @@ extension Launch {
         let token = sample == "platform-again" ? nil : PenToken(token: Secret("made-up"), account: "made-up")
         let vault = TokenVault(read: { token }, save: { _ in }, clear: {})
         let connection = store.directory.appending(path: "connection", directoryHint: .isDirectory)
-        if sample != "platform-off" { try ConnectFile.write(Record(), to: connection.appending(path: "connection.json")) }
+        if !isSignedOut { try ConnectFile.write(Record(), to: connection.appending(path: "connection.json")) }
         let made = SederConnection(address: address, library: store.directory, vault: vault)
         guard let folder = made.accountFolder else { return SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults) }
 

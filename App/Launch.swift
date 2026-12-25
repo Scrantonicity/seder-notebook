@@ -30,7 +30,10 @@ enum Launch {
     /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
     /// one that is not, "find-kinds" for one that is also typed and said, "find-heard" only where it
     /// was said (`LaunchLessons.swift`), "contents" opens its contents, and "one-page" shows one page at a time.
-    /// "start" makes nothing: it opens the notebook the first launch made.
+    /// The first opening (`LaunchOpening.swift`), over an empty library: "opening-start", "opening-place",
+    /// "opening-fields", "opening-courses" and "opening-ready" its screens, "opening-school" the
+    /// courses of a school, "opening-long" long names among them and "opening-many" a full last screen;
+    /// "platform-opening" the first screen where there is a platform, and "platform-opened" what comes of signing in.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
     /// there with what is behind its last key; "tools-ballPen", "tools-fountainPen",
@@ -122,6 +125,7 @@ enum Launch {
     /// What a picture of the tools needs set before the first screen: where the bar is docked,
     /// Apple's tray, saved pens. For this launch only: none of it is kept on the iPad.
     static func prepareSample() {
+        prepareOpening()
         guard let sample else { return }
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
@@ -130,7 +134,7 @@ enum Launch {
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
         case "lesson-new", "lessons-link", "dates": seedTimetable()
-        case _ where isPlatform: try? FileManager.default.removeItem(at: platformLibrary)
+        case _ where isPlatform || isOpening: try? FileManager.default.removeItem(at: platformLibrary)
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
@@ -146,18 +150,17 @@ enum Launch {
         }
     }
 
-    /// An ordinary launch, by whoever uses the app: the only kind that gets the first launch's notebook and
-    /// card: not a UI test's, not the screenshot script's, and not the app started to host unit tests.
+    /// An ordinary launch, by whoever uses the app: not a UI test's, not the screenshot script's, and not the app started to host unit tests.
     static let isOrdinary = !isUITest && sample == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
 
     static var directory: URL {
-        guard isUITest else { return isPlatform ? platformLibrary : NotebookStore.defaultDirectory }
+        guard isUITest else { return isPlatform || isOpening ? platformLibrary : NotebookStore.defaultDirectory }
         return FileManager.default.temporaryDirectory.appending(path: "ui test-\(value(after: "-uiTestDir") ?? UUID().uuidString)",
                                                                 directoryHint: .isDirectory)
     }
 
     /// The argument after `flag`, unless it is another flag.
-    private static func value(after flag: String) -> String? {
+    static func value(after flag: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let at = arguments.firstIndex(of: flag), at + 1 < arguments.count, !arguments[at + 1].hasPrefix("-") else { return nil }
         return arguments[at + 1]

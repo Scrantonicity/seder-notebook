@@ -41,7 +41,7 @@ nonisolated struct OpeningAnswers: Codable, Equatable, Sendable {
     }
 
     /// Which question this is and out of how many; how many is not known before the first answer.
-    var count: (at: Int, of: Int?)? {
+    func count(of step: Step) -> (at: Int, of: Int?)? {
         questions.firstIndex(of: step).map { ($0 + 1, questions.count == 1 ? nil : questions.count) }
     }
 
@@ -135,7 +135,7 @@ nonisolated struct OpeningAnswers: Codable, Equatable, Sendable {
     private static let colours = ["blue", "green", "purple", "pink", "orange", "teal"]
 
     var made: [Made] {
-        offered.enumerated().compactMap { at, name in
+        place == .nowhere ? [] : offered.enumerated().compactMap { at, name in
             picked.contains(name) ? Made(name: name, colour: Self.colour(at: at), squared: CourseLists.isOfNumbers(name)) : nil
         }
     }
@@ -167,6 +167,9 @@ nonisolated struct OpeningAnswers: Codable, Equatable, Sendable {
 
     /// Whether the student learns for a degree is kept: the offer to sign up depends on it.
     static let forDegree = "opening.degree"
+
+    /// Everything that is kept of the opening.
+    static let keys = [key, done, forDegree]
 
     func finish(in defaults: UserDefaults) {
         defaults.set(true, forKey: Self.done)

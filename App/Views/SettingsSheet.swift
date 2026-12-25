@@ -11,6 +11,8 @@ struct SettingsSheet: View {
     var openTrash: (() -> Void)?
     /// Asks for files to bring in, once the settings are gone. Nil in a notebook: files come into the library.
     var bringFiles: (() -> Void)?
+    /// Shows the first opening once more, once the settings are gone. Nil in a notebook: it stands over the library.
+    var showOpening: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InputSettings.fingerDraws) private var fingerDraws = false
@@ -183,6 +185,15 @@ struct SettingsSheet: View {
             }
             .disabled(!told) // they are already on their way
             .accessibilityIdentifier("settings.showTips")
+            if let showOpening {
+                Button {
+                    dismiss()
+                    showOpening()
+                } label: {
+                    SettingRow(icon: "play.circle", title: "להצגת הפתיחה שוב", text: "המסכים של הפעם הראשונה. המחברות שלך נשארות כמו שהן.")
+                }
+                .accessibilityIdentifier("settings.showOpening")
+            }
         }
         Section {
             Button("איפוס ההגדרות", role: .destructive) { startingOver = true }

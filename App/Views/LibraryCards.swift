@@ -243,3 +243,16 @@ enum NotebookDrag {
         return true
     }
 }
+
+/// The word on the notebook that earlier builds made for trying things out, wherever its name is shown.
+struct SampleTag: View {
+    var body: some View {
+        Text("לדוגמה")
+            .font(.app(.small, .medium))
+            .foregroundStyle(Color.text2)
+            .padding(.horizontal, Space.s2)
+            .frame(minHeight: Space.s5)
+            .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.small))
+            .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.edge) }
+    }
+}

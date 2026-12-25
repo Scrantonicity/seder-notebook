@@ -21,14 +21,15 @@ struct OpeningTests {
         opening.next(from: .start)
         #expect(opening.step == .start) // only `begin` begins
         opening.begin()
-        #expect(opening.count?.at == 1 && opening.count?.of == nil)
+        #expect(opening.count(of: .place)?.at == 1 && opening.count(of: .place)?.of == nil)
         opening.next(from: .place)
         #expect(opening.step == .place) // nothing was chosen
         #expect(at(.degree).step == .fields && at(.further).step == .fields)
-        #expect(at(.degree).count?.at == 2 && at(.degree).count?.of == 3)
+        #expect(at(.degree).count(of: .fields)?.at == 2 && at(.degree).count(of: .fields)?.of == 3)
         #expect(at(.middle).step == .courses && at(.high).step == .courses && at(.course).step == .courses)
-        #expect(at(.high).count?.at == 2 && at(.high).count?.of == 2)
+        #expect(at(.high).count(of: .courses)?.at == 2 && at(.high).count(of: .courses)?.of == 2)
         #expect(at(.nowhere).step == .place) // there is nothing more to ask
+        #expect(at(.nowhere).made.isEmpty) // an empty notebook, and no course
     }
 
     @Test func aSecondPressInTheMiddleOfAMovementMovesNothing() {

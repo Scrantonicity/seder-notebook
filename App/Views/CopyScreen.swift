@@ -44,6 +44,8 @@ struct BackupLine: View {
 
 /// For who comes with a backup from another iPad: the way to bring the notebooks back from it.
 struct RestoreLink: View {
+    /// The screen it opened is closed again.
+    var closed: () -> Void = {}
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
@@ -54,7 +56,7 @@ struct RestoreLink: View {
             Button { open = true } label: { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("library.restore")
-                .sheet(isPresented: $open) {
+                .sheet(isPresented: $open, onDismiss: closed) {
                     NavigationStack { CopyScreen(desk: copies) }.presented(with: store, thumbnails)
                 }
         }
