@@ -150,12 +150,14 @@ final class EveryToolTests: XCTestCase {
         }
     }
 
-    /// And a text on the page still brings it.
+    /// And a text on the page still brings it: the page is typed on as soon as the tool is in hand.
     @MainActor func testTypingBringsTheKeyboard() {
         open(pages: 1)
         XCTAssertTrue(take("text"))
-        element("canvas").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 20), "there is nothing to type with")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30), "there is nothing to type with")
+        app.typeText("abc")
+        let typed = app.textViews.matching(NSPredicate(format: "value CONTAINS[c] 'abc'")).firstMatch
+        XCTAssertTrue(typed.waitForExistence(timeout: 20), "what was typed is not on the page")
     }
 
     /// What is said of a page that went is thrown away with a finger, and the page is still gone.
