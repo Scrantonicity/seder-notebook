@@ -1098,8 +1098,7 @@ struct LibraryView: View {
             look(chosen == nil ? nil : isChosen)
         }
         .buttonStyle(PressStyle())
-        // Hidden, or it is read out as a second notebook with the name of this one.
-        .background { if sweeps { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen).accessibilityHidden(true) } }
+        .background { if sweeps { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen) } }
         // Under the menu and the drag, so that the card alone grows into the screen.
         .opens(notebook.id, in: cards)
         .contentShape([.dragPreview, .contextMenuPreview],

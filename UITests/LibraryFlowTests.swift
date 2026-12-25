@@ -102,7 +102,7 @@ final class LibraryFlowTests: XCTestCase {
         tap("trash.restore", in: app)
         XCTAssertFalse(element("trash.restore", in: app).waitForExistence(timeout: 2))
         openSideBar("all", in: app)
-        tap("library.notebook", in: app)
+        app.buttons["library.notebook"].firstMatch.tap() // its key: the mark behind it has the same name
         tap("notebook.pages", in: app)
         XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5))
         waitFor("canvas", value: "strokes: 1", in: app)

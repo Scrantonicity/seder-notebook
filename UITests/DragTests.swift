@@ -18,6 +18,10 @@ final class DragTests: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
+    /// A notebook's card, by its key: behind it in the grid lies a mark for the fingers that sweep over
+    /// cards, which goes by the same name and takes no touch.
+    @MainActor private func card(in app: XCUIApplication) -> XCUIElement { app.buttons["library.notebook"].firstMatch }
+
     @MainActor private func tap(_ id: String, in app: XCUIApplication) {
         let target = element(id, in: app)
         XCTAssertTrue(target.waitForExistence(timeout: 10), "\(id) is not on screen")
@@ -82,7 +86,7 @@ final class DragTests: XCTestCase {
         let subject = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS 'שיטות מחקר'", place)).firstMatch
         XCTAssertTrue(subject.waitForExistence(timeout: 10))
         let before = subject.label
-        drag(element("library.notebook", in: app), to: subject, holding: holding)
+        drag(card(in: app), to: subject, holding: holding)
         let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: subject)
         XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 5), .completed, "the subject still says \(subject.label)")
     }
@@ -103,7 +107,7 @@ final class DragTests: XCTestCase {
     /// The drag is around the menu, and does not take the press from it.
     @MainActor func testAHeldNotebookOffersItsMenu() {
         let app = everyNotebook()
-        let card = element("library.notebook", in: app)
+        let card = self.card(in: app)
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.press(forDuration: Self.long)
         XCTAssertTrue(app.buttons["שינוי שם"].waitForExistence(timeout: 5))
@@ -113,17 +117,19 @@ final class DragTests: XCTestCase {
     @MainActor func testANotebookOpensAndGoesBackToItsCard() {
         let app = everyNotebook()
         for _ in 0..<2 {
-            tap("library.notebook", in: app)
+            XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
+            card(in: app).tap()
             XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
             tap("notebook.home", in: app)
-            XCTAssertTrue(element("library.notebook", in: app).waitForExistence(timeout: 10))
+            XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
         }
     }
 
     /// Pulled down with a finger, a page stays where it is: only the key goes back.
     @MainActor func testAPageIsNotPulledBackIntoItsCard() {
         let app = everyNotebook()
-        tap("library.notebook", in: app)
+        XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
+        card(in: app).tap()
         let canvas = element("canvas", in: app)
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
         sleep(2)
