@@ -21,8 +21,9 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
     /// The ink the tool writes with. Nil for a tool that is no pen.
     var inkType: PKInk.InkType? {
         switch self {
-        // The ink every notebook so far is written in. It thickens a little under pressure; with
-        // `ToolStyle.even` the ball pen writes in `.monoline`, which does not at all.
+        // The ink every notebook so far is written in, and the only one here that answers the hand:
+        // it thickens under pressure and thins with speed. With `ToolStyle.even` the ball pen writes
+        // in `.monoline`, which does neither, and with `ToolStyle.nib` in `.fountainPen`.
         case .ballPen: .pen
         case .fountainPen: .fountainPen
         case .calligraphy: Self.nib ?? .fountainPen
@@ -226,6 +227,9 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     var line = LineStyle.solid
     /// The ball pen's line has one width from end to end, however hard the pencil is pressed.
     var even = false
+    /// The ball pen's line is thick where it goes down the page and thin where it goes across,
+    /// however the pencil is pressed or held.
+    var nib = false
     var smoothing = Smoothing.off
     var eraser = EraserMode.whole
     /// The eraser stays in hand when the pencil lifts. Without it the tool that was in hand before
@@ -269,7 +273,10 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     }
 
     /// The ink the tool draws with, by PencilKit's name for it. Nil for a tool that is no pen.
-    func ink(for kind: ToolKind) -> PKInk.InkType? { kind == .ballPen && even && line == .solid ? .monoline : kind.inkType }
+    func ink(for kind: ToolKind) -> PKInk.InkType? {
+        guard kind == .ballPen, line == .solid else { return kind.inkType }
+        return nib ? .fountainPen : even ? .monoline : kind.inkType
+    }
 
     /// The colour the tool draws with, its opacity in the alpha.
     func ink(of kind: ToolKind) -> [CGFloat] {
@@ -583,7 +590,8 @@ final class ToolState {
     /// The tool in hand as a pen to save: nil for the eraser and the lasso.
     var pen: FavouritePen? {
         guard let ink = style.ink(for: tool) else { return nil }
-        return FavouritePen(inkType: ink.rawValue, colour: style.ink(of: tool), width: style.width(of: tool), line: style.line, smoothing: style.smoothing)
+        return FavouritePen(inkType: ink.rawValue, colour: style.ink(of: tool), width: style.width(of: tool), line: style.line, smoothing: style.smoothing,
+                            nib: tool == .ballPen && ink == .fountainPen)
     }
 
     // MARK: What a view asks for
@@ -791,7 +799,7 @@ final class ToolState {
 
     /// A saved pen comes to hand: its tool, with its width, colour, line and smoothing.
     func take(_ pen: FavouritePen) {
-        let kind = ToolKind(inkType: pen.inkType)
+        let kind = pen.kind
         tap(kind)
         var style = style(of: kind)
         if let index = style.widths(of: kind).firstIndex(where: { abs($0 - pen.width) < 0.01 }) {
@@ -805,7 +813,7 @@ final class ToolState {
             style.customColour = Array(pen.colour.prefix(3)) + [1]
         }
         style.opacity = pen.colour.count > 3 ? pen.colour[3] : 1
-        (style.line, style.smoothing, style.even) = (pen.line, pen.smoothing, pen.inkType == PKInk.InkType.monoline.rawValue)
+        (style.line, style.smoothing, style.even, style.nib) = (pen.line, pen.smoothing, pen.inkType == PKInk.InkType.monoline.rawValue, pen.nib)
         self.style = style
     }
 

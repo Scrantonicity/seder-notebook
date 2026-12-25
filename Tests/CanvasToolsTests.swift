@@ -536,6 +536,20 @@ struct CanvasToolsTests {
         #expect(others.darkPaper)
     }
 
+    /// The paper turned dark and light again before the bar was told of either, as the app's look
+    /// does while it goes to the background: black is black in the bar.
+    @Test func theBarIsToldThePaperAsItIsAndNotAsItWasOnTheWay() async throws {
+        let (view, _, _) = try open()
+        try await turn()
+        view.night = true
+        view.reload()
+        view.night = false
+        view.reload()
+        #expect(view.paper.overrideUserInterfaceStyle == .light)
+        try await turn()
+        #expect(!tools.darkPaper && tools.shown([0, 0, 0, 1]) == [0, 0, 0, 1])
+    }
+
     /// The page runs from side to side, and can always be scrolled clear of what floats over it: the
     /// canvas keeps room for the keys at the top, and past the last page for a box docked there.
     @Test func theCanvasKeepsRoomForWhatFloatsSoThePageScrollsClearOfIt() throws {

@@ -1435,10 +1435,13 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// The bar shows each colour as the ink of it looks on this paper.
     private func tellPaper() {
-        let dark = canvas.overrideUserInterfaceStyle == .dark
-        guard let tools, tools.darkPaper != dark else { return }
-        // Not from inside a layout pass: SwiftUI follows the tools.
-        Task { tools.darkPaper = dark }
+        // Not from inside a layout pass: SwiftUI follows the tools. What is told is the paper as it
+        // is by then: it may turn dark and light again before, as when the app goes to the background.
+        Task { [weak self] in
+            guard let self, let tools else { return }
+            let dark = canvas.overrideUserInterfaceStyle == .dark
+            if tools.darkPaper != dark { tools.darkPaper = dark }
+        }
     }
 
     private func rememberPage() {

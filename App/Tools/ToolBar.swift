@@ -360,13 +360,14 @@ extension TapeBody.Pattern {
     }
 }
 
-/// A pen's four lines, as the student chooses between them.
+/// A pen's five lines, as the student chooses between them.
 enum PenLine: CaseIterable {
-    case pressed, even, dashed, dotted
+    case pressed, nib, even, dashed, dotted
 
     var name: String {
         switch self {
         case .pressed: "לפי לחץ"
+        case .nib: "לפי כיוון"
         case .even: "אחיד"
         case .dashed: LineStyle.dashed.name
         case .dotted: LineStyle.dotted.name
@@ -378,15 +379,16 @@ extension ToolStyle {
     var penLine: PenLine {
         get {
             switch line {
-            case .solid: even ? .even : .pressed
+            case .solid: nib ? .nib : even ? .even : .pressed
             case .dashed: .dashed
             case .dotted: .dotted
             }
         }
         set {
             switch newValue {
-            case .pressed: (line, even) = (.solid, false)
-            case .even: (line, even) = (.solid, true)
+            case .pressed: (line, even, nib) = (.solid, false, false)
+            case .nib: (line, even, nib) = (.solid, false, true)
+            case .even: (line, even, nib) = (.solid, true, false)
             case .dashed: line = .dashed
             case .dotted: line = .dotted
             }

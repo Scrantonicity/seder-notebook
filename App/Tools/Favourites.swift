@@ -12,19 +12,24 @@ nonisolated struct FavouritePen: Codable, Hashable, Sendable {
     var width: CGFloat
     var line = LineStyle.solid
     var smoothing = Smoothing.off
+    /// The ball pen's own line by direction, in the ink the fountain pen writes with too.
+    var nib = false
 
-    private enum CodingKeys: String, CodingKey { case inkType, colour, width, line, smoothing }
+    var kind: ToolKind { nib ? .ballPen : ToolKind(inkType: inkType) }
+
+    private enum CodingKeys: String, CodingKey { case inkType, colour, width, line, smoothing, nib }
 }
 
 extension FavouritePen {
     /// A pen saved before pens had a line and a smoothing has a whole line and none. So has
-    /// one whose line or smoothing this build does not know.
+    /// one whose line or smoothing this build does not know. One that says nothing of `nib` is the fountain pen's.
     nonisolated init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         self.init(inkType: try values.decode(String.self, forKey: .inkType), colour: try values.decode([CGFloat].self, forKey: .colour),
                   width: try values.decode(CGFloat.self, forKey: .width),
                   line: (try? values.decode(LineStyle.self, forKey: .line)) ?? .solid,
-                  smoothing: (try? values.decode(Smoothing.self, forKey: .smoothing)) ?? .off)
+                  smoothing: (try? values.decode(Smoothing.self, forKey: .smoothing)) ?? .off,
+                  nib: (try? values.decode(Bool.self, forKey: .nib)) ?? false)
     }
 }
 

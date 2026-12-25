@@ -229,7 +229,7 @@ private struct WidthTrack: Shape {
     }
 }
 
-/// What the tool's line is, each as it looks: for the pen by the pencil's pressure, or one width all along; dashes; dots.
+/// What the tool's line is, each as it looks: for the pen by the pencil's pressure, by the way the line goes, or one width all along; dashes; dots.
 struct LineChoice: View {
     @Bindable var tools: ToolState
 
@@ -238,6 +238,7 @@ struct LineChoice: View {
             Choice(title: ToolWords.line, values: PenLine.allCases, name: \.name, selection: $tools.style.penLine) { line in
                 switch line {
                 case .pressed: AnyView(LineMark(line: .solid))
+                case .nib: AnyView(LineMark(line: .solid, nib: true))
                 case .even: AnyView(LineMark(line: .solid, even: true))
                 case .dashed: AnyView(LineMark(line: .dashed))
                 case .dotted: AnyView(LineMark(line: .dotted))

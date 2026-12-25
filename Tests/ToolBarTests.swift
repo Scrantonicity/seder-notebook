@@ -257,7 +257,7 @@ struct ToolBarTests {
                                                       ToolWords.figure, ToolWords.sides, ToolWords.route, ToolWords.start, ToolWords.end, ToolWords.swap, ToolWords.fill,
                                                       ToolWords.noFill, ToolWords.outlined, ToolWords.pattern, ToolWords.trail, ToolWords.dot, ToolWords.coverAll,
                                                       ToolWords.openAll, ToolWords.otherWidths, ToolWords.addColour, ToolWords.editColour, ToolWords.ownColours, ToolWords.arrange,
-                                                      ToolWords.readyColours, ToolWords.myColours, ToolWords.newColour] + PenLine.allCases.prefix(2).map(\.name)
+                                                      ToolWords.readyColours, ToolWords.myColours, ToolWords.newColour] + PenLine.allCases.prefix(3).map(\.name)
         for label in labels {
             #expect(!label.isEmpty && label.count <= 24, "\(label)")
             #expect(!label.hasSuffix(".") && !label.contains("!"), "\(label)")
