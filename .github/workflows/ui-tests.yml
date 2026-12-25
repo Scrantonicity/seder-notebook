@@ -71,6 +71,10 @@ jobs:
           # Once more only where no test began: the machine was not ready. A test that failed is not run again.
           test || { grep -q 'failed to initialize for UI testing' test.log && test; }
 
+      - name: What asked for the keyboard
+        if: always()
+        run: cat /tmp/keyprobe.txt | cut -c1-260 || true
+
       # Where the app stopped, when it did: a test only says that a screen is not there.
       - name: Stops of the app
         if: always()

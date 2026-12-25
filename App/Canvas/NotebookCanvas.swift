@@ -372,7 +372,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private let notebookID: UUID
     /// Where the student's choices of the "pen and finger" sheet are kept.
     private let settings: UserDefaults
-    let canvas = PKCanvasView()
+    let canvas: PKCanvasView = ProcessInfo.processInfo.arguments.contains("-noKeys") ? KeylessCanvas() : PKCanvasView()
     private let underlay = PageUnderlay()
     /// What lies on the pages with the ink, over the canvas while a hand works on it.
     let things: ElementLayer
@@ -2319,3 +2319,49 @@ extension PKContentVersion {
         if #available(iOS 26, *) { .version4 } else { .version3 }
     }
 }
+
+// Probe, on a check branch only: what asks for the keyboard when a menu opens.
+final class KeylessCanvas: PKCanvasView {
+    private let none = UIView()
+    override var inputView: UIView? { none }
+}
+
+@MainActor enum KeyProbe {
+    static weak var found: UIResponder?
+    static let start = Date()
+    static func say(_ text: String) {
+        let line = "KEYPROBE \(String(format: "%.2f", Date().timeIntervalSince(start))) \(text)\n"
+        NSLog("%@", line)
+        if let file = FileHandle(forWritingAtPath: "/tmp/keyprobe.txt") { file.seekToEndOfFile(); file.write(Data(line.utf8)); try? file.close() }
+        else { try? line.write(toFile: "/tmp/keyprobe.txt", atomically: false, encoding: .utf8) }
+    }
+    static func watch() {
+        say("LAUNCH \(ProcessInfo.processInfo.arguments.dropFirst())")
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardDidShowNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                let stack = Thread.callStackSymbols.prefix(60).joined(separator: "\n    ")
+                MainActor.assumeIsolated {
+                    found = nil
+                    UIApplication.shared.sendAction(#selector(UIResponder.probeFirst), to: nil, from: nil, for: nil)
+                    let it = found
+                    say("\(name.rawValue) first=\(it.map { String(describing: type(of: $0)) } ?? "none") keyInput=\(it is any UIKeyInput) textInput=\(it is any UITextInput) inputView=\(String(describing: it?.inputView)) super=\(it?.superclass.map { "\($0)" } ?? "")")
+                    if name == UIResponder.keyboardWillShowNotification { say("STACK\n    " + stack) }
+                }
+            }
+        }
+        // A main thread that does not answer for a while.
+        let beat = Beat(); beat.run()
+    }
+    final class Beat {
+        var last = Date()
+        func run() {
+            Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    let now = Date(), gap = now.timeIntervalSince(self.last); self.last = now
+                    if gap > 1 { KeyProbe.say("MAIN THREAD HELD \(String(format: "%.1f", gap)) s") }
+                }
+            }
+        }
+    }
+}
+extension UIResponder { @objc func probeFirst() { KeyProbe.found = self } }
