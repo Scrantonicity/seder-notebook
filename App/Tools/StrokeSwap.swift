@@ -95,6 +95,7 @@ extension PKCanvasView {
             var before = drawing.strokes
             before.remove(at: index)
             let took = manager.canUndo
+            (manager as? InkSteps)?.leaveNewestToPencilKit()
             if took { manager.undo() }
             if Self.same(drawing.strokes, before) {
                 return put(for: [])
