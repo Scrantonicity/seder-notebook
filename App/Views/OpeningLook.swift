@@ -66,10 +66,10 @@ extension Color {
 
 extension CourseTones {
     /// The ground of a large card in the colour of a course, and the words on it.
-    var card: Color { Color(UIColor { [pale, soft, ink, deep] in $0.userInterfaceStyle == .dark ? ink.mixed(with: deep, 0.4) : pale.mixed(with: soft, 0.38) }) }
-    var cardWords: Color { Color(UIColor { [soft, ink] in $0.userInterfaceStyle == .dark ? soft : ink }) }
+    var card: Color { Color(UIColor.pair(pale.mixed(with: soft, 0.38), ink.mixed(with: deep, 0.4))) }
+    var cardWords: Color { Color(UIColor.pair(ink, soft)) }
     /// The ground of the card the opening ends on.
-    var stage: Color { Color(UIColor { [soft, deep] in $0.userInterfaceStyle == .dark ? deep : soft }) }
+    var stage: Color { Color(UIColor.pair(soft, deep)) }
 }
 
 /// A drawing of the opening, in the middle of its frame.

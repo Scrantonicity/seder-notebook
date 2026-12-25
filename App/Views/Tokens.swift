@@ -161,7 +161,7 @@ extension Color {
     static let ink = Color(UIColor.hex(0x141C29))
     /// The one yellow mark of an area: under the page on screen, on what was ticked. On a dark
     /// screen it is dimmed, so the light word over it reads.
-    static let marker = Color(UIColor { UIColor.hex(0xFFD54A).withAlphaComponent($0.userInterfaceStyle == .dark ? 0.35 : 1) })
+    static let marker = Color(UIColor.pair(.hex(0xFFD54A), .hex(0xFFD54A).withAlphaComponent(0.35)))
     /// The ring of what is chosen, a sheet's tick, a line that is dragged.
     static let accent = Color(UIColor.pair(0x4C74D9, 0x7D9BE8))
     /// A picture on a key: at rest, on, and the body of a tool that is in hand.
@@ -224,11 +224,12 @@ extension Color {
 
 extension UIColor {
     /// One colour on a light screen and another on a dark one, as 0xRRGGBB.
-    nonisolated static func pair(_ light: Int, _ dark: Int) -> UIColor {
-        UIColor {
-            let hex = $0.userInterfaceStyle == .dark ? dark : light
-            return UIColor.hex(hex)
-        }
+    nonisolated static func pair(_ light: Int, _ dark: Int) -> UIColor { pair(hex(light), hex(dark)) }
+
+    /// The one place where a colour chooses. The system asks it away from the main thread too, while
+    /// something moves, and a choice that belongs to the main thread stops the app there.
+    nonisolated static func pair(_ light: UIColor, _ dark: UIColor) -> UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
 
     /// 0xRRGGBB.
@@ -292,10 +293,7 @@ nonisolated struct CourseTones: Equatable {
         "sky": .init(0x0B4866, 0x3DB2E3, 0x9CDCF5, 0xE0F3FB, 0x07324A),
     ]
     /// The ground behind its papers: pale, and on a dark screen its dark.
-    var ground: UIColor {
-        let (light, dark) = (pale, ink)
-        return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
-    }
+    var ground: UIColor { .pair(pale, ink) }
     /// The ground of a small sign: between the colour and its dark.
     var tile: UIColor { deep.mixed(with: main, 0.52) }
 }

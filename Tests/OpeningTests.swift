@@ -229,3 +229,22 @@ struct OpeningTests {
         #expect(Tries.words(3, done: false, .init()).title != Tries.words(3, done: false, .init(holds: false)).title)
     }
 }
+
+#if canImport(UIKit)
+import SwiftUI
+import UIKit
+
+struct ColourChoiceTests {
+    /// While something moves, the system asks a colour which it is away from the main thread. One
+    /// that could only answer on it stopped the app as the first page said that a line was gone.
+    @Test func everyColourChoosesAwayFromTheMainThread() async {
+        let tones = CourseTones(colour: "blue", shade: nil)
+        let colours = [UIColor(tones.stage), UIColor(tones.card), UIColor(tones.cardWords), tones.ground, UIColor(Color.marker), .text]
+        let (light, dark) = await Task.detached {
+            let looks = [UIUserInterfaceStyle.light, .dark].map { UITraitCollection(userInterfaceStyle: $0) }
+            return (colours.map { $0.resolvedColor(with: looks[0]) }, colours.map { $0.resolvedColor(with: looks[1]) })
+        }.value
+        for (day, night) in zip(light, dark) { #expect(day != night) }
+    }
+}
+#endif
