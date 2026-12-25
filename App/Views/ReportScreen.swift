@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A word to the team about something that went wrong or could be better. The student writes it, sees
-/// all that goes along, and sends it by mail: nothing leaves the iPad by itself.
+/// all that goes along, and sends it by mail.
 struct ReportScreen: View {
     static let title = "דיווח על בעיה או רעיון"
 

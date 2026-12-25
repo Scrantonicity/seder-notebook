@@ -5,6 +5,7 @@ import SwiftUI
 struct AboutScreen: View {
     @Environment(NotebookStore.self) private var store
     @State private var room: Int?
+    @AppStorage(Troubles.sendsKey) private var sends = true
 
     var body: some View {
         Form {
@@ -13,7 +14,12 @@ struct AboutScreen: View {
                 LabeledContent("פועלת על", value: "iPad עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {
-                Text("המחברות, ההקלטות והתמלול נשמרים באייפד הזה בלבד. האפליקציה לא אוספת מידע ולא שולחת אותו לאף אחד. משהו יוצא מהאייפד רק כשמייצאים, משתפים, שולחים דיווח או בוחרים תיקייה לגיבוי. אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו.")
+                Text("המחברות, ההקלטות והתמלול נשמרים באייפד. עותק שלהם נשמר רק בתיקייה שבחרת לגיבוי. אין לנו גישה אליהם. אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו.")
+            }
+            Section {
+                Toggle("שליחת תקלות לצוות סדר", isOn: $sends).accessibilityIdentifier("about.sends")
+            } footer: {
+                Text("כשמשהו משתבש נשלחים אלינו סוג התקלה, מספר השגיאה, המקום בקוד שבו האפליקציה נעצרה, הגרסה ודגם האייפד. בלי שמות, בלי תוכן ובלי שום פרט שמזהה אותך.")
             }
             Section {
                 let details = Self.details(store, room: room)
@@ -55,7 +61,7 @@ struct AboutScreen: View {
     }
 
     /// "iPad14,3"
-    private static var model: String {
+    static var model: String {
         var system = utsname()
         uname(&system)
         return withUnsafeBytes(of: system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }

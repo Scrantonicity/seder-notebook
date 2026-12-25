@@ -50,11 +50,25 @@ struct SederNotebookApp: App {
                 .environment(copies)
                 .environment(lessons)
                 .environment(doorway)
-                .onChange(of: phase) { if phase == .active { lessons.refresh() } }
+                .onChange(of: phase) {
+                    if phase == .active {
+                        lessons.refresh()
+                        Task { await Self.tellFaults() }
+                    } else if phase == .background {
+                        beforeLeaving("faults") { await Self.tellFaults() }
+                    }
+                }
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))
         }
         .commands { AppKeys() }
+    }
+
+    /// Only from a build that was given somewhere to send to (`project.yml`), and if the student did not say no.
+    private static func tellFaults() async {
+        guard Launch.isOrdinary, UserDefaults.standard.object(forKey: Troubles.sendsKey) as? Bool ?? true,
+              let key = Bundle.main.object(forInfoDictionaryKey: "FaultsKey") as? String else { return }
+        await Troubles.shared.tell(key: key, model: AboutScreen.model, system: UIDevice.current.systemVersion)
     }
 }

@@ -371,7 +371,7 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report":
+            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":

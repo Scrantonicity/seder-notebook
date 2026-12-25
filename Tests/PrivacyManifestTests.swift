@@ -2,18 +2,23 @@ import Foundation
 import Testing
 
 /// The privacy manifest that ships in the app: it must read as a property list and say what
-/// the app does. The app tracks nobody and collects nothing; of the APIs that need a stated
+/// the app does. The app tracks nobody, and collects only faults and stops, which are tied to nobody; of the APIs that need a stated
 /// reason it calls three: the user defaults, for the student's own choices; the room left on the
 /// iPad, to say so before there is none and to keep no earlier versions then; and the dates of
 /// files in its own folder, to put the pages of a notebook that no index lists in order.
 struct PrivacyManifestTests {
-    @Test func theManifestSaysNoTrackingNoCollectedDataAndTheThreeReasons() throws {
+    @Test func theManifestSaysNoTrackingOnlyFaultsCollectedAndTheThreeReasons() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "App/PrivacyInfo.xcprivacy")
         let manifest = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? [String: Any])
         #expect(manifest["NSPrivacyTracking"] as? Bool == false)
         #expect((manifest["NSPrivacyTrackingDomains"] as? [Any])?.isEmpty == true)
-        #expect((manifest["NSPrivacyCollectedDataTypes"] as? [Any])?.isEmpty == true)
+        let collected = try #require(manifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        #expect(collected.map { $0["NSPrivacyCollectedDataType"] as? String } == ["NSPrivacyCollectedDataTypeCrashData", "NSPrivacyCollectedDataTypeOtherDiagnosticData"])
+        for kind in collected {
+            #expect(kind["NSPrivacyCollectedDataTypeLinked"] as? Bool == false && kind["NSPrivacyCollectedDataTypeTracking"] as? Bool == false)
+            #expect(kind["NSPrivacyCollectedDataTypePurposes"] as? [String] == ["NSPrivacyCollectedDataTypePurposeAppFunctionality"])
+        }
         let apis = try #require(manifest["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
         #expect(apis.count == 3)
         #expect(apis.first?["NSPrivacyAccessedAPIType"] as? String == "NSPrivacyAccessedAPICategoryUserDefaults")
