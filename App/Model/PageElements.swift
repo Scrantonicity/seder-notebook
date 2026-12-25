@@ -512,8 +512,10 @@ nonisolated enum PageElements {
 nonisolated enum PictureError: LocalizedError {
     /// Not a picture, or one that cannot be opened.
     case unreadable
+    /// Its bytes did not come from where it was copied or kept.
+    case absent
 
-    var errorDescription: String? { "התמונה לא נפתחה" }
+    var errorDescription: String? { self == .absent ? "התמונה לא הגיעה" : "התמונה לא נפתחה" }
 }
 
 /// Any value of a JSON file, for carrying what this build does not read.

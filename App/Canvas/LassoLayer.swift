@@ -292,12 +292,12 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         let strokes = canvas.drawing.strokes, elements = things.elements(on: spot.page), origin = origin(of: spot.page)
         let on = CGPoint(x: spot.at.x + origin.x, y: spot.at.y + origin.y)
         if let stroke = InkPick.stroke(at: on, reach: Self.reach / things.zoom, in: strokes, when: { lies($0, on: spot.page) }) {
-            let all = PageGroup.whole(ink: [stroke], things: [], among: strokes, on: elements)
+            let all = PageGroup.whole(ink: [stroke], things: [], among: strokes, on: elements) { lies($0, on: spot.page) }
             return choose(ink: all.ink, things: all.things, on: spot.page)
         }
         guard let hit = things.element(at: spot) else { return }
         if hit.locked { return things.choose(hit, on: spot.page) }
-        let all = PageGroup.whole(ink: [], things: [hit.id], among: strokes, on: elements)
+        let all = PageGroup.whole(ink: [], things: [hit.id], among: strokes, on: elements) { lies($0, on: spot.page) }
         choose(ink: all.ink, things: all.things, on: spot.page)
     }
 
@@ -305,14 +305,14 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
 
     func origin(of page: UUID) -> CGPoint { things.layout.origin(of: page) ?? .zero }
 
-    private func lies(_ stroke: PKStroke, on page: UUID) -> Bool { things.layout.nearestPage(to: stroke.renderBounds.midY) == page }
+    private func lies(_ stroke: PKStroke, on page: UUID) -> Bool { things.layout.page(of: stroke) == page }
 
     /// Takes what a loop on a page goes around.
     func take(_ way: [CGPoint], on page: UUID) {
         let lines = things.loosen(way, on: page).map { Set([$0]) } ?? []
         let strokes = canvas.drawing.strokes, elements = things.elements(on: page), origin = origin(of: page)
         let ink = InkPick.touched(by: way.map { CGPoint(x: $0.x + origin.x, y: $0.y + origin.y) }, in: strokes) { lies($0, on: page) }
-        let all = PageGroup.whole(ink: ink, things: lines.union(PageSelection.things(in: way, of: elements).map(\.id)), among: strokes, on: elements)
+        let all = PageGroup.whole(ink: ink, things: lines.union(PageSelection.things(in: way, of: elements).map(\.id)), among: strokes, on: elements) { lies($0, on: page) }
         choose(ink: all.ink, things: all.things, on: page)
     }
 
@@ -363,7 +363,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         var ink = selection.ink
         if !zip(ink, moments).allSatisfy({ strokes.indices.contains($0) && strokes[$0].path.creationDate == $1 }) {
             let wanted = Set(moments)
-            ink = strokes.indices.filter { wanted.contains(strokes[$0].path.creationDate) }
+            ink = strokes.indices.filter { wanted.contains(strokes[$0].path.creationDate) && lies(strokes[$0], on: selection.page) }
             guard Set(ink.map { strokes[$0].path.creationDate }) == wanted else { return letGo() }
         }
         guard selection.things.isSubset(of: things.elements(on: selection.page).map(\.id)) else { return letGo() }

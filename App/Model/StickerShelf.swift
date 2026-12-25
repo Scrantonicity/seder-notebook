@@ -219,7 +219,7 @@ final class StickerShelf {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let here = Set(pictures())
-        if let data = try? Data(contentsOf: list) {
+        if let data = Data.kept(at: list) {
             if let filed = try? decoder.decode(Filed.self, from: data) {
                 given = filed.given ?? []
                 packs = filed.packs.map { pack in

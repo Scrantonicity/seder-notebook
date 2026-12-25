@@ -97,7 +97,15 @@ struct LongNotebookTests {
             earlier.append(canvas.drawing)
             change(canvas, of: view, make)
             let now = shown(canvas)
-            try await until { store.saveState != .saving && onDisk() == now }
+            try await until { store.saveState != .saving }
+            let kept = onDisk()
+            // An empty page may have come after the last one meanwhile, and nothing else.
+            #expect(kept.count >= now.count && kept.dropFirst(now.count).allSatisfy(\.isEmpty), "step \(earlier.count)")
+            if kept.count != now.count { print("MEASURE step \(earlier.count): \(kept.count) pages on disk, \(now.count) shown before") }
+            for page in now.indices where kept[page] != now[page] {
+                let (more, less) = (Set(kept[page]).subtracting(now[page]), Set(now[page]).subtracting(kept[page]))
+                Issue.record("step \(earlier.count), page \(page): \(kept[page].count) on disk and \(now[page].count) shown; only on disk \(more.prefix(4)), only shown \(less.prefix(4))")
+            }
         }
         for page in pages.indices { try await step { $0.append(line(500, 700, on: page)) } }
         #expect(aside >= 12) // none of them on the main thread

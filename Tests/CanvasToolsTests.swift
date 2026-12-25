@@ -646,5 +646,69 @@ struct CanvasToolsTests {
         try await turn()
         #expect(view.systemTools && canvas.tool is PKInkingTool)
     }
+
+    /// The tray's tools write at once, whatever tool of the bar was in hand: one that leaves no ink
+    /// does not go on holding the pen.
+    @Test(arguments: [ToolKind.lasso, .shapes, .hand]) func applesTrayTakesTheToolOutOfTheHand(_ tool: ToolKind) async throws {
+        let (view, canvas, _) = try open()
+        let fingers = canvas.panGestureRecognizer.allowedTouchTypes
+        tools.tap(tool)
+        try await turn()
+        #expect(!canvas.drawingGestureRecognizer.isEnabled)
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(canvas.drawingGestureRecognizer.isEnabled && !view.lasso.isOn && canvas.panGestureRecognizer.allowedTouchTypes == fingers)
+        defaults.set(false, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(!canvas.drawingGestureRecognizer.isEnabled && tools.tool == tool)
+    }
+
+    /// Another tool is taken while the pencil is on the page: PencilKit lets go of the stroke and
+    /// may say nothing of it. Once the pencil lifts the page can be turned.
+    @Test func aToolTakenInTheMiddleOfAStrokeLeavesThePageFree() async throws {
+        store.addPage(to: notebook)
+        let (view, canvas, _) = try open()
+        view.onePage = true
+        view.reload()
+        let watcher = try #require(canvas.gestureRecognizers?.compactMap { $0 as? RestWatcher }.first)
+        view.canvasViewDidBeginUsingTool(canvas)
+        #expect(!view.mayTurn)
+        watcher.onLift()
+        #expect(!view.mayTurn) // PencilKit has the stroke, and tells of its end itself
+        tools.tap(.shapes)
+        try await turn()
+        #expect(!view.mayTurn)
+        watcher.onLift()
+        #expect(view.mayTurn)
+        // The eraser too: it leaves nothing it rubbed with.
+        tools.tap(.eraser)
+        try await turn()
+        view.canvasViewDidBeginUsingTool(canvas)
+        tools.tap(.lasso)
+        try await turn()
+        watcher.onLift()
+        #expect(view.mayTurn)
+    }
+
+    /// PencilKit cancelled a stroke, and nothing lands: the window that comes to the front has its
+    /// tools a moment later all the same.
+    @Test func aStrokeThatNeverLandsDoesNotKeepTheToolsAway() async throws {
+        let (view, canvas, _) = try open()
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.comeForward()
+        #expect(!view.systemTools) // it may still land
+        try await until { view.systemTools }
+    }
+
+    /// The tools around the pencil's tip go when the notebook is only read: they change nothing there.
+    @Test func thePencilsToolsCloseWhenTheNotebookIsOnlyRead() throws {
+        let (view, _, _) = try open()
+        view.pencilAsked(.palette, at: CGPoint(x: 400, y: 400))
+        #expect(view.arc != nil)
+        view.isReading = true
+        #expect(view.arc == nil)
+    }
 }
 #endif

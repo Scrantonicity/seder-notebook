@@ -6,7 +6,7 @@ import Foundation
 nonisolated enum StartOver {
     /// How the keys of the choices begin, or a whole key.
     static let choices = ["input.", "view.", "tools.", "window.", "new.notebook", "library.sort", "library.layout", "told.",
-                          "export.", "import.", "text.", "transcript.", "playRate", "voiceBoost"]
+                          "export.", "import.", "text.", "transcript.", "playRate", "voiceBoost", "soundTone", "picture.corner", "note.pattern"]
 
     static func clear(_ defaults: UserDefaults) {
         for key in defaults.dictionaryRepresentation().keys where choices.contains(where: { key.hasPrefix($0) }) {

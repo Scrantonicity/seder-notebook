@@ -59,10 +59,11 @@ nonisolated enum PictureInk {
         }
     }
 
-    /// The lines as strokes of the pen, `origin` being where their page lies on the canvas.
+    /// The lines as strokes of the pen, `origin` being where their page lies on the canvas. Each has a
+    /// moment of its own, as strokes that were written: strokes of one moment are the dashes of one line.
     static func strokes(_ lines: [Line], from origin: CGPoint) -> [PKStroke] {
-        let now = Date.now
-        return lines.compactMap { line in
+        let began = Date.now.addingTimeInterval(Double(-lines.count) * 0.002)
+        return lines.enumerated().compactMap { order, line in
             guard let first = line.points.first else { return nil }
             // A dot is a stroke that hardly moves.
             let places = line.points.count > 1 ? line.points : [first, CGPoint(x: first.x + 0.1, y: first.y)]
@@ -71,21 +72,21 @@ nonisolated enum PictureInk {
                               size: CGSize(width: line.width, height: line.width), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
             }
             let colour = line.colour.map { UIColor(red: $0[0], green: $0[1], blue: $0[2], alpha: 1) } ?? .black
-            return PKStroke(ink: PKInk(.pen, color: colour), path: PKStrokePath(controlPoints: points, creationDate: now))
+            return PKStroke(ink: PKInk(.pen, color: colour), path: PKStrokePath(controlPoints: points, creationDate: began.addingTimeInterval(Double(order) * 0.002)))
         }
     }
 }
 
 extension ElementLayer {
     /// The picture's lines in its place, as ink to go on with: one step to take back. A picture
-    /// with no lines in it stays as it was.
+    /// with no lines in it stays as it was, and so does one whose notebook was closed meanwhile.
     func trace(_ element: PageElement, on page: UUID) {
         guard let media = underlay.media else { return }
         objects?.arriving += 1
         Task {
             defer { objects?.arriving -= 1 }
             let lines = await PictureInk.lines(of: element, media: media)
-            guard elements(on: page).contains(element), let origin = layout.origin(of: page) else { return }
+            guard !isClosed, elements(on: page).contains(element), let origin = layout.origin(of: page) else { return }
             guard !lines.isEmpty else {
                 objects?.trouble = "לא נמצאו קווים בתמונה, ולכן היא נשארה כמו שהייתה."
                 return
@@ -98,19 +99,30 @@ extension ElementLayer {
     }
 
     /// Scanned pages as ink: the first on the page the student looks at, as a step to take back,
-    /// and each of the others on a new page after it. `flush` gives the store what is written, as
-    /// it has to have it before a page is added.
+    /// and each of the others on a new page after it. A board has no pages: there they lie one under
+    /// the other, each a step, and the first where the student looks. `flush` gives the store what is
+    /// written, as it has to have it before a page is added.
+    /// ponytail: scans on a board that is closed before their lines are found are not kept. It takes
+    /// a second, and the paper is still in the student's hand.
     func trace(_ scans: [UIImage], flush: @escaping () -> Void) {
-        guard let first = landing()?.page else { return }
+        guard let first = landing() else { return }
+        let onBoard = layout.isBoard
         objects?.arriving += scans.count
         Task {
-            var last = first, missing = 0
+            var last = first.page, missing = 0
             for (i, scan) in scans.enumerated() {
-                let lines = await PictureInk.lines(of: scan, on: size(of: last))
+                // Asked of the notebook: the canvas may not have the page that was just added, and a
+                // closed one never will. A board has no end, and a scan is laid on something that has one.
+                let sheet = onBoard ? PageGeometry.size : page(last)?.size ?? .zero
+                let lines = await PictureInk.lines(of: scan, on: sheet)
                 objects?.arriving -= 1
                 if lines.isEmpty {
                     missing += 1
-                } else if i == 0, let origin = layout.origin(of: first) {
+                } else if i == 0 || onBoard, !isClosed, var origin = layout.origin(of: first.page) {
+                    if onBoard {
+                        origin.x += first.at.x - sheet.width / 2
+                        origin.y += first.at.y - sheet.height / 2 + CGFloat(i) * sheet.height
+                    }
                     letGo()
                     putInk(PictureInk.strokes(lines, from: origin))
                 } else {

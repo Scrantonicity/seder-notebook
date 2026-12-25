@@ -65,11 +65,39 @@ struct HoverLayerTests {
         #expect(view.hover.shown == nil)
         tools.style.eraser = .part
         view.hover.show(at: screen(200, 400), angle: 0, asOnTheIPad: true)
-        #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - tools.style.width(of: .eraser) * zoom) < 0.5)
+        #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - tools.style.width(of: .eraser)) < 0.5)
         // Off is off, whatever the iPad has.
         defaults.set(HoverChoice.off.rawValue, forKey: HoverChoice.key)
         view.hover.show(at: screen(200, 400), angle: 0, asOnTheIPad: true)
         #expect(view.hover.shown == nil)
+    }
+
+    /// Whatever the tool shows over the page is gone the moment the page is touched: it does not
+    /// stay behind while the pencil goes on.
+    @Test(arguments: ToolKind.allCases.filter { $0 != .hand && $0.isHere }) func nothingStaysWhereThePencilCameDown(_ kind: ToolKind) throws {
+        let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id, name = "hover-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(HoverChoice.on.rawValue, forKey: HoverChoice.key)
+        let view = NotebookCanvasView(store: store, notebookID: id, settings: defaults), tools = ToolState(defaults: defaults)
+        view.tools = tools
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first), at = CGPoint(x: 300, y: 300), zoom = view.things.zoom
+        let place = CGPoint(x: (at.x + view.things.offset.x) / zoom, y: (at.y + view.things.offset.y) / zoom)
+        let points = [-40, 0, 40].map { PKStrokePoint(location: CGPoint(x: place.x + $0, y: place.y), timeOffset: 0, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1) }
+        canvas.drawing = PKDrawing(strokes: [PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))])
+        if tools.tool != kind { tools.tap(kind) }
+        view.showTools()
+        for mode in kind == .eraser ? EraserMode.allCases : [.whole] {
+            if kind == .eraser { tools.style.eraser = mode }
+            view.hover.show(at: at, angle: 0, asOnTheIPad: false)
+            #expect(view.hover.shown != nil)
+            let watcher = try #require(canvas.gestureRecognizers?.compactMap { $0 as? RestWatcher }.first)
+            watcher.touchesBegan([UITouch()], with: UIEvent())
+            #expect(view.hover.shown == nil)
+            watcher.reset()
+        }
     }
 }
 #endif

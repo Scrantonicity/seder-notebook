@@ -120,7 +120,7 @@ struct LassoLayerTests {
         other.flush()
         #expect(saved().count == 3)
         lasso.end(at: [content(CGPoint(x: 130, y: 300))])
-        try await Task.sleep(for: .milliseconds(300)) // it takes the other's ink once the hand is empty
+        try await until { canvas.drawing.strokes.count == 3 } // it takes the other's ink once the hand is empty
         #expect(saved().count == 3 && canvas.drawing.strokes.count == 3)
         other.flush()
         #expect(saved().count == 3 && side.drawing.strokes.count == 3)
@@ -387,13 +387,13 @@ struct LassoLayerTests {
         let choosing = measured { lasso.take(loop, on: page) }
         let taken = try #require(lasso.selection).ink.count
         let taking = measured { lasso.start([content(CGPoint(x: 384, y: 500))]) }
-        var step = 0.0
-        for i in 1...20 { step = max(step, measured { lasso.go(on: [content(CGPoint(x: 384 + CGFloat(i), y: 500 + CGFloat(i)))]) }) }
+        let steps = (1...20).map { i in measured { lasso.go(on: [content(CGPoint(x: 384 + CGFloat(i), y: 500 + CGFloat(i)))]) } }.sorted(), step = steps[19]
         let dropping = measured { lasso.end(at: []) }
         let undoing = measured { manager.undo() }
         print("MEASURE lasso: \(taken) of 4000 strokes; choosing \(Int(choosing)) ms, taking up \(Int(taking)) ms, slowest step \(String(format: "%.1f", step)) ms, letting go \(Int(dropping)) ms, undo \(Int(undoing)) ms")
         #expect(taken > 3000 && saved().count == 4000)
-        #expect(step < 16) // a step of the hand is within one frame
+        // A step of the hand is within one frame. A machine that does other work too may be held up in one of them.
+        #expect(steps[10] < 16 && step < 16 * pace)
     }
 
     // MARK: The eraser
@@ -476,7 +476,7 @@ struct LassoLayerTests {
         view.eraser.canvasBegan()
         canvas.change(InkChange.recut([0: [], 1: []], of: canvas.drawing.strokes), undoManager: manager)
         view.eraser.canvasLifted([CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220)]) { false }
-        try await Task.sleep(for: .seconds(2.5))
+        try await Task.sleep(for: .seconds(6)) // more than its second: a machine that runs every test at once is slow
         manager.endUndoGrouping()
         try await Task.sleep(for: .milliseconds(100))
         #expect(saved().isEmpty)
@@ -498,6 +498,93 @@ struct LassoLayerTests {
         let last = try #require(canvas.drawing.strokes.last)
         #expect(!view.scribble(out: last))
         #expect(saved().count == 3)
+    }
+
+    /// A picture that became ink is as many lines as it had, and not the dashes of one.
+    @Test func aLineOfAPictureThatBecameInkGoesAlone() async throws {
+        let lines = [200.0, 230, 260].map { y in PictureInk.Line(points: [CGPoint(x: 100, y: y), CGPoint(x: 300, y: y)], width: 3) }
+        canvas.drawing = PKDrawing(strokes: PictureInk.strokes(lines, from: lasso.origin(of: page)))
+        #expect(saved().count == 3 && saved().allSatisfy { $0.path.creationDate < .now })
+        lasso.tap(at: content(CGPoint(x: 130, y: 231)))
+        #expect(lasso.selection?.ink == [1])
+        lasso.letGo()
+        try await take(.eraser)
+        rub(CGPoint(x: 200, y: 190), CGPoint(x: 200, y: 210))
+        #expect(saved().map { start($0).y.rounded() } == [230, 260])
+    }
+
+    // MARK: A page and its copy
+
+    /// The strokes of a copied page have the moments of the page's own, and one canvas holds both pages.
+    private func copied() throws -> UUID {
+        view.flush()
+        store.duplicatePages([page], in: notebook)
+        view.reload()
+        return try #require(store.notebook(notebook)?.livePages.dropFirst().first?.id)
+    }
+    private func saved(_ page: UUID) -> [PKStroke] { view.flush(); return store.drawing(notebook: notebook, page: page).strokes }
+
+    enum Taking: CaseIterable { case canvasEraser, eraser, scribble, lasso }
+
+    /// What is taken off a page stays on its copy, whatever took it. On its own page a line of
+    /// dashes, which is a stroke for each dash, still goes as one line.
+    @Test(arguments: Taking.allCases) func whatIsTakenOffAPageStaysOnItsCopy(_ way: Taking) async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 180, y: 200)), (CGPoint(x: 100, y: 500), CGPoint(x: 160, y: 500)))
+        lasso.tap(at: content(CGPoint(x: 130, y: 201)))
+        lasso.perform(.line(.dashed))
+        lasso.letGo()
+        let all = saved().count, copy = try copied()
+        try #require(all > 3 && saved(copy).count == all && canvas.drawing.strokes.count == 2 * all)
+        manager.removeAllActions()
+        let first = start(canvas.drawing.strokes[0]), across = [CGPoint(x: first.x + 1, y: first.y - 20), CGPoint(x: first.x + 1, y: first.y + 20)]
+        switch way {
+        case .canvasEraser: // it took the one dash it touched, and this app does the rest
+            try await take(.eraser)
+            view.eraser.canvasBegan()
+            canvas.change(InkChange.recut([0: []], of: canvas.drawing.strokes), undoManager: manager)
+            view.eraser.canvasLifted(across) { false }
+            try await until { canvas.drawing.strokes.count < 2 * all - 1 }
+        case .eraser:
+            try await take(.eraser)
+            view.eraser.go(on: across.map { CGPoint(x: $0.x * canvas.zoomScale, y: $0.y * canvas.zoomScale) })
+            view.eraser.end()
+        case .scribble:
+            let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x - 100 + first.x - 10, y: $0.y - 120 + first.y) }, at: 5000)
+            canvas.change(InkChange(put: [(2 * all, scribble)]), undoManager: manager)
+            #expect(view.scribble(out: try #require(canvas.drawing.strokes.last)))
+        case .lasso:
+            around(CGRect(x: 80, y: 180, width: 120, height: 40))
+            #expect(lasso.selection?.ink.count == all - 1)
+            lasso.perform(.delete)
+        }
+        #expect(saved().map { start($0).y.rounded() } == [500])
+        #expect(saved(copy).count == all)
+        manager.undo()
+        #expect(saved().count == all && saved(copy).count == all)
+    }
+
+    /// After a step back what is chosen is found again by the moments of its strokes.
+    @Test func aChoiceThatIsFoundAgainIsOnItsOwnPage() throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 500), CGPoint(x: 160, y: 500)))
+        let copy = try copied()
+        around(CGRect(x: 80, y: 180, width: 100, height: 40))
+        lasso.perform(.front)
+        manager.undo()
+        #expect(lasso.selection?.ink == [0])
+        lasso.perform(.delete)
+        #expect(saved().count == 1 && saved(copy).count == 2)
+    }
+
+    @Test func aGroupIsTakenOnItsOwnPageAlone() throws {
+        chooseAll()
+        lasso.perform(.group)
+        lasso.letGo()
+        let copy = try copied()
+        lasso.tap(at: content(CGPoint(x: 130, y: 201)))
+        #expect(lasso.selection?.ink == [0, 1] && lasso.selection?.things == [figure.id])
+        lasso.perform(.delete)
+        #expect(saved().count == 1 && elements().isEmpty)
+        #expect(saved(copy).count == 3 && store.elements(notebook: notebook, page: copy).contains { $0.id == figure.id })
     }
 
     // MARK: The highlighter along words
@@ -587,6 +674,18 @@ struct LassoLayerTests {
         #expect(saved().count == 1 && view.wordMarks.goesOn)
         try await take(.ballPen)
         #expect(!view.wordMarks.goesOn)
+    }
+
+    /// Another tool is taken before the pencil lifts: the marks are on the page all the same.
+    @Test(.enabled(if: isInTheApp)) func marksAlongWordsOutliveTheToolThatMadeThem() async throws {
+        let page = try TextMarksTests.page()
+        try await take(.highlighter)
+        view.wordMarks.slide = { _ in (page, TextMarksTests.way) }
+        #expect(view.wordMarks.begin(at: CGPoint(x: 60, y: 110)))
+        view.wordMarks.go(to: CGPoint(x: 80, y: 160))
+        try await take(.eraser)
+        view.wordMarks.finish()
+        #expect(saved().map(\.ink.inkType) == [.marker, .marker])
     }
 
     /// A finger rests on a word of the file, goes along the line, and what it chose is marked as

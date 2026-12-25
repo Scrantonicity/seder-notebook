@@ -10,7 +10,8 @@ struct DatesSection: View {
     @Environment(Thumbnails.self) private var thumbnails
     @State private var changing: OwnDate?
     @State private var picking = false
-    @State private var syllabus: SyllabusFile?
+    /// What was chosen. It opens over the whole screen, so it stays when this part is scrolled away.
+    @Binding var syllabus: SyllabusFile?
 
     /// Paper with letters in it. A picture of a page has none.
     private static let kinds: [UTType] = [.pdf] + OfficeFile.document.types + OfficeFile.text.types
@@ -33,7 +34,6 @@ struct DatesSection: View {
                 .fileImporter(isPresented: $picking, allowedContentTypes: Self.kinds) { result in
                     if case .success(let url) = result { syllabus = SyllabusFile(url: url) }
                 }
-                .sheet(item: $syllabus) { SyllabusSheet(desk: desk, file: $0).presented(with: store, thumbnails) }
             Button("הוספת מועד", icon: "plus") { changing = OwnDate(day: (Day(of: .now) + 7).name, remind: 1) }
                 .accessibilityIdentifier("dates.add")
                 .sheet(item: $changing) { OwnDateSheet(desk: desk, date: $0).presented(with: store, thumbnails) }
@@ -41,9 +41,6 @@ struct DatesSection: View {
             Text("מבחנים והגשות")
         } footer: {
             Text("בוחרים קובץ של סילבוס, והתאריכים שכתובים בו מופיעים לבדיקה לפני שמירה. הקובץ נקרא באייפד ולא נשלח לשום מקום.")
-        }
-        .task {
-            if Launch.sample == "syllabus" { syllabus = SyllabusFile(url: URL(filePath: "/סילבוס סטטיסטיקה א.pdf"), text: Launch.syllabus) }
         }
     }
 }
@@ -71,7 +68,7 @@ struct SyllabusFile: Identifiable {
 }
 
 /// What was found in a syllabus, to go over before it is kept: which are right, what each is called and its day.
-private struct SyllabusSheet: View {
+struct SyllabusSheet: View {
     let desk: LessonDesk
     let file: SyllabusFile
     @Environment(\.dismiss) private var dismiss

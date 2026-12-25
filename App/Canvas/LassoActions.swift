@@ -215,7 +215,7 @@ extension LassoLayer {
 extension LassoLayer: UIEditMenuInteractionDelegate {
     var canPaste: Bool {
         let board = things.pasteboard
-        return board.contains(pasteboardTypes: [Copied.type]) || board.hasImages || board.hasStrings
+        return board.contains(pasteboardTypes: [Copied.type]) || board.holdsPicture || board.hasStrings
     }
 
     /// The place is in the canvas's content.

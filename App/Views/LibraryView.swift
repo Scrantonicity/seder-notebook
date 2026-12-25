@@ -20,6 +20,7 @@ struct LibraryView: View {
     /// The same, for when the system forgets the window: an app that is swiped away.
     @AppStorage("library.window") private var keptLast: Data?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var across
     @Environment(\.supportsMultipleWindows) private var supportsWindows
     @Environment(\.openWindow) private var openWindow
     /// The first screen is shown, and not a shelf of notebooks.
@@ -231,6 +232,9 @@ struct LibraryView: View {
                         LessonSettings(desk: lessons)
                     }
                     .background(Color.ground)
+                    // As high as the settings: the exams under the lessons are in sight.
+                    .frame(idealWidth: Space.steps(145), idealHeight: Space.steps(215))
+                    .fittedSheet()
                     .presented(with: store, thumbnails)
                 }
             }
@@ -247,14 +251,14 @@ struct LibraryView: View {
                 PasswordSheet { putLock(on: lock) }.presented(with: store, thumbnails)
             }
             .sheet(item: $editing) { subject in
-                SubjectSheet(subject: subject, more: Launch.sample == "subject-sheet") { changed in
+                SubjectSheet(subject: subject, more: Launch.sample == "subject-sheet", isNarrow: across == .compact) { changed in
                     store.renameSubject(subject.id, to: changed.name)
                     store.setSubjectColour(changed.colour, shade: changed.shade, emoji: changed.emoji, subject: subject.id)
                 }
                 .presented(with: store, thumbnails)
             }
             .sheet(isPresented: $naming.open) {
-                SubjectSheet(newAfter: store.subjects) { saveSubject($0) }.presented(with: store, thumbnails)
+                SubjectSheet(newAfter: store.subjects, isNarrow: across == .compact) { saveSubject($0) }.presented(with: store, thumbnails)
             }
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
                                                     set: { if !$0 { store.lastError = nil } })) {

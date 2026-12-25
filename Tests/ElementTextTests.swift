@@ -210,12 +210,17 @@ struct ElementTextTests {
         let long = (1...9).map { "שורה \($0) של טקסט ארוך שממלא את כל רוחב התיבה מצד לצד בלי להפסיק באמצע" }.joined(separator: "\n")
         let text = ElementTextView(TextBody(string: long, size: 20), width: 700, dark: false)
         text.bounds.size.height = text.linesHeight
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1000, height: 1000))
-        window.addSubview(text)
+        // Text is drawn only in a window that is on a screen.
+        guard let scene = UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        defer { window.isHidden = true }
+        let stage = TextStage()
+        stage.addSubview(text)
+        window.addSubview(stage)
         window.isHidden = false
         for zoom in [1.2, 0.7, 1.6, 0.7] as [CGFloat] {
-            text.center = CGPoint(x: 500, y: 400)
-            text.transform = CGAffineTransform(scaleX: zoom, y: zoom)
+            stage.show(text, at: CGPoint(x: 500, y: 400), CGAffineTransform(scaleX: zoom, y: zoom))
             text.sharpen(zoom * 2)
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(250))
@@ -228,9 +233,12 @@ struct ElementTextTests {
             tell(text.layer, 0)
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
-            let box = text.frame, right = try #require(image.cgImage?.cropping(to: CGRect(x: box.maxX - 60 * zoom, y: box.minY, width: 60 * zoom, height: box.height)))
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let box = text.convert(text.bounds, to: window), right = try #require(image.cgImage?.cropping(to: CGRect(x: box.maxX - 60 * zoom, y: box.minY, width: 60 * zoom, height: box.height)))
             #expect(Self.dark(right) > 40, "zoom \(zoom)\(told)")
+            // The middle of the text takes a touch, and beside it nothing does.
+            #expect(stage.hitTest(stage.convert(CGPoint(x: 500, y: 400), from: window), with: nil) != nil)
+            #expect(stage.hitTest(stage.convert(CGPoint(x: 5, y: 5), from: window), with: nil) == nil)
         }
     }
 
@@ -363,7 +371,7 @@ struct BlocksOnThePageTests {
     }
 
     private func turn() async throws { try await Task.sleep(for: .milliseconds(30)) }
-    private var typing: ElementTextView? { things.subviews.compactMap { $0 as? ElementTextView }.first }
+    private var typing: ElementTextView? { typed(in: things) }
     private func onPage() -> [PageElement] { store.elements(notebook: notebook, page: page) }
     private func table() -> TableBody? { onPage().first?.text?.table }
 

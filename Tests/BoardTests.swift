@@ -234,6 +234,7 @@ struct BoardTests {
         #expect(tools.bar == [ToolSlot(.pencil), ToolSlot(.eraser)])
     }
 
+    #if canImport(UIKit)
     /// The ends of a line go to the dots nearest to them; a letter stays as it was written.
     @Test func inkIsDrawnToTheDots() throws {
         let every = PaperRenderer.gridSpacing, from = CGPoint(x: 1000, y: 1000)
@@ -244,6 +245,7 @@ struct BoardTests {
         #expect(set.path.creationDate == line.path.creationDate && set.path.count == line.path.count)
         #expect(StrokeProcessor.onDots(testInk(at: CGPoint(x: 1004, y: 1004), to: CGPoint(x: 1012, y: 1020)).strokes[0], from: from) == nil)
     }
+    #endif
 }
 
 #if canImport(UIKit)

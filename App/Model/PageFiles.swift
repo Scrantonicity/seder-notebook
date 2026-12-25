@@ -70,3 +70,12 @@ nonisolated struct PageFiles: Sendable {
         }
     }
 }
+
+extension Data {
+    /// What a list on the disk holds; nil only when there is no such file. One that is there and does
+    /// not open is empty, which no list is: so it is set aside as a damaged one, and never written over.
+    nonisolated static func kept(at url: URL) -> Data? {
+        if let data = try? Data(contentsOf: url) { return data }
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? Data() : nil
+    }
+}

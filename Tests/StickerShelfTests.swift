@@ -76,4 +76,16 @@ struct StickerShelfTests {
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "stickers").path(percentEncoded: false))
         #expect(files.contains { $0.hasPrefix("stickers.json.corrupt-") })
     }
+
+    /// There, and not to be opened: it is not taken for one that never was, and what it holds stays.
+    @Test func aListThatDoesNotOpenIsSetAsideAndNotWrittenOver() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try StickerShelf(directory: folder).add(picture(5), title: "עץ")
+        let place = folder.appending(path: "stickers"), list = place.appending(path: "stickers.json"), held = try Data(contentsOf: list)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: list.path(percentEncoded: false))
+        try StickerShelf(directory: folder).add(picture(6), title: "בית")
+        let aside = place.appending(path: try #require(try FileManager.default.contentsOfDirectory(atPath: place.path(percentEncoded: false)).first { $0.hasPrefix("stickers.json.corrupt-") }))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path(percentEncoded: false))
+        #expect(try Data(contentsOf: aside) == held)
+    }
 }
