@@ -175,7 +175,8 @@ import Testing
 
     @Test func whileTheInstitutionHasItClosedNothingOfItShowsAndNothingIsLost() async throws {
         try await iPad.connect()
-        let notebook = try #require(await iPad.desk.open(try #require(iPad.today.last), blank: PageStyle()))
+        let last = try #require(iPad.today.last)
+        let notebook = try #require(await iPad.desk.open(last, blank: PageStyle()))
         iPad.campus.says.withLock { $0.instead = StubPlatform.refusal(403, "SDR-PEN-002") }
         iPad.wait(minutes: 11)
         await iPad.front()

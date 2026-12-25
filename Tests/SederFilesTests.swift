@@ -99,7 +99,8 @@ import Testing
         let other = [OwnDate(title: "תרגיל 5", course: "סטטיסטיקה", day: "2026-12-27"), OwnDate(title: "תרגיל 5", course: "אנגלית", day: "2026-12-26"),
                      OwnDate(title: "רופא", course: "", day: "2026-12-26")]
         let all = dates([same, exam] + other)
-        #expect(all.filter { if case .own = $0 { true } else { false } }.map(\.date.id).sorted { $0.uuidString < $1.uuidString } == other.map(\.id).sorted { $0.uuidString < $1.uuidString })
+        let kept: Set<UUID> = Set(all.filter { if case .own = $0 { true } else { false } }.map(\.date.id))
+        #expect(kept == Set(other.map(\.id)))
         #expect(all.count == other.count + iPad.desk.dates(within: 60).count)
         await iPad.lessons.keep([same])
         await iPad.front(anyway: true)

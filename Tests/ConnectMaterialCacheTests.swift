@@ -18,9 +18,9 @@ struct ConnectMaterialCacheTests {
         let deck = material(hash, at: storage.origin.appending(path: "signed"))
         async let one = cache.file(for: deck, from: storage.api)
         async let two = cache.file(for: deck, from: storage.api) // side by side, both end well
-        let files = try await [one, two, cache.file(for: deck, from: storage.api)]
-        #expect(Set(files).count == 1 && files[0].lastPathComponent == "\(hash).pdf")
-        #expect(try Data(contentsOf: files[0]) == bytes)
+        let came = try await [one, two, cache.file(for: deck, from: storage.api)]
+        #expect(Set(came).count == 1 && came[0].lastPathComponent == "\(hash).pdf")
+        #expect(try Data(contentsOf: came[0]) == bytes)
         #expect((1...2).contains(storage.asked.count) && storage.asked.allSatisfy { $0.headers["Authorization"] == nil })
         #expect(files(under: cache.folder) == ["\(hash).pdf"])
     }

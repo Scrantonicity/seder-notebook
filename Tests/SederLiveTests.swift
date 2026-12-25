@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import SederNotebook
 
-private let live = ProcessInfo.processInfo.environment
+private nonisolated let live = ProcessInfo.processInfo.environment
 
 /// Reads from a platform that is really up, when the environment names one and a token for it:
 /// `SEDER_LIVE=http://127.0.0.1:3000 SEDER_LIVE_TOKEN=… swift test --filter SederLiveTests`.
