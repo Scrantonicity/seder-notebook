@@ -151,9 +151,25 @@ struct OpenNotebooksTests {
         #expect(open.arrangement(in: CGSize(width: 1180, height: 800)) == .row)
     }
 
-    @Test func aWindowIsPutBackAsItWas() {
-        let open = two()
-        #expect(OpenNotebooks(kept: open.kept) == open)
+    @Test func aWindowIsPutBackAsItWas() throws {
+        var open = two()
+        open.looked(at: Sight(page: UUID(), zoom: 2.75, x: 300.5, y: 410), in: try #require(open.here).id)
+        #expect(open.here?.sight != nil && OpenNotebooks(kept: open.kept) == open)
+        // Opened from the library it is a page as wide as the screen again.
+        open.leave()
+        open.open(b)
+        #expect(open.here?.notebook == b && open.here?.sight == nil)
         #expect(OpenNotebooks(kept: Data("{".utf8)) == OpenNotebooks())
+    }
+
+    /// As the builds before the place on the page was kept wrote it.
+    @Test func aWindowKeptByAnOlderBuildIsPutBack() throws {
+        let kept = """
+        {"tabs":["6E4C1D5A-0C55-4E0B-9C0E-0C4E1B2A7D11"],"active":0,"stacked":false,"ratio":0.5,"left":[],"before":[],
+         "sides":[{"id":"0B0C2D2E-58A4-4F7E-8F3B-5D1B0C9A6E22","notebook":"6E4C1D5A-0C55-4E0B-9C0E-0C4E1B2A7D11",
+                   "page":"A1B2C3D4-58A4-4F7E-8F3B-5D1B0C9A6E33"}]}
+        """
+        let side = try #require(OpenNotebooks(kept: Data(kept.utf8)).here)
+        #expect(side.page?.uuidString == "A1B2C3D4-58A4-4F7E-8F3B-5D1B0C9A6E33" && side.sight == nil)
     }
 }

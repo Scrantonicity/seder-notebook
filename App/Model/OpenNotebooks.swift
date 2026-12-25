@@ -1,6 +1,16 @@
 import CoreGraphics
 import Foundation
 
+/// Where the student looks in a notebook: how large, and at which place of which page.
+nonisolated struct Sight: Codable, Equatable, Sendable {
+    let page: UUID
+    /// 1 is the page as wide as the screen.
+    let zoom: CGFloat
+    /// The place in the page's own space that is in the middle of the screen; of a page that is
+    /// seen from side to side, the place at the top of the screen.
+    let x, y: CGFloat
+}
+
 /// The notebooks that are open in one window: one, or two on the same screen, and the tabs of
 /// those that were open before them. A value, so that a window can be put back as it was.
 nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
@@ -12,6 +22,9 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         /// The page the student is on here. Nil until the canvas says, and then the notebook
         /// opens where it was left last.
         var page: UUID?
+        /// Where on it the student was looking when they went away. Not there in what was kept
+        /// before it was.
+        var sight: Sight?
     }
 
     /// Where the second notebook goes. The first side is the right one, and the upper one.
@@ -132,6 +145,11 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         guard let place = sides.firstIndex(where: { $0.id == side }), sides[place].page != page else { return }
         sides[place].page = page
         left[sides[place].notebook] = page
+    }
+
+    mutating func looked(at sight: Sight?, in side: UUID) {
+        guard let place = sides.firstIndex(where: { $0.id == side }), sides[place].sight != sight else { return }
+        sides[place].sight = sight
     }
 
     /// Forgets the notebooks that are no longer there.

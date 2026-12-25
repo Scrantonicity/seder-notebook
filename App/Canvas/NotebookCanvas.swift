@@ -15,6 +15,8 @@ struct NotebookCanvas: UIViewRepresentable {
     let handle: CanvasHandle
     /// The page it opens on; nil for the one the student left.
     var startAt: UUID?
+    /// Where the student was looking when the app was closed. Nil opens the page as wide as the screen.
+    var sight: Sight?
     /// Only the page: the pen tools are put away, as the bars around the canvas are.
     var focused = false
     /// One page on screen at a time, turned sideways, in the place of one long scroll.
@@ -33,10 +35,12 @@ struct NotebookCanvas: UIViewRepresentable {
     var onNight: () -> Void = {}
     /// The pencil asked for the choices of the tool in hand; true when the bar opened them.
     var onPencilOptions: () -> Bool = { false }
+    /// Where the student looks, told when they go away; nil while the notebook lies as it opened.
+    var onSight: (Sight?) -> Void = { _ in }
     let onCurrentPageChange: (UUID) -> Void
 
     func makeUIView(context: Context) -> NotebookCanvasView {
-        let view = NotebookCanvasView(store: store, notebookID: notebookID, startAt: startAt, night: night)
+        let view = NotebookCanvasView(store: store, notebookID: notebookID, startAt: startAt, sight: sight, night: night)
         handle.view = view
         view.handle = handle
         view.tools = tools
@@ -46,6 +50,7 @@ struct NotebookCanvas: UIViewRepresentable {
 
     func updateUIView(_ view: NotebookCanvasView, context: Context) {
         view.onCurrentPageChange = onCurrentPageChange
+        view.onSight = onSight
         view.onFocusTap = onFocusTap
         view.onNight = onNight
         view.night = night
@@ -187,6 +192,7 @@ final class RestWatcher: UIGestureRecognizer {
 final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractionDelegate {
     /// Called with the page the student is on, each time it changes.
     var onCurrentPageChange: ((UUID) -> Void)?
+    var onSight: ((Sight?) -> Void)?
     /// Called when four fingers tap the page.
     var onFocusTap: (() -> Void)?
     /// Called when a key asks for night, or for day.
@@ -342,6 +348,20 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The page the notebook opened on, until the student scrolls or writes: while the screen
     /// around the canvas is still settling, that page stays where it was put.
     private var opened: UUID?
+    /// Where the student was looking before the app was closed, until the view has a size.
+    private var openOn: Sight?
+    /// Where the student put the page last, and what each size of the screen showed of it since.
+    /// The screen passes through sizes when it is turned, and when the system takes pictures of
+    /// an app that goes away; one that comes back shows exactly what it did.
+    private var put: Put?
+    private struct Put {
+        var sight: Sight
+        var seen: [(size: CGSize, sight: Sight)]
+        /// The notebook opened there, and the screen is still finding its size.
+        var opens = false
+        /// How the last layout left the canvas. Anywhere else, the student went on since.
+        var origin = CGPoint.zero, offset = CGPoint.zero, zoom: CGFloat = 0
+    }
     private var fitScale: CGFloat = 0
     /// True while a change of width sets the zoom and then the scroll offset: the positions
     /// in between are not where the student is.
@@ -369,7 +389,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The ink of pages that another canvas gave the store, and that this one does not show yet.
     private(set) var waiting: [UUID: PKDrawing] = [:]
 
-    init(store: NotebookStore, notebookID: UUID, startAt: UUID? = nil, night: Bool = false, settings: UserDefaults = .standard) {
+    init(store: NotebookStore, notebookID: UUID, startAt: UUID? = nil, sight: Sight? = nil, night: Bool = false, settings: UserDefaults = .standard) {
         self.store = store
         self.notebookID = notebookID
         self.settings = settings
@@ -520,6 +540,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let last = startAt ?? store.notebook(notebookID)?.opens()
         current = live.first { $0.id == last }?.id ?? live.first?.id
         openAt = current
+        // A diary that opens on another day than it was left on opens there.
+        if startAt != nil || current == store.notebook(notebookID)?.lastPage { openOn = sight }
         Self.open.add(self)
         if !others.isEmpty { flush() } // it is open in another place: its last strokes come from the store
         reload()
@@ -553,6 +575,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard old.slots.isEmpty || turned || grew || !store.hasUnsaved(in: notebookID) else { return }
             // An empty notebook became a board, or was opened as one: its zooms are others.
             if layout.isBoard != old.isBoard {
+                if fitScale > 0 { openOn = nil }
                 (openAt, opened, fitScale) = (layout.ids.first, nil, 0)
                 setNeedsLayout()
             }
@@ -1093,7 +1116,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             return
         }
         guard fitScale > 0 else {
-            openAt = page
+            (openAt, openOn) = (page, nil)
             return
         }
         if ledger.layout.isBoard {
@@ -1118,7 +1141,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         reload()
         if onePage, page != current { show(page) }
         guard fitScale > 0, let origin = ledger.layout.origin(of: page) else {
-            openAt = page
+            (openAt, openOn) = (page, nil)
             return
         }
         let (zoom, inset) = (canvas.zoomScale, canvas.contentInset)
@@ -1137,6 +1160,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// everything is written now, with the page to open on next time.
     @objc func leave() {
         rememberPage()
+        // Not from inside a layout pass, or while SwiftUI takes the view away.
+        let sight = fitScale == 0 ? openOn : opened == nil ? standing?.sight : nil
+        Task { [onSight] in onSight?(sight) }
         flush()
     }
 
@@ -1164,6 +1190,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        var now = opened == nil ? standing : nil
         let grown = bounds.height - canvas.frame.height, widened = bounds.width - canvas.frame.width
         canvas.frame = bounds
         things.frame = bounds
@@ -1185,46 +1212,109 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let inset = UIEdgeInsets(top: room.top, left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
+        let before = now?.seen.first { $0.size == bounds.size }?.sight, resized = grown != 0 || widened != 0
         if scale != fitScale {
-            let top = canvas.contentOffset.y / canvas.zoomScale
             fitScale = scale
             settling = true
-            canvas.minimumZoomScale = isBoard ? Board.least : scale * Self.zooms[0]
+            canvas.minimumZoomScale = isBoard ? Board.least : least
             canvas.maximumZoomScale = scale * (isBoard ? 5 : 8)
             canvas.showsVerticalScrollIndicator = !isBoard
             canvas.showsHorizontalScrollIndicator = !isBoard
             applyPinch()
-            canvas.zoomScale = scale
-            updateContentSize()
-            canvas.contentOffset.x = 0
-            if let page = openAt ?? opened {
-                (openAt, opened) = (nil, page)
-                place(page, animated: false)
-            } else {
+            if let sight = openOn, layout.origin(of: sight.page) != nil {
+                (openAt, opened) = (nil, nil)
+                now = Put(sight: sight, seen: [], opens: true)
+                look(at: sight)
+            } else if openAt == nil, let sight = before ?? now?.sight {
                 // The screen turned or the window changed width: stay at the same place in the notebook.
-                canvas.contentOffset = CGPoint(x: 0, y: layout.clampedY(top, zoom: scale, viewportHeight: bounds.height))
+                now?.sight = sight
+                look(at: sight)
+            } else {
+                canvas.zoomScale = scale
+                updateContentSize()
+                canvas.contentOffset.x = 0
+                if let page = openAt ?? opened {
+                    (openAt, opened) = (nil, page)
+                    place(page, animated: false)
+                }
             }
+            openOn = nil
             settling = false
         } else if grown != 0 || isBoard && widened != 0, let opened {
             // The screen is still finding its size after the notebook opened.
             place(opened, animated: false)
+        } else if resized, let sight = before ?? (now?.opens == true ? now?.sight : nil) {
+            now?.sight = sight
+            look(at: sight)
         } else if isBoard, widened != 0 {
             // A board is not as wide as the screen: what was in the middle stays there.
             canvas.contentOffset = CGPoint(x: canvas.contentOffset.x - widened / 2, y: canvas.contentOffset.y - grown / 2)
+            if let sight { now?.sight = sight }
         } else if grown != 0 {
             // Same width, another height: the bar above the canvas went away or came back, so
             // the canvas' top edge moved. The page stays where it is on the screen.
-            let zoom = canvas.zoomScale
-            canvas.contentOffset.y = layout.clampedY((canvas.contentOffset.y - grown) / zoom, zoom: zoom, viewportHeight: bounds.height)
+            let zoom = canvas.zoomScale, y = canvas.contentOffset.y - grown
+            canvas.contentOffset.y = layout.clampedY(y / zoom, zoom: zoom, viewportHeight: bounds.height)
+            // At the end of the notebook there is less to show, and the place is still the one before.
+            if abs(canvas.contentOffset.y - y) < 1, let sight { now?.sight = sight }
         }
-        // On a screen that lies on its side a whole page is less than half as large.
-        if !isBoard { canvas.minimumZoomScale = scale * min(Self.zooms[0], max(0.3, whole / scale)) }
+        if !isBoard { canvas.minimumZoomScale = least }
         goOn()
         // At the top of the notebook the first page starts under the room kept for a bar docked over it.
-        if canvas.contentOffset.y <= 0, canvas.contentOffset.y != -inset.top, !canvas.isTracking { canvas.contentOffset.y = -inset.top }
+        if canvas.contentOffset.y <= 0, canvas.contentOffset.y != -inset.top, !canvas.isTracking, !resized || before == nil {
+            canvas.contentOffset.y = -inset.top
+        }
+        // A layout is not the student: what it did to the place is not where they went.
+        if opened == nil, let origin = now.flatMap({ ledger.layout.origin(of: $0.sight.page) }) {
+            if resized, before == nil, let sight = now?.sight { now?.seen.append((bounds.size, sight)) }
+            (now?.origin, now?.offset, now?.zoom) = (origin, canvas.contentOffset, canvas.zoomScale)
+            put = now
+        } else {
+            put = nil
+        }
         syncUnderlay()
         updateCurrentPage()
     }
+
+    /// Where the student put the page: there still when only layouts moved it since, and else what is on the screen now.
+    private var standing: Put? {
+        if let put, put.offset == canvas.contentOffset, put.zoom == canvas.zoomScale,
+           put.origin == ledger.layout.origin(of: put.sight.page) { return put }
+        return sight.map { Put(sight: $0, seen: [(canvas.bounds.size, $0)]) }
+    }
+
+    /// What is on the screen now.
+    private var sight: Sight? {
+        let layout = ledger.layout, zoom = canvas.zoomScale, offset = canvas.contentOffset, size = canvas.bounds.size
+        guard fitScale > 0, zoom > 0 else { return nil }
+        let part = zoom / fitScale
+        let place = CGPoint(x: (offset.x + size.width / 2) / zoom, y: (offset.y + size.height * down(at: part)) / zoom)
+        guard let page = layout.nearestPage(to: place.y), let origin = layout.origin(of: page) else { return nil }
+        return Sight(page: page, zoom: part, x: place.x - origin.x, y: place.y - origin.y)
+    }
+
+    /// How far down the screen the place is that stays: the middle, and of a page that is seen from side to side the top.
+    private func down(at part: CGFloat) -> CGFloat { part > 1.001 || ledger.layout.isBoard ? 0.5 : 0 }
+
+    /// Shows `sight` on the screen as it is now.
+    private func look(at sight: Sight) {
+        guard let origin = ledger.layout.origin(of: sight.page) else { return }
+        show(CGPoint(x: origin.x + sight.x, y: origin.y + sight.y), down: down(at: sight.zoom), zoom: fitScale * sight.zoom)
+    }
+
+    /// Zooms, with `place` in the middle of the screen from side to side and `down` of the way from its top.
+    private func show(_ place: CGPoint, down: CGFloat = 0.5, zoom: CGFloat) {
+        let zoom = min(max(ledger.layout.isBoard ? Board.least : least, zoom), canvas.maximumZoomScale)
+        canvas.zoomScale = zoom
+        updateContentSize()
+        let inset = canvas.contentInset
+        let last = max(-inset.top, canvas.contentSize.height - canvas.bounds.height + inset.bottom)
+        canvas.contentOffset = CGPoint(x: min(max(place.x * zoom - canvas.bounds.width / 2, sideways.lowerBound), sideways.upperBound),
+                                       y: min(max(place.y * zoom - canvas.bounds.height * down, -inset.top), last))
+    }
+
+    /// The smallest zoom of the pages. On a screen that lies on its side a whole page is less than half as large.
+    private var least: CGFloat { min(fitScale * Self.zooms[0], max(fitScale * 0.3, whole)) }
 
     /// What the screen keeps for itself at the top, as the bars over the page count it.
     private var safeTop: CGFloat { WhileOpen.isTopFree(on: window?.windowScene) ? 0 : safeAreaInsets.top }
@@ -1395,7 +1485,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         reload()
         tell(page)
         guard fitScale > 0 else {
-            openAt = page
+            (openAt, openOn) = (page, nil)
             return
         }
         canvas.setContentOffset(step == 0 ? CGPoint(x: canvas.contentOffset.x, y: -canvas.contentInset.top) : landing(on: next, step), animated: false)
@@ -1482,12 +1572,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard old != new else { return }
         let middle = CGPoint(x: canvas.bounds.midX / old, y: canvas.bounds.midY / old)
         settling = true // the places in between are not where the student is
-        canvas.zoomScale = new
-        updateContentSize()
-        let inset = canvas.contentInset
-        let last = max(-inset.top, canvas.contentSize.height - canvas.bounds.height + inset.bottom)
-        canvas.contentOffset = CGPoint(x: min(max(middle.x * new - canvas.bounds.width / 2, sideways.lowerBound), sideways.upperBound),
-                                       y: min(max(middle.y * new - canvas.bounds.height / 2, -inset.top), last))
+        show(middle, zoom: new)
         settling = false
         syncUnderlay()
         updateCurrentPage()
