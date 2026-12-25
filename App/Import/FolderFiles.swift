@@ -47,7 +47,7 @@ nonisolated struct FolderFile: Equatable, Sendable {
 
     /// The file by its own name. ".name.pdf.icloud" stands for one that has not come down yet;
     /// nil for a hidden file.
-    private static func named(_ url: URL) -> URL? {
+    static func named(_ url: URL) -> URL? {
         let name = url.lastPathComponent
         guard name.hasPrefix(".") else { return url }
         guard name.hasSuffix(".icloud") else { return nil }

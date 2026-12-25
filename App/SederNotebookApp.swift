@@ -25,7 +25,7 @@ struct SederNotebookApp: App {
         let sound = Launch.soundDesk(store: store), doorway = Doorway()
         _sound = State(initialValue: sound)
         _doorway = State(initialValue: doorway)
-        _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults))
+        _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults, own: Launch.cloudPlace()))
         let lessons = LessonDesk(store: store, source: Launch.lessonSource(), bell: Launch.isOrdinary ? .ofDevice() : .silent, settings: Launch.toolDefaults)
         _lessons = State(initialValue: lessons)
         // A tap on a reminder opens the lesson's notebook, or the library when it has none yet.
