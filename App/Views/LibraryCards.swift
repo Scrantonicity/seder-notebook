@@ -219,6 +219,7 @@ enum NotebookDrag {
     static let mark = "study.seder.notebook.drag"
 
     static func provider(_ ids: [UUID]) -> NSItemProvider {
+        KeyProbe.say("DRAG BEGINS")
         let provider = NSItemProvider()
         let data = Data(Library.dragText(ids).utf8)
         for type in [type.identifier, mark] {

@@ -2358,7 +2358,7 @@ final class KeylessCanvas: PKCanvasView {
             Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
                 MainActor.assumeIsolated {
                     let now = Date(), gap = now.timeIntervalSince(self.last); self.last = now
-                    if gap > 1 { KeyProbe.say("MAIN THREAD HELD \(String(format: "%.1f", gap)) s") }
+                    if gap > 0.3 { KeyProbe.say("MAIN THREAD HELD \(String(format: "%.1f", gap)) s") }
                 }
             }
         }
