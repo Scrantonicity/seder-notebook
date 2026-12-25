@@ -4,7 +4,21 @@ import SwiftUI
 /// licence of the letters it is set in.
 struct AboutScreen: View {
     @Environment(NotebookStore.self) private var store
+    @Environment(SederDesk.self) private var seder: SederDesk?
     @State private var room: Int?
+
+    /// What is kept, and what goes out of the iPad. Only a build with the platform's address can
+    /// connect (`connects`), so only there it is told what connecting sends.
+    static func privacy(connects: Bool) -> String {
+        let kept = "המחברות, ההקלטות והתמלול נשמרים באייפד הזה בלבד."
+        let leaves = "משהו יוצא מהאייפד רק כשמייצאים, משתפים, שולחים דיווח או בוחרים תיקייה לגיבוי."
+        let hours = "אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו."
+        guard connects else { return "\(kept) האפליקציה לא אוספת מידע ולא שולחת אותו לאף אחד. \(leaves) \(hours)" }
+        return """
+            \(kept) אם חיברת את סדר, נשלחים אליו ההתחברות שלך ושם האייפד, וממנו מגיעים הקורסים, השיעורים, המועדים והקבצים. \
+            שום דבר ממה שכתבת לא נשלח לסדר, גם לא שמות המחברות. חוץ מזה, \(leaves) \(hours)
+            """
+    }
 
     var body: some View {
         Form {
@@ -13,7 +27,7 @@ struct AboutScreen: View {
                 LabeledContent("פועלת על", value: "iPad עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {
-                Text("המחברות, ההקלטות והתמלול נשמרים באייפד הזה בלבד. האפליקציה לא אוספת מידע ולא שולחת אותו לאף אחד. משהו יוצא מהאייפד רק כשמייצאים, משתפים, שולחים דיווח או בוחרים תיקייה לגיבוי. אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו.")
+                Text(Self.privacy(connects: seder != nil))
             }
             Section {
                 let details = Self.details(store, room: room)
