@@ -126,16 +126,23 @@ final class HeldFigure {
     private func onScreen(_ place: CGPoint) -> CGPoint { CGPoint(x: place.x * canvas.zoomScale, y: place.y * canvas.zoomScale) }
 
     /// The stroke PencilKit would have made of the touch.
-    /// ponytail: as wide as the tool all along; if it differs from the ink around it on an iPad,
-    /// take the size from a stroke of the same tool.
+    /// ponytail: the pencil's and the marker's are as wide as the tool all along; if that differs
+    /// from the ink around it on an iPad, take the size from a stroke of the same tool.
     static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? {
         guard let first = steps.first else { return nil }
         var before: CGPoint?
+        // Of a pen's point PencilKit draws twice what its size has over 2, and nothing of a size of 2
+        // or less. A hand of even force writes `0.24 + 0.7 * width` wide, and the even pen `2 * width`.
+        let size = switch tool.inkType {
+        case .pen: (0.24 + 0.7 * tool.width) / 2 + 2
+        case .monoline: tool.width + 2
+        default: tool.width
+        }
         let points = steps.compactMap { step -> PKStrokePoint? in
             // A resting pencil tells of the same place over and over.
             if let before, hypot(step.place.x - before.x, step.place.y - before.y) < 0.5 { return nil }
             before = step.place
-            return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: tool.width, height: tool.width), opacity: 1,
+            return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: size, height: size), opacity: 1,
                                  force: step.force, azimuth: step.azimuth, altitude: step.altitude)
         }
         return PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
