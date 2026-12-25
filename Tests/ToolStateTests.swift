@@ -633,7 +633,7 @@ struct ToolStateTests {
         let tools = ToolState(defaults: defaults)
         tools.tap(.pencil)
         tools.take(old[0])
-        #expect(tools.tool == .ballPen && tools.style.colour == 1 && tools.style.width == 1 && tools.style.customWidth == nil)
+        #expect(tools.tool == .ballPen && tools.style.colour == 1 && tools.style.width(of: .ballPen) == 2.7)
         #expect(tools.style.smoothing == .off) // it was saved from a pen that was not steadied
         // And a pen saved now is read back with its line and its smoothing.
         tools.style.line = .dashed

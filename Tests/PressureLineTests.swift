@@ -401,7 +401,7 @@ struct PressureLineTests {
     @Test func aFigureThatThePencilHeldTakesTheLinesPlace() async throws {
         let watcher = view.paper.gestureRecognizers!.compactMap { $0 as? RestWatcher }.first!
         hand.down(CGPoint(x: 300, y: 200), force: 0.5)
-        for i in 1...30 { hand.move(to: CGPoint(x: 300 + CGFloat(i) * 8, y: 200 + CGFloat(i) * 4), force: 0.5 + CGFloat(i) / 30) }
+        for i in 1...30 { hand.move(to: CGPoint(x: 300 + CGFloat(i) * 8, y: 200 + CGFloat(i) * 4), force: 0.5 + CGFloat(i) / 20) }
         #expect(!view.line.isEmpty)
         try #require(view.held.make(watcher.steps, pages: view.layout.slots.map(\.frame)))
         #expect(view.line.isEmpty)
