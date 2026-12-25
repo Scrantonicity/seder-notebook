@@ -92,6 +92,28 @@ nonisolated struct PenPressureTests {
         }
     }
 
+    /// Only the strokes that were written since get their widths, once; one that never came is not
+    /// waited for when a later one is here, and one that may still come is.
+    @Test func whatIsOwedGoesToItsOwnStrokes() throws {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func at(_ second: Double) -> PKStroke {
+            let one = stroke(rising(from: 0.5, to: 2))
+            return PKStroke(ink: one.ink, path: PKStrokePath(controlPoints: Array(one.path), creationDate: start.addingTimeInterval(second)))
+        }
+        func owed(_ second: Double) -> PenPressure.Owed {
+            PenPressure.Owed(begun: start.addingTimeInterval(second - 0.1), lifted: start.addingTimeInterval(second + 0.5), pen: 2.7, thin: true)
+        }
+        // Lines at 0 and 3 are owed nothing, the one of 2 was given up, and the one of 5 is on its way.
+        let ink = PKDrawing(strokes: [at(0), at(1), at(3), at(4)])
+        let (new, left) = PenPressure.settle([owed(1), owed(2), owed(4), owed(5)], in: ink)
+        let strokes = try #require(new).strokes
+        #expect(strokes.map { widths($0) != widths(ink.strokes[0]) } == [false, true, false, true])
+        #expect(widths(strokes[1]) == widths(PenPressure.shaped(at(1), pen: 2.7)))
+        #expect(left.map(\.begun) == [owed(5).begun])
+        #expect(PenPressure.settle([owed(1), owed(4)], in: PKDrawing(strokes: strokes)).drawing == nil)
+        #expect(PenPressure.settle([owed(1)], in: PKDrawing()).left.count == 1)
+    }
+
     /// The live line: a filled way as wide as asked, whole wherever it turns.
     @Test func theLiveLineIsAsWideAsTheInk() {
         let marks = (0...40).map { i in
