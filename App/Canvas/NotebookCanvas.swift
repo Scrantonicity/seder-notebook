@@ -98,16 +98,6 @@ final class CanvasHandle {
     let measures = Measures()
 }
 
-/// What was done on one canvas and can be taken back. While the notebook is only read the steps
-/// wait: the keyboard and the system's gesture find nothing to take back either.
-private final class Steps: UndoManager {
-    var rest = false
-    override var canUndo: Bool { !rest && super.canUndo }
-    override var canRedo: Bool { !rest && super.canRedo }
-    override func undo() { if !rest { super.undo() } }
-    override func redo() { if !rest { super.redo() } }
-}
-
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
 /// the touch that wrote had been resting when it lifted (`RestWatch`).
 final class RestWatcher: UIGestureRecognizer {
@@ -257,7 +247,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var history: @MainActor (PKCanvasView) -> UndoManager? = { $0.undoManager }
     /// Two notebooks may lie side by side in one window, so the window's manager will not do:
     /// undo in one of them would take back what was written in the other.
-    private let steps = Steps()
+    private let steps = InkSteps()
     override var undoManager: UndoManager? { steps }
     /// How long the pencil had rested at the end of the stroke it lifted from.
     lazy var restedAtLift: @MainActor () -> TimeInterval = { [rest] in rest.restedAtLift }
@@ -394,6 +384,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         ruler = RulerLayer(things: things, canvas: canvas, feeler: drawing.feeler, settings: settings)
         hover = HoverLayer(things: things, canvas: canvas, settings: settings)
         super.init(frame: .zero)
+        steps.canvas = canvas
         things.isNight = night
         things.toolTakes = { [weak drawing, weak lasso] in drawing?.takes($0) ?? false || lasso?.takes($0) ?? false || lasso?.keeps($0) ?? false }
         things.pasteFirst = { [weak lasso] in lasso?.paste() ?? false }
@@ -469,7 +460,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
         canvas.addGestureRecognizer(rest)
         // The system may say nothing to a hover that ends in a touch until the pencil lifts.
-        rest.onDown = { [weak self] in self?.hover.leave() }
+        rest.onDown = { [weak self] in
+            guard let self else { return }
+            hover.leave()
+            if rest.pencilDown { steps.isPencil = true } // the canvas may have told of its stroke already
+        }
         rest.onMove = { [weak self] in
             guard let self else { return }
             erase(with: $0, $1)
@@ -938,11 +933,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     private func twoFingerTap() {
-        if InputSettings.isOn(InputSettings.twoFingerUndo, in: settings) { undo() }
+        if !rest.pencilDown, InputSettings.isOn(InputSettings.twoFingerUndo, in: settings) { undo() }
     }
 
     @objc private func threeFingerTap() {
-        if InputSettings.isOn(InputSettings.threeFingerRedo, in: settings) { redo() }
+        if !rest.pencilDown, InputSettings.isOn(InputSettings.threeFingerRedo, in: settings) { redo() }
     }
 
     @objc private func fourFingerTap() {
@@ -1514,6 +1509,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     // MARK: PKCanvasViewDelegate
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
+        steps.inkChanged(at: rest.steps.first?.place)
         dirty = true
         inkChanges += 1
         eraser.inkChanged()
@@ -1549,6 +1545,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         opened = nil
         penDown = true
+        steps.began(pencil: rest.pencilDown)
         things.penCameDown()
         turning.stop()
         // The pen stroke before this one lifted, and nothing was told of it: PencilKit cancelled
@@ -1576,6 +1573,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
         penDown = false
+        steps.lifted()
         held.stopWatching()
         wordMarks.stopWatching()
         filling?.cancel()
@@ -1657,6 +1655,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The pencil lifted from a figure it had made by resting (`HeldFigure`).
     private func put(_ figure: PKStroke, of shape: RecognizedShape, for drawn: PKStroke) {
         penStroke = false
+        steps.gaveUp()
         if penDown {
             penDown = false
             things.penLifted()
@@ -1733,6 +1732,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func putInPlace(_ new: [PKStroke]) {
         filled = false
         penStroke = false
+        steps.gaveUp()
         if penDown {
             penDown = false
             things.penLifted()

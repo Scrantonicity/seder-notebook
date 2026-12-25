@@ -127,4 +127,29 @@ final class JourneyTests: XCTestCase {
         strokes(1)
         took(2, "back and forth")
     }
+
+    /// Lines that were written, one that was erased and one written after it: all the way back, and
+    /// all the way there again.
+    @MainActor func testAllTheWayBackAndThere() {
+        launch()
+        tap("library.new")
+        write()
+        strokes(1)
+        write(at: 0.45)
+        strokes(2)
+        tap("tools.eraser")
+        write(at: 0.45)
+        strokes(1)
+        tap("tools.ballPen")
+        write(at: 0.6)
+        strokes(2)
+        for count in [1, 2, 1, 0] {
+            tap("tools.undo")
+            strokes(count)
+        }
+        for count in [1, 2, 1, 2] {
+            tap("tools.redo")
+            strokes(count)
+        }
+    }
 }

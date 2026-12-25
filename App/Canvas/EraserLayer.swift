@@ -239,6 +239,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
         guard manager.groupingLevel == 0 else { return more?() ?? () }
         if !still {
             guard manager.canUndo, !manager.isUndoing, !manager.isRedoing else { return more?() ?? () }
+            (manager as? InkSteps)?.leaveNewestToPencilKit()
             manager.undo()
             guard InkErase.same(canvas.drawing.strokes, strokes) else {
                 // Another step was on top: it is put back, and everything stays as it was.

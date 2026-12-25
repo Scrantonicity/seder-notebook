@@ -57,6 +57,15 @@ nonisolated struct InkChange {
         return change
     }
 
+    /// What makes the strokes `b` of the strokes `a`, which hold most of the same in the same order.
+    static func between(_ a: [PKStroke], _ b: [PKStroke]) -> InkChange {
+        let steps = b.difference(from: a) { same($0, $1) && $0.renderBounds == $1.renderBounds && $0.mask?.cgPath == $1.mask?.cgPath }
+        func places(_ steps: [CollectionDifference<PKStroke>.Change]) -> [(at: Int, stroke: PKStroke)] {
+            steps.map { switch $0 { case .insert(let at, let stroke, _), .remove(let at, let stroke, _): (at, stroke) } }
+        }
+        return InkChange(out: places(steps.removals), put: places(steps.insertions))
+    }
+
     static func same(_ a: PKStroke, _ b: PKStroke) -> Bool {
         a.path.creationDate == b.path.creationDate && a.path.count == b.path.count
     }
