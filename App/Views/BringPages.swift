@@ -1,0 +1,70 @@
+import SwiftUI
+
+/// Brings pages into the notebook on screen from outside it: files, a scan of paper, a template for
+/// the page the student is on. The key for more asks; the page that waited stays the last one.
+struct BringPages: ViewModifier {
+    enum Source { case file, scan, template }
+
+    @Environment(NotebookStore.self) private var store
+    @Environment(Thumbnails.self) private var thumbnails
+    let notebookID: UUID
+    /// The page on screen; nil in a notebook with none.
+    let page: Page?
+    let canvas: CanvasHandle
+    @Binding var asked: Source?
+    @State private var picked: PickedFiles?
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: asks(.template), onDismiss: back) {
+                if let page {
+                    TemplatePicker(style: page.style) { style in change(page) { $0 = style } }.presented(with: store, thumbnails)
+                }
+            }
+            .fileImporter(isPresented: asks(.file), allowedContentTypes: PickedFile.pages, allowsMultipleSelection: true) { result in
+                canvas.view?.flush()
+                if case .success(let urls) = result { Task { picked = await PickedFiles.open(urls, ours: false, from: notebookID) } }
+            }
+            .sheet(item: $picked, onDismiss: back) { files in
+                ImportSheet(picked: files, target: .existing, after: page?.id) { _, _ in
+                    if case .running = store.imports[notebookID]?.state { letWait() }
+                }
+                    .presented(with: store, thumbnails)
+            }
+            .fullScreenCover(isPresented: asks(.scan), onDismiss: back) {
+                DocumentScanner { pages in
+                    asked = nil
+                    add(pages)
+                }
+                .ignoresSafeArea()
+            }
+    }
+
+    private func asks(_ source: Source) -> Binding<Bool> {
+        Binding(get: { asked == source }, set: { if !$0, asked == source { asked = nil } })
+    }
+
+    /// The page takes another paper, with one step back.
+    private func change(_ page: Page, _ change: (inout PageStyle) -> Void) {
+        let before = store.notebook(notebookID)?.pages ?? []
+        store.restyle([page.id], in: notebookID, oneFamily: true, change)
+        store.offerPaperBack(to: before, in: notebookID)
+    }
+
+    private func add(_ pages: [UIImage]?) {
+        guard let pages else { return store.lastError = "הסריקה לא הצליחה." }
+        guard !pages.isEmpty else { return }
+        do {
+            let file = try scanPDF(pages)
+            defer { try? FileManager.default.removeItem(at: file) } // the notebook has its own copy
+            canvas.view?.flush()
+            try store.importPDF(at: file, joining: notebookID, after: page?.id, options: ImportOptions(title: "", margin: .none, blankAfterEach: false))
+            letWait()
+        } catch {
+            store.lastError = error.localizedDescription
+        }
+    }
+
+    private func letWait() { if let page { store.letWait(page.id, in: notebookID) } }
+    private func back() { canvas.view?.showTools() }
+}

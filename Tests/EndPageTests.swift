@@ -33,8 +33,7 @@ import UIKit
 
     @Test func scrollingDownAlwaysFindsAnotherPage() async throws {
         let (view, canvas) = try open()
-        try await turnOfTheRunLoop()
-        #expect(pages.count > 1, "the page after the first is there before anyone scrolls")
+        try await until { pages.count > 1 } // before anyone scrolls
         for _ in 0..<12 {
             canvas.contentOffset.y = canvas.contentSize.height - canvas.bounds.height
             view.scrollViewDidScroll(canvas)
@@ -52,10 +51,12 @@ import UIKit
 
     @Test func aPageThatIsWrittenOnStaysWithTheEmptyOnesBeforeIt() async throws {
         let (view, canvas) = try open()
-        canvas.contentOffset.y = canvas.contentSize.height
-        view.scrollViewDidScroll(canvas)
-        try await turnOfTheRunLoop()
-        let third = try #require(pages.dropFirst(2).first)
+        try await until {
+            canvas.contentOffset.y = canvas.contentSize.height
+            view.scrollViewDidScroll(canvas)
+            return pages.count > 2
+        }
+        let third = pages[2]
         #expect(store.save(testInk(), notebook: notebook, page: third.id))
         #expect(store.notebook(notebook)?.ownPages.map(\.id) == pages.prefix(3).map(\.id))
         view.close()
@@ -67,7 +68,7 @@ import UIKit
 
     @Test func aStrokeOnTheEmptyPageIsKeptWhenTheNotebookIsClosedAtOnce() async throws {
         let (view, canvas) = try open()
-        try await turnOfTheRunLoop()
+        try await until { pages.count > 1 }
         let second = try #require(view.layout.frame(of: pages[1].id))
         canvas.drawing = testInk(at: CGPoint(x: 100, y: second.minY + 100))
         view.canvasViewDrawingDidChange(canvas)
@@ -105,11 +106,9 @@ import UIKit
         view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
         view.layoutIfNeeded()
         view.reload()
-        try await turnOfTheRunLoop()
-        #expect(view.neighbour(1) != nil)
+        try await until { view.neighbour(1) != nil }
         view.show(pages[1].id)
-        try await turnOfTheRunLoop()
-        #expect(view.neighbour(1) != nil)
+        try await until { view.neighbour(1) != nil }
     }
 }
 #endif

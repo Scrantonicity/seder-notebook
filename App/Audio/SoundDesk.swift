@@ -11,6 +11,11 @@ final class SoundDesk {
     let recorder: Recorder
     let player: Player
     let transcriber: Transcriber
+    /// The words of the recording that runs, as they are said.
+    let live: LiveWords
+    /// What has to be told once: this iPad makes no words of recordings.
+    var wordless: String?
+    @ObservationIgnored private let settings: UserDefaults
 
     init(store: NotebookStore, microphone: Microphone, speaker: Speaker, dictation: Dictation = .ofDevice(), settings: UserDefaults = .standard) {
         let shelf = RecordingShelf(store: store)
@@ -18,6 +23,9 @@ final class SoundDesk {
         recorder = Recorder(shelf: shelf, microphone: microphone)
         player = Player(shelf: shelf, speaker: speaker, settings: settings)
         transcriber = Transcriber(shelf: shelf, dictation: dictation)
+        live = LiveWords(transcriber: transcriber)
+        self.settings = settings
+        recorder.listener = { [door = live.door] in door.take($0) }
         transcriber.mayWork = { [recorder] in recorder.state != .running }
         store.tieNewElements = { [weak self] notebook in
             guard let self, self.hears(in: notebook) else { return nil }
@@ -32,7 +40,16 @@ final class SoundDesk {
 
     /// Something is recorded or played in the notebook: what is put on its pages now has a moment.
     private func hears(in notebook: UUID) -> Bool {
-        (recorder.state == .running && recorder.notebook == notebook) || (player.isPlaying && player.notebook == notebook)
+        (recorder.state == .running && recorder.notebook == notebook) || isHeard(in: notebook)
+    }
+
+    /// A recording of the notebook plays now.
+    func isHeard(in notebook: UUID) -> Bool { player.isPlaying && player.notebook == notebook }
+
+    /// The microphone's key. While a recording plays in the notebook it is a pause key, and once it
+    /// is held the key records again.
+    func tapMicrophone(in notebook: UUID) async {
+        if isHeard(in: notebook) { player.pause() } else { await record(in: notebook) }
     }
 
     static func ofDevice(store: NotebookStore) -> SoundDesk {
@@ -46,13 +63,37 @@ final class SoundDesk {
     /// that a call holds goes on.
     func record(in notebook: UUID) async {
         switch recorder.state {
-        case .running: recorder.stop()
+        case .running:
+            recorder.stop()
+            wordless = nil
         case .held: recorder.resume()
         case .idle:
             player.close()
             await recorder.start(in: notebook)
+            listenAlong()
         }
     }
+
+    /// The words of the recording that just began, for as long as it runs. When it ends, better
+    /// ones are made of the whole sound and take their place.
+    private func listenAlong() {
+        guard recorder.state == .running, let recording = recorder.recording, let notebook = recorder.notebook else { return }
+        let language = settings.string(forKey: Transcriber.languageKey) ?? Dictation.languages[0]
+        guard transcriber.dictation.knows(language) else {
+            // Once, and the recording goes on.
+            if !settings.bool(forKey: Self.wordlessKey) { wordless = "האייפד הזה לא יודע לתמלל \(Transcriber.name(language)) בעצמו, ולכן ההקלטה תהיה בלי תמלול." }
+            settings.set(true, forKey: Self.wordlessKey)
+            return
+        }
+        Task {
+            guard await transcriber.dictation.allowed() else { return }
+            await live.follow(recorder, recording, language: language)
+            guard !recorder.isOn, shelf.book(notebook).live.contains(where: { $0.id == recording }) else { return }
+            transcriber.start(recording, in: notebook, language: language)
+        }
+    }
+
+    private static let wordlessKey = "transcript.none.told"
 
     /// Opens a recording in the player. Not while one is being recorded.
     func play(_ recording: UUID, in notebook: UUID, at second: Double = 0, playing: Bool = true) async {

@@ -5,12 +5,22 @@ import Foundation
 enum InputSettings {
     /// Off: only the pencil writes, and a finger scrolls and zooms. On: a finger writes too.
     static let fingerDraws = "input.fingerDraws"
+    /// An Apple Pencil, or one like it, wrote here at least once.
+    static let pencilSeen = "input.pencilSeen"
+    /// Going back and forth over what is written with a pen takes it off the page.
+    static let scribbleErases = "input.scribbleErases"
+    /// A pen that rests in a closed place fills it.
+    static let inkFills = "input.inkFills"
+    /// A line written on a board begins and ends on the dots of its ground.
+    static let inkToDots = "input.inkToDots"
     /// A tap with two fingers takes back the last stroke.
     static let twoFingerUndo = "input.twoFingerUndo"
     /// A tap with three fingers puts back what was taken back.
     static let threeFingerRedo = "input.threeFingerRedo"
-    /// Whether the tips of the first use are still to be shown.
-    static let showTips = "input.showTips"
+    /// Taking back and putting back ask for two taps, one after the other, and not for one.
+    static let tapsTwice = "input.tapsTwice"
+    /// A finger that rests on the page opens the writing window there, and not the menu.
+    static let restOpensWindow = "input.restOpensWindow"
     /// On: Apple's own tray of tools in the place of the app's bar, with everything as the
     /// tray does it.
     static let systemTools = "input.systemTools"
@@ -28,13 +38,32 @@ enum InputSettings {
     /// The time and the battery at the top of an open notebook.
     static let statusBar = "view.statusBar"
 
+    /// A finger drawn in from the edge opens the list of notebooks. Off: it goes back to the library.
+    static let switcher = "input.switcher"
+    /// The notebooks that are open, as tabs over the page.
+    static let tabs = "view.tabs"
+
+    /// The number of the page over the page, with arrows.
+    static let pageCounter = "view.pageCounter"
+    /// In focus, a small key that tells what the fingers do.
+    static let focusHelp = "view.focusHelp"
+
+    /// While the app is dark, light pages are shown dark too, unless a notebook has a choice of its own.
+    static let pageNight = "view.pageNight"
+
     /// What is off until the student turns it on: everything else is on.
-    static let offAtFirst: Set<String> = [fingerDraws, systemTools, onePage, stayAwake]
+    static let offAtFirst: Set<String> = [scribbleErases, inkToDots, fingerDraws, systemTools, onePage, stayAwake, statusBar, tapsTwice, restOpensWindow, tabs]
 
     /// A choice as it stands. Before the student chose, a finger does not write, the tools
     /// are the app's own, the pages are one scroll and the iPad locks as it is set to.
     static func isOn(_ key: String, in defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: key) as? Bool ?? !offAtFirst.contains(key)
+    }
+
+    /// A plain stylus is a finger to the iPad. So the first finger that is drawn over the page with a
+    /// pen in hand is asked about, once: until a pencil was here, or the student chose.
+    static func asksWhatWrites(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: fingerDraws) == nil && !defaults.bool(forKey: pencilSeen)
     }
 }
 

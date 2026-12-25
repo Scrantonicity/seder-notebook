@@ -21,6 +21,33 @@
 # Then a page with typed text, a picture and a note among the writing: as it is; with the
 # picture chosen, cropped, and chosen in a window half an iPad wide; with the list being typed;
 # with the note chosen; while things are arranged; and with the page strip.
+# Then a page of figures, lines that hold on to them and strips of tape: as it is; with a figure
+# and with a line chosen; the choices of the figures, of the tape and of the laser; the list the
+# bar is arranged in; every strip open; a strip chosen; half an iPad wide; and the page strip.
+# Then the papers: the templates, the papers at the foot of an empty page, the covers, pages of
+# forms, a new diary, its year, a month, a week and a day, and the library with covers.
+# Pictures 120 to 129 are of what keeps the notebooks and of the library's later parts: earlier
+# versions, the copy of everything, subjects inside a subject, a subject's colour and picture,
+# today's lessons and their settings, what takes room, little room left, what is known of a
+# notebook, and one behind its password.
+# Last, typed text: a page of its styles and formulas, the same while it is typed, on the full width
+# and on half of it; a table, code and a graph; a cell and code while they are typed; and the
+# screens that make a graph, a formula and a table, and that read English handwriting.
+# After it, taking hold of things: a loop around figures and writing, held at its end and once it
+# chose, also half an iPad wide; ink alone chosen; a figure's points; a box drawn in ink and
+# filled; and the ring of the eraser.
+# Pictures 170 to 178 are of how notebooks are shown: two beside each other, one notebook on two of
+# its pages, one above the other, the tabs, and the list of notebooks over the page.
+# Pictures 160 to 169 are of a board: all of it on the screen; away from what is on it, with the way
+# back; on lines and on nothing; half an iPad wide; a box that a tap put beside another; one
+# spread too far for a screen; an empty one; and the library with the boards in it.
+# Pictures 190 to 196 are of files on their way in and out; the pages made of the office files
+# in Tests/Files are beside them, written by Tests/OfficeTests.swift.
+# Pictures 210 to 217 are of typing: an empty page with the caret on it; a text that went over the
+# page's end; tasks and bullets, on the full width and on half of it; two typed lines in a loop; a
+# box with marks in it, also on dark paper; and a table with the handles of a row and a column.
+# Picture 218 is of the question to who writes with no pencil the iPad knows; 222 and 223 of the pencil's own menu
+# with its slider of widths, and with the pages of colours open.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -34,12 +61,22 @@ xcrun simctl status_bar "$UDID" override --time 9:41 --batteryLevel 100 || true
 xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
 xcrun simctl install "$UDID" "$APP"
 
-# shoot <file> <seconds to wait> [screen]
+# shoot <file> <seconds to wait> [screen] [settings as launch arguments...]
+# With SHOTS set, a pattern of names, the others are passed over.
 shoot() {
+  [[ -z ${SHOTS:-} || $1 =~ $SHOTS ]] || return 0
   xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null || true
-  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE"
-  sleep "$2"
+  SIMCTL_CHILD_SEDER_SAMPLE=${3:-} xcrun simctl launch "$UDID" "$BUNDLE" "${@:4}"
+  sleep "$(($2 < 12 ? 12 : $2))" # a slow machine is still opening the app after nine
   xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
+  # A small file is a screen with nothing on it yet: again, a little later.
+  for _ in 1 2 3 4; do
+    [[ $(stat -f %z "screenshots/$1.png") -lt 150000 ]] || break
+    # Where the app stands while its screen is empty, once: beside the picture.
+    [[ -e screenshots/$1.txt ]] || sample "$(pgrep -n SederNotebook)" 3 -file "screenshots/$1.txt" >/dev/null 2>&1 || echo "$1: empty, and no app to ask"
+    sleep 6
+    xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
+  done
 }
 
 shoot 1-first-launch 6
@@ -53,7 +90,7 @@ shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
 shoot 12-sample-notebook 7 start
-shoot 13-import 7 import
+shoot 13-import 12 import
 shoot 16-subjects 5 subjects
 shoot 17-search 5 search
 shoot 18-notebooks-chosen 5 chosen
@@ -74,10 +111,10 @@ shoot 32-tools-lasso-in-hand 7 hand-lasso
 shoot 40-library-list 5 list
 shoot 41-search-by-subject 5 search-subject
 shoot 42-export 7 export
-shoot 43-import-several 7 import-several
+shoot 43-import-several 12 import-several
 shoot 44-import-locked 7 import-locked
 shoot 45-import-some-pages 7 import-some
-shoot 46-import-into-a-notebook 7 import-into
+shoot 46-import-into-a-notebook 12 import-into
 shoot 50-things 7 things
 shoot 51-things-picture-chosen 8 things-picture
 shoot 52-things-picture-cropped 8 things-crop
@@ -104,3 +141,154 @@ shoot 70-window 8 window
 shoot 72-window-half-width 8 window-half
 shoot 73-window-left-to-right 8 window-right
 shoot 74-window-next-line 8 window-on
+shoot 33-figures 8 figures
+shoot 34-figure-chosen 8 figures-chosen
+shoot 35-line-chosen 8 figures-line
+shoot 36-tools-shapes 8 tools-shapes
+shoot 37-tools-tape 8 tools-tape
+shoot 38-tools-laser 8 tools-laser
+shoot 39-tools-order 8 order
+shoot 90-tape-open 8 figures-open
+shoot 91-tape-chosen 8 figures-tape
+shoot 92-figures-half-width 8 figures-half
+shoot 93-figures-page-strip 8 figures-strip
+shoot 94-hand 8 hand-hand
+shoot 110-templates 8 templates
+shoot 112-cover 8 cover
+shoot 113-forms 8 forms
+shoot 114-diary-new 8 diary
+shoot 115-diary-year 9 diary-year
+shoot 116-diary-month 9 diary-month
+shoot 117-diary-week 9 diary-week
+shoot 118-diary-day 9 diary-day
+shoot 119-covers 9 covers
+shoot 120-history 8 history
+shoot 121-copies 8 copies
+shoot 122-inner-subjects 7 inner
+shoot 123-subject-sheet 8 subject-sheet
+shoot 124-lessons 7 lessons
+shoot 125-lessons-settings 8 lessons-settings
+shoot 126-storage 8 storage
+shoot 127-low-room 7 low-room
+shoot 128-notebook-details 8 details
+shoot 129-locked-notebook 7 locked
+shoot 100-words 8 words
+shoot 101-words-text-typed 9 words-text
+shoot 102-words-half-width 9 words-half
+shoot 103-words-blocks 8 words-blocks
+shoot 104-words-cell-typed 9 words-cell
+shoot 105-words-code-typed 9 words-code
+shoot 106-words-graph-changed 9 words-graph
+shoot 107-words-formula 9 words-formula
+shoot 108-words-table 9 words-table
+shoot 109-words-handwriting 10 words-hand
+shoot 130-lasso-loop 8 figures-lasso-loop
+shoot 131-lasso-chosen 8 figures-lasso
+shoot 132-lasso-half-width 8 figures-lasso-half
+shoot 133-lasso-ink 8 lasso-ink
+shoot 134-figure-points 8 figures-lasso-points
+shoot 135-ink-filled 8 lasso-fill
+shoot 136-eraser-ring 8 lasso-eraser
+shoot 137-pictures 8 media
+shoot 138-picture-chosen 8 media-chosen
+shoot 139-picture-half-width 8 media-half
+shoot 140-picture-look 9 media-look
+shoot 141-picture-as-ink 10 media-ink
+shoot 142-pictures-order 9 media-order
+shoot 143-link 8 media-link
+shoot 144-stickers 10 media-stickers
+shoot 145-stickers-half-width 10 media-stickers-half
+shoot 146-sticker-made 10 media-sticker
+shoot 147-sound-tuned 10 sound-tone
+shoot 148-text-round-picture 8 media-flow
+shoot 170-two-notebooks 9 split
+shoot 171-one-notebook-twice 9 split-same
+shoot 172-one-above-the-other 9 split-column
+shoot 173-tabs 8 tabs
+shoot 174-list-of-notebooks 8 switcher
+shoot 175-night 8 night
+shoot 176-reading-only 8 reading
+shoot 177-typed-text-only 9 words-only
+shoot 178-page-for-an-audience 9 showing
+shoot 150-ruler 8 ruler-on
+shoot 151-ruler-angle 8 ruler-angle
+shoot 152-measuring 8 ruler-measure
+shoot 153-measuring-half-width 8 ruler-measure-half
+shoot 154-pencil-arc 8 ruler-arc
+shoot 155-hover-eraser 8 ruler-hover
+shoot 156-bar-at-the-right 8 ruler-bar-right
+shoot 157-bar-at-the-left-half-width 8 ruler-bar-left-half
+shoot 158-bar-second-page 8 ruler-bar-page
+shoot 159-two-pens-in-the-order 9 ruler-order
+export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/lecture.docx:$PWD/Tests/Files/slides.pptx:$PWD/Tests/Files/grades.xlsx"
+shoot 190-office-files-in 12 import-files
+shoot 191-notebook-as-a-file 7 export -export.kind notebook
+folder="$(mktemp -d)/מיקרו כלכלה"
+mkdir -p "$folder/תרגולים"
+cp Tests/Files/lecture.docx "$folder/הרצאה 1.docx"
+cp Tests/Files/slides.pptx "$folder/הרצאה 2.pptx"
+for n in 1 2 3 4 5 6; do cp Tests/Files/notes.rtf "$folder/תרגולים/תרגול $n.rtf"; done
+export SIMCTL_CHILD_SEDER_FILES="$folder"
+shoot 192-folder-in 15 import-files
+export SIMCTL_CHILD_SEDER_FILES="$PWD/Tests/Files/summary.md"
+shoot 193-markdown-in 10 import-files
+shoot 194-text-out 7 export -export.kind text
+shoot 195-pdf-with-a-border 7 export -export.kind pdf -export.edges YES
+shoot 196-copies-kept 8 copies -copy.place Notes
+unset SIMCTL_CHILD_SEDER_FILES
+shoot 179-new-subject 8 new-subject
+shoot 180-settings-writing 7 settings-writing
+# The library and its first screen with sixty notebooks and the longest names: as it is, in the dark, and with very large
+# words, and then the settings and the new subject with such words.
+shoot 181-library-full 9 many
+shoot 188-home-full 7 home
+xcrun simctl ui "$UDID" appearance dark
+shoot 182-library-full-dark 7 many
+shoot 189-home-full-dark 7 home
+shoot 183-new-subject-dark 8 new-subject
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-large
+shoot 184-library-large-words 7 many
+shoot 190-home-large-words 7 home
+shoot 185-settings-large-words 7 settings
+shoot 186-new-subject-large-words 8 new-subject
+xcrun simctl ui "$UDID" content_size large
+# A new install again, with nothing in it.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 187-library-empty 6 none
+shoot 206-home-half-width 7 home-half
+shoot 160-board 9 board
+shoot 161-board-away 9 board-away
+shoot 162-board-lines 9 board-lines
+shoot 163-board-plain 9 board-plain
+shoot 164-board-half-width 9 board-half
+shoot 165-board-box-joined 9 board-joined
+shoot 166-board-spread 10 board-spread
+shoot 167-board-new 8 board-new
+shoot 169-board-in-library 8 board-library
+shoot 200-sound-without-words 8 sound-wordless
+shoot 201-find-kinds 9 find-kinds
+shoot 202-find-heard 10 find-heard
+shoot 203-lesson-new 7 lesson-new
+shoot 204-lessons-link 8 lessons-link
+shoot 205-copying 6 copying
+shoot 210-typing-starts 9 typed-start
+shoot 211-typing-over-the-page 10 typed-over
+shoot 212-typing-lists 9 typed-lists
+shoot 213-typing-half-width 9 typed-half
+shoot 214-typed-lines-in-a-loop 10 typed-lasso
+shoot 215-text-box-marks 9 typed-box
+shoot 216-text-box-marks-night 9 typed-night
+shoot 217-table-handles 9 typed-table
+shoot 218-no-pencil 8 what-writes
+shoot 219-fresh-page 9 fresh
+shoot 220-backup-offered 7 backup
+shoot 221-low-room-on-a-page 8 low-room-page
+shoot 222-pencil-menu-width 8 tools-palette-width
+shoot 223-pencil-menu-colours 8 tools-palette-colours
+shoot 230-move-in 8 move-in
+shoot 231-calendar-offered 7 calendar-offered
+shoot 232-settings-typing 20 settings-typing
+shoot 233-dates 8 dates
+shoot 234-syllabus 9 syllabus

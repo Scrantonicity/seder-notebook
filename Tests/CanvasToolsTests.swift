@@ -355,12 +355,14 @@ struct CanvasToolsTests {
         pencilDraws(drawn, on: view, canvas)
         try await turn()
         try await turn()
-        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == 6) // a straight line
+        // A straight line, which is a thing on the page and no ink.
+        let page = try #require(store.notebook(notebook)?.pages.first).id
+        #expect(canvas.drawing.strokes.isEmpty && view.things.elements(on: page).map(\.shape?.form) == [.line])
         view.undo()
-        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes[0].path.count == drawn.path.count)
+        #expect(canvas.drawing.strokes.count == 1 && canvas.drawing.strokes.first?.path.count == drawn.path.count && view.things.elements(on: page).isEmpty)
         try await turn()
         view.undo()
-        #expect(canvas.drawing.strokes.isEmpty)
+        #expect(canvas.drawing.strokes.isEmpty && view.things.elements(on: page).isEmpty)
         try await turn()
 
         // The student turned holding off in the settings: as drawn, however long the pencil rests.
@@ -374,6 +376,7 @@ struct CanvasToolsTests {
         let (view, canvas, _) = try open()
         tools.style.line = .dashed
         tools.tap(.eraser)
+        tools.style.backToPen = false
         try await turn()
         // A change while the eraser is down is the eraser's: nothing is made of it.
         pencilDraws(drawn, on: view, canvas)
@@ -404,9 +407,38 @@ struct CanvasToolsTests {
         #expect(handle.canUndo && !handle.canRedo && canvas.drawing.strokes.count == 1)
 
         view.toggleRuler()
-        #expect(canvas.isRulerActive && handle.rulerOn)
+        #expect(view.ruler.isOn && handle.rulerOn && !canvas.isRulerActive) // the app's own, not the system's
         view.toggleRuler()
-        #expect(!canvas.isRulerActive && !handle.rulerOn)
+        #expect(!view.ruler.isOn && !handle.rulerOn)
+    }
+
+    /// A short squeeze changes the tool; one that is held lends it until the fingers let go.
+    @Test func aSqueezeThatIsHeldLendsTheTool() throws {
+        let (view, canvas, _) = try open()
+        view.pencilSqueezed(.began, asks: .eraser, now: 10)
+        #expect(tools.tool == .eraser && canvas.tool is PKEraserTool)
+        view.pencilSqueezed(.goesOn, asks: .eraser, now: 10.5)
+        view.pencilSqueezed(.ended, asks: .eraser, now: 11)
+        #expect(tools.tool == .ballPen && (canvas.tool as? PKInkingTool)?.inkType == .pen)
+        view.pencilSqueezed(.began, asks: .eraser, now: 20)
+        view.pencilSqueezed(.ended, asks: .eraser, now: 20.1)
+        #expect(tools.tool == .eraser)
+        // Another tool taken meanwhile stays.
+        view.pencilSqueezed(.began, asks: .lastTool, now: 30)
+        #expect(tools.tool == .ballPen)
+        tools.tap(.highlighter)
+        view.pencilSqueezed(.ended, asks: .lastTool, now: 31)
+        #expect(tools.tool == .highlighter)
+        // What is not a tool opens once, when the squeeze ends.
+        var asked = 0
+        view.onPencilOptions = {
+            asked += 1
+            return true
+        }
+        view.pencilSqueezed(.began, asks: .options, now: 40)
+        #expect(asked == 0)
+        view.pencilSqueezed(.ended, asks: .options, now: 40.1)
+        #expect(asked == 1)
     }
 
     /// A double tap or a squeeze of the pencil, as the iPad's settings have it.
@@ -434,9 +466,14 @@ struct CanvasToolsTests {
         // The choices of the tool in hand are the bar's to open.
         view.pencilAsked(.options)
         #expect(asked == 1 && tools.tool == .highlighter)
-        // The palette needs a screen to open on; without one nothing happens.
-        view.pencilAsked(.palette, at: CGPoint(x: 300, y: 300))
+        // The arc opens around the pencil; only its band takes a touch, and asked for again it closes.
+        view.frame = CGRect(x: 0, y: 0, width: 820, height: 1000)
+        view.pencilAsked(.palette, at: CGPoint(x: 400, y: 500))
+        let arc = try #require(view.arc)
         #expect(tools.tool == .highlighter)
+        #expect(arc.point(inside: arc.plan.keys[1], with: nil) && !arc.point(inside: CGPoint(x: 400, y: 500), with: nil))
+        view.pencilAsked(.palette, at: CGPoint(x: 200, y: 500))
+        #expect(view.arc == nil)
 
         // With Apple's tray the pencil's gestures are the tray's.
         defaults.set(true, forKey: InputSettings.systemTools)
@@ -499,62 +536,53 @@ struct CanvasToolsTests {
         #expect(others.darkPaper)
     }
 
-    /// The page can always be scrolled clear of the bar: the canvas keeps room for it past the
-    /// last page, or before the first, where the bar is docked.
-    @Test func theCanvasKeepsRoomForTheBarSoThePageScrollsClearOfIt() throws {
+    /// The page runs from side to side, and can always be scrolled clear of what floats over it: the
+    /// canvas keeps room for the keys at the top, and past the last page for a box docked there.
+    @Test func theCanvasKeepsRoomForWhatFloatsSoThePageScrollsClearOfIt() throws {
         let (view, canvas, _) = try open()
-        let side = canvas.contentInset.left
-        #expect(side > 0 && canvas.contentInset.top == 0 && canvas.contentInset.bottom == 0)
-        // The bar is drawn with the app's own values.
-        #expect(ToolBarLayout.key == Size.control && ToolBarLayout.margin == Space.s3)
-        #expect(ToolBarLayout.height == Size.toolBar && ToolBarLayout.stripHeight == Size.toolStrip)
+        #expect(canvas.contentInset == .zero)
+        #expect(canvas.contentSize.width == canvas.bounds.width)
 
+        view.bars = true
         view.bar = .bottom
         view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 88, right: side))
-        // With the quick strip as a row of its own the bar is higher, and the room with it.
-        view.barHeight = 120
-        view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 144, right: side))
-        view.barHeight = 64
-        view.layoutIfNeeded()
-        #expect(canvas.contentOffset.y == 0)
-
-        // Over the page: the first page starts under the bar's room, and scrolls on from there.
+        #expect(canvas.contentInset == UIEdgeInsets(top: 64, left: 0, bottom: 64, right: 0))
+        // The first page starts under the keys, and scrolls on from there.
         view.bar = .top
         view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 88, left: side, bottom: 0, right: side))
-        #expect(canvas.contentOffset.y == -88)
+        #expect(canvas.contentInset == UIEdgeInsets(top: 64, left: 0, bottom: 0, right: 0))
+        #expect(canvas.contentOffset.y == -64)
         let page = try #require(store.notebook(notebook)?.livePages.first)
         view.scroll(to: page.id, animated: false)
-        #expect(canvas.contentOffset.y == -88)
+        #expect(canvas.contentOffset.y == -64)
 
-        // A jump to a page lands with the page's top under the bar's room, not under the bar.
+        // A jump to a page lands with the page's top under the keys' room, not under the keys.
         let second = try #require(store.addPage(to: notebook))
         view.reload()
         view.scroll(to: second, animated: false)
         let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
-        #expect(top * canvas.zoomScale - canvas.contentOffset.y >= 88)
+        #expect(top * canvas.zoomScale - canvas.contentOffset.y >= 64)
 
-        // Only the page, or Apple's tray: no bar, no room.
+        // Only the page: no room.
         view.scroll(to: page.id, animated: false)
+        view.bars = false
         view.bar = nil
         view.layoutIfNeeded()
-        #expect(canvas.contentInset == UIEdgeInsets(top: 0, left: side, bottom: 0, right: side))
+        #expect(canvas.contentInset == .zero)
         #expect(canvas.contentOffset.y == 0)
     }
 
-    @Test func aNotebookOpensOnThePageItWasLeftOnClearOfABarDockedOverThePage() throws {
+    @Test func aNotebookOpensOnThePageItWasLeftOnClearOfWhatFloatsOverIt() throws {
         let second = try #require(store.addPage(to: notebook))
         store.setLastPage(second, in: notebook)
         let view = NotebookCanvasView(store: store, notebookID: notebook, settings: defaults)
-        view.bar = .top
+        (view.bar, view.bars) = (.top, true)
         view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
         view.layoutIfNeeded()
         let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
         let top = try #require(store.notebook(notebook).map { NotebookLayout(pages: $0.livePages) }?.frame(of: second)?.minY)
         let onScreen = top * canvas.zoomScale - canvas.contentOffset.y
-        #expect(onScreen >= 88 && onScreen < 88 + 24 * canvas.zoomScale)
+        #expect(onScreen >= 64 && onScreen < 64 + 24 * canvas.zoomScale)
 
         // The screen is still finding its size: the page stays where it opened.
         view.frame.size.height = 709
@@ -617,6 +645,70 @@ struct CanvasToolsTests {
         tools.tap(.eraser)
         try await turn()
         #expect(view.systemTools && canvas.tool is PKInkingTool)
+    }
+
+    /// The tray's tools write at once, whatever tool of the bar was in hand: one that leaves no ink
+    /// does not go on holding the pen.
+    @Test(arguments: [ToolKind.lasso, .shapes, .hand]) func applesTrayTakesTheToolOutOfTheHand(_ tool: ToolKind) async throws {
+        let (view, canvas, _) = try open()
+        let fingers = canvas.panGestureRecognizer.allowedTouchTypes
+        tools.tap(tool)
+        try await turn()
+        #expect(!canvas.drawingGestureRecognizer.isEnabled)
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(canvas.drawingGestureRecognizer.isEnabled && !view.lasso.isOn && canvas.panGestureRecognizer.allowedTouchTypes == fingers)
+        defaults.set(false, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(!canvas.drawingGestureRecognizer.isEnabled && tools.tool == tool)
+    }
+
+    /// Another tool is taken while the pencil is on the page: PencilKit lets go of the stroke and
+    /// may say nothing of it. Once the pencil lifts the page can be turned.
+    @Test func aToolTakenInTheMiddleOfAStrokeLeavesThePageFree() async throws {
+        store.addPage(to: notebook)
+        let (view, canvas, _) = try open()
+        view.onePage = true
+        view.reload()
+        let watcher = try #require(canvas.gestureRecognizers?.compactMap { $0 as? RestWatcher }.first)
+        view.canvasViewDidBeginUsingTool(canvas)
+        #expect(!view.mayTurn)
+        watcher.onLift()
+        #expect(!view.mayTurn) // PencilKit has the stroke, and tells of its end itself
+        tools.tap(.shapes)
+        try await turn()
+        #expect(!view.mayTurn)
+        watcher.onLift()
+        #expect(view.mayTurn)
+        // The eraser too: it leaves nothing it rubbed with.
+        tools.tap(.eraser)
+        try await turn()
+        view.canvasViewDidBeginUsingTool(canvas)
+        tools.tap(.lasso)
+        try await turn()
+        watcher.onLift()
+        #expect(view.mayTurn)
+    }
+
+    /// PencilKit cancelled a stroke, and nothing lands: the window that comes to the front has its
+    /// tools a moment later all the same.
+    @Test func aStrokeThatNeverLandsDoesNotKeepTheToolsAway() async throws {
+        let (view, canvas, _) = try open()
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.comeForward()
+        #expect(!view.systemTools) // it may still land
+        try await until { view.systemTools }
+    }
+
+    /// The tools around the pencil's tip go when the notebook is only read: they change nothing there.
+    @Test func thePencilsToolsCloseWhenTheNotebookIsOnlyRead() throws {
+        let (view, _, _) = try open()
+        view.pencilAsked(.palette, at: CGPoint(x: 400, y: 400))
+        #expect(view.arc != nil)
+        view.isReading = true
+        #expect(view.arc == nil)
     }
 }
 #endif

@@ -25,10 +25,9 @@ nonisolated enum StrokeProcessor {
     // ponytail: every number here was set on strokes made by rule, not under a hand; tune them
     // with a real Pencil.
 
-    /// The inks a held stroke is straightened in. The clean stroke has one width and one
-    /// pressure all along, which is how a pen and a highlighter draw anyway; a pencil's and a
-    /// fountain pen's line lives from both, so they wait until the result was seen on an iPad.
-    static func straightens(_ ink: PKInk.InkType) -> Bool { ink == .pen || ink == .monoline || ink == .marker }
+    /// The inks a held stroke is straightened in: every one the tools write with. The clean stroke
+    /// has one width and one pressure all along, also in the pencil and the fountain pen.
+    static func straightens(_ ink: PKInk.InkType) -> Bool { [.pen, .monoline, .marker, .pencil, .fountainPen].contains(ink) }
     /// A highlighter line this close to level is made level.
     static let level: CGFloat = 5 * .pi / 180
     /// A point moved by less than this, on the screen, is not moved at all: the stroke stays
@@ -154,6 +153,34 @@ nonisolated enum StrokeProcessor {
                         transform: stroke.transform, mask: nil, randomSeed: stroke.randomSeed)
     }
 
+    // MARK: Onto the dots
+
+    #if canImport(UIKit)
+    /// The stroke with its ends on the dots of a board nearest to them, and all between them moved
+    /// along, so that its shape stays. The dots lie around `origin`. Nil for a stroke whose ends are
+    /// closer than two dots, as most letters are: it would no longer be what was written.
+    static func onDots(_ stroke: PKStroke, from origin: CGPoint) -> PKStroke? {
+        guard stroke.mask == nil, stroke.path.count > 1 else { return nil }
+        let points = Array(stroke.path), places = points.map { $0.location.applying(stroke.transform) }, every = PaperRenderer.gridSpacing
+        let (a, b) = (places[0], places[places.count - 1]), whole = length(places)
+        guard whole > 0, hypot(b.x - a.x, b.y - a.y) >= 2 * every else { return nil }
+        func way(_ place: CGPoint) -> CGPoint {
+            CGPoint(x: ((place.x - origin.x) / every).rounded() * every + origin.x - place.x, y: ((place.y - origin.y) / every).rounded() * every + origin.y - place.y)
+        }
+        let (first, last) = (way(a), way(b))
+        guard first != .zero || last != .zero else { return nil }
+        let back = stroke.transform.inverted()
+        var gone: CGFloat = 0
+        let new = points.indices.map { i in
+            if i > 0 { gone += hypot(places[i].x - places[i - 1].x, places[i].y - places[i - 1].y) }
+            let part = gone / whole
+            let place = CGPoint(x: places[i].x + first.x + (last.x - first.x) * part, y: places[i].y + first.y + (last.y - first.y) * part)
+            return moved(points[i], to: place.applying(back))
+        }
+        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: new, creationDate: stroke.path.creationDate), transform: stroke.transform)
+    }
+    #endif
+
     /// The point somewhere else, with everything else it carries.
     private static func moved(_ point: PKStrokePoint, to location: CGPoint) -> PKStrokePoint {
         if #available(iOS 26, macOS 26, *) {
@@ -239,7 +266,7 @@ nonisolated enum StrokeProcessor {
     }
 
     /// Whether one of the pages holds all of the points.
-    private static func onOnePage(_ points: [CGPoint], _ pages: [CGRect]) -> Bool {
+    static func onOnePage(_ points: [CGPoint], _ pages: [CGRect]) -> Bool {
         pages.contains { page in points.allSatisfy { page.contains($0) } }
     }
 }

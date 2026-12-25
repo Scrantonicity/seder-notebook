@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct PageStrip: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
+    @Environment(\.supportsMultipleWindows) private var supportsWindows
+    @Environment(\.openWindow) private var openWindow
     let notebookID: UUID
     let pages: [Page]
     /// The page on screen.
@@ -26,6 +28,10 @@ struct PageStrip: View {
     /// The page being dragged to another place, and the page it is over.
     @State private var dragged: UUID?
     @State private var target: UUID?
+    /// How many times a page was let go in a new place.
+    @State private var landed = 0
+    /// What a page's menu asked of the templates.
+    @State private var template: TemplateAsk?
 
     /// An upright page in the strip; a slide may be as wide as `slide`.
     static let page = CGSize(width: 80, height: 112)
@@ -58,6 +64,7 @@ struct PageStrip: View {
                     ForEach(shown) { item in
                         let (page, number) = (item.page, item.number)
                         cell(page, number: number)
+                            .transition(Motion.grown.lettingGo)
                         // Among marked pages alone there is no saying where a new page would go.
                         if page.id == current && !filtered {
                             HStack(spacing: 0) {
@@ -73,7 +80,7 @@ struct PageStrip: View {
                     }
                     if !filtered {
                         Button { addBlank(after: pages.last?.id) } label: {
-                            Image(systemName: "plus")
+                            Image(icon: "plus")
                                 .font(.iconBar)
                                 .foregroundStyle(Color.text3)
                                 .frame(width: PageStrip.page.width, height: PageStrip.page.height)
@@ -90,32 +97,40 @@ struct PageStrip: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, Space.s4)
+                // A page that was added or carried: the others make room for it.
+                .animation(Motion.move, value: pages.map(\.id))
             }
             .onChange(of: current, initial: true) { _, page in
                 if let page { withAnimation(Motion.calm) { proxy.scrollTo(page, anchor: .center) } }
             }
         }
         .background(Color.side.ignoresSafeArea(edges: .bottom))
+        .felt(.impact(weight: .light), landed)
         // The pictures are drawn from the pages' files.
         .onAppear { canvas.view?.flush() }
         .onChange(of: shows) { findWritten() }
         .onChange(of: pages) { findWritten() }
+        .modifier(AnsweringTemplates(ask: $template, notebookID: notebookID, canvas: canvas) { canvas.view?.scroll(to: $0, animated: true) })
     }
 
     private var actions: PageActions { PageActions(store: store, canvas: canvas, notebookID: notebookID) }
 
-    private func menu(for page: Page) -> some View {
+    @ViewBuilder private func menu(for page: Page) -> some View {
         actions.buttons(PageLayout.stripMenu(for: page, pasting: store.clipboard != nil), on: [page.id])
+        PaperButtons(page: page.id, on: [page.id], notebookID: notebookID, ask: $template)
+        if supportsWindows {
+            Button("פתיחה בחלון חדש", icon: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebookID, page: page.id)) }
+        }
     }
 
     /// A key under the page on screen. The small box is the picture; its half of the row answers.
     private func small(_ title: String, _ icon: String) -> some View {
-        Label(title, systemImage: icon)
+        Label(title, icon: icon)
             .labelStyle(.iconOnly)
             .font(.iconSmall)
             .foregroundStyle(Color.text3)
             .frame(width: Space.s6, height: Space.s6)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.outline) }
             .frame(maxWidth: .infinity, minHeight: Size.control)
             .contentShape(Rectangle())
@@ -142,7 +157,7 @@ struct PageStrip: View {
         Button(action: manage) { Text("בחירה").modifier(LinkLook()) }
             .accessibilityIdentifier("strip.choose")
         Button { find.isOpen ? find.close() : find.open() } label: {
-            Label("חיפוש במחברת", systemImage: "magnifyingglass")
+            Label("חיפוש במחברת", icon: "magnifyingglass")
                 .labelStyle(.iconOnly)
                 .font(.iconRow)
                 .foregroundStyle(find.isOpen ? Color.text : Color.text2)
@@ -154,18 +169,18 @@ struct PageStrip: View {
         .accessibilityIdentifier("strip.find")
         Menu {
             Picker("אילו דפים להראות", selection: $shows) {
-                ForEach(PageLayout.StripShows.allCases) { Label($0.key.title, systemImage: $0.key.icon) }
+                ForEach(PageLayout.StripShows.allCases) { Label($0.key.title, icon: $0.key.icon) }
             }
-            Button("תוכן וסימניות", systemImage: "list.bullet.indent", action: openContents)
+            Button("תוכן וסימניות", icon: "list.bullet.indent", action: openContents)
         } label: {
-            Label("אילו דפים להראות", systemImage: shows.key.icon)
+            Label("אילו דפים להראות", icon: shows.key.icon)
                 .labelStyle(.iconOnly)
                 .font(.iconRow)
                 .foregroundStyle(shows != .all ? Color.text : Color.text2)
                 .frame(width: Size.control, height: Size.control)
-                // On: a step of the surface behind the picture, as a key of the bar that is on.
+                // On: ink on a soft patch, as everything here that is chosen.
                 .background {
-                    if shows != .all { RoundedRectangle(cornerRadius: Radius.small).fill(Color(.systemBackground)).padding(Space.s1) }
+                    if shows != .all { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(Space.nudge) }
                 }
                 .contentShape(Rectangle())
         }
@@ -208,7 +223,7 @@ struct PageStrip: View {
             if isCurrent {
                 let key = Words.bookmark(on: page.isBookmarked)
                 Button { actions(page.isBookmarked ? .unbookmark : .bookmark, on: [page.id]) } label: {
-                    Label(key.title, systemImage: "bookmark")
+                    Label(key.title, icon: "bookmark")
                         .labelStyle(.iconOnly)
                         .font(.iconSmall)
                         .foregroundStyle(Color(UIColor.pageEdge))
@@ -232,11 +247,14 @@ struct PageStrip: View {
         }
         .onDrag {
             dragged = page.id
-            return NSItemProvider(object: page.id.uuidString as NSString)
+            return PageDrag.provider([page.id], in: notebookID)
         } preview: {
             DragPicture(image: picture, count: 1)
         }
-        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
+        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
+            store.bringPages($0, from: $1, after: page.id, in: notebookID)
+            landed += 1
+        })
         .id(page.id)
         .accessibilityLabel("עמוד \(number)")
         .accessibilityValue(page.isBookmarked ? "עם סימנייה" : "")
@@ -248,6 +266,7 @@ struct PageStrip: View {
         guard let dragged, let drop = PageLayout.drop([dragged], on: page, in: pages.map(\.id)) else { return }
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
         store.movePages([dragged], in: notebookID, toLiveIndex: drop.index)
+        landed += 1
     }
 
     private func open(_ page: UUID) {
@@ -271,7 +290,7 @@ struct Ribbon: View {
     var body: some View {
         Tail()
             .fill(Color.keyFill)
-            .background { Tail().stroke(Color(.systemBackground), style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
+            .background { Tail().stroke(Color.box, style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
             .frame(width: Space.s3, height: Space.s5)
             .accessibilityHidden(true)
     }

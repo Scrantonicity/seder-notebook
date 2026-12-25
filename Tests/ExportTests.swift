@@ -24,6 +24,7 @@ struct PageRangeTests {
 }
 
 #if canImport(UIKit)
+import AVFoundation
 import PDFKit
 import PencilKit
 import UIKit
@@ -114,6 +115,96 @@ struct ExportTests {
         #expect(sizes[0] > sizes[1] && sizes[1] > sizes[2], "\(sizes)")
     }
 
+    /// Lighter is only the pictures: a page of ink alone is the same file in every size.
+    @Test func theInkIsNeverMadeLighter() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = try lecture(store)
+        var pages: [Data] = []
+        for weight in ExportOptions.Weight.allCases {
+            let made = try await ExportJob([notebook], pages: [notebook.pages[1].id], options: ExportOptions(weight: weight), store: store).files()
+            let page = try #require(PDFDocument(url: made.urls[0])?.page(at: 0))
+            pages.append(try #require(page.thumbnail(of: CGSize(width: 1536, height: 2172), for: .mediaBox).pngData()))
+        }
+        #expect(Set(pages).count == 1)
+    }
+
+    /// The border takes nothing off the page and leaves the sheet as large as it was.
+    @Test func aPageInAWhiteBorderIsWholeOnTheSameSheet() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "שוליים", paper: .grid)
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
+        func picture(edges: Bool) async throws -> UIImage {
+            let made = try await ExportJob([notebook], options: ExportOptions(edges: edges), store: store).files()
+            let page = try #require(PDFDocument(url: made.urls[0])?.page(at: 0))
+            #expect(page.bounds(for: .mediaBox).size == PageGeometry.size)
+            return page.thumbnail(of: PageGeometry.size, for: .mediaBox)
+        }
+        let whole = try await picture(edges: false), bordered = try await picture(edges: true)
+        let corner = CGRect(x: 2, y: 2, width: 34, height: 50), ink = CGRect(x: 195, y: 110, width: 10, height: 20)
+        #expect(try darkest(whole, corner) < 0.98 && darkest(bordered, corner) > 0.99)
+        // The same ink, nine tenths of the way out from the middle.
+        let moved = ink.applying(CGAffineTransform(translationX: PageGeometry.size.width * 0.05, y: PageGeometry.size.height * 0.05).scaledBy(x: 0.9, y: 0.9))
+        #expect(try darkest(whole, ink) < 0.5 && darkest(bordered, moved) < 0.5)
+    }
+
+    @Test func whatWasTypedGoesOutToBeEdited() async throws {
+        let store = NotebookStore(directory: dir)
+        let typed = store.create(title: "מושגים"), empty = store.create(title: "ריק")
+        store.addPage(to: typed.id)
+        let pages = try #require(store.notebook(typed.id)).pages
+        func text(_ string: String, y: CGFloat) -> PageElement {
+            PageElement(frame: CGRect(x: 60, y: y, width: 600, height: 60), kind: .text(TextBody(string: string, rightToLeft: true)))
+        }
+        // Read from the top down, whatever was typed first.
+        store.save([text("גמישות הביקוש", y: 400), text("עודף הצרכן", y: 100)], notebook: typed.id, page: pages[0].id)
+        store.save([text("שיווי משקל", y: 100)], notebook: typed.id, page: pages[1].id)
+        store.save(testInk(), notebook: empty.id, page: empty.pages[0].id)
+
+        let made = try await ExportJob([try #require(store.notebook(typed.id)), empty], options: ExportOptions(kind: .text), store: store).files()
+        #expect(made.urls.map(\.lastPathComponent) == ["מושגים.rtf"] && made.untyped == [empty.id] && made.unread.isEmpty)
+        let read = try NSAttributedString(url: made.urls[0], options: [.documentType: NSAttributedString.DocumentType.rtf], documentAttributes: nil)
+        #expect(read.string.split(whereSeparator: \.isNewline) == ["עודף הצרכן", "גמישות הביקוש", "שיווי משקל"], "\(read.string)")
+        #expect((read.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.baseWritingDirection == .rightToLeft)
+    }
+
+    @Test func theRecordingsGoWithThePDFInOneZip() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = try lecture(store), silent = try lecture(store, title: "בלי הקלטה")
+        let folder = store.audioFolder(notebook.id), sound = RecordingBook.Sound(id: UUID(), file: "one.caf", seconds: 1)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try autoreleasepool {
+            let second = tone(frames: 48_000)
+            try AVAudioFile(forWriting: folder.appending(path: sound.file), settings: second.format.settings).write(from: second)
+        }
+        let recording = RecordingBook.Recording(title: "שיעור 1", made: .now, clips: [.init(sound: sound.id, from: 0, to: 1)])
+        try JSONEncoder().encode(RecordingBook(recordings: [recording], sounds: [sound])).write(to: folder.appending(path: "recordings.json"))
+
+        let made = try await ExportJob([notebook, silent], options: ExportOptions(recordings: true), store: store).files()
+        // A notebook without recordings stays the PDF it is.
+        #expect(made.urls.map(\.lastPathComponent) == ["הסתברות.zip", "בלי הקלטה.pdf"])
+        let zip = try Data(contentsOf: made.urls[0])
+        #expect(zip.starts(with: Data("PK".utf8)))
+        for name in ["הסתברות.pdf", "שיעור 1.m4a"] { #expect(zip.range(of: Data(name.utf8)) != nil || zip.range(of: Data(name.decomposedStringWithCanonicalMapping.utf8)) != nil, "\(name)") }
+        // Without the recordings, the PDF alone.
+        #expect(try await ExportJob([notebook], store: store).files().urls.map(\.lastPathComponent) == ["הסתברות.pdf"])
+    }
+
+    @Test func aPDFWithAPasswordOpensOnlyWithIt() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = try lecture(store)
+        let made = try await ExportJob([notebook], options: ExportOptions(password: "exam-2025"), store: store).files()
+        let pdf = try #require(PDFDocument(url: made.urls[0]))
+        #expect(pdf.isLocked)
+        #expect(!pdf.unlock(withPassword: "exam"))
+        #expect(pdf.unlock(withPassword: "exam-2025"))
+        #expect(pdf.pageCount == 3 && pdf.page(at: 0)?.string?.contains("Central limit theorem") == true)
+        // One that a PDF cannot hold makes no file, rather than one that nothing opens.
+        for wrong in ["סיסמה", "a b", String(repeating: "a", count: 33)] {
+            #expect(!ExportOptions.takes(wrong))
+            #expect(throws: (any Error).self) { try ExportJob([notebook], options: ExportOptions(password: wrong), store: store).write() }
+        }
+    }
+
     @Test func picturesAreOneForEachPageUnderThePagesOwnNumbers() async throws {
         let store = NotebookStore(directory: dir)
         let notebook = try lecture(store)
@@ -140,6 +231,26 @@ struct ExportTests {
         #expect(try await marks(false) > 0.99)
         // The notebook's own paper is as it was.
         #expect(store.notebook(notebook.id)?.pages[0].paper == .grid)
+    }
+
+    /// An open strip leaves a frame and shows the ink under it; a covering one hides it.
+    @Test(arguments: [(ExportOptions.Tapes.asIs, false), (.asIs, true), (.covered, true), (.open, false)])
+    func aStripGoesOutAsAsked(tapes: ExportOptions.Tapes, openOnPage: Bool) async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "הסתברות", paper: .blank)
+        let page = notebook.pages[0].id
+        store.save(testInk(), notebook: notebook.id, page: page)
+        // The test's ink runs by (200, 120).
+        var strip = try #require(TapeBody.laid(along: [CGPoint(x: 120, y: 120), CGPoint(x: 320, y: 120)], width: 60, colour: [1, 0.9, 0.5, 1], pattern: .plain))
+        strip = PageElements.opened([strip], openOnPage)[0]
+        store.save([strip], notebook: notebook.id, page: page)
+        let made = try await ExportJob([notebook], options: ExportOptions(kind: .png, tapes: tapes), store: store).files()
+        #expect(made.taped)
+        let picture = try #require(UIImage(contentsOfFile: made.urls[0].path(percentEncoded: false)))
+        let place = CGRect(x: 195, y: 110, width: 10, height: 20).applying(CGAffineTransform(scaleX: picture.size.width / 768, y: picture.size.width / 768))
+        let shows = switch tapes { case .asIs: openOnPage; case .covered: false; case .open: true }
+        let inkIsSeen = try darkest(picture, place) < 0.5
+        #expect(inkIsSeen == shows, "\(tapes) \(openOnPage)")
     }
 
     @Test func notebooksOfOneNameAreFilesOfTheirOwn() async throws {
@@ -182,14 +293,15 @@ struct ExportTests {
 
     /// How dark the darkest pixel in `area` of the image's pixels is, from 0 to 1.
     private func darkest(_ image: UIImage, _ area: CGRect) throws -> CGFloat {
-        let scaled = CGRect(x: area.minX * image.scale, y: area.minY * image.scale, width: area.width * image.scale, height: area.height * image.scale)
+        let scaled = area.applying(CGAffineTransform(scaleX: image.scale, y: image.scale))
         let cut = try #require(image.cgImage?.cropping(to: scaled))
         var pixels = [UInt8](repeating: 0, count: cut.width * cut.height * 4)
         let context = try #require(CGContext(data: &pixels, width: cut.width, height: cut.height, bitsPerComponent: 8, bytesPerRow: cut.width * 4,
                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(cut, in: CGRect(x: 0, y: 0, width: cut.width, height: cut.height))
-        let sums: [Int] = stride(from: 0, to: pixels.count, by: 4).map { i in Int(pixels[i]) + Int(pixels[i + 1]) + Int(pixels[i + 2]) }
-        return CGFloat(sums.min() ?? 765) / 765
+        var least = 765
+        for i in stride(from: 0, to: pixels.count, by: 4) { least = min(least, pixels[i..<(i + 3)].reduce(0) { $0 + Int($1) }) }
+        return CGFloat(least) / 765
     }
 }
 #endif

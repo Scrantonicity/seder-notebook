@@ -10,6 +10,12 @@ enum Launch {
     /// a test can close the app and find its notebooks at the next launch. The folder's name has
     /// a space, as the folder the notebooks are kept under on a device has.
     static let isUITest = ProcessInfo.processInfo.arguments.contains("-uiTestDir")
+    /// How long a message stands over the page. A slow simulator needs more than five seconds to reach it with a finger.
+    static let messageStands: Duration = .seconds(isUITest && ProcessInfo.processInfo.arguments.contains("-uiTestLongMessages") ? 120 : 5)
+
+    /// `-uiTestWindows`: the window shows again what it showed when the app was closed, as for a
+    /// student. The other UI tests start from the library.
+    static let putsWindowsBack = ProcessInfo.processInfo.arguments.contains("-uiTestWindows")
 
     /// `SEDER_SAMPLE` (ci/screenshot.sh): sample notebooks, and the screen to show them on:
     /// "library", "new", "trash", "notebook", "strip", "manager", "paper", "focus", "settings" or "import";
@@ -20,8 +26,10 @@ enum Launch {
     /// name; "export" opens the choices for a notebook on its way out, and "import-several",
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
+    /// "import-files" asks about the files whose paths are in `SEDER_FILES`, with colons between.
     /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
-    /// one that is not, "contents" opens its contents, and "one-page" shows one page at a time.
+    /// one that is not, "find-kinds" for one that is also typed and said, "find-heard" only where it
+    /// was said (`LaunchLessons.swift`), "contents" opens its contents, and "one-page" shows one page at a time.
     /// "start" makes nothing: it opens the notebook the first launch made.
     /// The bar of tools, on the lecture's page: "tools-top" docks it over the page, "tools-pens"
     /// shows it with saved pens, "tools-half" in a window half an iPad wide and "tools-more"
@@ -30,6 +38,12 @@ enum Launch {
     /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
     /// "tools-palette" the small palette a squeeze of the pencil asks for;
     /// "tray" shows the page with Apple's tray asked for in the settings.
+    /// "tools-shapes", "tools-tape" and "tools-laser" open the choices of those three, and "order"
+    /// the list the bar is arranged in.
+    /// "figures" opens a page with figures, lines that hold on to them, and strips of tape;
+    /// "figures-chosen" and "figures-half" (half an iPad wide) show a figure chosen,
+    /// "figures-line" a line, "figures-tape" a strip, "figures-open" every strip open and
+    /// "figures-strip" the page strip.
     /// "things" opens a page with typed text, a picture and a note among the writing;
     /// "things-picture", "things-note" and "things-half" (half an iPad wide) show one of them
     /// chosen, "things-crop" the picture while it is cropped, "things-text" the list while it is
@@ -39,6 +53,39 @@ enum Launch {
     /// "sound-list" the recordings, "sound-clip" one that is trimmed, "sound-words" its words.
     /// The writing window: "window", "window-half" on half an iPad's width, "window-right" for
     /// writing from left to right, and "window-on" moved on along the second line.
+    /// What keeps the notebooks: "history" opens the lecture's earlier versions, "copies" the copy
+    /// of everything, "locked" the lecture behind its password, "storage" what takes room and
+    /// "low-room" the library when little of it is left and "low-room-page" a page then, "backup" the
+    /// library while nothing is copied out of it, "details" what is known of the lecture.
+    /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
+    /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
+    /// "new-subject" the small sheet of a new one, "settings-writing" the choices behind a line of the settings,
+    /// "settings-typing" how a new text looks, "move-in" how notebooks come from another app, "calendar-offered" the first screen offering the calendar,
+    /// "dates" the first screen with exams that are near and "syllabus" what was found in a syllabus,
+    /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
+    /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
+    /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet.
+    /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
+    /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
+    /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
+    /// "words-graph", "words-formula", "words-table" and "words-hand" open the screen of each.
+    /// "lasso-" and "figures-lasso": the loop, a choice of many things, a figure's points, a fill, the eraser's ring.
+    /// "board" and what begins with it: a board (`LaunchBoards.swift`); "board-library" is the library that holds it.
+    /// Pictures (`LaunchMedia.swift`): "media" is a page of them; "media-chosen" and "media-half" one
+    /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
+    /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
+    /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
+    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
+    /// and "switcher".
+    /// The ruler turned on the page, "ruler-on", and measuring an angle, "ruler-angle"; measuring to
+    /// scale, "ruler-measure" and "ruler-measure-half"; the arc around the pencil's tip, "ruler-arc";
+    /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
+    /// a side, "ruler-bar-right" and "ruler-bar-left-half", its second page, "ruler-bar-page", and
+    /// the list of its tools with the two pens, "ruler-order".
+    /// Typing (`LaunchTyping.swift`): "typed-start" an empty page with the caret on it, "typed-over"
+    /// a text that went over the page's end, "typed-lists" and "typed-half" titles, tasks and
+    /// bullets, "typed-lasso" two of its lines in a loop, "typed-box" a box with marks, "typed-night"
+    /// it on dark paper, and "typed-table" a cell with the handles of its row and column.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -51,21 +98,40 @@ enum Launch {
         return scratch
     }()
 
+    /// Where today's lessons come from: the iPad's own calendar for a student, and a made-up day
+    /// for a test and for a picture, which never ask for a calendar.
+    static func lessonSource() -> LessonSource {
+        guard !isOrdinary else { return .ofDevice() }
+        let made: [(String, Double, String)] = [("סטטיסטיקה א", -40, "אולם 101"), ("מיקרו כלכלה", 10, "אולם 204"), ("חדו״א ב", 130, "")]
+        return LessonSource(isAllowed: { true }, ask: { true },
+                            calendars: { [LessonCalendar(id: "sample", title: "לימודים", account: "")] },
+                            lessons: { _, _ in
+                                made.map { title, minutes, place in
+                                    let start = Date.now.addingTimeInterval(minutes * 60)
+                                    return Lesson(id: title, title: title, start: start, end: start.addingTimeInterval(90 * 60), place: place)
+                                }
+                            })
+    }
+
     /// What a picture of the tools needs set before the first screen: where the bar is docked,
     /// Apple's tray, saved pens. For this launch only: none of it is kept on the iPad.
     static func prepareSample() {
         guard let sample else { return }
         switch sample {
         case "tools-top": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.top.rawValue])
+        case "ruler-bar-right": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.right.rawValue])
+        case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
+        case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
+        case "lesson-new", "lessons-link", "dates": seedTimetable()
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
         case "tray": UserDefaults.standard.register(defaults: [InputSettings.systemTools: true])
         case "tools-pens", "tools-half", "tools-more":
             let pen = PKInkingTool.InkType.pen.rawValue
             Favourites.save([
                 FavouritePen(inkType: pen, colour: ToolKind.penColours[0], width: 2.7),
-                FavouritePen(inkType: pen, colour: ToolKind.penColours[2], width: 2.7),
-                FavouritePen(inkType: pen, colour: ToolKind.penColours[3], width: 1.3),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[1], width: 2.7),
+                FavouritePen(inkType: pen, colour: ToolKind.penColours[2], width: 1.3),
                 FavouritePen(inkType: PKInkingTool.InkType.fountainPen.rawValue, colour: ToolKind.penColours[6], width: 4),
                 FavouritePen(inkType: PKInkingTool.InkType.marker.rawValue, colour: ToolKind.highlighterColours[0], width: 20),
             ], to: toolDefaults)
@@ -144,7 +210,8 @@ enum Launch {
         seedRecordings(desk, in: notebook)
         guard let first = desk.shelf.book(notebook).live.first else { return RecordingOpen() }
         switch screen {
-        case "sound-record": await desk.record(in: notebook)
+        // With its words beside it as they are said, and on an iPad that makes none.
+        case "sound-record", "sound-wordless": await desk.record(in: notebook)
         case "sound-list", "sound-clip": return RecordingOpen(list: true)
         case "sound-words":
             let said = ["נתחיל מהחזרה על השיעור הקודם", "ממוצע המדגם הוא אומד חסר הטיה לתוחלת", "כלומר, בממוצע על פני כל המדגמים נקבל את התוחלת עצמה",
@@ -168,7 +235,13 @@ enum Launch {
     /// returns the lecture, which opens on its second page.
     static func seedSample(_ store: NotebookStore) -> UUID? {
         let lecture = seedLecture(store)
-        return sample?.hasPrefix("things") == true ? seedThings(store) : lecture
+        if sample?.hasPrefix("things") == true { return seedThings(store) }
+        if sample?.hasPrefix("words") == true { return seedWords(store) }
+        if let sample, sample.hasPrefix("board") { return seedBoard(store, for: sample) }
+        if sample?.hasPrefix("media") == true { return seedMedia(store) }
+        if sample?.hasPrefix("ruler-measure") == true { return seedRuler(store) }
+        if let sample, sample.hasPrefix("typed") { return seedTyping(store, for: sample) }
+        return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
     private static func seedLecture(_ store: NotebookStore) -> UUID? {
@@ -221,6 +294,45 @@ enum Launch {
         return store.subjects.first?.id
     }
 
+    /// Sixty notebooks under subjects, some with names as long, as short and as mixed as names are.
+    static func seedMany(_ store: NotebookStore) {
+        guard seedSubjects(store) != nil, store.liveNotebooks.count < 60 else { return }
+        let titles = ["מבוא לסטטיסטיקה לפסיכולוגים ולמדעי ההתנהגות · הרצאה 11", "מבוא לסטטיסטיקה לפסיכולוגים ולמדעי ההתנהגות · הרצאה 12",
+                      "סיכום של Introduction to Microeconomics, chapters 1–4", "א", "Neurobiology of Learning and Memory", "תרגיל 3"]
+        let long = store.createSubject(name: "שיטות מחקר כמותיות ואיכותניות במדעי החברה א", colour: "purple")
+        for count in store.liveNotebooks.count..<60 {
+            let made = store.create(title: titles[count % titles.count])
+            if count % 3 == 0 { store.setSubject(long.id, notebooks: [made.id]) }
+        }
+    }
+
+    /// Two subjects inside the first one, one of them with a picture. Made once; returns the first.
+    static func seedInnerSubjects(_ store: NotebookStore) -> UUID? {
+        guard let first = seedSubjects(store) else { return nil }
+        if !store.subjects.contains(where: { $0.parent != nil }) {
+            let lectures = store.createSubject(name: "הרצאות", in: first)
+            store.setSubjectColour(nil, emoji: "🧮", subject: lectures.id)
+            _ = store.createSubject(name: "תרגולים", in: first)
+        }
+        return first
+    }
+
+    /// A password on one notebook, for the picture of what stands in front of it.
+    static func seedLock(_ store: NotebookStore, on notebook: UUID) {
+        try? store.locks.setPassword("1234", hint: "ארבע הספרות הראשונות", face: false)
+        try? store.locks.lock(notebooks: [notebook])
+        store.locks.closeAll()
+    }
+
+    /// Versions of a notebook from the last days, each with a page more than the one before.
+    static func seedVersions(_ store: NotebookStore, of notebook: UUID) async {
+        guard let made = store.notebook(notebook) else { return }
+        for (pages, hours) in [(1, 52.0), (2, 27), (3, 3)] {
+            _ = try? await History.shared.keep(title: made.title, pages: Array(made.livePages.prefix(pages)),
+                                               in: store.folder(notebook), at: .now.addingTimeInterval(-hours * 3600))
+        }
+    }
+
     /// The first and the third page of a notebook marked to find again.
     static func seedBookmarks(_ store: NotebookStore, in notebook: UUID) {
         let pages = store.notebook(notebook)?.livePages ?? []
@@ -235,6 +347,48 @@ enum Launch {
             store.nameBookmark("לחזור לפני הבחינה", page: last.id, in: deck.id)
         }
         return deck.id
+    }
+
+    /// The page of the diary a picture is about.
+    static func diaryPage(_ screen: String) -> DiaryPage? {
+        let year = Diary(year: 2027)
+        return switch screen {
+        case "diary-year": year.page(.year, year.start)
+        case "diary-month": year.page(.month, Day(2027, 4, 1))
+        case "diary-week": year.page(.week, Day(2027, 4, 18))
+        case "diary-day": year.page(.day, Day(2027, 4, 22))
+        default: nil
+        }
+    }
+
+    /// A diary with writing on one of its days, and with a cover. Made once.
+    static func seedDiary(_ store: NotebookStore) -> UUID {
+        let title = "יומן 2027"
+        if let made = store.liveNotebooks.first(where: { $0.title == title }) { return made.id }
+        let pages = Diary(year: 2027).sheets(), diary = store.create(title: title, pages: pages)
+        if let day = pages.first(where: { $0.form == diaryPage("diary-day")?.form }) {
+            store.save(PKDrawing(strokes: [300, 420, 540].flatMap { scribble(from: CGPoint(x: 640, y: $0), length: 220, height: 9) }), notebook: diary.id, page: day.id)
+        }
+        store.setCover(.design(.sun, tint: "#2A8C7E"), in: diary.id)
+        store.lastTrashed = nil
+        return diary.id
+    }
+
+    /// A notebook with a page of each of these forms. Made once.
+    static func seedForms(_ store: NotebookStore) -> UUID {
+        let title = "דפי תכנון"
+        if let made = store.liveNotebooks.first(where: { $0.title == title }) { return made.id }
+        let forms: [PaperForm] = [.timetable, .lecture, .reading, .exam, .habits, .todo]
+        return store.create(title: title, pages: forms.map { Page(id: UUID(), paper: $0.paper, paperColor: .white, form: $0.rawValue) }).id
+    }
+
+    /// Covers on the sample notebooks.
+    static func seedCovers(_ store: NotebookStore) {
+        _ = seedDiary(store)
+        for (notebook, cover) in zip(store.liveNotebooks.filter { $0.livePages.first?.isCover == false }, [(Cover.waves, "#2F5D8C"), (.hills, "#E07A4F"), (.label, "#7A5C9E")]) {
+            store.setCover(.design(cover.0, tint: cover.1), in: notebook.id)
+        }
+        store.lastTrashed = nil
     }
 
     /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
@@ -252,6 +406,13 @@ enum Launch {
             let locked = folder.appending(path: "מבחן לדוגמה 2025.pdf")
             PDFDocument(url: deck)?.write(to: locked, withOptions: [.userPasswordOption: "1234", .ownerPasswordOption: "1234"])
             return [locked]
+        case "import-files":
+            // Real files, copied as another app would hand them over.
+            return (ProcessInfo.processInfo.environment["SEDER_FILES"] ?? "").split(separator: ":").compactMap { path in
+                let file = URL(filePath: String(path)), copy = folder.appending(path: file.lastPathComponent)
+                try? FileManager.default.removeItem(at: copy)
+                return (try? FileManager.default.copyItem(at: file, to: copy)).map { copy }
+            }
         default: return [deck]
         }
     }
@@ -283,9 +444,60 @@ enum Launch {
         return notebook.id
     }
 
+    /// A page with figures of every kind, lines that hold on to them, and strips of tape over
+    /// some of the writing; and a blank one after it. Made once.
+    static func seedFigures(_ store: NotebookStore) -> UUID? {
+        let title = "מערכות מידע · תהליך"
+        if let made = store.liveNotebooks.first(where: { $0.title == title }) { return made.id }
+        let notebook = store.create(title: title)
+        let page = notebook.pages[0].id
+        store.addPage(to: notebook.id)
+        let (blue, green, red) = (ToolKind.penColours[1], ToolKind.penColours[3], ToolKind.penColours[2])
+        func figure(_ form: ShapeBody.Form, _ frame: CGRect, _ colour: [CGFloat], line: LineStyle = .solid, filled: Bool = false, z: Int) -> PageElement {
+            let fill: [CGFloat]? = filled ? Array(colour.prefix(3)) + [0.3] : nil
+            return PageElement(frame: frame, kind: .shape(ShapeBody(form: form, colour: colour, width: 2.5, line: line, fill: fill)), z: z)
+        }
+        var box = figure(.rectangle, CGRect(x: 520, y: 90, width: 170, height: 90), blue, filled: true, z: 0)
+        var choice = figure(.diamond, CGRect(x: 290, y: 200, width: 170, height: 130), red, z: 1)
+        let round = figure(.ellipse, CGRect(x: 80, y: 90, width: 160, height: 100), green, filled: true, z: 2)
+        let last = figure(.polygon, CGRect(x: 80, y: 390, width: 150, height: 130), blue, line: .dashed, z: 3)
+        func words(_ string: String) -> TextBody {
+            var text = TextBody(string: string, size: 18)
+            text.alignment = .middle
+            return text
+        }
+        (box.letters, choice.letters) = (words("קליטת הזמנה"), words("יש במלאי?"))
+        func line(_ from: (PageElement, ShapeBody.Side), _ to: (PageElement, ShapeBody.Side), _ route: ShapeBody.Route, z: Int) -> PageElement {
+            var body = ShapeBody(form: .line, colour: TextBody.black, width: 2)
+            body.route = route
+            body.end.head = .arrow
+            (body.start.hold, body.end.hold) = (PageElements.hold(from.1, of: from.0), PageElements.hold(to.1, of: to.0))
+            let laid = body.laid(from: PageElements.holdPoint(from.1, of: from.0), to: PageElements.holdPoint(to.1, of: to.0))
+            return PageElement(frame: laid.frame, kind: .shape(laid.body), z: z)
+        }
+        var no = line((choice, .bottom), (last, .right), .curved, z: 6)
+        no.letters = words("לא")
+        let things: [PageElement?] = [
+            box, choice, round, last,
+            line((box, .bottom), (choice, .right), .elbow, z: 4),
+            line((choice, .left), (round, .bottom), .elbow, z: 5),
+            no,
+            figure(.star, CGRect(x: 580, y: 400, width: 110, height: 105), red, filled: true, z: 7),
+            figure(.triangle, CGRect(x: 430, y: 400, width: 110, height: 100), green, z: 8),
+            TapeBody.laid(along: [CGPoint(x: 700, y: 615), CGPoint(x: 430, y: 615)], width: 26, colour: ToolKind.tapeColours[0], pattern: .stripes),
+            TapeBody.laid(along: [CGPoint(x: 380, y: 647), CGPoint(x: 160, y: 647)], width: 26, colour: ToolKind.tapeColours[1], pattern: .dots),
+        ]
+        store.save(things.compactMap(\.self), notebook: notebook.id, page: page)
+        store.save(PKDrawing(strokes: lines(from: 618, count: 5)), notebook: notebook.id, page: page)
+        return notebook.id
+    }
+
     /// The element of that page a picture of the screen is about.
     static func thing(_ screen: String, among elements: [PageElement]) -> PageElement? {
         switch screen {
+        case "figures-chosen", "figures-half": elements.first { $0.shape?.form == .diamond }
+        case "figures-line": elements.first { $0.shape?.isLine == true }
+        case "figures-tape": elements.first { $0.tape != nil }
         case "things-note": elements.first { $0.text?.note != nil }
         case "things-text": elements.first { $0.text?.string.hasPrefix("☑") == true }
         default: elements.first { $0.text == nil }
@@ -293,7 +505,7 @@ enum Launch {
     }
 
     /// A drawing of a cell, as a picture taken from a book.
-    private static func cell() -> UIImage {
+    static func cell() -> UIImage {
         UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 700)).image { context in
             UIColor(red: 0.93, green: 0.95, blue: 0.96, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 1000, height: 700))
@@ -316,10 +528,10 @@ enum Launch {
 
     // MARK: Ink that stands in for handwriting
 
-    private static let blue = UIColor(red: 0.11, green: 0.2, blue: 0.55, alpha: 1)
+    static let blue = UIColor(red: 0.11, green: 0.2, blue: 0.55, alpha: 1)
     private static let red = UIColor(red: 0.75, green: 0.2, blue: 0.15, alpha: 1)
 
-    private static func stroke(_ points: [CGPoint], _ ink: PKInk, width: CGFloat) -> PKStroke {
+    static func stroke(_ points: [CGPoint], _ ink: PKInk, width: CGFloat) -> PKStroke {
         let path = points.enumerated().map { i, point in
             PKStrokePoint(location: point, timeOffset: Double(i) / 60, size: CGSize(width: width, height: width),
                           opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
@@ -328,12 +540,12 @@ enum Launch {
     }
 
     /// Words of joined-up loops from `start` leftwards, as a right-to-left line is written.
-    private static func scribble(from start: CGPoint, length: CGFloat, height: CGFloat = 13,
-                                 color: UIColor = blue, width: CGFloat = 2.2) -> [PKStroke] {
+    static func scribble(from start: CGPoint, length: CGFloat, height: CGFloat = 13,
+                         color: UIColor = blue, width: CGFloat = 2.2) -> [PKStroke] {
         var strokes: [PKStroke] = [], x = start.x, word = 0
         while start.x - x < length {
             // Word lengths that repeat only after a while, so the lines do not look ruled.
-            let letters = 4 + (word * 7 + Int(start.y)) % 6
+            let letters = 4 + abs(word * 7 + Int(start.y)) % 6
             let points = (0...(letters * 6)).map { i -> CGPoint in
                 let t = CGFloat(i) / 6
                 return CGPoint(x: x - t * height * 0.9 + sin(t * 5) * 2,

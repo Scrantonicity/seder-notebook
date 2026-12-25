@@ -207,11 +207,6 @@ struct SaveStateTests {
 
     // MARK: Ink that did not reach disk
 
-    private func until(_ done: () -> Bool) async throws {
-        for _ in 0..<400 where !done() { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(done())
-    }
-
     @Test func inkThatFailedToSaveIsKeptAndWrittenAsSoonAsItCanBe() async throws {
         let store = NotebookStore(directory: dir, retryEvery: .milliseconds(20))
         let notebook = store.create(title: "סטטיסטיקה א")
@@ -342,6 +337,147 @@ struct SaveStateTests {
         #expect([first, second].map { fresh.drawing(notebook: notebook.id, page: $0).strokes.count } == [0, 2])
     }
 
+    // MARK: A list that did not reach disk
+
+    /// The list of the notebooks and their pages is tried again like ink, and until it is on
+    /// disk nothing reads as saved: ink is written meanwhile, so that it is not lost either.
+    @Test func aListThatFailedToSaveIsWrittenAsSoonAsItCanBe() async throws {
+        let store = NotebookStore(directory: dir, retryEvery: .milliseconds(20))
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let first = notebook.pages[0].id
+        #expect(store.save(testInk(), notebook: notebook.id, page: first))
+        let folder = dir.path(percentEncoded: false)
+        try lock(folder)
+        defer { unlock(folder) }
+
+        // A page is added and written on. The ink is on disk, the list that names the page is not.
+        let added = try #require(store.addPage(to: notebook.id))
+        #expect(isFailed(store.saveState))
+        #expect(store.lastError != nil)
+        store.lastError = nil
+        #expect(store.save(testInk(), notebook: notebook.id, page: added))
+        #expect(FileManager.default.fileExists(atPath: store.pageURL(notebook: notebook.id, page: added).path(percentEncoded: false)))
+        store.inkChanged()
+        store.inkSettled()
+        try await Task.sleep(for: .milliseconds(60)) // tried again meanwhile, and failed again
+        #expect(store.saveState.label == "לא נשמר · ננסה שוב")
+        #expect(store.lastError == nil) // it was said once
+
+        // Closed now, the page would still come back at the next start, with its ink.
+        // (On a copy: the store that is open goes on.)
+        let copy = tempDirectory()
+        try FileManager.default.copyItem(at: dir, to: copy)
+        unlock(copy.path(percentEncoded: false))
+        let killed = NotebookStore(directory: copy)
+        #expect(killed.notebook(notebook.id)?.pages.map(\.id) == [first, added])
+        #expect(killed.drawing(notebook: notebook.id, page: added).strokes.count == 1)
+
+        // The list can be written again. No one asks: the store tries by itself.
+        unlock(folder)
+        try await until { store.saveState == .saved(store.lastSaved) }
+        let fresh = NotebookStore(directory: dir)
+        #expect(fresh.notebook(notebook.id)?.pages.map(\.id) == [first, added])
+        #expect(fresh.notebook(notebook.id)?.pages.map(\.revision) == [1, 1])
+    }
+
+    // MARK: The list, once a second
+
+    /// The list as it is on disk now, read without a store: one that starts may write it.
+    private func list() throws -> [Notebook] {
+        struct List: Decodable { let notebooks: [Notebook] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(List.self, from: Data(contentsOf: dir.appending(path: "notebooks.json"))).notebooks
+    }
+
+    /// The list holds every page of every notebook, and each save of a page changes a number in
+    /// it. While the student goes on writing it is written once a second, not with every save.
+    @Test func whileTheStudentWritesTheListIsWrittenOnceASecond() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א"), first = notebook.pages[0].id
+        let second = try #require(store.addPage(to: notebook.id))
+        func revisions() throws -> [Int] { try list()[0].pages.map(\.revision) }
+        func write(_ page: UUID) { #expect(store.save(testInk(), notebook: notebook.id, page: page, later: true)) }
+
+        write(first)
+        #expect(try revisions() == [1, 0]) // that a page has ink is on the list at once
+        write(first)
+        #expect(try revisions() == [2, 0]) // and so is a change after a quiet while
+        for _ in 0..<5 { write(first) }
+        #expect(try revisions() == [2, 0])
+        #expect(store.notebook(notebook.id)?.pages[0].revision == 7)
+        try await until { (try? revisions()) == [7, 0] } // by itself, when the second is over
+
+        // The first ink on the next page does not wait, and takes with it what does.
+        write(first)
+        write(second)
+        #expect(try revisions() == [8, 1])
+        // Nor does the first text, by which it is found that a page has any.
+        #expect(try list()[0].pages[0].elementsRevision == nil)
+        store.save([PageElement(frame: CGRect(x: 60, y: 60, width: 200, height: 40), kind: .text(TextBody(string: "ממוצע")))], notebook: notebook.id, page: first, later: true)
+        #expect(try list()[0].pages[0].elementsRevision == 1)
+    }
+
+    /// Whatever says "now" (a save that is not in the middle of writing, a try again, any other
+    /// change to a notebook) writes a list that waits for its second.
+    @Test func aListThatWaitsIsWrittenWithWhateverIsWrittenNow() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א"), page = notebook.pages[0].id
+        func revision() throws -> Int { try list()[0].pages[0].revision }
+        func write(later: Bool = true) { store.save(testInk(), notebook: notebook.id, page: page, later: later) }
+
+        for _ in 0..<4 { write() }
+        #expect(try revision() == 2)
+        store.retryFailedSaves()
+        #expect(try revision() == 4)
+        write()
+        #expect(try revision() == 4)
+        write(later: false)
+        #expect(try revision() == 6)
+        write()
+        store.setPinned(true, notebook: notebook.id)
+        #expect(try revision() == 7)
+    }
+
+    /// A list of very many pages is put into bytes away from the main thread. What is written
+    /// meanwhile is newer, and the older list never lands on top of it.
+    @Test func aLongListIsNeverWrittenOverByAnOlderOne() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א"), page = notebook.pages[0].id
+        for _ in 0..<320 { store.addPage(to: notebook.id) }
+        store.save(testInk(), notebook: notebook.id, page: page)
+        func revision() throws -> Int { try list()[0].pages[0].revision }
+        func bookmarks() throws -> Int { try list()[0].pages.count { $0.isBookmarked } }
+
+        for round in 1...3 {
+            store.save(testInk(), notebook: notebook.id, page: page, later: true)
+            for _ in 0..<round { await Task.yield() }
+            store.setBookmark(true, page: store.notebook(notebook.id)!.pages[round].id, in: notebook.id)
+            #expect(try bookmarks() == round)
+            try await Task.sleep(for: .milliseconds(1100)) // the second is over, and the older one was let go
+            #expect(try bookmarks() == round)
+        }
+        store.save(testInk(), notebook: notebook.id, page: page, later: true)
+        try await until { (try? revision()) == 5 }
+        #expect(try bookmarks() == 3)
+        #expect(store.saveState == .saved(store.lastSaved))
+    }
+
+    /// A change that writes the list goes through before the next try: that settles it too.
+    @Test func theNextChangeThatIsWrittenSettlesAListThatWaited() throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        let folder = dir.path(percentEncoded: false)
+        try lock(folder)
+        defer { unlock(folder) }
+        store.trashNotebook(notebook.id)
+        #expect(isFailed(store.saveState))
+        unlock(folder)
+        store.restoreNotebook(notebook.id)
+        #expect(store.saveState == .saved(store.lastSaved))
+        #expect(NotebookStore(directory: dir).liveNotebooks.map(\.id) == [notebook.id])
+    }
+
     // MARK: Undo after trash
 
     @Test func whatJustWentToTheTrashCanBePutBack() throws {
@@ -447,7 +583,25 @@ struct SaveStateTests {
         #expect(store.saveState == .saved(store.lastSaved))
         #expect(NotebookStore(directory: dir).drawing(notebook: notebook, page: page).strokes.count == 2)
     }
-    
+
+    /// Where the student was a moment before they left is on the list, though it changed twice
+    /// within a second, and so are the words typed last.
+    @Test func leavingWritesTheListAtOnce() throws {
+        let (store, notebook, page, view, _) = try open()
+        view.flush()
+        let next = try #require(store.addPage(to: notebook))
+        let words = PageElement(frame: CGRect(x: 60, y: 60, width: 200, height: 40), kind: .text(TextBody(string: "ממוצע")))
+        store.save([words], notebook: notebook, page: page, later: true)
+        store.setLastPage(next, in: notebook)
+        store.setLastPage(page, in: notebook)
+        store.save([words], notebook: notebook, page: page, later: true)
+        #expect(try list()[0].lastPage == next)
+        view.leave()
+        let kept = try list()[0]
+        #expect(kept.pages == store.notebook(notebook)?.pages)
+        #expect(kept.lastPage == page)
+        #expect(kept.pages[0].elementsRevision == 2)
+    }
 
     @Test func inkThatDidNotSaveSurvivesLeavingTheNotebook() async throws {
         var (store, notebook, page, view, canvas): (NotebookStore, UUID, UUID, NotebookCanvasView?, PKCanvasView?) = try open(retryEvery: .milliseconds(20))
@@ -459,7 +613,7 @@ struct SaveStateTests {
         view?.leave()
         weak let gone = view
         (view, canvas) = (nil, nil)
-        #expect(gone == nil)
+        try await until { gone == nil } // what was asked of it for the next moment may hold it until then
         #expect(store.saveState.label == "לא נשמר · ננסה שוב") // said in the library too
         #expect(NotebookStore(directory: dir).drawing(notebook: notebook, page: page).strokes.count == 1)
 

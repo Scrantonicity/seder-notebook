@@ -17,10 +17,14 @@ struct PageManager: View {
     /// The page a drag started on, and the page it is over.
     @State private var dragged: UUID?
     @State private var target: UUID?
+    /// How many times pages were let go in a new place.
+    @State private var landed = 0
     @State private var paperOpen = false
     /// The pages' paper as it was when the paper choice opened.
-    @State private var paperBefore: [UUID: PageStyle] = [:]
+    @State private var paperBefore: [Page] = []
     @State private var export: ExportRequest?
+    /// What a page's menu asked of the templates.
+    @State private var template: TemplateAsk?
     /// Pages chosen by their numbers.
     @State private var rangeOpen = false
     @State private var range = ""
@@ -40,6 +44,7 @@ struct PageManager: View {
             }
         }
         .background(Color.side.ignoresSafeArea())
+        .felt(.impact(weight: .light), landed)
         .overlay(alignment: .bottom) {
             VStack(spacing: Space.s3) {
                 UndoToast()
@@ -50,6 +55,7 @@ struct PageManager: View {
         }
         .sheet(item: $export) { ExportSheet(request: $0).presented(with: store, thumbnails) }
         .onChange(of: paperOpen) { _, open in paperChoice(open: open) }
+        .modifier(AnsweringTemplates(ask: $template, notebookID: notebookID, canvas: canvas))
         // The pictures are drawn from the pages' files, and so is a copy of a page.
         .onAppear { canvas.view?.flush() }
     }
@@ -68,13 +74,13 @@ struct PageManager: View {
                 }
                 .accessibilityIdentifier("manager.done")
                 Button { undo.popLast()?() } label: {
-                    Label("ביטול הפעולה האחרונה", systemImage: "arrow.uturn.left")
+                    Label("ביטול הפעולה האחרונה", icon: "arrow.uturn.left")
                         .labelStyle(.iconOnly)
                         .font(.iconBar)
                         .foregroundStyle(Color.text2)
                         .frame(width: Size.field, height: Size.control)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+                        .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
+                        .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
                         .opacity(undo.isEmpty ? 0.4 : 1)
                 }
                 .buttonStyle(PressStyle())
@@ -123,8 +129,11 @@ struct PageManager: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 230), spacing: Space.s8, alignment: .top)], spacing: Space.s10) {
             ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                 cell(page, number: index + 1)
+                    .transition(Motion.grown.lettingGo)
             }
         }
+        // Pages that were carried, added or taken away: the others make room.
+        .animation(Motion.move, value: pages.map(\.id))
     }
 
     private func cell(_ page: Page, number: Int) -> some View {
@@ -133,23 +142,29 @@ struct PageManager: View {
         let drop = target == page.id ? PageLayout.drop(moving, on: page.id, in: pages.map(\.id)) : nil
         // Read here, where the pictures are at hand: a drag's picture is drawn outside this screen.
         let picture = thumbnails.shown(notebook: notebookID, page: page.id, width: PageThumbnail.width)
-        return VStack(spacing: Space.s2) {
-            PageThumbnail(notebook: notebookID, page: page)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.key))
-                .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
-                // The frame of a chosen page lies around the paper with a sliver of the ground
-                // between them, so it shows on any paper.
-                .overlay { if isChosen { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
-                // The mark hangs on the corner where the page starts.
-                .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: Space.s2, y: -Space.s2) }
-                // An upright page is kept as low as a slide is wide, so the rows stay even.
-                .frame(maxHeight: 240)
-            Text("\(number)")
-                .font(.app(.note, isChosen ? .medium : .regular))
-                .foregroundStyle(isChosen ? Color.text : Color.text3)
-                .monospacedDigit()
+        return Button {
+            if isChosen { chosen.remove(page.id) } else { chosen.insert(page.id) }
+        } label: {
+            VStack(spacing: Space.s2) {
+                PageThumbnail(notebook: notebookID, page: page)
+                    .clipShape(RoundedRectangle(cornerRadius: Radius.key))
+                    .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
+                    // The frame of a chosen page lies around the paper with a sliver of the ground
+                    // between them, so it shows on any paper.
+                    .overlay { if isChosen { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
+                    // The mark hangs on the corner where the page starts.
+                    .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: Space.s2, y: -Space.s2) }
+                    // An upright page is kept as low as a slide is wide, so the rows stay even.
+                    .frame(maxHeight: 240)
+                Text("\(number)")
+                    .font(.app(.note, isChosen ? .medium : .regular))
+                    .foregroundStyle(isChosen ? Color.text : Color.text3)
+                    .monospacedDigit()
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity)
+        .buttonStyle(PressStyle())
         // Where the dragged pages will land: a bar on that side of the page.
         .overlay(alignment: drop?.after == true ? .trailing : .leading) {
             if drop != nil {
@@ -161,22 +176,20 @@ struct PageManager: View {
                     .offset(x: drop?.after == true ? -Space.s4 : Space.s4)
             }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if isChosen { chosen.remove(page.id) } else { chosen.insert(page.id) }
-        }
         // No menu on a long press: a page that is held is dragged, and what can be done to pages is in the bar below.
         .onDrag {
             dragged = page.id
-            return NSItemProvider(object: page.id.uuidString as NSString)
+            return PageDrag.provider(pages.map(\.id).filter(PageLayout.moving(page.id, chosen: chosen).contains), in: notebookID)
         } preview: {
             DragPicture(image: picture, count: PageLayout.moving(page.id, chosen: chosen).count)
         }
-        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target) { move(to: page.id) })
-        .accessibilityElement(children: .ignore)
+        .onDrop(of: [.text], delegate: PageDrop(page: page.id, dragged: $dragged, target: $target, move: { move(to: page.id) }) {
+            store.bringPages($0, from: $1, after: page.id, in: notebookID)
+            landed += 1
+        })
         .accessibilityLabel("עמוד \(number)")
-        .accessibilityValue(page.paper.title) // a page read aloud is told apart by its paper
-        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+        .accessibilityValue(page.style.title) // a page read aloud is told apart by its paper
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
         .accessibilityIdentifier("manager.page.\(number)")
     }
 
@@ -192,31 +205,31 @@ struct PageManager: View {
     private func bar(wordless: Bool) -> some View {
         HStack(spacing: Space.s1) {
             Group {
-                action("העבר לסל", "trash", tint: .caution, wordless, id: "trash") { act(.trash) }
+                action("העברה לסל", "trash", tint: .caution, wordless, id: "trash") { act(.trash) }
                     .keyboardShortcut(.delete, modifiers: [])
-                action("שכפל", "square.on.square", wordless, id: "duplicate") { act(.duplicate) }
+                action("שכפול", "square.on.square", wordless, id: "duplicate") { act(.duplicate) }
                     .keyboardShortcut("d")
-                action("העתק", "doc.on.doc", wordless, id: "copy") { act(.copy) }
+                action("העתקה", "doc.on.doc", wordless, id: "copy") { act(.copy) }
                     .keyboardShortcut("c")
             }
             .disabled(chosen.isEmpty)
             if store.clipboard != nil {
                 // After the chosen pages, and with none chosen at the end.
-                action("הדבק", "doc.on.clipboard", wordless, id: "paste") { act(.paste) }
+                action("הדבקה", "doc.on.clipboard", wordless, id: "paste") { act(.paste) }
                     .keyboardShortcut("v")
             }
             Group {
                 action("נייר", "doc.text", wordless, id: "paper") { paperOpen = true }
                     .popover(isPresented: $paperOpen) {
-                        PaperPopover(notebookID: notebookID, pages: chosenInOrder)
+                        PaperPopover(notebookID: notebookID, pages: chosenInOrder, before: { canvas.view?.flush() })
                             .presented(with: store, thumbnails)
                     }
-                action("ייצוא", "square.and.arrow.up", wordless, id: "export") { exportChosen() }
+                action("שיתוף", "square.and.arrow.up", wordless, id: "export") { exportChosen() }
                 Menu {
                     let marked = pages.filter { chosen.contains($0.id) }.allSatisfy(\.isBookmarked)
                     let slides = pages.contains { chosen.contains($0.id) && $0.background != nil }
                     ForEach([marked ? .unbookmark : .bookmark, .cut] + (slides ? [.turn] : []) + [PageLayout.StripAction.clear], id: \.self) { one in
-                        Button(one.key.title, systemImage: one.key.icon) { act(one) }
+                        Button(one.key.title, icon: one.key.icon) { act(one) }
                     }
                 } label: {
                     ActionLabel(title: "עוד", icon: "ellipsis", wordless: true)
@@ -227,7 +240,7 @@ struct PageManager: View {
         }
         // A menu's own key works only while the menu is open.
         .background {
-            Button("גזור") { act(.cut) }
+            Button("גזירה") { act(.cut) }
                 .keyboardShortcut("x")
                 .disabled(chosen.isEmpty)
                 .opacity(0)
@@ -274,6 +287,7 @@ struct PageManager: View {
         canvas.view?.flush()
         store.lastTrashed = nil
         store.movePages(Array(moving), in: notebookID, toLiveIndex: drop.index)
+        landed += 1
         remember()
     }
 
@@ -281,14 +295,12 @@ struct PageManager: View {
     /// changed is one step to undo.
     private func paperChoice(open: Bool) {
         if open {
-            paperBefore = Dictionary(uniqueKeysWithValues: pages.map { ($0.id, PageStyle(of: $0)) })
+            paperBefore = store.notebook(notebookID)?.pages ?? []
             return
         }
-        let before = paperBefore
-        guard pages.contains(where: { page in before[page.id].map { $0 != PageStyle(of: page) } ?? false }) else { return }
-        undo.append {
-            for (id, old) in before { store.setPaper(old.paper, color: old.color, spacing: old.spacing, pages: [id], in: notebookID) }
-        }
+        store.lastTrashed = nil
+        store.offerPaperBack(to: paperBefore, in: notebookID)
+        remember()
     }
 
     private func exportChosen() {

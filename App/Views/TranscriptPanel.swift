@@ -11,7 +11,7 @@ struct TranscriptPanel: View {
     let page: UUID?
     let close: () -> Void
     @Environment(NotebookStore.self) private var store
-    @AppStorage("transcript.language") private var language = Dictation.languages[0]
+    @AppStorage(Transcriber.languageKey) private var language = Dictation.languages[0]
     @State private var query = ""
     /// The line that is heard now.
     @State private var heard: String?
@@ -22,7 +22,11 @@ struct TranscriptPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let recording = desk.player.recording.flatMap({ desk.shelf.book(notebookID).recording($0) }) {
+            if let recording = running {
+                top(recording, [])
+                Color.hair.frame(height: Size.hair)
+                live(recording)
+            } else if let recording = desk.player.recording.flatMap({ desk.shelf.book(notebookID).recording($0) }) {
                 let lines = words.lines(of: recording)
                 top(recording, lines)
                 Color.hair.frame(height: Size.hair)
@@ -47,7 +51,7 @@ struct TranscriptPanel: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(.systemBackground).ignoresSafeArea(edges: .bottom))
+        .background(Color.box.ignoresSafeArea(edges: .bottom))
         .onChange(of: desk.player.recording, initial: true) { _, id in
             query = ""
             words.problem = nil
@@ -62,6 +66,48 @@ struct TranscriptPanel: View {
         .accessibilityIdentifier("words")
     }
 
+    // MARK: While it is made
+
+    private var running: RecordingBook.Recording? {
+        guard desk.recorder.notebook == notebookID else { return nil }
+        return desk.recorder.recording.flatMap { desk.shelf.book(notebookID).recording($0) }
+    }
+
+    /// The words as they are said, the last at the bottom. It follows them for as long as the
+    /// student is at the bottom, and stays where they went when they are not.
+    @ViewBuilder private func live(_ recording: RecordingBook.Recording) -> some View {
+        let (lines, now) = (words.lines(of: recording), desk.live.now)
+        if !lines.isEmpty || !now.isEmpty {
+            GeometryReader { room in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(lines) { heardLine(soundTime($0.second), $0.text, Color.text) }
+                        ForEach(Array(now.enumerated()), id: \.offset) { heardLine(nil, $0.element, Color.text2) }
+                    }
+                    .padding(.vertical, Space.s2)
+                    .frame(maxWidth: .infinity, minHeight: room.size.height, alignment: .topLeading)
+                }
+                .defaultScrollAnchor(.bottom)
+            }
+        } else if let since = desk.live.since {
+            TimelineView(.periodic(from: since, by: 1)) { note(LiveWords.waiting($0.date.timeIntervalSince(since))) }
+            Spacer(minLength: 0)
+        } else {
+            note("אפשר לתמלל אחרי שההקלטה נגמרת.")
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func heardLine(_ time: String?, _ text: String, _ colour: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
+            if let time { Text(time).font(.app(.small)).monospacedDigit().foregroundStyle(Color.text3) }
+            Text(text).font(.app(.label)).foregroundStyle(colour).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, Space.s4)
+        .padding(.vertical, Space.s2)
+        .accessibilityElement(children: .combine)
+    }
+
     // MARK: Above the lines
 
     private func top(_ recording: RecordingBook.Recording, _ lines: [SpokenLine]) -> some View {
@@ -74,17 +120,17 @@ struct TranscriptPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !lines.isEmpty {
                 Menu {
-                    Button("העתקת הכול", systemImage: "doc.on.doc") { copy(lines) }
-                    Button("הוספה למחברת כטקסט", systemImage: "text.badge.plus") { put(lines) }
+                    Button("העתקת הכול", icon: "doc.on.doc") { copy(lines) }
+                    Button("הוספה למחברת כטקסט", icon: "text.badge.plus") { put(lines) }
                     ForEach(Dictation.languages, id: \.self) { other in
-                        Button("תמלול מחדש ב\(Transcriber.name(other))", systemImage: "arrow.clockwise") {
+                        Button("תמלול מחדש ב\(Transcriber.name(other))", icon: "arrow.clockwise") {
                             language = other
                             words.start(recording.id, in: notebookID, language: other, again: true)
                         }
                     }
                     .disabled(words.recording != nil)
                 } label: {
-                    Image(systemName: "ellipsis").modifier(BarKeyLook())
+                    Image(icon: "ellipsis").modifier(BarKeyLook())
                 }
                 .accessibilityLabel("עוד פעולות בתמלול")
                 .accessibilityIdentifier("words.more")
@@ -97,7 +143,7 @@ struct TranscriptPanel: View {
 
     private func search(_ lines: [SpokenLine]) -> some View {
         HStack(spacing: Space.s2) {
-            Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
+            Image(icon: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
             TextField("", text: $query)
                 .font(.app(.label))
                 .foregroundStyle(Color.text)
@@ -210,8 +256,8 @@ struct TranscriptPanel: View {
         .accessibilityHint("ניגון מהשורה הזאת")
         .accessibilityAddTraits(line.id == heard ? .isSelected : [])
         .contextMenu {
-            Button("העתקה", systemImage: "doc.on.doc") { copy([line]) }
-            Button("תיקון", systemImage: "pencil") { (fixing, text) = (line, line.text) }
+            Button("העתקה", icon: "doc.on.doc") { copy([line]) }
+            Button("תיקון", icon: "pencil") { (fixing, text) = (line, line.text) }
         }
     }
 
@@ -244,7 +290,7 @@ private struct HeardLine: View {
 enum SpokenPages {
     /// Where a text sits on a page, in the page's own points.
     static let box = CGRect(origin: .zero, size: PageGeometry.size).insetBy(dx: 72, dy: 88)
-    static let size = TextBody.sizes[0]
+    static let size: CGFloat = 12
 
     /// Each line begins a line of the page, so their heights add up.
     static func fill(_ lines: [String]) -> [TextBody] {

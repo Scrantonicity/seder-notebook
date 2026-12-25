@@ -1,15 +1,22 @@
 import CoreGraphics
 import Foundation
+import PencilKit
 
 /// Where each live page sits in the one canvas that holds the whole notebook: pages stacked
 /// top to bottom with a gap between them, in logical points (768 across, before zoom).
 /// ponytail: lookups walk the pages; index by y if a notebook ever holds thousands of pages.
-struct NotebookLayout: Equatable {
+nonisolated struct NotebookLayout: Equatable {
     /// A page and its place. Equatable only: CGRect is Hashable from iPadOS 18, and a
     /// synthesised hash over it compiles for 17 and fails there.
     struct Slot: Equatable {
         let id: UUID
         let frame: CGRect
+        /// Where the page's own space begins: its top left corner, and on a board the middle.
+        let origin: CGPoint
+
+        init(id: UUID, frame: CGRect, origin: CGPoint? = nil) {
+            (self.id, self.frame, self.origin) = (id, frame, origin ?? frame.origin)
+        }
     }
 
     let gap: CGFloat
@@ -19,9 +26,14 @@ struct NotebookLayout: Equatable {
     /// `pages` in notebook order; pages in the trash take no room.
     init(pages: [Page], gap: CGFloat = 24) {
         self.gap = gap
+        let live = pages.filter { $0.deletedAt == nil }
+        if live.count == 1, live[0].isBoard {
+            slots = [Slot(id: live[0].id, frame: CGRect(x: 0, y: 0, width: Board.side, height: Board.side), origin: Board.middle)]
+            return
+        }
         var y: CGFloat = 0
         var slots: [Slot] = []
-        for page in pages where page.deletedAt == nil {
+        for page in live {
             slots.append(Slot(id: page.id, frame: CGRect(origin: CGPoint(x: 0, y: y), size: page.size)))
             y += page.size.height + gap
         }
@@ -30,13 +42,21 @@ struct NotebookLayout: Equatable {
 
     var ids: [UUID] { slots.map(\.id) }
 
+    /// The one page has no edge.
+    var isBoard: Bool { slots.count == 1 && slots[0].frame.width == Board.side }
+
     /// No gap under the last page. A notebook with no live pages has no height.
     var contentSize: CGSize {
-        CGSize(width: PageGeometry.size.width, height: slots.last?.frame.maxY ?? 0)
+        CGSize(width: isBoard ? Board.side : PageGeometry.size.width, height: slots.last?.frame.maxY ?? 0)
     }
 
     func frame(of page: UUID) -> CGRect? {
         slots.first { $0.id == page }?.frame
+    }
+
+    /// Where the page's own space begins on the canvas.
+    func origin(of page: UUID) -> CGPoint? {
+        slots.first { $0.id == page }?.origin
     }
 
     /// The page at height `y`; nil in a gap and outside the notebook.
@@ -50,6 +70,9 @@ struct NotebookLayout: Equatable {
         guard y.isFinite else { return slots.first?.id }
         return slots.min { distance(from: y, to: $0.frame) < distance(from: y, to: $1.frame) }?.id
     }
+
+    /// The page a stroke lies on.
+    func page(of stroke: PKStroke) -> UUID? { nearestPage(to: stroke.renderBounds.midY) }
 
     /// The page the student is on: the one holding the centre of `visible` (the part of the
     /// notebook on screen, in logical points), else the nearest. With the top of the notebook

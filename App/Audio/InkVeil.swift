@@ -121,7 +121,7 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
             let filled = Set(pages.filter { $0.elementsRevision != nil }.map(\.id))
             for slot in layout.slots where filled.contains(slot.id) {
                 elements += store.elements(notebook: notebook, page: slot.id).map {
-                    InkMoments.Element(id: $0.id, page: slot.id, frame: $0.frame.offsetBy(dx: slot.frame.minX, dy: slot.frame.minY))
+                    InkMoments.Element(id: $0.id, page: slot.id, frame: $0.frame.offsetBy(dx: slot.origin.x, dy: slot.origin.y))
                 }
             }
         }
@@ -150,7 +150,10 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
         for slot in near where covers[slot.id] == nil {
             guard let page = pages.first(where: { $0.id == slot.id }) else { continue }
             let own = played[slot.id] ?? []
-            let veil = PageVeil(frame: slot.frame, paper: page.paperColor.fill, marks: own)
+            // A board has no edge: only as much of it as the marks take is covered.
+            let frame = page.isBoard ? own.reduce(CGRect.null) { $0.union($1.box) }.insetBy(dx: -8, dy: -8).intersection(slot.frame) : slot.frame
+            guard !frame.isEmpty else { continue }
+            let veil = PageVeil(frame: frame, paper: page.ground, marks: own)
             covers[slot.id] = veil
             sheet.addSublayer(veil.layer)
             veil.move(to: second)
@@ -161,20 +164,23 @@ final class InkVeil: UIView, UIGestureRecognizerDelegate {
             let elements = store.elements(notebook: notebook, page: page.id).filter { tied[$0.id.uuidString] == nil }
             let source = page.background.map { store.sourceURL(notebook: notebook, source: $0.source) }
             let media = store.mediaFolder(notebook)
+            let part = frame.offsetBy(dx: -slot.origin.x, dy: -slot.origin.y)
             Task { [weak veil] in
-                let picture = await Self.paper(page, source: source, elements: elements, media: media)
+                let picture = await Self.paper(page, part: part, source: source, elements: elements, media: media)
                 veil?.layer.contents = picture
             }
         }
     }
 
     @concurrent
-    private static func paper(_ page: Page, source: URL?, elements: [PageElement], media: URL) async -> CGImage? {
+    private static func paper(_ page: Page, part: CGRect, source: URL?, elements: [PageElement], media: URL) async -> CGImage? {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 2
+        format.scale = page.isBoard ? min(2, 2048 / max(part.width, part.height)) : 2
         format.opaque = true
-        return UIGraphicsImageRenderer(size: page.size, format: format).image { context in
-            PageImage.drawBackground(page, source: source.flatMap(PDFDocument.init(url:)), elements: elements, media: media, in: context.cgContext)
+        return UIGraphicsImageRenderer(size: part.size, format: format).image { context in
+            context.cgContext.translateBy(x: -part.minX, y: -part.minY)
+            PageImage.drawBackground(page, source: source.flatMap(PDFDocument.init(url:)), elements: elements, media: media,
+                                     in: context.cgContext, part: page.isBoard ? part : nil)
         }.cgImage
     }
 

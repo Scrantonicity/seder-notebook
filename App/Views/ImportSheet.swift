@@ -21,27 +21,37 @@ struct ImportSheet: View {
     @State private var title: String
     /// The notebook to add the pages to.
     @State private var joined: UUID?
+    /// The notebook that was open, and the page of it that was on screen: they go in after it.
+    private let open: (notebook: UUID, page: UUID?)?
     @State private var choosing = false
     /// Whether only some of the pages are wanted, and which, as typed.
     @State private var partly: Bool
     @State private var range = ""
     /// The choice is kept for the next import.
-    @AppStorage("import.margin") private var margin = Margin.side
+    @AppStorage("import.room") private var margin = Margin.none
     @State private var blankAfterEach = false
+    /// What is seldom changed: which pages, the room beside them, and a blank page after each.
+    @State private var showsMore: Bool
     @State private var working: Task<Void, Never>?
     @State private var failure: String?
+    /// Whether all the files are listed, when there are many.
+    @State private var listsAll = false
 
-    private static let names: [Margin: String] = [.none: "בלי", .side: "בצד", .bottom: "למטה"]
+    private static let names: [Margin: String] = [.none: "בלי", .right: "מימין", .left: "משמאל", .both: "משני הצדדים"]
 
-    init(picked: PickedFiles, target: Target = .one, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
+    init(picked: PickedFiles, target: Target = .one, after page: UUID? = nil, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
         unread = picked.unread
         self.onImport = onImport
         _files = State(initialValue: picked.files)
-        _title = State(initialValue: picked.files.first?.name ?? "")
+        // A folder comes in as it is, a notebook for each file, and as one it has the folder's name.
+        let folder = picked.files.count > 1 ? picked.files[0].folders.first : nil
+        _title = State(initialValue: folder ?? picked.files.first?.name ?? "")
         _previews = State(initialValue: picked.files.first { !$0.isLocked }?.previews ?? [:])
         _joined = State(initialValue: picked.from)
-        _target = State(initialValue: target)
+        open = picked.from.map { ($0, page) }
+        _target = State(initialValue: folder != nil && target == .one ? .each : target)
         _partly = State(initialValue: partly)
+        _showsMore = State(initialValue: partly)
     }
 
     /// The pages wanted of the one file. Nil for all of them.
@@ -57,20 +67,18 @@ struct ImportSheet: View {
 
     /// The one the student chose, or the one that was open; until then the last one worked in.
     private var joinedNotebook: Notebook? {
-        let live = store.liveNotebooks
+        let live = store.liveNotebooks.filter { !$0.isBoard } // a file is pages, and a board has none
         return live.first { $0.id == joined } ?? live.max { $0.modified < $1.modified }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: files.count == 1 ? "ייבוא קובץ" : "ייבוא \(files.count) קבצים") {
-                Button { dismiss() } label: { Text("ביטול").modifier(LinkLook()) }
-                    .padding(.leading, -Space.s2)
+                RoundKey("ביטול", "xmark") { dismiss() }
             } trailing: {
                 HStack(spacing: Space.s3) {
                     if working != nil { ProgressView().accessibilityLabel("מכינים את העמודים") }
-                    Button("ייבוא", action: start)
-                        .buttonStyle(KeyStyle(filled: true))
+                    RoundKey("ייבוא", "checkmark", filled: true, action: start)
                         .disabled(!isReady)
                         .accessibilityIdentifier("import.start")
                 }
@@ -78,6 +86,7 @@ struct ImportSheet: View {
             ScrollView { form }
         }
         .frame(idealWidth: 620)
+        .background(Color.box)
         .fittedSheet(vertical: false)
         .onDisappear {
             working?.cancel()
@@ -91,10 +100,13 @@ struct ImportSheet: View {
     var form: some View {
         VStack(alignment: .leading, spacing: Space.s6) {
             VStack(alignment: .leading, spacing: Space.s2) {
-                ForEach($files) { file in
+                ForEach($files.prefix(listsAll || files.count <= 6 ? files.count : 5)) { file in
                     FileRow(file: file, remove: files.count > 1 ? { drop(file.wrappedValue) } : nil) {
                         if previews.isEmpty { previews = file.wrappedValue.previews }
                     }
+                }
+                if !listsAll, files.count > 6 {
+                    Button { listsAll = true } label: { Text("עוד \(files.count - 5) קבצים").modifier(LinkLook()) }
                 }
                 if unread > 0 {
                     Text(unread == 1 ? "קובץ אחד לא נפתח ולא ייכנס." : "\(unread) קבצים לא נפתחו ולא ייכנסו.")
@@ -107,9 +119,43 @@ struct ImportSheet: View {
                 switch target {
                 case .one: name
                 case .existing: existing
-                case .each: EmptyView()
+                case .each:
+                    if files.contains(where: { !$0.folders.isEmpty }) {
+                        Text("כל תיקייה תהיה נושא, עם התיקיות שבתוכה.").font(.app(.note)).foregroundStyle(Color.text2)
+                    }
                 }
             }
+            Button { withAnimation(Motion.calm) { showsMore.toggle() } } label: {
+                HStack(spacing: Space.s3) {
+                    VStack(alignment: .leading, spacing: Space.nudge) {
+                        Text("עוד אפשרויות").font(.app(.body, .medium)).foregroundStyle(Color.text)
+                        if !showsMore, !chosenMore.isEmpty { Text(chosenMore).font(.app(.note)).foregroundStyle(Color.text2) }
+                    }
+                    Spacer(minLength: Space.s2)
+                    Image(icon: "chevron.down").font(.iconSmall).foregroundStyle(Color.text2).rotationEffect(.degrees(showsMore ? 180 : 0))
+                }
+                .frame(minHeight: Size.control)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityValue(showsMore ? "פתוח" : "סגור")
+            .accessibilityIdentifier("import.more")
+            if showsMore { more.transition(.opacity) }
+        }
+        .padding(.horizontal, Space.s7)
+        .padding(.top, Space.s6)
+        .padding(.bottom, Space.s6)
+    }
+
+    /// What of it is not as at first, under its closed row: the room beside the pages is kept from
+    /// the last time.
+    private var chosenMore: String {
+        [partly ? "חלק מהעמודים" : nil, margin == .none ? nil : "מקום לכתוב \(Self.names[margin] ?? "")", blankAfterEach ? "דף ריק אחרי כל עמוד" : nil]
+            .compactMap(\.self).joined(separator: ", ")
+    }
+
+    private var more: some View {
+        VStack(alignment: .leading, spacing: Space.s6) {
             if files.count == 1, files[0].document.pageCount > 1 {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     FormLabel("אילו עמודים")
@@ -121,7 +167,7 @@ struct ImportSheet: View {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     FormLabel("מקום לכתוב ליד כל עמוד · כך ייראה העמוד הראשון")
                     HStack(spacing: Space.s4) {
-                        ForEach(Margin.allCases, id: \.self) { card($0) }
+                        ForEach(Margin.choices, id: \.self) { card($0) }
                     }
                 }
             }
@@ -134,16 +180,13 @@ struct ImportSheet: View {
             .tint(Color.keyFill)
             .frame(minHeight: Size.control)
         }
-        .padding(.horizontal, Space.s7)
-        .padding(.top, Space.s6)
-        .padding(.bottom, Space.s6)
     }
 
     /// Only what can be chosen: a file by itself has nothing to be apart from, and in an empty
     /// library there is nothing to join.
     private var targets: [(Target, String)] {
         var targets: [(Target, String)] = files.count == 1 ? [(.one, "מחברת חדשה")] : [(.one, "מחברת אחת"), (.each, "מחברת לכל קובץ")]
-        if !store.liveNotebooks.isEmpty { targets.append((.existing, "מחברת קיימת")) }
+        if joinedNotebook != nil { targets.append((.existing, "מחברת קיימת")) }
         return targets
     }
 
@@ -160,15 +203,21 @@ struct ImportSheet: View {
         }
     }
 
+    /// The page the files go in after: the one on screen, in the notebook that was open.
+    private var page: UUID? {
+        guard let open, let notebook = joinedNotebook, notebook.id == open.notebook else { return nil }
+        return notebook.livePages.first { $0.id == open.page ?? notebook.lastPage && !$0.isWaiting }?.id
+    }
+
     /// The notebook the pages are added to, and the way to another.
     private var existing: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
-            FormLabel("העמודים ייכנסו בסוף המחברת")
+            FormLabel(page == nil ? "העמודים ייכנסו בסוף המחברת" : "העמודים ייכנסו אחרי הדף שהיה פתוח")
             Button { choosing = true } label: {
                 HStack(spacing: Space.s3) {
                     Text(joinedNotebook?.title ?? "").font(.app(.body)).foregroundStyle(Color.text).multilineTextAlignment(.leading)
                     Spacer(minLength: Space.s2)
-                    Image(systemName: "chevron.up.chevron.down").font(.iconSmall).foregroundStyle(Color.text2)
+                    Image(icon: "chevron.up.chevron.down").font(.iconSmall).foregroundStyle(Color.text2)
                 }
                 .padding(.horizontal, Space.s4)
                 .padding(.vertical, Space.s2)
@@ -209,7 +258,7 @@ struct ImportSheet: View {
             .padding(.top, Space.s4)
             .padding(.bottom, Space.s3)
             .frame(maxWidth: .infinity, minHeight: Size.control)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
+            .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key))
             .overlay {
                 RoundedRectangle(cornerRadius: Radius.key).strokeBorder(chosen ? Color.text2 : Color.edge)
             }
@@ -231,8 +280,11 @@ struct ImportSheet: View {
         working = Task {
             do {
                 let (made, open) = try await bringIn()
+                // The library puts them where it is, and from there they go in as their folders were.
+                let folders = target == .each || files.count == 1 ? files.map(\.folders) : []
                 dismiss()
                 onImport(made, open)
+                for (id, folders) in zip(made, folders) { store.goInside(folders, notebook: id) }
             } catch is CancellationError {
                 // The sheet was closed. Nothing was made.
             } catch {
@@ -265,10 +317,10 @@ struct ImportSheet: View {
             return (made, nil)
         case .existing:
             guard let id = joinedNotebook?.id else { throw ImportError.unreadable }
-            let options = named(joinedNotebook?.title ?? "")
+            let options = named(joinedNotebook?.title ?? ""), page = page
             try await take(files) { url in
                 let had = Set(store.notebook(id)?.pages.map(\.id) ?? [])
-                try store.importPDF(at: url, joining: id, options: options)
+                try store.importPDF(at: url, joining: id, after: page, options: options)
                 // It opens on the first page that came in.
                 if let first = store.notebook(id)?.livePages.first(where: { !had.contains($0.id) }) { store.setLastPage(first.id, in: id) }
             }
@@ -296,7 +348,7 @@ private struct FileRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
             HStack(spacing: Space.s4) {
-                Image(systemName: file.isLocked ? "lock.doc" : file.isPicture ? "photo" : "doc.text")
+                Image(icon: file.isLocked ? "lock.doc" : file.isPicture ? "photo" : "doc.text")
                     .font(.iconLarge)
                     .foregroundStyle(Color.text2)
                     .accessibilityHidden(true)
@@ -308,7 +360,7 @@ private struct FileRow: View {
                 Spacer(minLength: 0)
                 if let remove {
                     Button(action: remove) {
-                        Label("הסרת \(file.name)", systemImage: "xmark")
+                        Label("הסרת \(file.name)", icon: "xmark")
                             .labelStyle(.iconOnly)
                             .font(.iconSmall)
                             .foregroundStyle(Color.text2)
@@ -325,7 +377,7 @@ private struct FileRow: View {
                         .multilineTextAlignment(.leading)
                         .padding(.horizontal, Space.s4)
                         .frame(minHeight: Size.control)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.small))
+                        .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.small))
                         .submitLabel(.go)
                         .onSubmit(open)
                         .accessibilityIdentifier("import.password")
@@ -359,7 +411,7 @@ struct NotebookChooser: View {
     @State private var query = ""
 
     var body: some View {
-        let shown = Library.shown(store.notebooks, on: .all, subjects: store.subjects, query: query, sort: .recent)
+        let shown = Library.shown(store.notebooks.filter { !$0.isBoard }, on: .all, subjects: store.subjects, query: query, sort: .recent)
         VStack(alignment: .leading, spacing: Space.s2) {
             SearchField(query: $query)
             if shown.isEmpty {

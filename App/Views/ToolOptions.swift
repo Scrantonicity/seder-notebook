@@ -1,25 +1,40 @@
 import SwiftUI
 
-/// The choices of the tool in hand, in the panel a second tap on it opens: what `ToolKind.options`
-/// names, from the top down. Every choice is kept by the tools themselves as it is made.
+/// The choices of the tool in hand that its row has no room for, in the panel the last key of the row
+/// opens: what `ToolKind.panel` names, from the top down. A colour and a fill open alone, each
+/// from its own key. Every choice is kept by the tools themselves as it is made.
 struct ToolOptions: View {
-    /// As wide as the row of eight colours and the key for another colour; narrower where the
-    /// window is, and the row then runs on to a second one.
-    static let width = 9 * Size.control + 2 * Space.s4
+    /// As wide as a row of eight colours; narrower where the window is, and the row then runs on to
+    /// a second one.
+    static let width = 8 * Size.control + 2 * Space.s4
 
     @Bindable var tools: ToolState
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var picking = false
+    /// The pages, for what is done to all the tape on them.
+    var canvas: CanvasHandle?
+    /// Its colours alone, or the fill alone.
+    var only: ToolOption?
+    /// The pages of colours are open under a row of colours that stands among other choices.
+    @State private var picks = false
 
     var body: some View {
         let kind = tools.tool
+        ViewThatFits(in: .vertical) {
+            choices(kind)
+            ScrollView { choices(kind) }
+        }
+        .frame(minWidth: 6 * Size.control + 2 * Space.s4, idealWidth: Self.width, maxWidth: Self.width)
+        .tint(switchTint)
+        .accessibilityIdentifier("tools.options")
+    }
+
+    private func choices(_ kind: ToolKind) -> some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(kind.options, id: \.self) { option in
+            ForEach(only.map { [$0] } ?? kind.panel.filter { tools.style.shows($0) }, id: \.self) { option in
                 switch option {
                 case .width: widths(kind)
                 case .colour: colours(kind)
-                case .line: Choice(title: ToolWords.line, values: LineStyle.allCases, name: \.name, selection: $tools.style.line)
-                case .smoothing: Choice(title: ToolWords.smoothing, values: Smoothing.allCases, name: \.name, selection: $tools.style.smoothing)
+                case .line: LineChoice(tools: tools)
+                case .smoothing: Choice(title: ToolWords.smoothing, values: Smoothing.allCases, name: \.name, selection: $tools.style.smoothing) { AnyView(SmoothMark(level: $0)) }
                 case .eraserMode: Choice(title: ToolWords.eraserMode, values: EraserMode.allCases, name: \.name, selection: $tools.style.eraser)
                 case .opacity:
                     section(ToolWords.opacity) {
@@ -29,22 +44,39 @@ struct ToolOptions: View {
                             .accessibilityLabel(ToolWords.opacity)
                     }
                 case .alwaysStraight: toggle(ToolWords.alwaysStraight, $tools.style.alwaysStraight)
+                case .followsText: toggle(ToolWords.followsText, $tools.style.followsText)
+                case .onlyMarker: toggle(ToolWords.onlyMarker, $tools.style.onlyMarker)
                 case .backToPen: toggle(ToolWords.backToPen, $tools.style.backToPen)
                 case .save: save
+                case .figure: section(ToolWords.figure) { grid { FigureKeys(tools: tools) } }
+                case .sides: Choice(title: ToolWords.sides, values: Array(ShapeBody.polygonSides), name: { "\($0)" }, selection: $tools.style.sides)
+                case .route: Choice(title: ToolWords.route, values: ShapeBody.Route.allCases, name: \.name, selection: $tools.style.route)
+                case .heads: HeadChoices(tools: tools)
+                case .fill: section(ToolWords.fill) { FillChoices(tools: tools) }
+                case .pattern:
+                    section(ToolWords.pattern) {
+                        grid {
+                            ForEach(TapeBody.Pattern.allCases, id: \.self) { pattern in
+                                MarkKey(name: pattern.name, chosen: tools.style.pattern == pattern) { tools.style.pattern = pattern } mark: {
+                                    TapeMark(pattern: pattern, colour: tools.style.ink(of: kind))
+                                }
+                            }
+                        }
+                    }
+                case .trail: Choice(values: [false, true], name: { $0 ? ToolWords.dot : ToolWords.trail }, selection: $tools.style.dot)
+                case .cover: CoverKey(canvas: canvas)
+                case .loop: Choice(title: ToolWords.loop, values: [false, true], name: { $0 ? ToolWords.boxLoop : ToolWords.freeLoop }, selection: $tools.style.boxed)
                 }
             }
         }
         .padding(Space.s4)
-        .frame(minWidth: 6 * Size.control + 2 * Space.s4, idealWidth: Self.width, maxWidth: Self.width)
-        .sheet(isPresented: $picking) {
-            ColourPicker(colour: tools.shown(tools.style.ink(of: kind))) { tools.setColour(tools.kept($0)) }
-                .presentationDetents([.medium, .large])
-        }
-        .accessibilityIdentifier("tools.options")
     }
 
-    /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
-    private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
+    private func grid(@ViewBuilder _ keys: () -> some View) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0, content: keys)
+    }
+
+    private var switchTint: Color { Color.accent }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Space.s1) {
@@ -53,39 +85,36 @@ struct ToolOptions: View {
         }
     }
 
-    /// The three widths as dots, and a slider for any width between the thinnest and the
-    /// thickest. For the eraser these are its sizes.
+    /// For the eraser it is its size.
     private func widths(_ kind: ToolKind) -> some View {
-        let counts = WidthDots.count(for: tools)
-        return section(kind == .eraser ? ToolWords.size : ToolWords.width) {
-            HStack(spacing: Space.s2) {
-                WidthDots(tools: tools)
-                Slider(value: Binding(get: { tools.style.width(of: kind) }, set: { tools.setWidth($0) }), in: kind.widthRange)
-                    .tint(switchTint)
-                    .disabled(!counts)
-                    .opacity(counts ? 1 : 0.35)
-                    .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
-            }
-        }
+        section(kind == .eraser ? ToolWords.size : ToolWords.width) { WidthSlider(tools: tools) }
     }
 
-    /// The tool's row of colours, a key for any other colour, and the colours last picked that way.
+    /// The tool's row of colours with a key for one more, and under it the pages of colours: a tap
+    /// there puts a colour in the place of the chosen one.
     private func colours(_ kind: ToolKind) -> some View {
-        let style = tools.style
-        return section(ToolWords.colour) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: Size.control, maximum: Size.control), spacing: 0)], alignment: .leading, spacing: 0) {
-                ColourKeys(tools: tools)
-                Button { picking = true } label: { PlusMark() }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel(ToolWords.otherColour)
-                .accessibilityIdentifier("tools.colour.other")
-                ForEach(Array(tools.recentColours.enumerated()), id: \.offset) { _, colour in
-                    let chosen = style.customColour.map { Color(ink: Array($0.prefix(3))) == Color(ink: Array(colour.prefix(3))) } ?? false
-                    Button { tools.setColour(colour) } label: { Swatch(colour: Color(ink: tools.shown(Array(colour.prefix(3)))), chosen: chosen) }
-                        .buttonStyle(PressStyle())
-                        .accessibilityLabel(ToolWords.otherColour)
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
+        let open = only == .colour || picks
+        return VStack(alignment: .leading, spacing: Space.s3) {
+            LazyVGrid(columns: ColourGrid.columns, alignment: .leading, spacing: 0) {
+                ColourKeys(tools: tools, onAgain: only == .colour ? nil : { withAnimation(Motion.move) { picks.toggle() } })
+                if tools.style.colours(of: kind).count < ToolKind.mostColours {
+                    Button {
+                        tools.addColour()
+                        withAnimation(Motion.move) { picks = true }
+                    } label: { PlusMark() }
+                        .buttonStyle(PressStyle(isKey: true))
+                        .accessibilityLabel(ToolWords.addColour)
+                        .accessibilityIdentifier("tools.colour.add")
                 }
+            }
+            if open {
+                Color.divide.frame(height: Size.hair)
+                ColourGrid(tools: tools)
+            }
+            if open, tools.style.row != nil {
+                Button(ToolWords.ownColours) { tools.resetColours() }
+                    .buttonStyle(KeyStyle(wide: true))
+                    .accessibilityIdentifier("tools.colour.reset")
             }
         }
     }
@@ -98,10 +127,14 @@ struct ToolOptions: View {
         .frame(minHeight: Size.control)
     }
 
-    /// The pen in hand joins the row of saved pens. Off once it is there, and when the row is full.
+    /// The saved pens, a tap each, and the key by which the one in hand joins them. Off once it is
+    /// there, and when they are eight.
     private var save: some View {
         let saving = tools.saving
         return VStack(alignment: .leading, spacing: Space.s2) {
+            if !tools.savedPens.isEmpty {
+                section(ToolWords.savedPens) { grid { ForEach(tools.savedPens, id: \.self) { PenKey(pen: $0, tools: tools) } } }
+            }
             Button(saving == .saved ? ToolWords.penSaved : ToolWords.savePen) { tools.savePen() }
                 .buttonStyle(KeyStyle(wide: true))
                 .disabled(saving != .open)
@@ -113,39 +146,131 @@ struct ToolOptions: View {
     }
 }
 
-/// The three widths of the tool in hand as dots, thin to thick; the chosen one wears a ring.
-/// For the eraser they are its sizes, and they count only when it takes a part of a stroke:
-/// an eraser that takes whole strokes has no size.
-struct WidthDots: View {
+/// How wide the tool in hand draws: a track that grows from thin to thick, and a knob with a dot of
+/// the ink, as large as the width is. Thin is at the right, or at the top. For the eraser it is its size, which
+/// counts only when it takes a part of a stroke: an eraser that takes whole strokes has none.
+struct WidthSlider: View {
     let tools: ToolState
-
-    static func count(for tools: ToolState) -> Bool {
-        tools.tool != .eraser || tools.style.eraser == .part
-    }
+    var upright = false
+    /// How long the track is; nil for all the room there is.
+    var length: CGFloat?
+    /// Felt only under the finger that drags it: a width also changes with the tool.
+    @State private var drags = false
 
     var body: some View {
-        let (kind, style) = (tools.tool, tools.style)
-        let name = kind == .eraser ? ToolWords.size : ToolWords.width
-        HStack(spacing: 0) {
-            ForEach(kind.widths.indices, id: \.self) { index in
-                let chosen = style.customWidth == nil && style.width == index
-                let dot = Size.widthDots[min(index, Size.widthDots.count - 1)]
-                Button { tools.chooseWidth(index) } label: {
-                    Circle().fill(Color.text)
+        let kind = tools.tool, width = tools.style.width(of: kind), share = kind.sliding(width)
+        let counts = kind != .eraser || tools.style.eraser == .part
+        GeometryReader { room in
+            let size = room.size, knob = Size.widthKnob, long = max((upright ? size.height : size.width) - knob, 1)
+            let along = knob / 2 + long * (upright ? share : 1 - share)
+            WidthTrack(upright: upright).fill(Color.field)
+                .overlay { WidthTrack(upright: upright).stroke(Color.edge, lineWidth: 0.5) }
+            Circle().fill(Color.box)
+                .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
+                .modifier(Lifted(high: false))
+                .overlay {
+                    let dot = Self.dot(width, of: kind)
+                    Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(tools.style.ink(of: kind))))
+                        .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) } // yellow on white is seen too
                         .frame(width: dot, height: dot)
-                        .frame(width: Size.swatch + 2 * Space.s1, height: Size.swatch + 2 * Space.s1)
-                        .overlay { if chosen { Circle().strokeBorder(Color.text, lineWidth: Size.ring) } }
-                        .frame(width: Size.control, height: Size.control)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("\(name) \(index + 1)")
-                .accessibilityAddTraits(chosen ? .isSelected : [])
-                .accessibilityIdentifier("tools.width.\(index)")
-            }
+                .frame(width: knob, height: knob)
+                .scaleEffect(drags && !Motion.isStill ? 1.15 : 1)
+                .position(x: upright ? size.width / 2 : along, y: upright ? along : size.height / 2)
+                .animation(Motion.quick, value: drags)
+            Color.clear.contentShape(Rectangle())
+                .highPriorityGesture(DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        drags = true
+                        let share = ((upright ? drag.location.y : drag.location.x) - knob / 2) / long
+                        tools.setWidth(kind.width(sliding: upright ? share : 1 - share))
+                    }
+                    .onEnded { _ in drags = false })
         }
-        .disabled(!Self.count(for: tools))
-        .opacity(Self.count(for: tools) ? 1 : 0.35)
+        .environment(\.layoutDirection, .leftToRight) // the places are the finger's: from the left
+        .frame(width: upright ? Size.control : length, height: upright ? length : Size.control)
+        .disabled(!counts)
+        .opacity(counts ? 1 : 0.35)
+        .felt(.selection, Int(share * Double(max(kind.allWidths.count - 1, 1)))) { _, _ in drags }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
+        .accessibilityValue(Double(width).formatted(.number.precision(.fractionLength(0...1))))
+        .accessibilityAdjustableAction { way in
+            let step = 1 / Double(max(kind.allWidths.count - 1, 1))
+            tools.setWidth(kind.width(sliding: share + (way == .increment ? step : -step)))
+        }
+        .accessibilityIdentifier("tools.width")
+    }
+
+    /// How large the dot of a width is: from the thinnest the tool has to the thickest, by how many
+    /// times thicker, as the eye tells lines apart.
+    static func dot(_ width: CGFloat, of kind: ToolKind) -> CGFloat {
+        let all = kind.allWidths, ends = Size.widthDots
+        guard let thin = all.first, let thick = all.last, thin > 0, thick > thin, width > 0 else { return ends.lowerBound }
+        let share = min(max(log(width / thin) / log(thick / thin), 0), 1)
+        return ends.lowerBound + (ends.upperBound - ends.lowerBound) * share
+    }
+}
+
+/// Thin at one end and thick at the other.
+private struct WidthTrack: Shape {
+    let upright: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let (thin, thick, inset) = (CGFloat(1.5), CGFloat(5), Size.widthKnob / 2)
+        var path = Path()
+        // Lying, from its thick end at the left to its thin one at the right.
+        let long = upright ? rect.height : rect.width, middle = (upright ? rect.width : rect.height) / 2
+        path.addArc(center: CGPoint(x: inset, y: middle), radius: thick, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
+        path.addArc(center: CGPoint(x: long - inset, y: middle), radius: thin, startAngle: .degrees(270), endAngle: .degrees(90), clockwise: false)
+        path.closeSubpath()
+        // Standing, thin is at the top.
+        return upright ? path.applying(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: long)) : path
+    }
+}
+
+/// What the tool's line is, each as it looks: for the pen by the pencil's pressure, or one width all along; dashes; dots.
+struct LineChoice: View {
+    @Bindable var tools: ToolState
+
+    var body: some View {
+        if tools.tool == .ballPen {
+            Choice(title: ToolWords.line, values: PenLine.allCases, name: \.name, selection: $tools.style.penLine) { line in
+                switch line {
+                case .pressed: AnyView(LineMark(line: .solid))
+                case .even: AnyView(LineMark(line: .solid, even: true))
+                case .dashed: AnyView(LineMark(line: .dashed))
+                case .dotted: AnyView(LineMark(line: .dotted))
+                }
+            }
+        } else {
+            Choice(title: ToolWords.line, values: LineStyle.allCases, name: \.name, selection: $tools.style.line) { AnyView(LineMark(line: $0, even: !tools.tool.thickens)) }
+        }
+    }
+}
+
+/// A line of an unsteady hand, as each step of the smoothing leaves it.
+private struct SmoothMark: View {
+    let level: Smoothing
+
+    var body: some View {
+        let shakes: CGFloat = switch level {
+        case .off: 2.6
+        case .low: 1.5
+        case .medium: 0.7
+        case .high: 0
+        }
+        Path { path in
+            let hand: [CGFloat] = [0, 1, -0.8, 0.6, -1, 0.9, -0.5, 1, -0.9, 0.4, -1, 0.7, 0]
+            let points = hand.indices.map { CGPoint(x: 3 + 46 * CGFloat($0) / CGFloat(hand.count - 1), y: 10 - 5 * sin(CGFloat($0) / CGFloat(hand.count - 1) * 2 * .pi) + hand[$0] * shakes) }
+            path.move(to: points[0])
+            for (a, b) in zip(points, points.dropFirst()) { path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a) }
+            path.addLine(to: points[points.count - 1])
+        }
+        .stroke(Color.icon, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        .frame(width: 52, height: 20)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityHidden(true)
     }
 }
 
@@ -154,40 +279,44 @@ struct ColourKeys: View {
     let tools: ToolState
     /// Only the first so many of the row; nil for all of it.
     var first: Int?
+    /// Whether the pages of colours stand open from the chosen one: a second tap on it. Nil where
+    /// that does nothing.
+    var changes: Binding<Bool>?
+    /// The room of each.
+    var cell = CGSize(width: Size.control, height: Size.control)
+    /// In place of that, what a second tap does in a panel.
+    var onAgain: (() -> Void)?
+    /// The colour of the row that is being changed for another.
+    @State private var changing: Int?
 
     var body: some View {
-        let (kind, style) = (tools.tool, tools.style)
-        ForEach(kind.colours.indices.prefix(first ?? kind.colours.count), id: \.self) { index in
+        let style = tools.style, colours = style.colours(of: tools.tool)
+        ForEach(colours.indices.prefix(first ?? colours.count), id: \.self) { index in
             let chosen = style.customColour == nil && style.colour == index
-            Button { tools.chooseColour(index) } label: { Swatch(colour: Color(ink: tools.shown(kind.colours[index])), chosen: chosen) }
-                .buttonStyle(PressStyle())
+            Button {
+                if !chosen { tools.chooseColour(index) } else if let onAgain { onAgain() } else { changes?.wrappedValue = true }
+            } label: {
+                Swatch(colour: Color(ink: tools.shown(colours[index])), chosen: chosen, cell: cell)
+            }
+                .buttonStyle(PressStyle(isKey: true))
+                .popover(isPresented: Binding(get: { chosen && changes?.wrappedValue == true }, set: { if !$0 { changes?.wrappedValue = false } })) {
+                    ToolOptions(tools: tools, only: .colour)
+                        .presentationCompactAdaptation(.popover)
+                        .environment(\.layoutDirection, .rightToLeft)
+                }
+                .contextMenu {
+                    Button(ToolWords.editColour, icon: "paintpalette") { changing = index }
+                    Button(ToolWords.remove, icon: "trash", role: .destructive) { tools.removeColour(index) }
+                        .disabled(colours.count < 2)
+                }
+                .sheet(isPresented: Binding(get: { changing == index }, set: { if !$0 { changing = nil } })) {
+                    ColourPicker(colour: tools.shown(colours[index])) { tools.changeColour(index, to: tools.kept($0)) }
+                        .presentationDetents([.medium, .large])
+                }
                 .accessibilityLabel("\(ToolWords.colour) \(index + 1)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("tools.colour.\(index)")
         }
-    }
-}
-
-/// The small palette the pencil asks for at its tip: the six tools, and the three widths and
-/// the colours of the one in hand.
-struct PencilPalette: View {
-    let tools: ToolState
-
-    var body: some View {
-        let kind = tools.tool
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(ToolKind.allCases, id: \.self) { kind in
-                    ToolKey(kind: kind, inHand: tools.tool == kind,
-                            colour: kind.inkType == nil ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind)))) { tools.tap(kind) }
-                }
-            }
-            if !kind.widths.isEmpty { WidthDots(tools: tools) }
-            if !kind.colours.isEmpty { HStack(spacing: 0) { ColourKeys(tools: tools) } }
-        }
-        .padding(Space.s2)
-        .environment(\.layoutDirection, .rightToLeft)
-        .accessibilityIdentifier("tools.palette")
     }
 }
 
@@ -202,13 +331,15 @@ private struct Heading: View {
     }
 }
 
-/// One of a few, side by side, each said in a word: the chosen one stands on the surface.
+/// One of a few, side by side, each said in a word or drawn: the chosen one stands on the surface.
 struct Choice<Value: Hashable>: View {
     /// Said over the choice; nil where the place it stands in says it.
     var title: String?
     let values: [Value]
     let name: (Value) -> String
     @Binding var selection: Value
+    /// Each as it looks, in place of its word.
+    var mark: ((Value) -> AnyView)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s1) {
@@ -217,32 +348,37 @@ struct Choice<Value: Hashable>: View {
                 ForEach(values, id: \.self) { value in
                     let chosen = value == selection
                     Button { selection = value } label: {
-                        Text(name(value))
-                            .font(.app(.label, chosen ? .medium : .regular))
-                            .foregroundStyle(chosen ? Color.text : Color.text2)
-                            .lineLimit(1)
+                        Group {
+                            if let mark { mark(value) } else {
+                                Text(name(value))
+                                    .font(.app(.label, chosen ? .medium : .regular))
+                                    .foregroundStyle(chosen ? Color.text : Color.text2)
+                                    .lineLimit(1)
+                            }
+                        }
                             .frame(maxWidth: .infinity, minHeight: Size.control)
                             .background {
                                 if chosen {
-                                    RoundedRectangle(cornerRadius: Radius.small).fill(Color(.systemBackground))
+                                    RoundedRectangle(cornerRadius: Radius.small).fill(Color.box)
                                         .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(Color.edge) }
                                         .padding(Space.s1)
                                 }
                             }
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(PressStyle())
+                    .buttonStyle(PressStyle(isKey: true))
+                    .accessibilityLabel(name(value))
                     .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
-            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.surface))
+            .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
         }
     }
 }
 
 /// The system's colour picker, with its eyedropper. A colour is handed on once it is chosen,
 /// not at every step of a drag across the colours.
-private struct ColourPicker: UIViewControllerRepresentable {
+struct ColourPicker: UIViewControllerRepresentable {
     let colour: [CGFloat]
     let picked: ([CGFloat]) -> Void
 

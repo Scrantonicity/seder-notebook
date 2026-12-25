@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.6.0"
+    MARKETING_VERSION: "0.7.1"
     CURRENT_PROJECT_VERSION: 1 # CI sets the build number to the workflow run number
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -27,6 +27,10 @@ targets:
       # The privacy manifest ships in the app bundle, whatever the generator makes of its file type.
       - path: App/PrivacyInfo.xcprivacy
         buildPhase: resources
+    dependencies:
+      # From iPadOS 18.1: an iPad with an earlier one opens the app without it.
+      - sdk: ImagePlayground.framework
+        weak: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: study.seder.notebook
@@ -55,14 +59,46 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.audio, public.mpeg-4, com.apple.quicktime-movie]
+          - CFBundleTypeName: מסמך, מצגת או גיליון
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - org.openxmlformats.wordprocessingml.document
+              - com.microsoft.word.doc
+              - org.openxmlformats.presentationml.presentation
+              - com.microsoft.powerpoint.ppt
+              - org.openxmlformats.spreadsheetml.sheet
+              - com.microsoft.excel.xls
+              - public.rtf
+              - net.daringfireball.markdown
+          - CFBundleTypeName: מחברת סדר
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [study.seder.notebook.file]
+        # A notebook as one file (App/Import/NotebookFile.swift).
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: study.seder.notebook.file
+            UTTypeDescription: מחברת סדר
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification: { public.filename-extension: [sedernotebook] }
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: net.daringfireball.markdown
+            UTTypeDescription: Markdown
+            UTTypeConformsTo: [public.plain-text]
+            UTTypeTagSpecification: { public.filename-extension: [md, markdown] }
         LSSupportsOpeningDocumentsInPlace: false
+        NSCalendarsFullAccessUsageDescription: היומן משמש להצגת השיעורים של היום בספרייה. האפליקציה רק קוראת אותו ולא משנה בו דבר.
         NSCameraUsageDescription: המצלמה משמשת לסריקת דפי נייר ולצילום תמונות אל המחברת.
+        NSFaceIDUsageDescription: Face ID פותח מחברות שננעלו, במקום הסיסמה.
         NSMicrophoneUsageDescription: המיקרופון משמש להקלטת הרצאה בתוך מחברת. ההקלטה נשמרת באייפד.
         NSSpeechRecognitionUsageDescription: זיהוי הדיבור משמש לתמלול הקלטות, באייפד עצמו. השמע לא נשלח לשום מקום.
+        NSUserActivityTypes: [study.seder.notebook.open]
         UIBackgroundModes: [audio] # a recording goes on behind another app and with the screen locked
-        UILaunchScreen: {}
-        UIAppFonts: [Rubik-Regular.ttf, Rubik-Medium.ttf, Rubik-SemiBold.ttf]
+        UILaunchScreen: { UIColorName: LaunchGround }
+        UIAppFonts: [Assistant-Regular.ttf, Assistant-SemiBold.ttf, Assistant-Bold.ttf]
         UIApplicationSupportsIndirectInputEvents: true
+        # Several windows, and what an outside screen shows (App/Views/Showing.swift).
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: true }
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown

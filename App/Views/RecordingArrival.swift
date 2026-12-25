@@ -35,10 +35,10 @@ struct ArrivedSound: View {
     var body: some View {
         VStack(spacing: 0) {
             SheetBar(title: "לאיזו מחברת להוסיף?") {
-                Button(action: close) { Text(said == nil ? "ביטול" : "סגירה").modifier(LinkLook()) }.buttonStyle(PressStyle()).disabled(busy)
+                RoundKey(said == nil ? "ביטול" : "סגירה", "xmark", action: close).disabled(busy)
             } trailing: { EmptyView() }
             if let said {
-                ContentUnavailableView(said, systemImage: "waveform")
+                ContentUnavailableView(said, icon: "waveform")
             } else {
                 List {
                     row("מחברת חדשה", "plus") { bring(into: store.create(title: name).id) }
@@ -52,7 +52,7 @@ struct ArrivedSound: View {
                 .overlay { if busy { ProgressView("מוסיפים את הקובץ").font(.app(.label)) } }
             }
         }
-        .background(Color(.systemBackground))
+        .background(Color.box)
         .interactiveDismissDisabled(busy)
     }
 
@@ -61,7 +61,7 @@ struct ArrivedSound: View {
     private func row(_ title: String, _ icon: String, act: @escaping () -> Void) -> some View {
         Button(action: act) {
             HStack(spacing: Space.s3) {
-                Image(systemName: icon).font(.iconRow).foregroundStyle(Color.text2).frame(width: Size.iconColumn)
+                Image(icon: icon).font(.iconRow).foregroundStyle(Color.text2).frame(width: Size.iconColumn)
                 Text(title).font(.app(.body)).foregroundStyle(Color.text).frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: Size.control)

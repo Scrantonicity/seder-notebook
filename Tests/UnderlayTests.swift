@@ -52,8 +52,8 @@ struct UnderlayTests {
     }
 
     private func layers(_ underlay: PageUnderlay) -> [CALayer] {
-        // The pages' own: not the marks of a search, and not what a finger holds.
-        (underlay.layer.sublayers ?? []).filter { !($0 is CAShapeLayer) && $0.delegate == nil }.sorted { $0.frame.minY < $1.frame.minY }
+        // The pages' own: not the marks of a search, not what a finger holds, and not the paper above.
+        (underlay.layer.sublayers ?? []).filter { $0 !== underlay.above && !($0 is CAShapeLayer) && $0.delegate == nil }.sorted { $0.frame.minY < $1.frame.minY }
     }
 
     private func picture(_ layer: CALayer) throws -> CGImage {
@@ -113,6 +113,19 @@ struct UnderlayTests {
         #expect(Set(underlay.held.map(\.page)) == Set(pages.suffix(4).map(\.id)))
     }
 
+    /// Under what floats over the first page there is its own paper, not the desk.
+    @Test func thePaperOfTheFirstPageReachesTheTopOfTheScreen() async throws {
+        let underlay = show(try await deck(3), notebook: store.liveNotebooks[0].id)
+        underlay.sync(contentOffset: CGPoint(x: 0, y: -66), zoomScale: 1, fit: 1)
+        #expect(!underlay.above.isHidden && underlay.above.frame == CGRect(x: 0, y: 0, width: 768, height: 67))
+        #expect(underlay.above.backgroundColor == PaperColor.white.fill.cgColor)
+        // Scrolled on, or with a page smaller than the screen, there is none.
+        underlay.sync(contentOffset: CGPoint(x: 0, y: 40), zoomScale: 1, fit: 1)
+        #expect(underlay.above.isHidden)
+        underlay.sync(contentOffset: CGPoint(x: -100, y: -66), zoomScale: 0.7, fit: 1)
+        #expect(underlay.above.isHidden)
+    }
+
     /// A page that begins above the screen's top edge has a picture that begins there too.
     /// What is around the canvas (the bar above it) is not painted over.
     @Test func aPictureThatReachesPastTheCanvasIsCutAtItsEdge() async throws {
@@ -160,6 +173,22 @@ struct UnderlayTests {
         #expect(layers(underlay).isEmpty)
     }
 
+    /// The page that waits at the end is pale, and is as the others once a stroke landed on it.
+    @Test func thePageThatWaitsIsPaleUntilItIsWrittenOn() async throws {
+        let notebook = store.create(title: "סטטיסטיקה א")
+        store.addWaitingPage(to: notebook.id)
+        let pages = try #require(store.notebook(notebook.id)).livePages
+        let underlay = show(pages, height: 2400)
+        try await settle(underlay)
+        #expect(layers(underlay).map(\.opacity) == [1, Float(Motion.waitingPage)])
+
+        underlay.fill(pages[1].id)
+        #expect(layers(underlay).map(\.opacity) == [1, 1])
+        // It does not go pale again before the notebook has it as a page like the others.
+        underlay.show(pages, layout: NotebookLayout(pages: pages))
+        #expect(layers(underlay).map(\.opacity) == [1, 1])
+    }
+
     /// A mark on a page is drawn by the strip, not on the page: the page's picture stays.
     @Test func aBookmarkLeavesThePagesPictureAsItIs() async throws {
         let notebook = store.create(title: "סטטיסטיקה א")
@@ -195,13 +224,13 @@ struct UnderlayTests {
             (view as? PageUnderlay) ?? view.subviews.lazy.compactMap { paper(in: $0) }.first
         }
         let underlay = try #require(paper(in: view))
-        let side = PageLayout.margin(in: 768), zoom = (768 - 2 * side) / 768
+        let zoom = 1.0 // the page runs from side to side
         // The middle of the picture, in parts of the page.
         let (x, y) = (200.0 / 768, 350.0 / 1086)
 
         // Before the page's picture is made, the page is drawn as it is, the element with it.
         let asItIs = UIGraphicsImageRenderer(bounds: underlay.bounds).image { _ in underlay.draw(underlay.bounds) }
-        let place = CGPoint(x: (side + 200 * zoom) / 768, y: 350 * zoom / 900)
+        let place = CGPoint(x: 200 * zoom / 768, y: 350 * zoom / 900)
         let drawn = try colour(of: #require(asItIs.cgImage), x: place.x, y: place.y)
         #expect(drawn[0] > 200 && drawn[1] < 140, "\(drawn)")
 

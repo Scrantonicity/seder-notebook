@@ -175,33 +175,38 @@ struct ScreenTextTests {
         }
     }
 
-    @Test func theDeskShowsAtBothSidesOfThePageAndThePageGrowsWithTheScreen() {
-        // The widths the screens were drawn at: on its side, upright, beside another app, beside the strip.
-        #expect(PageLayout.margin(in: 1180) == 88)
-        #expect(PageLayout.margin(in: 820) == 32)
-        #expect(PageLayout.margin(in: 590) == 20)
-        #expect(PageLayout.margin(in: 1012) == 56)
-        #expect(PageLayout.margin(in: 0) == 0)
-        var page: CGFloat = 0
-        for width in stride(from: CGFloat(200), through: 1500, by: 9) {
-            let margin = PageLayout.margin(in: width)
-            #expect(margin > 0 && width - 2 * margin >= width * 0.8, "\(width)")
-            #expect(margin.truncatingRemainder(dividingBy: 4) == 0, "\(width)")
-            #expect(width - 2 * margin > page, "\(width)") // a wider screen never shows a smaller page
-            page = width - 2 * margin
-        }
+    @Test func theFirstScreenSaysWhatDayItIs() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Jerusalem"))
+        #expect(Words.today(Date(timeIntervalSince1970: 1_798_100_000), calendar: calendar) == "יום חמישי, 24 בדצמבר")
     }
 
-    @Test func theLibraryShowsFourNotebooksInARowOnAnIPadEitherWayUp() {
-        // On its side, beside the side bar: 808 points for the cards. Upright: 748.
-        #expect(LibraryGrid(width: 808).columns == 4 && LibraryGrid(width: 808).gap == 32)
-        #expect(LibraryGrid(width: 748).columns == 4 && LibraryGrid(width: 748).gap == 20)
+    @Test func theLibrarysCardsFillTheRowInEveryWindow() {
+        // Beside the rail: an iPad upright and on its side. Without it: a narrow window.
+        #expect(LibraryGrid(width: 672).columns == 3)
+        #expect(LibraryGrid(width: 1032).columns == 5)
+        #expect(LibraryGrid(width: 490).columns == 3)
+        #expect(LibraryGrid(width: 836).columns == 4)
+        #expect(LibraryGrid(width: 542).columns == 3)
         #expect(LibraryGrid(width: 100).columns == 1)
         for width in stride(from: CGFloat(170), through: 1400, by: 13) {
             let grid = LibraryGrid(width: width)
-            #expect(CGFloat(grid.columns) * LibraryGrid.card + CGFloat(grid.columns - 1) * grid.gap <= width, "\(width)")
-            #expect(LibraryGrid.gaps.contains(grid.gap) && grid.gap.truncatingRemainder(dividingBy: 4) == 0, "\(width)")
+            #expect(abs(CGFloat(grid.columns) * grid.card + CGFloat(grid.columns - 1) * LibraryGrid.gap - width) < 0.01, "\(width)")
+            #expect(grid.card >= LibraryGrid.least, "\(width)")
         }
+    }
+
+    @Test func aNotebooksDayIsSaidShortly() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Asia/Jerusalem"))
+        func at(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 9, _ minute: Int = 5) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)))
+        }
+        let now = try at(2026, 12, 24, 18)
+        #expect(try Words.day(of: at(2026, 12, 24), now: now, calendar: calendar) == "היום, 9:05")
+        #expect(try Words.day(of: at(2026, 12, 23, 23, 50), now: now, calendar: calendar) == "אתמול")
+        #expect(try Words.day(of: at(2026, 12, 22), now: now, calendar: calendar) == "22 בדצמבר")
+        #expect(try Words.day(of: at(2025, 5, 3), now: now, calendar: calendar) == "3 במאי 2025")
     }
 
     @Test func aDragTakesTheChosenPagesToThePlaceOfThePageItIsDroppedOn() throws {
@@ -237,27 +242,7 @@ struct ScreenTextTests {
         #expect(store.notebook(notebook.id)?.livePages.map(\.id) == before)
     }
 
-    // MARK: A notebook's top bar
-
-    @Test func theBarKeepsWhatFitsAndPutsTheRestBehindMore() {
-        // Sideways, upright, and the wide part of a split screen: every key stands in the bar.
-        for width: CGFloat in [1366, 1180, 820, 700] {
-            #expect(PageBar(width: width) == PageBar(keys: [.pages, .addPage, .paper, .share], more: [], title: true), "\(width)")
-        }
-        // Half the screen: paper and sharing move behind the key for more.
-        for width: CGFloat in [699, 590, 480] {
-            #expect(PageBar(width: width) == PageBar(keys: [.pages, .addPage], more: [.paper, .share], title: true), "\(width)")
-        }
-        // A sliver of the screen: the way home, the key for more and the save state.
-        for width: CGFloat in [479, 375, 320] {
-            #expect(PageBar(width: width) == PageBar(keys: [], more: [.pages, .addPage, .paper, .share], title: false), "\(width)")
-        }
-        // At no width is a key lost, and none shows twice.
-        for width in stride(from: CGFloat(300), through: 1400, by: 20) {
-            let bar = PageBar(width: width)
-            #expect(bar.keys + bar.more == PageBar.Key.allCases, "\(width)")
-        }
-    }
+    // MARK: A notebook's page and zoom
 
     @Test func thePageCountSaysWhereTheStudentIs() {
         #expect(Words.pageCount(3, of: 8) == "עמוד 3 מתוך 8")

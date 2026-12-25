@@ -1,0 +1,245 @@
+import Foundation
+import PencilKit
+import Testing
+@testable import SederNotebook
+
+/// Copies of the notebooks outside the app, and the way back.
+struct CopiesTests {
+    private let place = tempDirectory()
+    private var target: URL { place.appending(path: "copy", directoryHint: .isDirectory) }
+
+    /// A notebook with ink, text, a picture, a recording, a subject inside a subject and a mark.
+    private func full(_ store: NotebookStore) throws -> Notebook {
+        let notebook = store.create(title: "הרצאה 3/4: מבוא"), page = try #require(notebook.livePages.first).id
+        store.save(testInk(at: 40, to: 200), notebook: notebook.id, page: page)
+        let media = store.mediaFolder(notebook.id), audio = store.audioFolder(notebook.id)
+        for folder in [media, audio] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data("picture".utf8).write(to: media.appending(path: "a.jpg"))
+        try Data("sound".utf8).write(to: audio.appending(path: "b.aac"))
+        try Data("[]".utf8).write(to: audio.appending(path: "recordings.json"))
+        store.save([PageElement(frame: CGRect(x: 10, y: 10, width: 90, height: 40), kind: .text(TextBody(string: "שלום"))),
+                    PageElement(frame: CGRect(x: 10, y: 90, width: 90, height: 40), kind: .picture(PictureBody(file: "a.jpg")))],
+                   notebook: notebook.id, page: page)
+        store.setSubject(store.createSubject(name: "סטטיסטיקה").id, notebooks: [notebook.id])
+        store.setBookmark(true, page: page, in: notebook.id)
+        return try #require(store.notebook(notebook.id))
+    }
+
+    /// Every file of a notebook, by its path, but for what a copy leaves behind.
+    private func files(_ folder: URL) -> [String: Data] {
+        var files: [String: Data] = [:]
+        for case let path as String in FileManager.default.enumerator(atPath: folder.path(percentEncoded: false)) ?? .init()
+        where path != CopyRecord.file && !path.hasPrefix("thumbs") && !path.hasPrefix("history") {
+            files[path] = try? Data(contentsOf: folder.appending(path: path))
+        }
+        return files
+    }
+
+    private func copy(_ notebook: Notebook, of store: NotebookStore, with copier: Copier) async throws -> Int {
+        try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
+    }
+
+    @Test func aCopyIsOfferedOnceThereIsSomethingToLose() throws {
+        let store = NotebookStore(directory: place.appending(path: "a"))
+        var notebook = store.create(title: "הרצאה 1")
+        #expect(!BackupLine.isDue([]) && !BackupLine.isDue(store.liveNotebooks))
+        store.save(testInk(), notebook: notebook.id, page: notebook.pages[0].id)
+        store.addPage(to: notebook.id)
+        #expect(BackupLine.isDue(store.liveNotebooks))
+        // The page the app made for trying the pen is nothing to lose.
+        notebook = try #require(store.notebook(notebook.id))
+        notebook.isSample = true
+        #expect(!BackupLine.isDue([notebook]))
+    }
+
+    @Test func aCopyComesBackWholeOnAnotherIPad() async throws {
+        let store = NotebookStore(directory: tempDirectory()), copier = Copier()
+        let notebook = try full(store)
+        _ = try await copy(notebook, of: store, with: copier)
+
+        let other = NotebookStore(directory: tempDirectory())
+        let found = try await copier.find(in: place) // the folder over the copy will do
+        #expect(found.map(\.id) == [notebook.id])
+        #expect(other.standing(of: found[0].record) == .absent)
+        #expect(try await other.bringBack(found[0], with: copier) == notebook.id)
+        #expect(!files(store.folder(notebook.id)).isEmpty)
+        #expect(files(other.folder(notebook.id)) == files(store.folder(notebook.id)))
+        #expect(other.notebook(notebook.id)?.pages == notebook.pages)
+        #expect(other.notebook(notebook.id)?.subject == notebook.subject)
+        #expect(other.subjects.map(\.name) == ["סטטיסטיקה"])
+        // And after the app is opened again.
+        #expect(NotebookStore(directory: other.directory).notebook(notebook.id)?.pages == notebook.pages)
+    }
+
+    @Test func onlyWhatChangedIsCopiedAgain() async throws {
+        let store = NotebookStore(directory: tempDirectory()), copier = Copier()
+        let notebook = try full(store), page = notebook.livePages[0].id
+        #expect(try await copy(notebook, of: store, with: copier) > 3)
+        #expect(try await copy(notebook, of: store, with: copier) == 0)
+        store.save(testInk(at: 40, to: 500), notebook: notebook.id, page: page)
+        var renamed = try #require(store.notebook(notebook.id))
+        renamed.title = "שם אחר"
+        store.update(renamed)
+        let now = try #require(store.notebook(notebook.id))
+        #expect(try await copy(now, of: store, with: copier) == 1)
+        let there = try FileManager.default.contentsOfDirectory(atPath: target.path(percentEncoded: false))
+        #expect(there.count == 1 && there[0].hasPrefix("שם אחר"))
+    }
+
+    @Test func bringingBackNeverWritesOverWhatIsHere() async throws {
+        let store = NotebookStore(directory: tempDirectory()), copier = Copier()
+        let notebook = try full(store), page = notebook.livePages[0].id
+        _ = try await copy(notebook, of: store, with: copier)
+        let found = try await copier.find(in: target)[0]
+        #expect(store.standing(of: found.record) == .same)
+
+        store.save(testInk(at: 40, to: 500), notebook: notebook.id, page: page)
+        #expect(store.standing(of: found.record) == .different)
+        let before = files(store.folder(notebook.id))
+        let back = try await store.bringBack(found, with: copier)
+        #expect(back != notebook.id)
+        #expect(files(store.folder(notebook.id)) == before)
+        let brought = try #require(store.notebook(back))
+        #expect(brought.livePages[0].id != page && brought.livePages.count == notebook.livePages.count)
+        #expect(brought.livePages[0].isBookmarked && brought.subject == notebook.subject)
+        #expect(store.elements(notebook: back, page: brought.livePages[0].id).count == 2)
+        #expect(!store.drawing(notebook: back, page: brought.livePages[0].id).strokes.isEmpty)
+    }
+
+    @Test func aCopyThatIsNotWholeBringsNothing() async throws {
+        let store = NotebookStore(directory: tempDirectory()), copier = Copier()
+        let notebook = try full(store)
+        _ = try await copy(notebook, of: store, with: copier)
+        let found = try await copier.find(in: target)[0]
+        try FileManager.default.removeItem(at: found.folder.appending(path: "media/a.jpg"))
+        let other = NotebookStore(directory: tempDirectory())
+        await #expect(throws: CopyError.self) { try await other.bringBack(found, with: copier) }
+        #expect(other.notebooks.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: other.folder(notebook.id).path(percentEncoded: false)))
+    }
+
+    @Test func aPDFGoesAlongWhenAskedForAndIsMadeAgainOnlyAfterAChange() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store), page = notebook.livePages[0].id
+        var made = 0, reads = true
+        desk.make = { extra, _ in
+            #expect(extra == .pdf)
+            made += 1
+            guard reads else { return .unread }
+            let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+            try Data("pdf \(made)".utf8).write(to: file)
+            return .file(file)
+        }
+        func pdf() async throws -> String? {
+            let folder = try await desk.copier.find(in: place)[0].folder
+            return (try? Data(contentsOf: folder.appending(path: CopyExtra.pdf.file))).map { String(decoding: $0, as: UTF8.self) }
+        }
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        await desk.keep(in: place)
+        #expect(made == 0)
+        #expect(try await pdf() == nil)
+        desk.extras = [.pdf]
+        await desk.run()
+        await desk.run()
+        #expect(made == 1)
+        #expect(try await pdf() == "pdf 1")
+        store.save(testInk(at: 40, to: 500), notebook: notebook.id, page: page)
+        await desk.run()
+        #expect(try await pdf() == "pdf 2")
+        // A page that does not read: the older PDF stays, everything else is copied, and it is said.
+        reads = false
+        store.save(testInk(at: 40, to: 600), notebook: notebook.id, page: page)
+        await desk.run()
+        #expect(try await pdf() == "pdf 2")
+        #expect(desk.failure?.contains(notebook.title) == true && desk.last != nil)
+        // The PDF is no part of what comes back.
+        let other = NotebookStore(directory: tempDirectory())
+        try await other.bringBack(try await desk.copier.find(in: place)[0], with: desk.copier)
+        #expect(files(other.folder(notebook.id)) == files(store.folder(notebook.id)))
+    }
+
+    @Test func theTextAndTheRecordingsGoAlongWhereThereAreAny() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store)
+        var made: [CopyExtra: Int] = [:]
+        desk.make = { extra, _ in
+            made[extra, default: 0] += 1
+            guard extra == .sound else { return .nothing }
+            let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).zip")
+            try Data("sound".utf8).write(to: file)
+            return .file(file)
+        }
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        desk.extras = [.text, .sound]
+        await desk.keep(in: place)
+        let folder = try await desk.copier.find(in: place)[0].folder
+        func has(_ extra: CopyExtra) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: extra.file).path(percentEncoded: false)) }
+        #expect(!has(.pdf) && !has(.text) && has(.sound))
+        #expect(desk.failure == nil && made == [.text: 1, .sound: 1])
+        // The recordings are made again when their list changes, not when the ink does.
+        store.save(testInk(at: 40, to: 500), notebook: notebook.id, page: notebook.livePages[0].id)
+        await desk.run()
+        #expect(made == [.text: 2, .sound: 1])
+        // And the next run of the app remembers what was asked for.
+        #expect(CopyDesk(store: store, defaults: defaults).extras == [.text, .sound])
+    }
+
+    @Test func aSubjectThatIsLeftOutIsNotCopiedAndNeitherIsWhatIsInsideIt() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store), above = try #require(notebook.subject)
+        let inner = store.createSubject(name: "תרגולים", in: above), inside = store.create(title: "תרגיל 1"), alone = store.create(title: "בלי נושא")
+        store.setSubject(inner.id, notebooks: [inside.id])
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        func copied() async throws -> Set<UUID> { Set(try await desk.copier.find(in: place).map(\.record.notebook.id)) }
+
+        desk.leaving = [above]
+        await desk.keep(in: place)
+        #expect(!desk.keeps(inner.id) && desk.keeps(nil))
+        #expect(try await copied() == [alone.id])
+        // The next run of the app remembers it.
+        #expect(CopyDesk(store: store, defaults: defaults).leaving == [above])
+
+        desk.leaving = [inner.id]
+        await desk.run()
+        #expect(try await copied() == [alone.id, notebook.id])
+        // Left out later on, it stays in the copy as it was.
+        desk.leaving = [above, inner.id]
+        await desk.run()
+        #expect(try await copied() == [alone.id, notebook.id])
+    }
+
+    @Test func nothingIsCopiedUntilAFolderIsChosen() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store)
+        await desk.run()
+        #expect(desk.last == nil && desk.place == nil && desk.brief == "כבוי")
+
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        await desk.keep(in: place)
+        #expect(desk.failure == nil && desk.last != nil)
+        #expect(try await desk.copier.find(in: place).map(\.id) == [notebook.id])
+        // The next run of the app knows the folder, and says so when it is gone.
+        try FileManager.default.removeItem(at: place)
+        let next = CopyDesk(store: store, defaults: defaults)
+        await next.run()
+        #expect(next.place == place.lastPathComponent && next.failure != nil && next.last == desk.last)
+        #expect(next.brief == "לא הושלם")
+    }
+
+    @Test func theCircleOfACopyFillsOnceAlsoWithPDFs() {
+        typealias Progress = CopyDesk.Progress
+        #expect([0, 1, 2].map { Progress(done: $0, of: 2).share } == [0, 0.5, 1])
+        let copies = [0, 1, 2].map { Progress(done: $0, of: 2, hasPDF: true).share }
+        let pages = [0, 1].map { Progress(done: $0, of: 2, making: true, hasPDF: true).share }
+        #expect(copies + pages == [0, 0.25, 0.5, 0.5, 0.75])
+        #expect(Progress(done: 0, of: 0).share == 0)
+    }
+}

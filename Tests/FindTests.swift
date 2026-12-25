@@ -80,6 +80,22 @@ struct FindTests {
         #expect(await finder.hits("demand", in: less).count == 2)
     }
 
+    /// Letters in a figure are found, and marked in its middle, where they stand.
+    @MainActor @Test func aWordInAFigureIsFoundWhereItStands() async throws {
+        let (store, notebook, finder) = try await notebook([["nothing"]])
+        var body = ShapeBody(form: .rectangle), text = TextBody(string: "demand")
+        text.alignment = .middle
+        body.text = text
+        let figure = PageElement(frame: CGRect(x: 100, y: 200, width: 300, height: 200), kind: .shape(body))
+        let page = notebook.pages[0]
+        store.save([figure], notebook: notebook.id, page: page.id)
+        let place = FindNotebook(try #require(store.notebook(notebook.id)), in: store.folder(notebook.id))
+        let hits = await finder.hits("demand", in: place)
+        #expect(hits.map(\.piece) == [.text(figure.id)])
+        let rect = try #require(await finder.rects(of: hits, on: page, in: place.folder).first?.first)
+        #expect(abs(rect.midX - 250) < 3 && abs(rect.midY - 300) < 3 && rect.width < 200)
+    }
+
     @MainActor @Test func theMarkLiesOnTheWord() async throws {
         let (store, notebook, finder) = try await notebook([["one two demand", "two"]], margin: .side)
         let page = notebook.pages[0]
@@ -118,6 +134,109 @@ struct FindTests {
         let another = Finder(cache: cache)
         #expect(await another.hits("demand", in: place).count == 1)
         #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
+    // MARK: What was said
+
+    @MainActor @Test func aWordThatWasSaidIsFoundAtItsMoment() async throws {
+        let store = NotebookStore(directory: tempDirectory())
+        let id = store.create(title: "הרצאה").id, folder = store.folder(id)
+        let audio = folder.appending(path: "audio", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+        let sound = UUID()
+        var book = RecordingBook()
+        // Its first ten seconds were cut off.
+        let recording = RecordingBook.Recording(title: "ההרצאה", made: .now, clips: [.init(sound: sound, from: 10, to: 60)])
+        book.recordings.append(recording)
+        try JSONEncoder().encode(book).write(to: audio.appending(path: "recordings.json"))
+        let kept = audio.appending(path: "\(sound.uuidString).words.json")
+        var words = SoundWords(language: "he-IL", upTo: 60)
+        words.lines = [.init(from: 1, to: 5, text: "ביקוש שנחתך"), .init(from: 12, to: 16, text: "עקומת הביקוש"), .init(from: 20, to: 24, text: "יורדת משמאל לימין")]
+        try JSONEncoder().encode(words).write(to: kept)
+
+        let finder = Finder(cache: store.directory.appending(path: "find", directoryHint: .isDirectory))
+        let notebook = try #require(store.notebook(id))
+        let place = FindNotebook(notebook, in: folder)
+        let hits = await finder.hits("ביקוש", in: place)
+        #expect(hits.map(\.page) == [recording.id])
+        #expect(hits.map(\.piece) == [.spoken(2)])
+        // Over the end of a line: at the line it begins in.
+        #expect(await finder.hits("הביקוש יורדת", in: place).map(\.piece) == [.spoken(2)])
+        #expect(await finder.hits("לימין", in: place).map(\.piece) == [.spoken(10)])
+        #expect(await finder.notebooks(with: "ביקוש", in: [place]) == [id])
+        // Nothing to open while another one is made.
+        #expect(await finder.hits("ביקוש", in: FindNotebook(notebook, in: folder, heard: false)).isEmpty)
+
+        // A word that the student corrected is found as it is now.
+        words.lines[1].text = "עקומת ההיצע"
+        try JSONEncoder().encode(words).write(to: kept)
+        try FileManager.default.setAttributes([.modificationDate: Date.now.addingTimeInterval(60)], ofItemAtPath: kept.path(percentEncoded: false))
+        #expect(await finder.hits("ביקוש", in: place).isEmpty)
+        #expect(await finder.hits("היצע", in: place).count == 1)
+    }
+
+    // MARK: What was written by hand
+
+    @MainActor @Test func writingIsReadOnceUntilThePageChanges() async throws {
+        let store = NotebookStore(directory: tempDirectory())
+        let id = store.create(title: "הרצאה").id, page = try #require(store.notebook(id)?.pages.first?.id), folder = store.folder(id)
+        store.save(testInk(at: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 140)), notebook: id, page: page)
+        let cache = store.directory.appending(path: "find", directoryHint: .isDirectory)
+        let hand: PictureWords.Reader = { _ in PictureWords(words: [.init(string: "elasticity", frame: CGRect(x: 0, y: 0, width: 1, height: 1))]) }
+        let finder = Finder(cache: cache, hand: hand)
+        func now() throws -> FindNotebook { FindNotebook(try #require(store.notebook(id)), in: folder) }
+        var place = try now()
+
+        // Not under a pen that writes.
+        #expect(await finder.readInk(in: place, may: { false }) == false)
+        #expect(await finder.hits("elastic", in: place).isEmpty)
+        #expect(await finder.readInk(in: place, may: { true }))
+        #expect(await finder.readInk(in: place, may: { true }) == false)
+        let hits = await finder.hits("elastic", in: place)
+        #expect(hits.map(\.piece) == [.ink])
+        // The mark is where the ink is.
+        let live = try #require(store.notebook(id)?.pages.first)
+        let mark = try #require(await finder.rects(of: hits, on: live, in: folder).first?.first)
+        #expect(mark.contains(CGRect(x: 100, y: 100, width: 200, height: 40)))
+        #expect(mark.width < 300)
+
+        // The next time the app opens nothing is read again, until something is written.
+        let next = Finder(cache: cache, hand: hand)
+        #expect(await next.readInk(in: place, may: { true }) == false)
+        #expect(await next.hits("elastic", in: place).count == 1)
+        store.save(testInk(at: CGPoint(x: 100, y: 300)), notebook: id, page: page)
+        place = try now()
+        #expect(await next.hits("elastic", in: place).count == 1) // the words wait for the new reading
+        #expect(await next.readInk(in: place, may: { true }))
+    }
+
+    @MainActor @Test func aSearchIsNarrowedToOneKindOfPlace() async throws {
+        let (store, notebook, finder) = try await notebook([["demand"], ["demand"]])
+        let last = notebook.pages[1].id
+        store.save([PageElement(frame: CGRect(x: 10, y: 10, width: 200, height: 40), kind: .text(TextBody(string: "demand", size: 16)))], notebook: notebook.id, page: last)
+        let place = FindNotebook(try #require(store.notebook(notebook.id)), in: store.folder(notebook.id))
+        let find = FindSession(query: "demand", finder: finder)
+        find.open()
+        await find.search(in: place, from: nil, order: notebook.pages.map(\.id))
+        #expect(find.kinds == [.slides, .typed])
+        #expect(find.hits.count == 3)
+        let jumps = find.jumps
+        find.narrow(to: .typed)
+        #expect(find.hits.map(\.page) == [last])
+        #expect(find.kinds == [.slides, .typed]) // the way back is there
+        #expect(find.jumps == jumps + 1)
+        // The same place stays when all of them are back, and nobody is moved.
+        find.narrow(to: nil)
+        #expect(find.hits.count == 3)
+        #expect(find.current?.page == last)
+        #expect(find.jumps == jumps + 1)
+        // A kind that a new word is not in hides nothing.
+        find.narrow(to: .typed)
+        find.query = "dem"
+        store.save([], notebook: notebook.id, page: last)
+        await find.search(in: FindNotebook(try #require(store.notebook(notebook.id)), in: store.folder(notebook.id)), from: nil, order: notebook.pages.map(\.id))
+        #expect(find.kind == nil)
+        #expect(find.hits.count == 2)
     }
 
     /// Three hundred pages of text: the first search, with the PDF read, and the ones after it.

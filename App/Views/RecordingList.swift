@@ -44,13 +44,13 @@ struct RecordingList: View {
                 keys(book)
             }
         }
-        .background(Color(.systemBackground))
+        .background(Color.box)
         .overlay {
             if let busy {
                 ProgressView(busy)
                     .font(.app(.label))
                     .padding(Space.s6)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
+                    .modifier(FloatBox())
             }
         }
         .disabled(busy != nil)
@@ -76,7 +76,7 @@ struct RecordingList: View {
     @ViewBuilder private var back: some View {
         if shelf.canUndo(notebookID) {
             Button { withAnimation(Motion.quick) { shelf.undo(notebookID) } } label: {
-                Image(systemName: "arrow.uturn.backward").font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())
+                Image(icon: "arrow.uturn.backward").font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())
             }
             .buttonStyle(PressStyle())
             .accessibilityLabel("ביטול הפעולה האחרונה")
@@ -86,7 +86,7 @@ struct RecordingList: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label("אין כאן הקלטות", systemImage: "waveform")
+            Label("אין כאן הקלטות", icon: "waveform")
         } description: {
             Text("המיקרופון שבראש המחברת מתחיל הקלטה. מה שנכתב בזמן ההקלטה נקשר לרגע שבו נכתב.")
         }
@@ -129,7 +129,7 @@ struct RecordingList: View {
                     if let chosen {
                         SelectionMark(on: chosen.contains(recording.id)).opacity(running ? 0.35 : 1)
                     } else {
-                        Image(systemName: running ? "mic.fill" : "play.fill")
+                        Image(icon: running ? "mic.fill" : "play.fill")
                             .font(.iconRow)
                             .foregroundStyle(running ? Color.danger : Color.text2)
                             .frame(width: Size.iconColumn)
@@ -139,7 +139,7 @@ struct RecordingList: View {
                         Text(running ? "מוקלט עכשיו" : details(recording)).font(.app(.note)).foregroundStyle(Color.text3).monospacedDigit()
                     }
                     Spacer(minLength: 0)
-                    if open { Image(systemName: "speaker.wave.2").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פתוחה בנגן") }
+                    if open { Image(icon: "speaker.wave.2").font(.iconSmall).foregroundStyle(Color.text2).accessibilityLabel("פתוחה בנגן") }
                 }
                 .frame(minHeight: Size.field)
                 .contentShape(Rectangle())
@@ -148,7 +148,7 @@ struct RecordingList: View {
             .accessibilityAddTraits(chosen?.contains(recording.id) == true ? .isSelected : [])
             if chosen == nil, !running { more(recording) }
         }
-        .listRowBackground(Color(.systemBackground))
+        .listRowBackground(Color.box)
         .listRowSeparatorTint(Color.hair)
         .swipeActions {
             if chosen == nil, !running {
@@ -164,15 +164,15 @@ struct RecordingList: View {
 
     private func more(_ recording: RecordingBook.Recording) -> some View {
         Menu {
-            Button("שינוי שם", systemImage: "pencil") {
+            Button("שינוי שם", icon: "pencil") {
                 title = recording.title
                 naming = recording
             }
-            Button("קיצור ופיצול", systemImage: "scissors") { editing = recording.id }
-            Button("שיתוף", systemImage: "square.and.arrow.up") { share([recording]) }
-            Button("מחיקה", systemImage: "trash", role: .destructive) { shelf.trash([recording.id], in: notebookID) }
+            Button("קיצור ופיצול", icon: "scissors") { editing = recording.id }
+            Button("שיתוף", icon: "square.and.arrow.up") { share([recording]) }
+            Button("מחיקה", icon: "trash", role: .destructive) { shelf.trash([recording.id], in: notebookID) }
         } label: {
-            Image(systemName: "ellipsis").font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())
+            Image(icon: "ellipsis").font(.iconRow).foregroundStyle(Color.text2).modifier(TapTarget())
         }
         .accessibilityLabel("עוד על \(recording.title)")
         .accessibilityIdentifier("recordings.more")
@@ -187,11 +187,11 @@ struct RecordingList: View {
             Spacer(minLength: 0)
             key("שחזור") { shelf.arrange(notebookID) { $0.restore(recording.id) } }
             HoldToDelete(name: "מחיקה לצמיתות", square: true) { shelf.deleteForever(recording.id, in: notebookID) } label: {
-                Image(systemName: "trash").font(.iconRow)
+                Image(icon: "trash").font(.iconRow)
             }
         }
         .frame(minHeight: Size.field)
-        .listRowBackground(Color(.systemBackground))
+        .listRowBackground(Color.box)
         .listRowSeparatorTint(Color.hair)
     }
 
@@ -226,7 +226,7 @@ struct RecordingList: View {
 
     private func wide(_ words: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(words, systemImage: icon).lineLimit(1).minimumScaleFactor(0.8)
+            Label(words, icon: icon).lineLimit(1).minimumScaleFactor(0.8)
         }
         .buttonStyle(KeyStyle(wide: true))
     }

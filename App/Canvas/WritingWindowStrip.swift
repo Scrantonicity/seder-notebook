@@ -83,7 +83,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
-        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .version3 }
+        if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .ours }
         canvas.addGestureRecognizer(rest)
         for (fingers, action) in [(2, #selector(twoFingerTap)), (3, #selector(threeFingerTap))] {
             let tap = UITapGestureRecognizer(target: self, action: action)
@@ -127,7 +127,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         self.page = page
         (stale, reached, due, erasing, erased) = (true, false, false, false, false)
         let behind = page.behind
-        (underlay.source, underlay.sourceURL, underlay.elements, underlay.media) = (behind.source, behind.sourceURL, behind.elements, behind.media)
+        (underlay.source, underlay.sourceURL, underlay.elements, underlay.media, underlay.plays) = (behind.source, behind.sourceURL, behind.elements, behind.media, false)
         takeTool()
         showPages()
         sync()

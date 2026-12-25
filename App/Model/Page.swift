@@ -16,6 +16,13 @@ nonisolated enum PageGeometry {
         switch margin {
         case .none:
             return (CGRect(x: 0, y: 0, width: width, height: height(width)), CGSize(width: width, height: height(width)))
+        case .left, .right, .both:
+            // The page grows to the side: it is as high as its slide, and wider by the room. Every
+            // page is as wide as the canvas counts, so the page and its slide are drawn to that width.
+            let part: CGFloat = margin == .both ? 0.3 : 0.5 // of the slide's width, at each side that has room
+            let across = width / (1 + (margin == .both ? 2 : 1) * part)
+            return (CGRect(x: margin == .right ? 0 : margin == .left ? width - across : (width - across) / 2, y: 0, width: across, height: height(across)),
+                    CGSize(width: width, height: height(across)))
         case .side:
             // The slide is at the right, where a right-to-left page starts, and the writing room
             // to its left. A wide slide would leave a strip too low to write in: 432 at least.
@@ -61,6 +68,19 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// How far apart its lines are. Absent for the regular distance, and in an index an earlier
     /// build wrote.
     var spacing: LineSpacing?
+    /// A ruling or a form beyond `paper` (`PaperForm`), by its name. This and the four after it are
+    /// absent for a page without them, and in an index an earlier build wrote. A name from a
+    /// later build is kept, and the page is shown with the paper beside it.
+    var form: String?
+    /// A colour beyond `paperColor` (`PaperTint`), by its name.
+    var tint: String?
+    /// The sheet the page is printed on, when its size does not say it (`PaperSize.isNamed`).
+    var sheet: String?
+    /// True for a page whose lines begin close to its edge.
+    var narrow: Bool?
+    /// True only for the copy of a page that the screen shows at night (`shown`): its slide is
+    /// drawn with light and dark changed over. Never on a page of the store, so in no file.
+    var night: Bool?
 
     /// True for an empty page the app put at the end by itself, for the student to go on to.
     /// The first thing saved on it makes it a page like any other. Absent for every other page,
@@ -74,7 +94,18 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// A page like this one with an id of its own and nothing on it: the same size, paper and
     /// slide. The mark to find it again is this page's alone.
     func copy() -> Page {
-        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background, spacing: spacing)
+        Page(id: UUID(), size: size, paper: paper, paperColor: paperColor, background: background, spacing: spacing,
+             form: form, tint: tint, sheet: sheet, narrow: narrow)
+    }
+
+    /// The page as the screen shows it. At night a light page is shown on dark paper, and its ink
+    /// follows as on any dark paper; the page itself, its picture and what is shared stay as they are.
+    /// One the student gave dark paper, and a cover, are as they are at night too.
+    func shown(night: Bool) -> Page {
+        guard night, !paperColor.isDark, !isCover else { return self }
+        var page = self
+        (page.paperColor, page.tint, page.night) = (.dark, nil, true)
+        return page
     }
 
     /// This page a quarter clockwise, with an id of its own, and where a point of it goes. The
@@ -110,6 +141,15 @@ nonisolated struct PageBackground: Codable, Hashable {
     /// in an index an earlier build wrote.
     var turn: Int?
 
+    /// In the same place on a page of another size, or smaller when it does not fit there.
+    func fitting(_ page: CGSize) -> PageBackground {
+        let part = min(1, page.height / max(1, slideRect.maxY))
+        var fitted = self
+        fitted.slideRect = CGRect(x: page.width - (page.width - slideRect.minX) * part, y: slideRect.minY * part,
+                                  width: slideRect.width * part, height: slideRect.height * part)
+        return fitted
+    }
+
     func hash(into hasher: inout Hasher) {
         hasher.combine(source)
         hasher.combine(pageIndex)
@@ -117,4 +157,11 @@ nonisolated struct PageBackground: Codable, Hashable {
 }
 
 /// Where the writing room goes when slides are imported.
-nonisolated enum Margin: String, Codable, CaseIterable { case none, side, bottom }
+nonisolated enum Margin: String, Codable {
+    case none, left, right, both
+    /// The rooms of an earlier build. Only an import it did not finish asks for them.
+    case side, bottom
+
+    /// What can be chosen, from the right.
+    static let choices: [Margin] = [.none, .right, .left, .both]
+}

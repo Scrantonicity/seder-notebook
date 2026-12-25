@@ -1,26 +1,51 @@
+import AppIntents
 import SwiftUI
 
 @main
 struct SederNotebookApp: App {
+    @UIApplicationDelegateAdaptor private var scenes: SceneChooser
     @State private var store: NotebookStore
     @State private var thumbnails: Thumbnails
     @State private var sound: SoundDesk
+    @State private var copies: CopyDesk
+    @State private var lessons: LessonDesk
+    @State private var doorway: Doorway
+    @Environment(\.scenePhase) private var phase
 
     init() {
         Launch.prepareSample()
         let store = NotebookStore(directory: Launch.directory)
         _store = State(initialValue: store)
         _thumbnails = State(initialValue: Thumbnails(store: store))
-        _sound = State(initialValue: Launch.soundDesk(store: store))
+        let sound = Launch.soundDesk(store: store), doorway = Doorway()
+        _sound = State(initialValue: sound)
+        _doorway = State(initialValue: doorway)
+        _copies = State(initialValue: CopyDesk(store: store, defaults: Launch.toolDefaults))
+        let lessons = LessonDesk(store: store, source: Launch.lessonSource(), bell: Launch.isOrdinary ? .ofDevice() : .silent, settings: Launch.toolDefaults)
+        _lessons = State(initialValue: lessons)
+        // A tap on a reminder opens the lesson's notebook, or the library when it has none yet.
+        if Launch.isOrdinary { ReminderTap.shared.follow { doorway.asked = lessons.notebook(named: $0)?.id } }
+        // What Shortcuts and Siri ask is done by the same store the screens show.
+        AppDependencyManager.shared.add { store }
+        AppDependencyManager.shared.add { sound }
+        AppDependencyManager.shared.add { doorway }
     }
 
     var body: some Scene {
-        WindowGroup {
-            LibraryView()
+        WindowGroup(for: WindowStart.self) { start in
+            LibraryView(start: start.wrappedValue)
                 .modifier(RecordingArrival(desk: sound))
+                .modifier(KeepsCopy(desk: copies))
+                .modifier(SaysFileOpens())
+                .modifier(WearsLook())
+                .modifier(ClosesLocks(locks: store.locks, desk: sound))
                 .environment(store)
                 .environment(thumbnails)
                 .environment(sound)
+                .environment(copies)
+                .environment(lessons)
+                .environment(doorway)
+                .onChange(of: phase) { if phase == .active { lessons.refresh() } }
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))

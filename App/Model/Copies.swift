@@ -1,0 +1,508 @@
+import Foundation
+
+/// What a copy of a notebook says about itself, in `notebook.json` beside its files.
+nonisolated struct CopyRecord: Codable, Sendable {
+    static let current = 1
+    static let file = "notebook.json"
+
+    /// A file as it was when it was copied: how the next copy knows that it did not change.
+    struct Stamp: Codable, Equatable, Sendable {
+        var size: Int
+        var date: Date
+    }
+
+    var version = CopyRecord.current
+    var notebook: Notebook
+    /// The subject it is under, and before it those that one is in, the outermost first.
+    var subjects: [Subject]
+    /// What was copied, by its path in the folder.
+    var files: [String: Stamp]
+}
+
+/// A copy of a notebook that was found in a folder.
+nonisolated struct CopyFound: Identifiable, Sendable {
+    let folder: URL
+    let record: CopyRecord
+    var id: UUID { record.notebook.id }
+}
+
+/// What goes beside the files of a copy for reading it without the app, when it is asked for.
+nonisolated enum CopyExtra: String, CaseIterable, Sendable {
+    /// The pages, what was typed, and the recordings as files of sound.
+    case pdf, text, sound
+
+    var file: String {
+        switch self {
+        case .pdf: "עמודים.pdf"
+        case .text: "טקסט.rtf"
+        case .sound: "הקלטות.zip"
+        }
+    }
+
+    enum Made: Sendable {
+        /// A file that may be thrown away after.
+        case file(URL)
+        /// The notebook has none of it.
+        case nothing
+        /// Some of it did not read: a file without that does not take the place of an older one.
+        case unread
+    }
+
+    /// What is said of notebooks that some of it did not read in.
+    func trouble(_ titles: String) -> String {
+        switch self {
+        case .pdf: "בלי PDF חדש של \(titles): יש שם עמוד שלא נקרא."
+        case .text: "בלי קובץ טקסט חדש של \(titles): יש שם עמוד שלא נקרא."
+        case .sound: "בלי קובץ הקלטות חדש של \(titles): יש שם הקלטה שלא נקראת."
+        }
+    }
+}
+
+nonisolated enum CopyError: LocalizedError {
+    case noFolder, nothingFound, missing(String), newer
+
+    var errorDescription: String? {
+        switch self {
+        case .noFolder: "התיקייה לא נמצאת. צריך לבחור אותה שוב."
+        case .nothingFound: "אין בתיקייה הזאת עותק של מחברות."
+        case .missing(let title): "העותק של „\(title)” לא שלם: חסרים בו קבצים. אם הוא בענן, כדאי לפתוח את התיקייה באפליקציית הקבצים ולחכות שהכול יירד."
+        case .newer: "העותק נעשה בגרסה חדשה יותר של האפליקציה. צריך לעדכן אותה קודם."
+        }
+    }
+}
+
+/// Copies notebooks to a folder outside the app and back. In that folder:
+///
+///     <name> <id>/notebook.json        the notebook's record and its subject (`CopyRecord`)
+///     <name> <id>/<page>.drawing …     the files of its pages, as they lie here
+///     <name> <id>/media, sources, audio
+///     <name> <id>/עמודים.pdf …         for reading without the app, when asked for (`CopyExtra`); not needed to come back
+///
+/// It goes one way: a notebook, a page or a file that is deleted here stays in the copy. The
+/// record is written last, so a copy that was cut short is never taken for a whole one.
+/// Earlier versions, small pictures and what is in the trash as a whole notebook are not copied.
+actor Copier {
+    /// The one that writes into the library: two at once would meet in the folder it writes in first.
+    static let shared = Copier()
+    private let fm = FileManager.default
+    /// The folders beside the pages that hold what the pages show and what was recorded.
+    private static let folders = ["media", "sources", "audio"]
+
+    private func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path(percentEncoded: false)) }
+
+    // MARK: Out
+
+    /// Brings the copy of a notebook in `target` up to date. Returns how many files were copied.
+    @discardableResult
+    func copy(_ notebook: Notebook, under subjects: [Subject], from folder: URL, to target: URL) throws -> Int {
+        try coordinated(writing: target) { target in
+            try fm.createDirectory(at: target, withIntermediateDirectories: true)
+            let place = try place(for: notebook, in: target)
+            let old = try? record(at: place)
+            var files: [String: CopyRecord.Stamp] = [:], copied = 0
+            for path in contents(of: folder) {
+                try Task.checkCancellation()
+                let from = folder.appending(path: path), to = place.appending(path: path)
+                guard let stamp = stamp(from) else { continue } // it went since the folder was read
+                if old?.files[path] != stamp || !exists(to) {
+                    try put(from, at: to)
+                    copied += 1
+                }
+                files[path] = stamp
+            }
+            let record = CopyRecord(notebook: notebook, subjects: subjects, files: files)
+            let data = try Self.encoder.encode(record)
+            if data != (try? Data(contentsOf: place.appending(path: CopyRecord.file))) {
+                try data.write(to: place.appending(path: CopyRecord.file), options: .atomic)
+            }
+            return copied
+        }
+    }
+
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
+
+    /// The file takes the place of the one there only when all of it is written.
+    private func put(_ from: URL, at to: URL) throws {
+        let folder = to.deletingLastPathComponent(), part = folder.appending(path: ".part-\(to.lastPathComponent)")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        if exists(part) { try fm.removeItem(at: part) }
+        try fm.copyItem(at: from, to: part)
+        if exists(to) { _ = try fm.replaceItemAt(to, withItemAt: part) } else { try fm.moveItem(at: part, to: to) }
+    }
+
+    /// Whether the copy has no such file of the notebook, or one from before `changed`.
+    func wants(_ extra: CopyExtra, of notebook: Notebook, changed: Date, in target: URL) throws -> Bool {
+        let file = try place(for: notebook, in: target).appending(path: extra.file)
+        guard let made = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return true }
+        return made < changed
+    }
+
+    func put(_ made: URL, as extra: CopyExtra, of notebook: Notebook, in target: URL) throws {
+        try coordinated(writing: target) { target in try put(made, at: place(for: notebook, in: target).appending(path: extra.file)) }
+    }
+
+    /// The folder of the notebook's copy: the one there is, under the name the notebook has now.
+    private func place(for notebook: Notebook, in target: URL) throws -> URL {
+        let short = String(notebook.id.uuidString.prefix(8))
+        var wanted = target.appending(path: Self.name(notebook.title, short), directoryHint: .isDirectory)
+        let there = (try? fm.contentsOfDirectory(atPath: target.path(percentEncoded: false))) ?? []
+        let mine = there.filter { $0.hasSuffix(short) || $0.hasSuffix(notebook.id.uuidString) }.map { target.appending(path: $0, directoryHint: .isDirectory) }
+            .first { (try? record(at: $0))?.notebook.id == notebook.id }
+        if mine?.lastPathComponent == wanted.lastPathComponent { return wanted }
+        if exists(wanted), (try? record(at: wanted)).map({ $0.notebook.id != notebook.id }) == true {
+            wanted = target.appending(path: Self.name(notebook.title, notebook.id.uuidString), directoryHint: .isDirectory)
+        }
+        guard let mine else {
+            try fm.createDirectory(at: wanted, withIntermediateDirectories: true)
+            return wanted
+        }
+        if mine.lastPathComponent != wanted.lastPathComponent, !exists(wanted), (try? fm.moveItem(at: mine, to: wanted)) != nil { return wanted }
+        return mine
+    }
+
+    /// A title as the name of a folder, with what tells two of one name apart.
+    static func name(_ title: String, _ id: String) -> String {
+        let title = title.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters).union(.newlines)).joined(separator: " ")
+        return "\(title.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(60)) \(id)".trimmingCharacters(in: .whitespaces)
+    }
+
+    /// What of a notebook's folder goes along, by path: the files of its pages, also those that
+    /// were set aside because they could not be read, and all that is in `folders`.
+    private func contents(of folder: URL) -> [String] {
+        func names(_ url: URL) -> [String] { ((try? fm.contentsOfDirectory(atPath: url.path(percentEncoded: false))) ?? []).sorted() }
+        return names(folder).filter { PageFiles.part(named: $0) != nil || $0.contains(".corrupt-") }
+            + Self.folders.flatMap { inner in names(folder.appending(path: inner)).filter { !$0.hasPrefix(".") }.map { "\(inner)/\($0)" } }
+    }
+
+    /// Nil for what is not a plain file.
+    private func stamp(_ url: URL) -> CopyRecord.Stamp? {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]),
+              values.isRegularFile == true, let size = values.fileSize, let date = values.contentModificationDate else { return nil }
+        return CopyRecord.Stamp(size: size, date: date)
+    }
+
+    // MARK: Back
+
+    private func record(at folder: URL) throws -> CopyRecord {
+        let data = try Data(contentsOf: folder.appending(path: CopyRecord.file))
+        struct Version: Decodable { let version: Int }
+        guard try JSONDecoder().decode(Version.self, from: data).version <= CopyRecord.current else { throw CopyError.newer }
+        return try JSONDecoder().decode(CopyRecord.self, from: data)
+    }
+
+    /// The copies in a folder the student chose: the folder of all of them, one that holds it,
+    /// or the folder of one notebook.
+    func find(in picked: URL) throws -> [CopyFound] {
+        try coordinated(reading: picked) { picked in
+            func inner(_ url: URL) -> [URL] {
+                ((try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+                    .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+            }
+            var newer = false
+            func read(_ url: URL) -> CopyFound? {
+                do { return CopyFound(folder: url, record: try record(at: url)) } catch CopyError.newer { newer = true } catch {}
+                return nil
+            }
+            if let one = read(picked) { return [one] }
+            var found = inner(picked).compactMap(read)
+            if found.isEmpty { found = inner(picked).flatMap(inner).compactMap(read) }
+            guard !found.isEmpty else { throw newer ? CopyError.newer : CopyError.nothingFound }
+            // The same notebook from two copies: the one that was written in last.
+            let newest = Dictionary(grouping: found, by: \.id).compactMapValues { $0.max { $0.record.notebook.modified < $1.record.notebook.modified } }
+            return newest.values.sorted { $0.record.notebook.modified > $1.record.notebook.modified }
+        }
+    }
+
+    /// Writes a copy into `target`, a folder that is not there yet, its pages under the ids in
+    /// `pages`. All of it is written elsewhere first and moved in one step: a copy that is not
+    /// whole, or that fails in the middle, leaves nothing.
+    func bring(_ item: CopyFound, to target: URL, pages: [UUID: UUID]) throws {
+        try coordinated(reading: item.folder) { source in
+            let made = target.deletingLastPathComponent().appending(path: ".bringing", directoryHint: .isDirectory)
+            if exists(made) { try fm.removeItem(at: made) } // left by a run that was cut short
+            defer { try? fm.removeItem(at: made) }
+            try fm.createDirectory(at: made, withIntermediateDirectories: true)
+            let there = Set(contents(of: source))
+            guard Set(item.record.files.keys).isSubset(of: there) else { throw CopyError.missing(item.record.notebook.title) }
+            for path in there.sorted() where stamp(source.appending(path: path)) != nil {
+                var name = path
+                if let (page, part) = PageFiles.part(named: path) {
+                    guard let new = pages[page] else { continue } // of a page deleted for good since
+                    name = PageFiles(folder: made, page: new).url(part).lastPathComponent
+                }
+                let to = made.appending(path: name)
+                try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: source.appending(path: path), to: to)
+            }
+            guard !exists(target) else { throw CocoaError(.fileWriteFileExists) }
+            try fm.moveItem(at: made, to: target)
+        }
+    }
+
+    // MARK: Other apps' folders
+
+    /// A folder in a cloud is read and written in turn with the app it belongs to.
+    private func coordinated<T>(writing url: URL, _ body: (URL) throws -> T) throws -> T {
+        var failure: NSError?, result: Result<T, any Error>?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &failure) { url in result = Result { try body(url) } }
+        guard let result else { throw failure ?? CocoaError(.fileWriteUnknown) }
+        return try result.get()
+    }
+
+    private func coordinated<T>(reading url: URL, _ body: (URL) throws -> T) throws -> T {
+        var failure: NSError?, result: Result<T, any Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &failure) { url in result = Result { try body(url) } }
+        guard let result else { throw failure ?? CocoaError(.fileReadUnknown) }
+        return try result.get()
+    }
+}
+
+extension NotebookStore {
+    /// How a copy stands to what is here.
+    enum Standing { case absent, same, different }
+
+    func standing(of copy: CopyRecord) -> Standing {
+        guard let here = notebook(copy.notebook.id) else { return .absent }
+        func pages(_ notebook: Notebook) -> [[String]] {
+            notebook.livePages.map { [$0.id.uuidString, "\($0.revision)", "\($0.elementsRevision ?? 0)", "\($0.paper)", "\($0.paperColor)"] }
+        }
+        return here.deletedAt == nil && pages(here) == pages(copy.notebook) ? .same : .different
+    }
+
+    /// Brings a copy back as a notebook. Nothing here is written over: one that is not here
+    /// comes back as it was, and one that is here in any form comes as another beside it.
+    @discardableResult
+    func bringBack(_ item: CopyFound, with copier: Copier) async throws -> UUID {
+        var notebook = item.record.notebook
+        let isHere = self.notebook(notebook.id) != nil || FileManager.default.fileExists(atPath: folder(notebook.id).path(percentEncoded: false))
+        let ids = Dictionary(notebook.pages.map { ($0.id, isHere ? UUID() : $0.id) }) { first, _ in first }
+        if isHere {
+            notebook = notebook.under(UUID(), pages: ids)
+            (notebook.title, notebook.readOnly, notebook.textOnly) = ("\(notebook.title) (מהגיבוי)", nil, nil)
+        }
+        try await copier.bring(item, to: folder(notebook.id), pages: ids)
+        notebook.deletedAt = nil
+        notebook.isSample = false
+        notebook.subject = adopt(item.record.subjects)
+        add(notebook)
+        return notebook.id
+    }
+
+    /// Takes a notebook that came as a file (`NotebookFile`). It is always a new one, also when the
+    /// one it was made from is here: nothing is written over.
+    @discardableResult
+    func take(_ item: CopyFound, with copier: Copier) async throws -> UUID {
+        let ids = Dictionary(uniqueKeysWithValues: item.record.notebook.pages.map { ($0.id, UUID()) })
+        var notebook = item.record.notebook.under(UUID(), pages: ids)
+        (notebook.deletedAt, notebook.isSample, notebook.pinned, notebook.subject, notebook.modified) = (nil, false, nil, nil, .now)
+        (notebook.readOnly, notebook.textOnly) = (nil, nil)
+        try await copier.bring(item, to: folder(notebook.id), pages: ids)
+        add(notebook)
+        return notebook.id
+    }
+}
+
+nonisolated extension Notebook {
+    /// The same record under another id, its pages under those they have in `pages`.
+    func under(_ id: UUID, pages ids: [UUID: UUID]) -> Notebook {
+        Notebook(id: id, title: title, created: created, modified: modified, pages: pages.map { $0.under(ids[$0.id] ?? $0.id) },
+                 deletedAt: deletedAt, isSample: isSample, lastPage: lastPage.flatMap { ids[$0] }, pinned: pinned, subject: subject,
+                 onePage: onePage, night: night, readOnly: readOnly, textOnly: textOnly, scale: scale)
+    }
+}
+
+extension Page {
+    /// The same record under another id.
+    nonisolated func under(_ id: UUID) -> Page {
+        guard id != self.id else { return self }
+        return Page(id: id, size: size, paper: paper, paperColor: paperColor, background: background, deletedAt: deletedAt, revision: revision,
+                    elementsRevision: elementsRevision, bookmarked: bookmarked, bookmarkName: bookmarkName, spacing: spacing,
+                    form: form, tint: tint, sheet: sheet, narrow: narrow, night: night, waiting: waiting)
+    }
+}
+
+/// The copies the student asked for: one now, or one that keeps itself up to date in a folder.
+@Observable
+final class CopyDesk {
+    /// The name of the folder that was chosen for the automatic copy. Nil: there is none, and
+    /// nothing is copied by itself.
+    private(set) var place: String?
+    /// When everything was last seen to be in the copy.
+    private(set) var last: Date?
+    /// Why the last automatic copy did not finish, in plain words. Nil when it did.
+    private(set) var failure: String?
+    /// How far the copy that is running has come.
+    private(set) var progress: Progress?
+    /// Locked notebooks go to the copies too, where nothing hides them.
+    var takesLocked: Bool { didSet { defaults.set(takesLocked, forKey: "copy.locked") } }
+
+    /// The subjects the automatic copy leaves out, each with all that is inside it. Those are
+    /// written down and not the others: a new subject is copied without being asked about.
+    var leaving: Set<UUID> { didSet { defaults.set(leaving.map(\.uuidString), forKey: "copy.without") } }
+
+    /// Whether the automatic copy takes what is in the subject: neither it nor one it is inside of
+    /// was left out.
+    func keeps(_ subject: UUID?) -> Bool { !store.chain(to: subject).contains { leaving.contains($0.id) } }
+
+    /// What goes along with the copy of each notebook.
+    var extras: Set<CopyExtra> {
+        didSet {
+            for extra in CopyExtra.allCases { defaults.set(extras.contains(extra), forKey: "copy.\(extra.rawValue)") }
+            copied = [:] // each is looked at again
+        }
+    }
+
+    /// `making`: the copies are done, and what goes along with them is being made.
+    struct Progress: Equatable {
+        var done: Int, of: Int, making = false
+        /// Something goes along with the copies, a PDF or a text, and is made after them.
+        var hasPDF = false
+
+        /// From 0 to 1, and never back: the copies are the first half when more comes after them.
+        var share: Double {
+            let part = Double(done) / Double(max(of, 1))
+            return hasPDF ? (making ? 0.5 : 0) + part / 2 : part
+        }
+    }
+
+    @ObservationIgnored var make: ((CopyExtra, Notebook) async throws -> CopyExtra.Made)?
+    /// The notebooks that did not get one in the last copy, by name.
+    private var without: [CopyExtra: [String]] = [:]
+
+    @ObservationIgnored let store: NotebookStore
+    @ObservationIgnored let copier = Copier.shared
+    private let defaults: UserDefaults
+    /// Each notebook as it was when its copy was last seen to be whole, in this run of the app.
+    @ObservationIgnored private var copied: [UUID: (record: Notebook, sound: Date?)] = [:]
+    @ObservationIgnored private var again = false
+
+    static let folder = "גיבוי המחברות"
+
+    init(store: NotebookStore, defaults: UserDefaults = .standard) {
+        (self.store, self.defaults) = (store, defaults)
+        place = defaults.string(forKey: "copy.place")
+        last = defaults.object(forKey: "copy.last") as? Date
+        failure = defaults.string(forKey: "copy.failure")
+        takesLocked = defaults.bool(forKey: "copy.locked")
+        leaving = Set((defaults.stringArray(forKey: "copy.without") ?? []).compactMap(UUID.init))
+        extras = Set(CopyExtra.allCases.filter { defaults.bool(forKey: "copy.\($0.rawValue)") })
+    }
+
+    /// The notebooks that go to a copy.
+    private var going: [Notebook] { takesLocked ? store.liveNotebooks : store.liveNotebooks.filter { !store.hasLock($0) } }
+    /// What is to be said of a copy that has everything but what goes along with it. Nil: nothing.
+    var trouble: String? {
+        let lines = CopyExtra.allCases.compactMap { extra in without[extra].map { extra.trouble($0.map { "„\($0)”" }.joined(separator: ", ")) } }
+        return lines.isEmpty ? nil : "הכול הועתק, אבל \(lines.joined(separator: " "))"
+    }
+    /// How many stay out because they are locked.
+    var leftOut: Int { store.liveNotebooks.count - going.count }
+
+    // MARK: One copy, now
+
+    /// A copy of everything in a folder of its own inside `folder`. Returns its name.
+    func copyNow(to folder: URL) async throws -> String {
+        let inside = folder.startAccessingSecurityScopedResource()
+        defer { if inside { folder.stopAccessingSecurityScopedResource() } }
+        let name = "עותק של המחברות \(Date.now.formatted(.iso8601.year().month().day()))"
+        try await copy(going, to: folder.appending(path: name, directoryHint: .isDirectory))
+        return name
+    }
+
+    private func copy(_ notebooks: [Notebook], to target: URL, after: (Notebook) -> Void = { _ in }) async throws {
+        store.retryFailedSaves()
+        let make = self.extras.isEmpty ? nil : self.make, extras = CopyExtra.allCases.filter(self.extras.contains)
+        progress = Progress(done: 0, of: notebooks.count, hasPDF: make != nil)
+        defer { progress = nil }
+        without = [:]
+        for (i, notebook) in notebooks.enumerated() {
+            try await copier.copy(notebook, under: store.chain(to: notebook.subject), from: store.folder(notebook.id), to: target)
+            if make == nil { after(notebook) }
+            progress?.done = i + 1
+        }
+        // What brings a notebook back is all there before the first of these is made.
+        guard let make else { return }
+        for (i, notebook) in notebooks.enumerated() {
+            progress = Progress(done: i, of: notebooks.count, making: true, hasPDF: true)
+            for extra in extras where !notebook.livePages.isEmpty {
+                // Without a list of recordings there is nothing to hear.
+                guard let changed = extra == .sound ? sound(notebook.id) : notebook.modified,
+                      try await copier.wants(extra, of: notebook, changed: changed, in: target) else { continue }
+                switch try await make(extra, notebook) {
+                case .file(let made):
+                    defer { try? FileManager.default.removeItem(at: made) }
+                    try await copier.put(made, as: extra, of: notebook, in: target)
+                case .nothing: break
+                case .unread: without[extra, default: []].append(notebook.title)
+                }
+            }
+            after(notebook)
+        }
+    }
+
+    // MARK: The automatic copy
+
+    /// From now on a copy is kept in `folder`. The first one, of everything, begins at once.
+    func keep(in folder: URL) async {
+        let inside = folder.startAccessingSecurityScopedResource()
+        defer { if inside { folder.stopAccessingSecurityScopedResource() } }
+        do {
+            let bookmark = try folder.bookmarkData()
+            defaults.set(bookmark, forKey: "copy.bookmark")
+            defaults.set(folder.lastPathComponent, forKey: "copy.place")
+            defaults.removeObject(forKey: "copy.last")
+            (place, last, copied) = (folder.lastPathComponent, nil, [:])
+        } catch {
+            return end(with: "אי אפשר לשמור בתיקייה הזאת. כדאי לבחור אחרת.")
+        }
+        await run()
+    }
+
+    /// No more automatic copies. What was copied stays where it is.
+    func stop() {
+        for key in ["copy.bookmark", "copy.place", "copy.last", "copy.failure"] { defaults.removeObject(forKey: key) }
+        (place, last, failure, copied) = (nil, nil, nil, [:])
+    }
+
+    /// Copies what changed since the last time. Called when a notebook is left, when the app
+    /// leaves the screen, and as it opens.
+    func run() async {
+        guard let bookmark = defaults.data(forKey: "copy.bookmark") else { return }
+        guard progress == nil else { return again = true }
+        var stale = false
+        guard let folder = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else { return end(with: CopyError.noFolder.localizedDescription) }
+        let inside = folder.startAccessingSecurityScopedResource()
+        defer { if inside { folder.stopAccessingSecurityScopedResource() } }
+        guard (try? folder.checkResourceIsReachable()) == true else { return end(with: CopyError.noFolder.localizedDescription) }
+        if stale, let fresh = try? folder.bookmarkData() { defaults.set(fresh, forKey: "copy.bookmark") }
+        do {
+            repeat {
+                again = false
+                let changed = going.filter { keeps($0.subject) }.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
+                try await copy(changed, to: folder.appending(path: Self.folder, directoryHint: .isDirectory)) { copied[$0.id] = ($0, sound($0.id)) }
+            } while again
+            end(with: nil)
+            failure = trouble
+        } catch is CancellationError {
+        } catch {
+            end(with: NotebookStore.isOutOfSpace(error) ? "אין מספיק מקום בתיקייה שנבחרה." : "הגיבוי לא הסתיים: \(error.localizedDescription)")
+        }
+    }
+
+    /// The recordings change without the notebook's record: their list does.
+    private func sound(_ notebook: UUID) -> Date? {
+        (try? store.audioFolder(notebook).appending(path: "recordings.json").resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+    }
+
+    private func end(with failure: String?) {
+        self.failure = failure
+        defaults.set(failure, forKey: "copy.failure")
+        guard failure == nil else { return }
+        last = .now
+        defaults.set(last, forKey: "copy.last")
+    }
+}

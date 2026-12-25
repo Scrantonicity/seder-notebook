@@ -4,24 +4,26 @@ import UIKit
 /// What of the recordings stands open in a notebook.
 struct RecordingOpen: Equatable {
     var list = false
-    /// The words of the recording, beside the page.
+    /// The words of the recording, beside the page: opened and closed by their key alone.
     var words = false
 }
 
-/// Under the bar of a notebook: the player, and what has to be said about a recording.
+/// Over the page: the player, and what has to be said about a recording.
 struct RecordingRows: View {
     let desk: SoundDesk
     let notebookID: UUID
     @Binding var open: RecordingOpen
+    var hasWords = true
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: Space.s2) {
             if let notice = desk.recorder.notice {
                 line(notice.words, "mic.slash", key: notice == .notAllowed ? "להגדרות" : nil) {
                     if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
                 } close: { desk.recorder.notice = nil }
             }
+            if let wordless = desk.wordless { line(wordless, "text.quote", key: nil) {} close: { desk.wordless = nil } }
             if let found = desk.shelf.found[notebookID], let recording = desk.shelf.book(notebookID).recording(found) {
                 line("הקלטה שנקטעה נשמרה: \(recording.title), \(soundTime(recording.seconds))", "waveform", key: "השמעה") {
                     desk.shelf.found[notebookID] = nil
@@ -29,15 +31,19 @@ struct RecordingRows: View {
                 } close: { desk.shelf.found[notebookID] = nil }
             }
             if desk.player.notebook == notebookID {
-                PlayerBar(desk: desk, list: { open.list = true }, wordsOpen: $open.words)
+                PlayerBar(desk: desk, list: { open.list = true }, wordsOpen: $open.words, hasWords: hasWords)
+                    .transition(Motion.opens(from: .top))
             }
         }
+        .frame(maxWidth: Size.player)
         .animation(Motion.calm, value: desk.recorder.notice)
+        .animation(Motion.calm, value: desk.wordless)
+        .animation(Motion.move, value: desk.player.notebook)
     }
 
     private func line(_ words: String, _ icon: String, key: String?, act: @escaping () -> Void, close: @escaping () -> Void) -> some View {
         HStack(spacing: Space.s3) {
-            Image(systemName: icon).font(.iconRow).foregroundStyle(Color.text2)
+            Image(icon: icon).font(.iconRow).foregroundStyle(Color.text2)
             Text(words)
                 .font(.app(.label))
                 .foregroundStyle(Color.text)
@@ -50,41 +56,36 @@ struct RecordingRows: View {
         }
         .padding(.leading, Space.s4)
         .padding(.vertical, Space.s1)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(FloatBox())
         .padding(.horizontal, Space.s4)
-        .padding(.bottom, Space.s3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("recording.notice")
+        .transition(.opacity.lettingGo)
     }
 }
 
 /// All that the recordings add to the screen of a notebook besides its bars: the ink that waits
-/// for its moment, the list, and the recording key while only the page is shown.
+/// for its moment, and the list.
 struct RecordingScreens: ViewModifier {
     let desk: SoundDesk?
     let notebookID: UUID
     let canvas: CanvasHandle
-    let focused: Bool
     @Binding var open: RecordingOpen
 
     func body(content: Content) -> some View {
         if let desk {
             let shown = desk.player.notebook == notebookID ? desk.player.recording.flatMap { desk.shelf.book(notebookID).recording($0) } : nil
+            let running = desk.recorder.notebook == notebookID ? desk.recorder.recording : nil
             content
-                .overlay(alignment: .topTrailing) {
-                    // A recording can be ended from the page alone too.
-                    if focused, desk.recorder.isOn {
-                        RecordingKeys(desk: desk, notebookID: notebookID) { open.list = true }
-                            .modifier(BarBox())
-                            .fixedSize()
-                            .padding(Space.s4)
-                    }
-                }
                 .onAppear { desk.shelf.open(notebookID) }
+                // The words that were read while it was made stay on screen when it ends.
+                .onChange(of: running) { old, new in
+                    if let old, new == nil, open.words { Task { await desk.play(old, in: notebookID, playing: false) } }
+                }
                 .onDisappear { if desk.player.notebook == notebookID { desk.player.close() } }
                 .onChange(of: shown) { old, new in
                     if old?.id != new?.id {
+                        if let new { desk.transcriber.open(new.id, in: notebookID) }
                         if new == nil {
                             canvas.view?.veil = nil
                             open.words = false

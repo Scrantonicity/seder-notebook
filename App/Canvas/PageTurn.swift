@@ -192,7 +192,7 @@ final class PageTurn: NSObject, UIGestureRecognizerDelegate {
         ground.clipsToBounds = true
         ground.isUserInteractionEnabled = false
         let sheet = UIImageView(image: pictures[page.id].flatMap { $0.page.asDrawn == page.asDrawn ? $0.image : nil })
-        sheet.backgroundColor = page.paperColor.fill
+        sheet.backgroundColor = page.ground
         sheet.frame = CGRect(x: -offset.x, y: -offset.y, width: page.size.width * zoom, height: page.size.height * zoom)
         sheet.layer.borderColor = UIColor.pageEdge.resolvedColor(with: view.traitCollection).cgColor
         sheet.layer.borderWidth = 1

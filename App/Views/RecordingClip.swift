@@ -34,13 +34,13 @@ struct RecordingClip: View {
             }
             .environment(\.layoutDirection, .leftToRight)
             HStack(spacing: Space.s2) {
-                Button { player.toggle() } label: { Label(player.isPlaying ? "השהיה" : "ניגון", systemImage: player.isPlaying ? "pause.fill" : "play.fill") }
+                Button { player.toggle() } label: { Label(player.isPlaying ? "השהיה" : "ניגון", icon: player.isPlaying ? "pause.fill" : "play.fill") }
                     .buttonStyle(KeyStyle(wide: true))
-                Button { split() } label: { Label("פיצול כאן", systemImage: "square.split.2x1") }
+                Button { split() } label: { Label("פיצול כאן", icon: "square.split.2x1") }
                     .buttonStyle(KeyStyle(wide: true))
                     .accessibilityHint("מחלק את ההקלטה לשתיים במקום שבו הנגן עומד")
                     .accessibilityIdentifier("clip.split")
-                Button { shorten() } label: { Label("קיצור", systemImage: "scissors") }
+                Button { shorten() } label: { Label("קיצור", icon: "scissors") }
                     .buttonStyle(KeyStyle(filled: true, wide: true))
                     .disabled(from == 0 && to == length)
                     .accessibilityHint("משאיר רק את מה שבין שני הקצוות")

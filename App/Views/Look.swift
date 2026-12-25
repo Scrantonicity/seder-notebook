@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The look of a key the app draws: filled for the one that acts, outlined for the others,
-/// 44 points high. A modifier, so that a menu's label can wear it too.
+/// The look of a key the app draws: ink with white words for the one that acts, a soft capsule for
+/// the others, 44 points high. A modifier, so that a menu's label can wear it too.
 struct KeyLook: ViewModifier {
     var filled = false
     var tint = Color.text
@@ -11,11 +11,12 @@ struct KeyLook: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(.app(.label, .medium))
-            .foregroundStyle(filled ? Color(.systemBackground) : tint)
+            .foregroundStyle(filled ? .white : tint)
             .padding(.horizontal, Space.s5)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: Size.control)
-            .background(filled ? Color.keyFill : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
-            .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.text.opacity(filled ? 0 : 0.12)) }
+            .background {
+                if filled { RoundedRectangle(cornerRadius: Radius.key, style: .continuous).fill(Color.keyFill) } else { Capsule().fill(Color.field) }
+            }
             .contentShape(Rectangle())
     }
 }
@@ -30,8 +31,37 @@ struct KeyStyle: ButtonStyle {
         configuration.label
             .modifier(KeyLook(filled: filled, tint: tint, wide: wide))
             .scaleEffect(configuration.isPressed ? Motion.press : 1)
-            .opacity(configuration.isPressed ? 0.7 : isEnabled ? 1 : 0.4)
-            .animation(Motion.quick, value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.8 : isEnabled ? 1 : 0.4)
+            .animation(configuration.isPressed ? Motion.quick : Motion.give, value: configuration.isPressed)
+    }
+}
+
+/// A key at the head of a sheet: a picture in a circle, the one that keeps what was done on the
+/// accent. Its name is said, not written. On a grey sheet the circle is `raised`: white.
+struct RoundKey: View {
+    let title: String
+    let icon: String
+    var filled = false
+    var raised = false
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(_ title: String, _ icon: String, filled: Bool = false, raised: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.icon, self.filled, self.raised, self.action) = (title, icon, filled, raised, action)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, icon: icon)
+                .labelStyle(.iconOnly)
+                .font(.iconRow.weight(.medium))
+                .foregroundStyle(filled ? .white : Color.icon)
+                .frame(width: Size.control, height: Size.control)
+                .background(filled ? Color.keyFill : raised ? Color.box : Color.field, in: Circle())
+                .contentShape(Circle())
+                .opacity(isEnabled ? 1 : 0.4)
+        }
+        .buttonStyle(PressStyle(isKey: true))
     }
 }
 
@@ -42,7 +72,7 @@ struct KeyWords: View {
     var wordless = false
 
     var body: some View {
-        if wordless { Label(title, systemImage: icon).labelStyle(.iconOnly) } else { Label(title, systemImage: icon).lineLimit(1) }
+        if wordless { Label(title, icon: icon).labelStyle(.iconOnly) } else { Label(title, icon: icon).lineLimit(1) }
     }
 }
 
@@ -51,9 +81,7 @@ struct ActionBar: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(Space.s2)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
     }
 }
 
@@ -67,7 +95,7 @@ struct ActionLabel: View {
 
     var body: some View {
         HStack(spacing: Space.s2) {
-            Image(systemName: icon).font(.iconRow)
+            Image(icon: icon).font(.iconRow)
             if !wordless { Text(title).lineLimit(1) }
         }
         .font(.app(.label, .medium))
@@ -88,49 +116,60 @@ struct FormLabel: View {
     var body: some View { Text(text).font(.app(.note, .medium)).foregroundStyle(Color.text2).accessibilityAddTraits(.isHeader) }
 }
 
-/// The field that finds notebooks.
+/// The field that finds notebooks, and templates.
 struct SearchField: View {
     @Binding var query: String
-    private static let hint = "חיפוש לפי שם או נושא"
+    var hint = "חיפוש לפי שם או נושא"
+    /// Whose field it is, for the tests.
+    var name = "library"
+    /// The keyboard comes with it.
+    var typesAtOnce = false
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         HStack(spacing: Space.s2) {
-            Image(systemName: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
+            Image(icon: "magnifyingglass").font(.iconRow).foregroundStyle(Color.text3)
             // The words that say what the field is for are drawn here: the system's own
             // do not always start at the side the typing starts at.
             TextField("", text: $query)
+                .focused($isTyping)
                 .font(.app(.body))
                 .foregroundStyle(Color.text)
                 .multilineTextAlignment(.leading)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .background(alignment: .leading) {
-                    if query.isEmpty { Text(Self.hint).font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
+                    if query.isEmpty { Text(hint).font(.app(.body)).foregroundStyle(Color.text3).accessibilityHidden(true) }
                 }
-                .accessibilityLabel(Self.hint)
-                .accessibilityIdentifier("library.search")
+                .accessibilityLabel(hint)
+                .accessibilityIdentifier("\(name).search")
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Label("ניקוי החיפוש", systemImage: "xmark.circle.fill")
+                    Label("ניקוי החיפוש", icon: "xmark.circle.fill")
                         .labelStyle(.iconOnly)
                         .font(.iconRow)
                         .foregroundStyle(Color.text3)
                         .modifier(TapTarget())
                 }
-                .accessibilityIdentifier("library.clearSearch")
+                .accessibilityIdentifier("\(name).clearSearch")
             }
         }
         .padding(.leading, Space.s3)
         .padding(.trailing, query.isEmpty ? Space.s3 : 0)
         .frame(maxWidth: LibraryGrid.search, minHeight: Size.control)
-        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key))
+        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
+        // The whole of it is the field, and not only the line the words stand on.
+        .contentShape(Rectangle())
+        .onTapGesture { isTyping = true }
+        .onAppear { if typesAtOnce { isTyping = true } }
     }
 }
 
-/// A few words side by side, one of them chosen.
+/// A few words side by side in one soft box, and the chosen one on a white key that slides to it.
 struct ChoiceRow<Value: Hashable>: View {
     let options: [(value: Value, title: String)]
     @Binding var choice: Value
+    @Namespace private var places
 
     init(options: [(Value, String)], choice: Binding<Value>) {
         self.options = options.map { (value: $0.0, title: $0.1) }
@@ -138,7 +177,7 @@ struct ChoiceRow<Value: Hashable>: View {
     }
 
     var body: some View {
-        HStack(spacing: Space.s2) {
+        HStack(spacing: 0) {
             ForEach(options, id: \.value) { option in
                 let chosen = option.value == choice
                 Button { choice = option.value } label: {
@@ -147,14 +186,23 @@ struct ChoiceRow<Value: Hashable>: View {
                         .foregroundStyle(chosen ? Color.text : Color.text2)
                         .padding(.horizontal, Space.s2)
                         .frame(maxWidth: .infinity, minHeight: Size.control)
-                        .background(chosen ? Color.field : Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.key))
-                        .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(chosen ? Color.text2 : Color.edge) }
+                        .background {
+                            if chosen {
+                                RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
+                                    .fill(Color.box)
+                                    .modifier(Lifted(high: false))
+                                    .matchedGeometryEffect(id: Motion.isStill ? option.title : "", in: places)
+                            }
+                        }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
                 .accessibilityAddTraits(chosen ? .isSelected : [])
             }
         }
+        .padding(Space.s1)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
+        .animation(Motion.move, value: choice)
     }
 }
 
@@ -200,10 +248,24 @@ extension View {
             .environment(thumbnails)
             .environment(\.layoutDirection, .rightToLeft)
             .environment(\.locale, Locale(identifier: "he"))
+            .presentationCornerRadius(Radius.sheet)
+            // The system's glass lets the ink behind a popover show through its words.
+            .presentationBackground(Color.box)
+    }
+
+    /// A field to type in on a white sheet: a line around it, blue while it is typed in.
+    func outlined(isTyping: Bool) -> some View {
+        padding(.horizontal, Space.s4)
+            .frame(minHeight: Size.field)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.key, style: .continuous)
+                    .strokeBorder(isTyping ? Color.accent : Color.hair, lineWidth: isTyping ? Size.ring : Size.hair)
+            }
+            .contentShape(Rectangle())
     }
 
     /// The one current thing wears a highlighter stroke low behind its word, as a marker drawn
-    /// under it would: the chosen row of the side bar, the page on screen in the strip.
+    /// under it would: the page on screen in the strip.
     func marked(_ on: Bool, _ step: TextStep = .body) -> some View {
         font(.app(step, on ? .medium : .regular))
             .foregroundStyle(Color.text)
@@ -221,19 +283,22 @@ struct SheetBar<Leading: View, Trailing: View>: View {
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Text(title).font(.appTitle(.heading)).foregroundStyle(Color.text)
-                HStack {
-                    leading
-                    Spacer()
-                    trailing
-                }
+        ZStack {
+            Text(title)
+                .font(.appTitle(.heading))
+                .foregroundStyle(Color.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, Size.head) // never under the keys
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                leading
+                Spacer()
+                trailing
             }
-            .padding(.horizontal, Space.s5)
-            .frame(height: Size.head)
-            Color.hair.frame(height: Size.hair)
         }
+        .padding(.horizontal, Space.s4)
+        .frame(height: Size.head)
     }
 }
 
@@ -265,13 +330,13 @@ struct SelectionMark: View {
     var body: some View {
         ZStack {
             // A white ring keeps the mark clear of whatever page it sits on.
-            Circle().fill(Color(.systemBackground)).padding(-Space.nudge)
-            Circle().fill(on ? Color.keyFill : Color(.systemBackground))
+            Circle().fill(Color.box).padding(-Space.nudge)
+            Circle().fill(on ? Color.keyFill : Color.box)
             Circle().strokeBorder(Color.text.opacity(on ? 0 : 0.22), lineWidth: Size.ring)
             if on {
-                Image(systemName: "checkmark")
+                Image(icon: "checkmark")
                     .font(.iconSmall)
-                    .foregroundStyle(Color(.systemBackground))
+                    .foregroundStyle(.white)
             }
         }
         .frame(width: Size.mark, height: Size.mark)
@@ -316,5 +381,63 @@ struct RenameAlert: ViewModifier {
             .onChange(of: renaming.notebook, initial: true) { _, id in
                 if let id { asked = id }
             }
+    }
+}
+
+extension View {
+    /// A sheet as large as a page, for what needs the room; the system's own is smaller since iPadOS 18.
+    @ViewBuilder func pageSheet() -> some View {
+        if #available(iOS 18.0, *) { presentationSizing(.page) } else { self }
+    }
+}
+
+// MARK: - A card that opens into its screen
+
+extension View {
+    /// The place that a screen grows out of, and goes back into.
+    @ViewBuilder func opens(_ id: UUID, in space: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: id, in: space) {
+                $0.clipShape(RoundedRectangle(cornerRadius: Radius.surface, style: .continuous))
+            }
+        } else { self }
+    }
+
+    /// The screen that grows out of the card of `id`. Before iOS 18 it is pushed, and so it is when
+    /// `grows` is false, for who asked for less motion.
+    @ViewBuilder func opened(from id: UUID, in space: Namespace.ID, grows: Bool) -> some View {
+        if #available(iOS 18.0, *), grows {
+            navigationTransition(.zoom(sourceID: id, in: space)).background(StaysOpen())
+        } else { self }
+    }
+}
+
+/// A screen that grew out of a card can by itself be pulled down, or pinched, back into it. Over
+/// paper those are a stroke and a zoom, so here only the key goes back.
+private struct StaysOpen: UIViewRepresentable {
+    func makeUIView(context: Context) -> Quiet { Quiet() }
+    func updateUIView(_ view: Quiet, context: Context) { view.hush() }
+
+    final class Quiet: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            isUserInteractionEnabled = false
+            hush()
+            // The system adds them as the screen arrives, which can be after this.
+            Task { [weak self] in
+                for wait in [0.1, 0.5, 1] {
+                    try? await Task.sleep(for: .seconds(wait))
+                    self?.hush()
+                }
+            }
+        }
+
+        func hush() {
+            for view in sequence(first: self as UIView, next: { $0.superview }) {
+                for gesture in view.gestureRecognizers ?? [] where gesture.name?.contains("ZoomInteractiveDismiss") == true {
+                    gesture.isEnabled = false
+                }
+            }
+        }
     }
 }

@@ -15,14 +15,19 @@ struct KeysTests {
         #expect(AppKey.tools.compactMap(\.keys?.key.character) == Array("123456789"))
     }
 
+    @Test func eachOrderOfTheLibraryHasAKeyOfItsOwn() {
+        #expect(AppKey.sorts.map(\.ask) == Library.Sort.allCases.map(KeyAsk.sort))
+        #expect(AppKey.sorts.compactMap(\.keys?.key.character) == ["1", "2", "3"])
+    }
+
     @Test func theKeysOfTheToolsDoWhatTheBarDoes() throws {
         let tools = ToolState(defaults: try #require(UserDefaults(suiteName: "keys.\(UUID().uuidString)")))
         tools.answer(.tool(1))
-        #expect(tools.tool == ToolKind.allCases[1])
+        #expect(tools.tool == ToolState.ownBar[1].kind)
         tools.answer(.eraser)
         #expect(tools.tool == .eraser)
         tools.answer(.lastTool)
-        #expect(tools.tool == ToolKind.allCases[1])
+        #expect(tools.tool == ToolState.ownBar[1].kind)
         tools.answer(.width(2))
         #expect(tools.style.width == 2)
         // From the last colour the next one is the first.
@@ -34,7 +39,7 @@ struct KeysTests {
         #expect(tools.style.colour == last)
         // A place with no pen saved in it, and a colour that is not there, change nothing.
         let (tool, style) = (tools.tool, tools.style)
-        tools.answer(.tool(8))
+        tools.answer(.tool(8)) // past the tools of the bar: no pen is saved
         tools.answer(.colour(99))
         #expect(tools.tool == tool && tools.style == style)
     }

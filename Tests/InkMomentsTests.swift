@@ -177,8 +177,8 @@ struct InkMomentsTests {
         desk.player.close()
         let after = each(4) {} // the drawing grew: what that costs is not the recording's
         print("strokes a second: \(Int(plain)) with nothing on, \(Int(recording)) recording, \(Int(playing)) playing, \(Int(after)) with nothing on again")
-        #expect(1 / recording - 1 / plain < 1.0 / 12_000)
-        #expect(1 / playing - 1 / plain < 1.0 / 12_000)
+        #expect(1 / recording - 1 / plain < pace / 12_000)
+        #expect(1 / playing - 1 / plain < pace / 12_000)
         view.flush()
     }
 }

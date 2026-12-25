@@ -50,16 +50,19 @@ extension PKCanvasView {
     /// that the steps are the ones described above whenever it is called. If the drawing has
     /// changed by then, or `busy` says the pencil is writing again, the stroke stays as drawn:
     /// the drawing is never set under a stroke that is being written.
+    ///
+    /// `more` is what is put on the page in the stroke's place and is no ink, in the same step;
+    /// it registers its own way back. With it `strokes` may be empty.
     @discardableResult
     func swapStroke(at index: Int, for strokes: [PKStroke], joined: Bool = false, undoManager manager: UndoManager? = nil,
-                    unless busy: @escaping @MainActor () -> Bool = { false }) -> Bool {
+                    unless busy: @escaping @MainActor () -> Bool = { false }, and more: (@MainActor () -> Void)? = nil) -> Bool {
         let before = drawing.strokes
-        guard let manager = manager ?? undoManager, before.indices.contains(index), !strokes.isEmpty, !busy() else { return false }
+        guard let manager = manager ?? undoManager, before.indices.contains(index), !strokes.isEmpty || more != nil, !busy() else { return false }
         // A stroke that undo or redo has just put back is not swapped again: it could never be reached.
         guard !manager.isUndoing, !manager.isRedoing else { return false }
         let (drawn, asked) = (before[index], before.count)
         guard manager.groupingLevel > 0 else {
-            swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
+            swap(strokes, for: drawn, at: index, joined: joined, manager: manager, and: more)
             return true
         }
         nonisolated(unsafe) var waiting: (any NSObjectProtocol)?
@@ -68,7 +71,7 @@ extension PKCanvasView {
                 if let manager, manager.groupingLevel > 0 { return } // a step within the step closed
                 if let waiting { NotificationCenter.default.removeObserver(waiting) }
                 guard let self, let manager, !manager.isUndoing, !manager.isRedoing, self.drawing.strokes.count == asked, !busy() else { return }
-                self.swap(strokes, for: drawn, at: index, joined: joined, manager: manager)
+                self.swap(strokes, for: drawn, at: index, joined: joined, manager: manager, and: more)
             }
         }
         return true
@@ -79,20 +82,47 @@ extension PKCanvasView {
     /// were before it, one step is registered that puts the clean ones in. When it leaves
     /// anything else, the step was not the stroke's: it is put back, and the swap is a step of
     /// its own, as it is for a held stroke. Either way no stroke is lost and every step can be
-    /// taken back.
-    private func swap(_ strokes: [PKStroke], for drawn: PKStroke, at index: Int, joined: Bool, manager: UndoManager) {
+    /// taken back. The step is closed at once: what is written in the same turn of the run loop
+    /// is not taken back with it.
+    private func swap(_ strokes: [PKStroke], for drawn: PKStroke, at index: Int, joined: Bool, manager: UndoManager, and more: (@MainActor () -> Void)?) {
+        func put(for old: [PKStroke]) {
+            manager.asOneStep {
+                exchange(old, for: strokes, at: index, manager: manager)
+                more?()
+            }
+        }
         if joined {
             var before = drawing.strokes
             before.remove(at: index)
             let took = manager.canUndo
             if took { manager.undo() }
             if Self.same(drawing.strokes, before) {
-                exchange([], for: strokes, at: index, manager: manager)
-                return
+                return put(for: [])
             }
             if took, manager.canRedo { manager.redo() }
         }
-        exchange([drawn], for: strokes, at: index, manager: manager)
+        put(for: [drawn])
+    }
+
+    /// Puts `new` in for `drawn`, a stroke that became a figure before the pencil lifted and so
+    /// never was in the drawing. The steps are those of a stroke that was drawn and then swapped:
+    /// one undo brings the stroke as it was drawn, a second takes it away. `more` as in `swapStroke`.
+    func add(_ drawn: PKStroke, as new: [PKStroke], undoManager manager: UndoManager?, and more: (@MainActor () -> Void)? = nil) {
+        let at = drawing.strokes.count
+        // Two steps, also within one turn of the run loop, where the manager makes one of both.
+        func step(and more: (@MainActor () -> Void)? = nil, _ back: @escaping @MainActor (PKCanvasView, UndoManager) -> Void) {
+            guard let manager else { return more?() ?? () }
+            manager.asOneStep {
+                manager.registerUndo(withTarget: manager) { [weak self] manager in
+                    if let self { back(self, manager) }
+                }
+                more?()
+            }
+        }
+        step { $0.exchange([drawn], for: [], at: at, manager: $1) }
+        step(and: more) { $0.exchange(new, for: [drawn], at: at, manager: $1) }
+        // The drawing is not set for nothing: the pencil may be on its way down again.
+        if !new.isEmpty { drawing = PKDrawing(strokes: drawing.strokes + new) }
     }
 
     /// Puts the strokes `new` where the strokes `old` are, from `index` on, and registers the
@@ -102,9 +132,10 @@ extension PKCanvasView {
     /// is past it.
     func exchange(_ old: [PKStroke], for new: [PKStroke], at index: Int, manager: UndoManager) {
         var strokes = drawing.strokes
-        let start = old.isEmpty ? min(index, strokes.count) : index
+        func isHere(_ at: Int) -> Bool { at >= 0 && at + old.count <= strokes.count && Self.same(strokes[at..<(at + old.count)], old) }
+        // Ink that was written in another place where the notebook is open may have moved them along.
+        guard let start = old.isEmpty ? min(index, strokes.count) : isHere(index) ? index : strokes.indices.first(where: isHere) else { return }
         let end = start + old.count
-        guard end <= strokes.count, Self.same(strokes[start..<end], old) else { return }
         // The manager is its own target: a step whose target is the canvas is a dangling
         // pointer once the canvas is gone, and the manager is the window's, which outlives it.
         manager.registerUndo(withTarget: manager) { [weak self] manager in
@@ -114,10 +145,34 @@ extension PKCanvasView {
         drawing = PKDrawing(strokes: strokes)
     }
 
+    /// Takes strokes out and puts others in, in one go and as one step back, with `more`, what
+    /// changes on the page with it and is no ink. `whole` is the drawing the change is of, when what
+    /// the canvas shows is not all of it. False, and nothing changes, when a stroke that has to go
+    /// is not there.
+    @discardableResult
+    func change(_ change: InkChange, of whole: PKDrawing? = nil, undoManager manager: UndoManager?, and more: (@MainActor () -> Void)? = nil) -> Bool {
+        guard let (strokes, back) = change.made(on: (whole ?? drawing).strokes) else { return false }
+        func make() {
+            if !change.isEmpty { drawing = PKDrawing(strokes: strokes) }
+            more?()
+        }
+        guard let manager else {
+            make()
+            return true
+        }
+        manager.asOneStep {
+            if !change.isEmpty {
+                manager.registerUndo(withTarget: manager) { [weak self] manager in self?.change(back, undoManager: manager) }
+            }
+            make()
+        }
+        return true
+    }
+
     /// Whether these are the same strokes in the same order, by what tells one stroke from
     /// another here: when it was drawn and how many points it has.
     private static func same(_ a: some Collection<PKStroke>, _ b: some Collection<PKStroke>) -> Bool {
-        a.count == b.count && zip(a, b).allSatisfy { $0.path.creationDate == $1.path.creationDate && $0.path.count == $1.path.count }
+        a.count == b.count && zip(a, b).allSatisfy { InkChange.same($0, $1) }
     }
 }
 #endif

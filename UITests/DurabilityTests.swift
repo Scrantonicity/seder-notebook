@@ -41,11 +41,18 @@ final class DurabilityTests: XCTestCase {
         waitForStrokes(1, in: app)
     }
 
-    /// The notebook's bar saying that the notebook has this many pages ("עמוד 1 מתוך 40"). The
-    /// line that counts slides as they come in says "מתוך" too, and is not this.
-    @MainActor private func pageCount(_ pages: Int, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ AND label ENDSWITH %@", "עמוד", "מתוך \(pages)")).firstMatch
+    /// How many pages the notebook on screen has. The page manager says it once all of them are
+    /// chosen, "40 עמודים נבחרו"; the count over the page itself is there for two seconds only.
+    @MainActor private func pageCount(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> Int {
+        XCTAssertTrue(element("notebook.pages", in: app).waitForExistence(timeout: 10), "no notebook is open", file: file, line: line)
+        if !element("strip.choose", in: app).exists { tap("notebook.pages", in: app, file: file, line: line) }
+        tap("strip.choose", in: app, file: file, line: line)
+        tap("manager.chooseAll", in: app, file: file, line: line)
+        let chosen = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "נבחר")).firstMatch
+        XCTAssertTrue(chosen.waitForExistence(timeout: 10), "the notebook has no pages", file: file, line: line)
+        let count = Int(chosen.label.prefix(while: \.isNumber)) ?? 1 // "עמוד אחד נבחר"
+        tap("manager.done", in: app, file: file, line: line)
+        return count
     }
 
     /// Killed a little over a second after the finger lifts, with the notebook still open.
@@ -84,15 +91,19 @@ final class DurabilityTests: XCTestCase {
         let again = launch()
         tap("library.notebook", in: again)
         XCTAssertTrue(element("canvas", in: again).waitForExistence(timeout: 10))
-        XCTAssertFalse(pageCount(40, in: again).exists, "the import had finished before the app was killed")
+        XCTAssertLessThan(pageCount(in: again), 40, "the import had finished before the app was killed")
         tap("import.action", in: again) // "להמשיך את הייבוא"
-        XCTAssertTrue(pageCount(40, in: again).waitForExistence(timeout: 30), "the notebook does not have 40 pages")
+        // The offer gives way to the line that counts the slides as they come in, and that line goes with the last.
+        let coming = again.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier == 'import.action' OR label BEGINSWITH %@", "מייבא עמודים")).firstMatch
+        XCTAssertTrue(coming.waitForNonExistence(timeout: 30), "the slides are still coming in")
+        XCTAssertEqual(pageCount(in: again), 40)
 
         // And it stays whole: nothing is offered and nothing is added at the launch after.
         again.terminate()
         let third = launch()
         tap("library.notebook", in: third)
-        XCTAssertTrue(pageCount(40, in: third).waitForExistence(timeout: 10))
+        XCTAssertEqual(pageCount(in: third), 40)
         XCTAssertFalse(element("import.action", in: third).exists)
     }
 }

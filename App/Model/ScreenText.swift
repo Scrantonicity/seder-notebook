@@ -40,6 +40,17 @@ enum Words {
         }
     }
 
+    /// The day of a notebook on its card: "היום, 10:20", "אתמול", "22 בדצמבר", "3 במאי 2025".
+    static func day(of date: Date, now: Date, calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            let time = calendar.dateComponents([.hour, .minute], from: date)
+            return String(format: "היום, %d:%02d", time.hour ?? 0, time.minute ?? 0)
+        }
+        if let before = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: before) { return "אתמול" }
+        let style = Date.FormatStyle(locale: Locale(identifier: "he"), calendar: calendar, timeZone: calendar.timeZone).day().month(.wide)
+        return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
+    }
+
     private static func ago(_ count: Int, _ one: String, _ two: String, _ many: String) -> String {
         switch count {
         case 1: "לפני \(one)"
@@ -50,8 +61,18 @@ enum Words {
 
     /// Under a notebook in the library: "לפני שעה · 4 עמודים".
     static func card(_ notebook: Notebook, now: Date) -> String {
-        "\(age(of: notebook.modified, now: now)) · \(pages(notebook.livePages.count))"
+        "\(age(of: notebook.modified, now: now)) · \(length(of: notebook))"
     }
+
+    /// The day over the library's first screen: "יום חמישי, 24 בדצמבר".
+    static func today(_ now: Date, calendar: Calendar = .current) -> String {
+        now.formatted(Date.FormatStyle(locale: Locale(identifier: "he"), calendar: calendar, timeZone: calendar.timeZone).weekday(.wide).day().month(.wide))
+    }
+
+    /// How much there is in it: "4 עמודים". A board has no pages to count.
+    static func length(of notebook: Notebook) -> String { notebook.isBoard ? board : pages(notebook.pageCount) }
+
+    static let board = "לוח"
 
     /// The name a copy of a notebook starts with: "סטטיסטיקה א (עותק)".
     static func copy(of title: String) -> String {
@@ -118,8 +139,20 @@ enum Words {
     /// In the bar of the search: "3 מתוך 12".
     static func found(_ number: Int, of count: Int) -> String { "\(number) מתוך \(count)" }
     /// When the search finds nothing. It says what is not searched, so that handwriting that is
-    /// on the page is not taken for lost.
-    static let nothingFound = "אין תוצאות. מחפשים בטקסט מוקלד ובטקסט של קבצים, ולא בכתב יד."
+    /// on the page is not taken for lost: the iPad reads none in Hebrew.
+    static let nothingFound = "אין תוצאות. " + handwritingFound
+    static let handwritingFound = "בכתב יד אפשר לחפש רק באנגלית."
+    /// What a search is narrowed to; nil is all of it.
+    static func kind(_ kind: FindKind?) -> String {
+        switch kind {
+        case nil: "הכול"
+        case .slides: "קבצים"
+        case .typed: "טקסט"
+        case .pictures: "תמונות"
+        case .written: "כתב יד"
+        case .heard: "הקלטות"
+        }
+    }
 
     /// The zoom, shown while pinching: "125%", where 100% is the page filling the width
     /// (`fit` is the canvas' zoom scale then). Empty before the canvas has a size.
@@ -160,7 +193,7 @@ struct TrashItem: Identifiable {
     func details(now: Date, calendar: Calendar = .current) -> String {
         let when = Words.deleted(deletedAt, now: now, calendar: calendar)
         let left = Words.daysLeft(deletedAt: deletedAt, now: now)
-        if pages.isEmpty { return "מחברת, \(Words.pages(notebook.livePages.count)) · נמחקה \(when) · \(left)" }
+        if pages.isEmpty { return "מחברת, \(Words.pages(notebook.pageCount)) · נמחקה \(when) · \(left)" }
         return "\(pages.count == 1 ? "נמחק" : "נמחקו") \(when) · \(left)"
     }
 }
@@ -234,21 +267,6 @@ enum PageLayout {
         min(168, (total * 0.15).rounded(.down))
     }
 
-    /// The desk left showing at each side of the page, in a canvas `width` points wide, when
-    /// the page is zoomed all the way out: a sheet on a desk, not a screen of paper. Narrow
-    /// where room is short (beside another app, upright), wider on a screen lying on its side.
-    static func margin(in width: CGFloat) -> CGFloat {
-        // Canvas widths and the margin drawn for each; in between, a straight line.
-        let drawn: [(width: CGFloat, margin: CGFloat)] = [(590, 20), (820, 32), (1012, 56), (1180, 88)]
-        /// In whole steps of four points, as every other distance on screen.
-        func step(_ margin: CGFloat) -> CGFloat { max(0, (margin / 4).rounded() * 4) }
-        guard width > drawn[0].width else { return step(width * drawn[0].margin / drawn[0].width) }
-        for (near, far) in zip(drawn, drawn.dropFirst()) where width <= far.width {
-            return step(near.margin + (far.margin - near.margin) * (width - near.width) / (far.width - near.width))
-        }
-        return step(width * drawn[3].margin / drawn[3].width)
-    }
-
     /// A page in the strip, with its number in the notebook.
     struct StripPage: Identifiable {
         let number: Int
@@ -272,13 +290,13 @@ enum PageLayout {
             case .bookmark: Words.bookmark(on: false)
             case .unbookmark: Words.bookmark(on: true)
             case .blankAfter: Words.Key(title: "דף ריק אחרי", icon: "plus")
-            case .copy: Words.Key(title: "העתק", icon: "doc.on.doc")
-            case .cut: Words.Key(title: "גזור", icon: "scissors")
-            case .paste: Words.Key(title: "הדבק אחרי", icon: "doc.on.clipboard")
-            case .duplicate: Words.Key(title: "שכפל", icon: "plus.square.on.square")
-            case .turn: Words.Key(title: "סובב", icon: "rotate.right")
-            case .clear: Words.Key(title: "נקה את הדף", icon: "eraser")
-            case .trash: Words.Key(title: "העבר לסל", icon: "trash")
+            case .copy: Words.Key(title: "העתקה", icon: "doc.on.doc")
+            case .cut: Words.Key(title: "גזירה", icon: "scissors")
+            case .paste: Words.Key(title: "הדבקה אחרי", icon: "doc.on.clipboard")
+            case .duplicate: Words.Key(title: "שכפול", icon: "plus.square.on.square")
+            case .turn: Words.Key(title: "סיבוב", icon: "rotate.right")
+            case .clear: Words.Key(title: "ניקוי הדף", icon: "eraser")
+            case .trash: Words.Key(title: "העברה לסל", icon: "trash")
             }
         }
     }
@@ -286,7 +304,9 @@ enum PageLayout {
     /// What is offered for `page`, in order: a marked page to lose its mark, a page of a slide
     /// to be turned, and a paste once pages were copied (`pasting`).
     static func stripMenu(for page: Page, pasting: Bool = false) -> [StripAction] {
-        [page.isBookmarked ? .unbookmark : .bookmark, .blankAfter, .duplicate, .copy, .cut]
+        // The empty page that waits at the end is not thrown out: another would take its place.
+        if page.waiting == true { return [.bookmark, .duplicate, .copy] + (pasting ? [.paste] : []) }
+        return [page.isBookmarked ? .unbookmark : .bookmark, .blankAfter, .duplicate, .copy, .cut]
             + (pasting ? [.paste] : []) + (page.background == nil ? [] : [.turn]) + [.clear, .trash]
     }
 
@@ -322,53 +342,37 @@ enum PageLayout {
     }
 }
 
-/// The library's notebooks in a pane with `width` points for them: cards of one width, as
-/// many in a row as fit with a small gap, and the gap then opened up to the one drawn.
+/// The library's notebooks in a pane with `width` points for them: as many cards in a row as fit
+/// with one gap between them, and the cards as wide as fills the row.
 struct LibraryGrid: Equatable {
-    static let card: CGFloat = 170
-    /// The tile a notebook's first page lies in.
-    static let tile: CGFloat = 228
-    static let sideBar: CGFloat = 300
+    static let sideBar: CGFloat = 296
+    /// From this width the rail stands beside the notebooks, and under it lies below them.
+    static let rail: CGFloat = 600
+    /// A subject's folder is no narrower and no wider than this.
+    static let folder: ClosedRange<CGFloat> = 128...190
     /// The most the field that finds a notebook is wide.
     static let search: CGFloat = 320
-    /// A pane narrower than this has no room for the words of the keys beside "N מחברות נבחרו".
+    /// The cards of the first screen are no wider.
+    static let latest: CGFloat = 208
+    /// A list narrower than this has no room for columns beside a notebook's name.
     static let wordless: CGFloat = 640
-    /// Narrower than this, the main key is its picture alone as well.
-    static let tight: CGFloat = 420
-    /// The least and the most between two cards, in whole steps of four points.
-    static let gaps: ClosedRange<CGFloat> = 20...32
+    /// Between two cards, and between two rows of them.
+    static let gap: CGFloat = 16
+    /// The least a card is wide. A wide pane shows the pages larger, and not only more of them.
+    static let least: CGFloat = 146
+    static let leastInWide: CGFloat = 184
+    /// The page's part of a card, for each point of the card's width, and how much larger than the
+    /// card the page is drawn, so that the writing on it can be told.
+    static let page: CGFloat = 1.1
+    /// How much of the picture's width the paper takes.
+    static let paper: CGFloat = 0.84
+    static let zoom: CGFloat = 1.2
     let columns: Int
-    let gap: CGFloat
+    let card: CGFloat
 
     init(width: CGFloat) {
-        let least = Self.gaps.lowerBound
-        columns = max(1, Int((width + least) / (Self.card + least)))
-        let room = columns == 1 ? least : (width - CGFloat(columns) * Self.card) / CGFloat(columns - 1)
-        gap = min(Self.gaps.upperBound, max(least, (room / 4).rounded(.down) * 4))
-    }
-}
-
-/// A notebook's top bar in a window `width` points wide: the way home and the notebook's name,
-/// the keys, and the save state. What does not fit moves behind the key for more.
-struct PageBar: Equatable {
-    enum Key: String, CaseIterable { case pages, addPage, paper, share }
-
-    /// The keys that stand in the bar, in their order.
-    let keys: [Key]
-    /// The keys behind the key for more; empty when there is no such key.
-    let more: [Key]
-    /// Whether the notebook's name and the page count are shown.
-    let title: Bool
-
-    init(keys: [Key], more: [Key], title: Bool) {
-        (self.keys, self.more, self.title) = (keys, more, title)
-    }
-
-    init(width: CGFloat) {
-        switch width {
-        case 700...: self.init(keys: Key.allCases, more: [], title: true)
-        case 480...: self.init(keys: [.pages, .addPage], more: [.paper, .share], title: true)
-        default: self.init(keys: [], more: Key.allCases, title: false) // a sliver beside another app
-        }
+        let least = width < 600 ? Self.least : Self.leastInWide
+        columns = max(1, Int((width + Self.gap) / (least + Self.gap)))
+        card = max(0, (width - CGFloat(columns - 1) * Self.gap) / CGFloat(columns))
     }
 }

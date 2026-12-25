@@ -6,14 +6,24 @@ struct NotebookView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     let notebookID: UUID
+    private let place: NotebookPlace
+    /// Told when only the page is left, and when the bars come back.
+    private let onFocus: (Bool) -> Void
     private let newNotebook: () -> Void
+    private let openNotebook: (UUID, UUID?) -> Void
     /// The page the student is on, as the canvas reports it. Nil until it first does.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
     @State private var export: ExportRequest?
     @State private var stripOpen = false
+    /// Pages from a file, a scan or a template were asked for.
+    @State private var bringing: BringPages.Source?
     @State private var managing = false
+    @State private var historyOpen = false
+    @State private var printing = false
     @State private var paperOpen = false
+    /// The pages as they were when the paper choice opened: what changed there is one step back.
+    @State private var paperBefore: [Page] = []
     @State private var contentsOpen = false
     /// The way back after a jump through the page strip.
     @State private var jump = JumpBack()
@@ -23,26 +33,38 @@ struct NotebookView: View {
     @State private var settingsOpen = false
     /// The writing tools as this notebook left them.
     @State private var tools: ToolState
-    /// What stands open over the bar of tools.
+    /// What stands open in the box of tools.
     @State private var open = ToolBarOpen()
-    /// How high the bar of tools is now, for the room the canvas keeps for it.
-    @State private var barHeight = ToolBarLayout.height
     /// What of the recordings stands open.
     @State private var recordings = RecordingOpen()
-    /// Where the student left the bar of tools.
-    @AppStorage(ToolBarDock.key) private var dock = ToolBarDock.bottom
+    /// Where the student left the box of tools.
+    @AppStorage(ToolBarDock.key) private var kept = ToolBarDock.top
     /// Apple's tray of tools in the place of the app's bar.
     @AppStorage(InputSettings.systemTools) private var systemTools = false
     /// One page at a time, for a notebook with no choice of its own.
     @AppStorage(InputSettings.onePage) private var onePage = false
 
+    /// Light pages are shown dark while the app is dark, for a notebook with no choice of its own.
+    @AppStorage(InputSettings.pageNight) private var pageNight = true
+    @Environment(\.colorScheme) private var look
+    @AppStorage(InputSettings.pageCounter) private var countsPages = true
+    /// What just happened, over the page for a few seconds.
+    @State private var passing: String?
+
+    /// How wide this notebook is on the screen: the whole window, or its side of it.
+    @State private var width: CGFloat = 0
+
     /// The search in this notebook.
     @State private var find: FindSession
 
     /// `finding`: the words of the search in the library the notebook was opened from.
-    /// `newNotebook`: makes a notebook and opens it instead of this one.
-    init(notebookID: UUID, finding: String = "", newNotebook: @escaping () -> Void = {}) {
-        (self.notebookID, self.newNotebook) = (notebookID, newNotebook)
+    /// `newNotebook`: makes a notebook and opens it instead of this one. `openNotebook`: opens one
+    /// there is, at one of its pages or where it was left.
+    init(notebookID: UUID, finding: String = "", place: NotebookPlace = NotebookPlace(), onFocus: @escaping (Bool) -> Void = { _ in },
+         newNotebook: @escaping () -> Void = {}, openNotebook: @escaping (UUID, UUID?) -> Void = { _, _ in }) {
+        (self.notebookID, self.newNotebook, self.openNotebook) = (notebookID, newNotebook, openNotebook)
+        (self.place, self.onFocus) = (place, onFocus)
+        _currentPage = State(initialValue: place.page)
         _find = State(initialValue: FindSession(query: finding))
         _tools = State(initialValue: ToolState.held(defaults: Launch.toolDefaults, notebook: notebookID))
     }
@@ -50,143 +72,116 @@ struct NotebookView: View {
     var body: some View {
         if let notebook = store.notebook(notebookID) {
             let pages = notebook.livePages
-            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.lastPage) } ?? 0
+            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.opens()) } ?? 0
+            let page = pages.indices.contains(index) ? pages[index] : nil
             VStack(spacing: 0) {
-                if !focused {
-                    GeometryReader { row in
-                        bar(PageBar(width: row.size.width - (sound == nil ? 0 : RecordingKeys.room)), notebook, pages: pages, index: index)
-                    }
-                    .frame(height: Size.control)
-                    .padding(.top, Space.s2)
-                    .padding(.bottom, Space.s3)
-                }
-                if let sound { RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings) }
                 // The strip is first: at the side where a right-to-left page starts.
                 HStack(spacing: 0) {
                     if stripOpen {
-                        PageStrip(notebookID: notebook.id, pages: notebook.ownPages, current: pages.isEmpty ? nil : pages[index].id,
-                                  canvas: canvas, jump: $jump, find: find, openContents: { contentsOpen = true }) { managing = true }
-                            .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) }
-                        Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
+                        HStack(spacing: 0) {
+                            PageStrip(notebookID: notebook.id, pages: notebook.ownPages, current: page?.id,
+                                      canvas: canvas, jump: $jump, find: find, openContents: { contentsOpen = true }) { managing = true }
+                                .frame(width: PageLayout.stripWidth(in: width))
+                            Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
+                        }
+                        .background(Color.side.ignoresSafeArea())
+                        .transition(.move(edge: .leading).lettingGo)
                     }
-                    // The bar of tools floats over the page, and goes with the bars in focus.
-                    let barShown = !focused && !systemTools && !pages.isEmpty
-                    // Another screen over the page puts Apple's tray away: it floats over every
-                    // screen, and would lie on that screen's own keys.
-                    let trayAway = managing || settingsOpen || export != nil || recordings.list
-                    // While a text is typed, or the page is in another mode than the pen's, the
-                    // bar of that stands in its place, and the page keeps the room it had.
-                    let writing = canvas.objects.doing != .typing && canvas.objects.mode == .ink
-                    ZStack {
-                        NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas,
-                                       focused: focused || trayAway, onePage: notebook.onePage ?? onePage, bar: barShown ? dock : nil, barHeight: barHeight, onFocusTap: { focused.toggle() },
-                                       onPencilOptions: {
-                                           // In focus there is no bar to open them from.
-                                           guard barShown else { return false }
-                                           open.showOptions(in: tools)
-                                           return open.options != nil
-                                       }) {
-                            currentPage = $0
-                            jump.pageChanged(to: $0)
-                        }
-                        .id(notebook.id)
-                        .ignoresSafeArea(edges: .bottom)
-                        .overlay {
-                            if pages.isEmpty {
-                                ContentUnavailableView {
-                                    Label("אין כאן דפים", systemImage: "doc")
-                                } actions: {
-                                    Button("דף חדש") { addPage(to: notebook, after: nil) }
-                                        .buttonStyle(KeyStyle(filled: true))
-                                        .accessibilityIdentifier("notebook.firstPage")
-                                }
-                            }
-                        }
-                        .overlay(alignment: .top) {
-                            VStack(spacing: Space.s2) {
-                                if find.isOpen && !focused { FindBar(find: find) { closeFind() } }
-                                // Slides are added in the middle of the notebook only after the ink is written.
-                                ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
-                                    .animation(Motion.calm, value: store.imports[notebook.id]?.state)
-                                if canvas.objects.arriving > 0 { arriving }
-                                wayBack(pages)
-                            }
-                            // Under the bar of tools, when it is docked over the page.
-                            .padding(.top, Space.s1 + (barShown && dock == .top ? barHeight + ToolBarLayout.margin : 0))
-                        }
-                        if !writing {
-                            Group {
-                                if canvas.objects.doing == .typing { TextBar(objects: canvas.objects) } else { ModeBar(objects: canvas.objects) }
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                            .transition(.opacity)
-                        } else if barShown {
-                            GeometryReader { area in
-                                let layout = ToolBarLayout(width: area.size.width, savedPens: tools.savedPens.count)
-                                ToolBar(tools: tools, canvas: canvas, layout: layout,
-                                        dock: $dock, open: $open, areaHeight: area.size.height) { settingsOpen = true }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock == .top ? .top : .bottom)
-                                    .onChange(of: layout.height(strip: tools.tool.hasStrip), initial: true) { _, height in barHeight = height }
-                            }
-                            .coordinateSpace(.named(ToolBar.area))
-                            // A bar at the bottom stands on the writing window.
-                            .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
-                            .transition(.opacity)
-                        }
-                        if canvas.writing.isOpen {
-                            WritingWindowView(writing: canvas.writing, rulerOn: canvas.rulerOn)
-                                .frame(maxHeight: .infinity, alignment: .bottom)
-                                .transition(.move(edge: .bottom))
-                        }
+                    GeometryReader { area in
+                        pageArea(notebook, pages: pages, index: index, page: page, area: area.size)
                     }
-                    if let sound, recordings.words {
+                    // The strip slides in over the page, which takes its new width at once: it is not
+                    // drawn again at every width on the way.
+                    .transaction(value: stripOpen) { $0.animation = nil }
+                    .zIndex(-1)
+                    if let sound, recordings.words, !notebook.isBoard, !focused {
                         Color.hair.frame(width: Size.hair).ignoresSafeArea(edges: .bottom)
                         TranscriptPanel(desk: sound, notebookID: notebook.id, canvas: canvas, page: currentPage) { recordings.words = false }
-                            .containerRelativeFrame(.horizontal) { width, _ in min(Size.transcript, width * 0.45) }
+                            .frame(width: min(Size.transcript, width * 0.45))
                     }
                 }
             }
-            // The strip's ground runs to the top of the screen, behind the bar.
-            .background(alignment: .topLeading) {
-                if stripOpen {
-                    Color.side
-                        .overlay(alignment: .trailing) { Color.hair.frame(width: Size.hair) }
-                        .containerRelativeFrame(.horizontal) { width, _ in PageLayout.stripWidth(in: width) + 1 }
-                        .ignoresSafeArea()
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            // The screenshot script: the notebook as in a window half an iPad wide.
+            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half"].contains(Launch.sample) ? 590 : .infinity)
+            // What shows between two pages, and past the last.
+            .background(Color.desk.ignoresSafeArea())
+            .overlay {
+                if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusTools(notebook) }
+            }
+            // The screenshot script: what an audience sees, in a corner of the screen itself.
+            .overlay(alignment: .bottomLeading) {
+                if Launch.sample == "showing" { AudienceSample().frame(width: 480, height: 270).padding(.bottom, Size.transcript) }
+            }
+            .modifier(RecordingScreens(desk: sound, notebookID: notebook.id, canvas: canvas, open: $recordings))
+            .modifier(OnBoard(notebook: notebook, tools: tools, canvas: canvas, covered: covered))
+            .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas,
+                              heard: sound?.recorder.isOn == false) { recording, second in
+                // Its words are what was looked for, so they open too, for this time only.
+                recordings.words = true
+                sound?.shelf.open(notebookID)
+                await sound?.play(recording, in: notebookID, at: second, playing: false)
+            })
+            // The keys are for the side in use, and there may be two.
+            .background {
+                if place.isActive {
+                    Color.clear.focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID, side: place.side) { answer($0) })
+                        // A recording began or ended, by whatever key: felt once, where the hand is.
+                        .felt(.success, sound?.recorder.isOn) { $0 != nil && $1 != nil }
+                    // The key that records is a menu too, and a menu takes no shortcut of its own.
+                    if let sound, !covered {
+                        Button("") { Task { await sound.record(in: notebookID) } }.keyboardShortcut("r").opacity(0).accessibilityHidden(true)
+                    }
                 }
             }
-            // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["tools-half", "tools-more", "things-half", "sound-half", "window-half"].contains(Launch.sample) ? 590 : .infinity)
-            // The ground the page lies on, under the bar too.
-            .background(Color.desk.ignoresSafeArea())
-            .overlay(alignment: .bottomTrailing) {
-                if focused, canvas.objects.doing != .typing, canvas.objects.mode == .ink { focusChip }
+            .onChange(of: place.isActive) { _, active in
+                if active, !covered { canvas.view?.comeForward() }
             }
-            .modifier(RecordingScreens(desk: sound, notebookID: notebook.id, canvas: canvas, focused: focused, open: $recordings))
-            .modifier(Finding(find: find, notebook: notebook, page: pages.indices.contains(index) ? pages[index].id : nil, canvas: canvas))
-            .modifier(WhileOpen())
-            .focusedSceneValue(\.notebookKeys, covered ? nil : KeyAnswer(notebook: notebookID) { answer($0) })
-            // Over the bar of tools, when it lies at the bottom.
+            // Over the box of tools, when it lies at the bottom.
             .overlay(alignment: .bottom) {
-                if !managing {
+                if !managing, place.isActive {
                     UndoToast(before: { canvas.view?.flush() })
-                        .padding(.bottom, Space.s4 + (!focused && !systemTools && dock == .bottom ? barHeight + ToolBarLayout.margin : 0))
+                        .padding(.bottom, Space.s4 + foot(notebook))
                         .animation(Motion.calm, value: store.lastTrashed)
                 }
             }
             // Only the page means only the page: what stood open beside it closes too.
             .onChange(of: focused) { _, on in
-                if on { stripOpen = false }
+                if on { (stripOpen, recordings.words) = (false, false) }
+                passing = on ? "רק הדף. " + (InputSettings.isOn(InputSettings.fourFingerFocus)
+                    ? "הקשה בארבע אצבעות מחזירה את הסרגלים." : "הקשה על הכלי שבפינה מחזירה את הסרגלים.") : nil
+                onFocus(on)
             }
             .task { await showSampleScreen(pages) }
+            // The name of a locked notebook is told to no one.
+            .userActivity(Doorway.open, isActive: place.isActive && !store.hasLock(notebook)) { Doorway.tell(notebook, in: $0) }
             // The bar is the screen's own: the way home is its first key.
             .toolbar(.hidden, for: .navigationBar)
             .modifier(RenameAlert(renaming: $renaming))
             .modifier(PictureSources(objects: canvas.objects))
+            .modifier(BringPages(notebookID: notebook.id, page: page, canvas: canvas, asked: $bringing))
+            .modifier(BlockSheets(objects: canvas.objects))
+            .modifier(MediaSheets(canvas: canvas))
             // A hand on a text or a picture needs the page, which the writing window has.
             .onChange(of: canvas.objects.doing != .nothing || canvas.objects.mode != .ink) { _, busy in
-                if busy { canvas.writing.close() }
+                guard busy else { return }
+                canvas.writing.close()
+                // What is added is not typed text alone: the pages are back to put it on.
+                if notebook.textOnly == true {
+                    store.setTextOnly(false, in: notebook.id)
+                    passing = "חזרה לדפים עצמם, כי מוסיפים עליהם."
+                }
             }
+            .onChange(of: notebook.readOnly == true || notebook.textOnly == true) { _, on in
+                guard on else { return }
+                canvas.writing.close()
+                canvas.view?.things.letGo()
+                canvas.objects.mode = .ink
+            }
+            .onChange(of: canvas.objects.mode) { _, mode in if mode == .text { tell(.text) } }
+            .onChange(of: tools.returns) { tell(.return) }
+            .onChange(of: tools.scribbles) { tell(.scribble) }
             .onChange(of: canvas.objects.asking) { _, asked in
                 if asked == nil { canvas.view?.showTools() }
             }
@@ -204,165 +199,406 @@ struct NotebookView: View {
                             chosen: Launch.sample == "manager" ? Set(pages.dropFirst().prefix(2).map(\.id)) : [])
                     .presented(with: store, thumbnails)
             }
+            .onChange(of: paperOpen) { _, open in
+                if open { paperBefore = notebook.pages } else { store.offerPaperBack(to: paperBefore, in: notebook.id) }
+            }
+            .fullScreenCover(isPresented: $historyOpen, onDismiss: { canvas.view?.showTools() }) {
+                HistoryScreen(notebookID: notebook.id) { openNotebook($0, nil) }.presented(with: store, thumbnails)
+            }
+            .modifier(KeepsHistory(notebookID: notebook.id) { canvas.view?.flush() })
+            .modifier(Prints(notebookID: notebook.id, asked: $printing) { canvas.view?.showTools() })
             .onChange(of: paperOpen || contentsOpen) { _, open in
                 if !open { canvas.view?.showTools() }
             }
         } else {
-            ContentUnavailableView("המחברת לא נמצאה", systemImage: "questionmark.folder")
+            ContentUnavailableView("המחברת לא נמצאה", icon: "questionmark.folder")
         }
     }
 
-    // MARK: The bar
+    /// The answer is a choice in the settings like any other, and is not asked for again.
+    private func whatWrites(_ finger: Bool) {
+        UserDefaults.standard.set(finger, forKey: InputSettings.fingerDraws)
+        canvas.asksWhatWrites = false
+        canvas.view?.showTools()
+        if finger { passing = "עכשיו גם האצבע כותבת. גוללים בשתי אצבעות." }
+    }
 
-    /// The way home and the notebook's name, and the keys, in boxes 44 points high. That the
-    /// writing is saved goes without saying: only a save that failed takes a place of its own.
-    private func bar(_ layout: PageBar, _ notebook: Notebook, pages: [Page], index: Int) -> some View {
-        HStack(spacing: Space.s2) {
-            HStack(spacing: 0) {
-                BarKey("הספרייה", "house") { dismiss() }
-                    .accessibilityIdentifier("notebook.home")
-                if layout.title { title(notebook, pages: pages, index: index) }
+    private func tell(_ tip: Tip) { if let words = tip.first() { passing = words } }
+
+    /// Goes where letters on the page lead: to a page here, with a way back, or to another notebook.
+    private func follow(_ link: NotebookLink) {
+        if let trouble = link.trouble(among: store.liveNotebooks) { return canvas.objects.trouble = trouble }
+        guard link.notebook == notebookID else { return openNotebook(link.notebook, link.page) }
+        guard let page = link.page ?? store.notebook(notebookID)?.livePages.first?.id else { return }
+        jump.jump(from: currentPage, to: page)
+        canvas.view?.scroll(to: page, animated: true)
+    }
+
+    // MARK: The page and what floats over it
+
+    /// The page runs from edge to edge, and everything else floats over it: the way back and a capsule
+    /// of keys at its top corners, the box of tools between them or at the side it was dragged to, and
+    /// under them what has something to say.
+    private func pageArea(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, area: CGSize) -> some View {
+        let dock = kept.standing(in: area.width)
+        let reading = notebook.readOnly == true, textOnly = notebook.textOnly == true
+        let toolsShown = !focused && !systemTools && !pages.isEmpty && !reading && !textOnly
+        // While a text is typed its own bar lies over the keyboard, in the place of a box at the bottom.
+        let typing = canvas.objects.doing == .typing
+        let boxShown = toolsShown && !(typing && dock == .bottom)
+        // Another screen over the page puts Apple's tray away: it floats over every
+        // screen, and would lie on that screen's own keys.
+        let trayAway = managing || historyOpen || settingsOpen || export != nil || recordings.list
+        let fresh = toolsShown && !typing && canvas.objects.mode == .ink && !canvas.writing.isOpen
+            && FreshPage.isFresh(notebook, wrote: canvas.canUndo, in: store)
+        return ZStack {
+            NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page,
+                           focused: focused || trayAway || reading || textOnly, onePage: !notebook.isBoard && (notebook.onePage ?? onePage), night: isNight(notebook), reading: reading,
+                           bar: toolsShown ? dock : nil, bars: !focused, onFocusTap: { focused.toggle() },
+                           onNight: { setNight(!isNight(notebook), notebook) },
+                           onPencilOptions: {
+                               // In focus there is no box to open them in.
+                               guard boxShown else { return false }
+                               open.showOptions(in: tools)
+                               return open.options != nil
+                           }) {
+                currentPage = $0
+                jump.pageChanged(to: $0)
+                place.onPage($0)
             }
-            .modifier(BarBox())
-            .popover(isPresented: $contentsOpen) {
-                ContentsList(notebookID: notebook.id, canvas: canvas) { page in
-                    contentsOpen = false
-                    jump.jump(from: currentPage, to: page)
+            .id(notebook.id)
+            .onAppear { canvas.objects.goTo = { follow($0) } }
+            .onDisappear { canvas.objects.goTo = { _ in } } // it holds this screen
+            .ignoresSafeArea()
+            // Beside a box that stands upright at a side.
+            .padding(toolsShown ? dock.beside : EdgeInsets())
+            .overlay {
+                if pages.isEmpty {
+                    ContentUnavailableView {
+                        Label("אין כאן דפים", icon: "doc")
+                    } actions: {
+                        Button("דף חדש") { addPage(to: notebook, after: nil) }
+                            .buttonStyle(KeyStyle(filled: true))
+                            .accessibilityIdentifier("notebook.firstPage")
+                    }
+                }
+            }
+            if textOnly {
+                TextOnly(notebook: notebook, page: currentPage) { page in
+                    store.setTextOnly(false, in: notebook.id)
+                    canvas.view?.scroll(to: page, animated: false)
+                }
+                .padding(.top, focused ? 0 : ToolBarLayout.top)
+            }
+            if boxShown, dock != .top {
+                toolBox(notebook, dock: dock, area: area)
+                    .padding(ToolBarLayout.margin)
+                    .padding(.top, dock.isSide ? ToolBarLayout.top - ToolBarLayout.margin : 0)
+                    // One at the bottom stands on the writing window.
+                    .padding(.bottom, canvas.writing.isOpen ? canvas.writing.height + Size.field : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: dock.alignment)
+                    .transition(.opacity.lettingGo)
+            }
+            VStack(spacing: Space.s2) {
+                if !focused {
+                    topRow(notebook, pages: pages, index: index, page: page, dock: dock, area: area, boxShown: boxShown, writes: !reading && !textOnly)
+                        .zIndex(1) // the choices of a tool open over what is said under it
+                }
+                notices(notebook, pages: pages)
+            }
+            .padding(.top, ToolBarLayout.margin)
+            .frame(maxHeight: .infinity, alignment: .top)
+            if typing {
+                TextBar(objects: canvas.objects)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .transition(.move(edge: .bottom).combined(with: .opacity).lettingGo)
+            } else if canvas.objects.mode == .objects {
+                ModeBar(objects: canvas.objects)
+                    .padding(.bottom, boxShown && dock == .bottom ? ToolBarLayout.top : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .transition(.opacity.lettingGo)
+            }
+            MeasurePanel(tools: tools, canvas: canvas, top: focused ? 0 : ToolBarLayout.top)
+            if fresh, let page {
+                FreshPage(notebookID: notebook.id, page: page) { bringing = $0 }
+                    .padding(.bottom, Space.s4 + foot(notebook))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .transition(Motion.opens(from: .bottom).lettingGo)
+            } else if countsPages, !notebook.isBoard, !typing, !focused, !canvas.writing.isOpen, !textOnly, page != nil {
+                PageCounter(page: index + 1, count: max(notebook.pageCount, index + 1), last: pages.count) { number in
+                    guard pages.indices.contains(number - 1) else { return }
+                    let page = pages[number - 1].id
+                    // Far from here: with a way back, as from the strip.
+                    if abs(number - 1 - index) > 1 { jump.jump(from: currentPage, to: page) }
                     canvas.view?.scroll(to: page, animated: true)
                 }
-                .presented(with: store, thumbnails)
+                .padding(.bottom, Space.s4 + foot(notebook))
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            if canvas.writing.isOpen {
+                WritingWindowView(writing: canvas.writing, rulerOn: canvas.rulerOn)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .transition(.move(edge: .bottom).lettingGo)
+            }
+        }
+        .animation(Motion.calm, value: typing)
+        .animation(Motion.calm, value: fresh)
+    }
+
+    /// The way back in a circle, the box of tools, and the capsule with the rest.
+    private func topRow(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, dock: ToolBarDock, area: CGSize, boxShown: Bool, writes: Bool) -> some View {
+        HStack(alignment: .top, spacing: ToolBarLayout.edge) {
+            HStack(spacing: 0) {
+                Button { dismiss() } label: {
+                    Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.icon)
+                        .frame(width: ToolBarLayout.height, height: ToolBarLayout.height)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressStyle(isKey: true))
+                .accessibilityLabel("הספרייה")
+                .accessibilityIdentifier("notebook.home")
+                // Where there is room beside the box: the notebook's name, and a tap gives it another.
+                if ToolBarLayout.named(in: area.width, beside: boxShown && dock == .top ? boxLayout(notebook, dock: dock, area: area).length : 0) {
+                    Button { renaming = Renaming(notebook) } label: {
+                        Text(notebook.title)
+                            .font(.app(.label, .medium))
+                            .foregroundStyle(Color.text)
+                            .lineLimit(1)
+                            .padding(.trailing, Space.s4)
+                            .frame(height: ToolBarLayout.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressStyle())
+                    .accessibilityHint("שינוי שם")
+                    .accessibilityIdentifier("notebook.name")
+                }
+            }
+            .modifier(FloatBox(corner: ToolBarLayout.height / 2))
+            if boxShown, dock == .top {
+                toolBox(notebook, dock: dock, area: area)
+            } else if !writes {
+                NotWriting(title: notebook.textOnly == true ? "רק טקסט" : "קריאה בלבד", icon: notebook.textOnly == true ? "text.alignright" : "book") {
+                    store.setTextOnly(false, in: notebook.id)
+                    store.setReadOnly(false, in: notebook.id)
+                }
             }
             Spacer(minLength: 0)
+            capsule(notebook, pages: pages, index: index, page: page, whole: area.width >= ToolBarLayout.narrow)
+        }
+        .padding(.horizontal, ToolBarLayout.edge)
+    }
+
+    private func toolBox(_ notebook: Notebook, dock: ToolBarDock, area: CGSize) -> some View {
+        let adding = adding(to: notebook)
+        return ToolBar(tools: tools, canvas: canvas, layout: boxLayout(notebook, dock: dock, area: area),
+                       dock: Binding(get: { dock }, set: { kept = $0 }), open: $open, area: area, notebookID: notebook.id, adding: adding, sound: sound) { recordings.list = true }
+    }
+
+    private func boxLayout(_ notebook: Notebook, dock: ToolBarDock, area: CGSize) -> ToolBarLayout {
+        ToolBarLayout(dock: dock, size: area, tools: tools.shown().count, adding: adding(to: notebook).count)
+    }
+
+    /// The keys that put something on the page. What plays is there when there is something to play.
+    private func adding(to notebook: Notebook) -> [BarItem] {
+        guard let sound else { return [.text, .insert] }
+        let plays = sound.player.notebook == notebook.id || PlayKey.last(of: notebook.id, on: sound) != nil
+        return [.text, .insert, .record] + (plays ? [.play] : [])
+    }
+
+    /// Undo and redo, everything that is asked for less behind one key, and the pages.
+    private func capsule(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
+        HStack(spacing: 0) {
+            GlyphKey(ToolWords.undo, .undo) {
+                canvas.view?.undo()
+                tell(.undo)
+            }
+                .disabled(!canvas.canUndo)
+                .accessibilityIdentifier("tools.undo")
+            if whole {
+                GlyphKey(ToolWords.redo, .redo) { canvas.view?.redo() }
+                    .disabled(!canvas.canRedo)
+                    .accessibilityIdentifier("tools.redo")
+            }
+            Menu { more(notebook, pages: pages, index: index, page: page, whole: whole) } label: {
+                GlyphView(glyph: .more).modifier(BarPlace())
+            }
+            .menuOrder(.fixed)
+            .menuStyle(.button)
+            .buttonStyle(PressStyle(isKey: true))
+            .accessibilityLabel(ToolWords.more)
+            .accessibilityIdentifier("notebook.more")
+            // What it opens points at it. One view has one popover.
+            .background { Color.clear.popover(isPresented: $contentsOpen) { contents(notebook) } }
+            .background { Color.clear.popover(isPresented: $paperOpen) { if let page { paper(notebook, page: page) } } }
+            if whole, !notebook.isBoard {
+                GlyphKey("דפים", .pages, on: stripOpen) { toggleStrip() }
+                    .accessibilityIdentifier("notebook.pages")
+            }
+        }
+        .padding(.horizontal, ToolBarLayout.padding)
+        .modifier(FloatBox(corner: ToolBarLayout.height / 2))
+        .fixedSize()
+    }
+
+    private func contents(_ notebook: Notebook) -> some View {
+        ContentsList(notebookID: notebook.id, canvas: canvas) { page in
+            contentsOpen = false
+            jump.jump(from: currentPage, to: page)
+            canvas.view?.scroll(to: page, animated: true)
+        }
+        .presented(with: store, thumbnails)
+    }
+
+    private func paper(_ notebook: Notebook, page: Page) -> some View {
+        PaperPopover(notebookID: notebook.id, pages: [page.id], onNewPage: { size, sideways in
+            paperOpen = false
+            addPage(to: notebook, after: page.id, size: (size, sideways))
+        }, onTemplate: { style in
+            paperOpen = false
+            addPage(to: notebook, after: page.id, style: style)
+        }, before: { canvas.view?.flush() })
+            .presented(with: store, thumbnails)
+    }
+
+    /// What is asked for less, under the notebook's own name: sending and finding, the page on
+    /// screen, how the notebook is shown, and behind "עוד" what is needed once in a while.
+    @ViewBuilder private func more(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
+        let reads = notebook.readOnly == true
+        Section(notebook.title) {
+            if !whole {
+                Button(ToolWords.redo, icon: "arrow.uturn.forward") { canvas.view?.redo() }.disabled(!canvas.canRedo)
+                if !notebook.isBoard { Button("דפים", icon: "square.on.square") { toggleStrip() } }
+            }
+            Button("שיתוף", icon: "square.and.arrow.up") { share(notebook, page: page) }.disabled(page == nil)
+            Button(notebook.isBoard ? "חיפוש בלוח" : "חיפוש במחברת", icon: "magnifyingglass") { openFind() }
+            if !notebook.isBoard { Button("תוכן וסימניות", icon: "list.bullet.indent") { contentsOpen = true } }
+        }
+        if !notebook.isBoard { Section { ofPages(notebook, page: page, reads: reads) } } // a board is one page with no edge
+        Section {
+            Button("מעבר למחברת אחרת", icon: "rectangle.on.rectangle", action: place.onList)
+            let night = Binding(get: { isNight(notebook) }, set: { setNight($0, notebook) })
+            if notebook.isBoard {
+                BoardMenu(notebook: notebook, canvas: canvas, night: night) { focused = true }
+            } else {
+                ViewMenu(notebook: notebook, canvas: canvas, night: night) { focused = true }
+            }
+            Menu("עוד", icon: "ellipsis") { rare(notebook, page: page, reads: reads) }
+        }
+        Section { Button("הגדרות", icon: "gearshape") { settingsOpen = true } }
+    }
+
+    /// What is done to a notebook once in a while.
+    @ViewBuilder private func rare(_ notebook: Notebook, page: Page?, reads: Bool) -> some View {
+        Section {
+            Button("שינוי שם", icon: "pencil") { renaming = Renaming(notebook) }
+            Button("הדפסה", icon: "printer") { startPrinting() }.disabled(page == nil)
+            Button("היסטוריה", icon: "clock.arrow.circlepath") {
+                canvas.view?.flush() // the version of now is read from disk
+                historyOpen = true
+            }
+            if sound != nil { Button("הקלטות", icon: "waveform") { recordings.list = true } }
+        }
+        Section {
+            Toggle(MeasureWords.title, icon: "ruler", isOn: Binding(get: { tools.measuring != nil }, set: { on in
+                if on { canvas.measures.begin(with: tools) } else { tools.stopMeasuring() }
+            }))
+            Picker(ToolWords.place, selection: Binding(get: { kept }, set: { side in withAnimation(Motion.move) { kept = side } })) {
+                ForEach([ToolBarDock.top, .bottom, .right, .left], id: \.self) { Text($0.moveName).tag($0) }
+            }
+            .pickerStyle(.menu)
+            if store.canBecomeBoard(notebook.id) {
+                Button("הפיכה ללוח", icon: Words.boardIcon) {
+                    canvas.view?.flush() // a line that is not on disk yet keeps the notebook what it is
+                    store.becomeBoard(notebook.id)
+                }
+            }
+        }
+        .disabled(reads)
+    }
+
+    /// What only a notebook of pages has.
+    @ViewBuilder private func ofPages(_ notebook: Notebook, page: Page?, reads: Bool) -> some View {
+        // The page on screen is marked to find again, or loses its mark.
+        if let page {
+            let key = Words.bookmark(on: page.isBookmarked)
+            Button(key.title, icon: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
+        }
+        Button("עמוד חדש", icon: "doc.badge.plus") { addPage(to: notebook, after: page?.id) }.disabled(reads)
+        Button("נייר", icon: "doc.text") { paperOpen = true }.disabled(reads || page == nil)
+        Menu("הוספת דפים", icon: "square.and.arrow.down") {
+            Button("מקובץ…", icon: "folder") { bringing = .file }
+            if DocumentScanner.isSupported { Button("סריקה…", icon: "doc.viewfinder") { bringing = .scan } }
+            Button("תבניות…", icon: "square.grid.2x2") { bringing = .template }.disabled(page == nil)
+        }
+        .disabled(reads)
+    }
+
+    /// Under the keys, over the page: what has something to say now, and nothing at any other time.
+    private func notices(_ notebook: Notebook, pages: [Page]) -> some View {
+        VStack(spacing: Space.s2) {
+            if !focused { SaveChip().fixedSize() }
             if let sound {
-                RecordingKeys(desk: sound, notebookID: notebook.id) { recordings.list = true }
-                    .modifier(BarBox())
-                    .fixedSize()
+                if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.words).transition(.move(edge: .top).combined(with: .opacity).lettingGo) }
+                RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard)
             }
-            HStack(spacing: 0) {
-                ForEach(layout.keys, id: \.self) { key in
-                    BarKey(key.title, key.icon, on: key == .pages && stripOpen || key == .paper && paperOpen) { press(key, notebook, pages: pages, index: index) }
-                        .disabled(pages.isEmpty && key.needsPage)
-                        .accessibilityIdentifier("notebook.\(key.rawValue)")
-                }
-                InsertKey(objects: canvas.objects).disabled(pages.isEmpty)
-                if !layout.more.isEmpty {
-                    Menu {
-                        ForEach(layout.more, id: \.self) { key in
-                            Button(key.title, systemImage: key.icon) { press(key, notebook, pages: pages, index: index) }
-                                .disabled(pages.isEmpty && key.needsPage)
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis").modifier(BarKeyLook())
-                    }
-                    .accessibilityLabel("עוד")
-                    .accessibilityIdentifier("notebook.more")
-                }
+            // Out of the key it is asked for from, over its left end.
+            if find.isOpen && !focused { FindBar(find: find) { closeFind() }.transition(Motion.opens(from: .topLeading)) }
+            // Slides are added in the middle of the notebook only after the ink is written.
+            ImportBanner(notebookID: notebook.id) { canvas.view?.flush() }
+                .animation(Motion.calm, value: store.imports[notebook.id]?.state)
+            if canvas.objects.arriving > 0 { arriving.transition(Motion.opens(from: .top)) }
+            if notebook.isBoard { BoardChips(canvas: canvas) }
+            if !focused {
+                ShowingKey(canvas: canvas)
+                LowRoomChip().fixedSize()
             }
-            .modifier(BarBox())
-            .fixedSize()
-            .popover(isPresented: $paperOpen) {
-                if pages.indices.contains(index) {
-                    PaperPopover(notebookID: notebook.id, pages: [pages[index].id]) { size, sideways in
-                        paperOpen = false
-                        addPage(to: notebook, after: pages[index].id, size: (size, sideways))
-                    }
-                        .presented(with: store, thumbnails)
-                }
-            }
-            SaveChip()
-                .fixedSize()
+            if canvas.asksWhatWrites && !focused { WhatWrites(answer: whatWrites).transition(Motion.opens(from: .top)) }
+            PassingWords(words: $passing)
+            wayBack(pages)
         }
-        .padding(.horizontal, Space.s4)
+        .animation(Motion.move, value: sound?.recorder.isOn)
+        .animation(Motion.move, value: find.isOpen)
+        .animation(Motion.move, value: canvas.objects.arriving > 0)
+        .animation(Motion.move, value: passing)
+        .animation(Motion.move, value: canvas.asksWhatWrites)
+        .animation(Motion.move, value: jump.origin)
     }
 
-    /// The notebook's name over the page the student is on. A tap offers a new name.
-    private func title(_ notebook: Notebook, pages: [Page], index: Int) -> some View {
-        let page = pages.indices.contains(index) ? pages[index] : nil
-        return Menu {
-            Button("חיפוש במחברת", systemImage: "magnifyingglass") { openFind() }
-            Button("תוכן וסימניות", systemImage: "list.bullet.indent") { contentsOpen = true }
-            Button("שינוי שם", systemImage: "pencil") { renaming = Renaming(notebook) }
-            // The page on screen is marked to find again, or loses its mark.
-            if let page {
-                let key = Words.bookmark(on: page.isBookmarked)
-                Button(key.title, systemImage: key.icon) { store.setBookmark(!page.isBookmarked, page: page.id, in: notebook.id) }
-            }
-            ViewMenu(notebook: notebook, canvas: canvas) { focused = true }
-            Button("הגדרות", systemImage: "gearshape") { settingsOpen = true }
-        } label: {
-            VStack(alignment: .leading, spacing: Space.nudge) {
-                HStack(spacing: Space.s1) {
-                    Text(notebook.title)
-                        .font(.app(.label, .medium))
-                        .foregroundStyle(Color.text)
-                        .lineLimit(1)
-                    if notebook.isSample { SampleTag() }
-                    Image(systemName: "chevron.down")
-                        .font(.iconSmall)
-                        .foregroundStyle(Color.text3)
-                }
-                // Quiet while the student writes; in full while the pages are open beside the page.
-                HStack(spacing: Space.s1) {
-                    Text(Words.pageCount(index + 1, of: max(index + 1, notebook.ownPages.count)))
-                        .font(.app(.small))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                    // The page on screen is one the student marked.
-                    if page?.isBookmarked == true {
-                        Image(systemName: "bookmark.fill").font(.iconTiny).accessibilityLabel("עם סימנייה")
-                    }
-                }
-                .foregroundStyle(Color.text3)
-                .opacity(stripOpen ? 1 : 0.55)
-            }
-            .padding(.leading, Space.s2)
-            .padding(.trailing, Space.s3)
-            .frame(height: Size.control)
-            .contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("notebook.title")
+    private func toggleStrip() { withAnimation(Motion.move) { stripOpen.toggle() } }
+
+    private func share(_ notebook: Notebook, page: Page?) {
+        canvas.view?.flush() // the export reads the ink from disk
+        export = ExportRequest(notebooks: [notebook.id], page: page.flatMap { $0.isWaiting ? nil : $0.id })
     }
 
-    private func press(_ key: PageBar.Key, _ notebook: Notebook, pages: [Page], index: Int) {
-        switch key {
-        case .pages: stripOpen.toggle()
-        case .addPage: addPage(to: notebook, after: pages.isEmpty ? nil : pages[index].id)
-        case .paper: paperOpen = true
-        case .share:
-            canvas.view?.flush() // the export reads the ink from disk
-            export = ExportRequest(notebooks: [notebook.id], page: pages.indices.contains(index) && !pages[index].isWaiting ? pages[index].id : nil)
-        }
+    /// In focus, all that is left of the bars: the tool in hand, in a corner.
+    private func focusTools(_ notebook: Notebook) -> some View {
+        let reading = notebook.readOnly == true || notebook.textOnly == true
+        let writes = !reading && (systemTools || tools.tool.inkType != nil)
+        return FocusTools(name: reading ? "קריאה בלבד" : systemTools ? "עט" : tools.tool.name,
+                          icon: reading ? "book" : systemTools ? "pencil.tip" : tools.tool.icon,
+                          colour: writes ? canvas.view?.inkColor : nil,
+                          isHand: reading || !systemTools && tools.tool == .hand) { focused = false }
     }
 
-    /// In focus, all that is left of the bars: one key in the corner that brings them back,
-    /// with the colour the pen writes in.
-    private var focusChip: some View {
-        Button { focused = false } label: {
-            HStack(spacing: Space.s2) {
-                if let color = canvas.view?.inkColor {
-                    Circle().fill(Color(color)).frame(width: Size.dot, height: Size.dot)
-                }
-                Image(systemName: "pencil.tip").font(.iconRow).foregroundStyle(Color.text2)
-                Text("עט")
-                Image(systemName: "arrow.down.right.and.arrow.up.left").font(.iconSmall).foregroundStyle(Color.text2)
-            }
-            .font(.app(.label, .medium))
-            .foregroundStyle(Color.text)
-            .padding(.horizontal, Space.s3)
-            .frame(height: Size.control)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .padding(Space.s6)
-        .accessibilityLabel("להחזיר את הכלים")
-        .accessibilityIdentifier("notebook.focusChip")
+    /// How much of the page's bottom the box of tools takes.
+    private func foot(_ notebook: Notebook) -> CGFloat {
+        let atBottom = kept.standing(in: width - (stripOpen ? PageLayout.stripWidth(in: width) : 0)) == .bottom
+        let writes = notebook.readOnly != true && notebook.textOnly != true && !systemTools && !notebook.livePages.isEmpty
+        return !focused && atBottom && writes ? ToolBarLayout.top - ToolBarLayout.margin : 0
     }
 
-    private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil) {
+    private func isNight(_ notebook: Notebook) -> Bool { notebook.night ?? followedNight }
+    private var followedNight: Bool { pageNight && look == .dark }
+
+    /// The notebook keeps a choice of its own only while it differs from what the settings give it.
+    private func setNight(_ on: Bool, _ notebook: Notebook) {
+        store.setNight(on == followedNight ? nil : on, in: notebook.id)
+    }
+
+    private func addPage(to notebook: Notebook, after page: UUID?, size: (sheet: PaperSize, sideways: Bool)? = nil, style: PageStyle? = nil) {
         canvas.view?.flush() // the ink goes to disk in the layout it was drawn in
-        if let added = store.addPage(to: notebook.id, after: page, size: size) {
+        if let added = store.addPage(to: notebook.id, after: page, size: size, style: style) {
             canvas.view?.scroll(to: added, animated: true)
         }
     }
@@ -370,7 +606,7 @@ struct NotebookView: View {
     // MARK: The keyboard
 
     /// Something stands over the notebook, and the keys are its own.
-    private var covered: Bool { managing || settingsOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
+    private var covered: Bool { managing || historyOpen || settingsOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
 
     private func answer(_ key: KeyAsk) {
         guard let notebook = store.notebook(notebookID) else { return }
@@ -381,26 +617,34 @@ struct NotebookView: View {
         // With nothing looked for yet, the key opens the search.
         case .findNext: if find.isOpen { find.step(1) } else { openFind() }
         case .findPrevious: if find.isOpen { find.step(-1) } else { openFind() }
-        case .newPage: addPage(to: notebook, after: page)
+        case .newPage: if notebook.readOnly != true { addPage(to: notebook, after: page) }
         case .nextPage: canvas.view?.turn(1)
         case .previousPage: canvas.view?.turn(-1)
         case .firstPage: canvas.view?.jump(toEnd: false)
         case .lastPage: canvas.view?.jump(toEnd: true)
-        case .manager: managing = true
+        case .manager: managing = !notebook.isBoard
         case .zoomIn: canvas.view?.zoom(up: true)
         case .zoomOut: canvas.view?.zoom(up: false)
-        case .fit: canvas.view?.zoom(to: 1)
+        case .fit: if notebook.isBoard { canvas.view?.showAllAsked() } else { canvas.view?.zoom(to: 1) }
         case .focus: focused.toggle()
-        case .share:
-            if let page {
-                canvas.view?.flush() // the export reads the ink from disk
-                export = ExportRequest(notebooks: [notebookID], page: page)
-            }
+        case .share: if page != nil { share(notebook, page: notebook.livePages.first { $0.id == page }) }
+        case .print: startPrinting()
         case .library: dismiss()
+        case .switcher: place.onList()
         case .tool, .lastTool, .eraser, .colour, .nextColour, .previousColour, .width: tools.answer(key)
+        case .insertText, .insertPicture, .insertFormula, .insertGraph:
+            guard notebook.readOnly != true else { return }
+            focused = false
+            canvas.objects.answer(key)
+        case .largerLetters, .smallerLetters: canvas.objects.answer(key)
         case .newNotebook: newNotebook()
-        case .choosePage: break // the library's
+        case .choosePage, .newWindow, .sort: break // the library's, and the menu's own
         }
+    }
+
+    private func startPrinting() {
+        canvas.view?.flush() // the pages are read from disk
+        printing = true
     }
 
     private func openFind() {
@@ -419,14 +663,23 @@ struct NotebookView: View {
         try? await Task.sleep(for: .seconds(1)) // the canvas has its size by now
         switch screen {
         case "bookmarks": stripOpen = true // two pages wear a ribbon
-        case "things-strip": stripOpen = true
+        case _ where screen.hasPrefix("board"):
+            if let view = canvas.view, let page = pages.first?.id { await Launch.showBoard(screen, on: view, page: page) }
+        case "things-strip", "figures-strip", "forms": stripOpen = true
+        case "figures-open": canvas.view?.things.setAllTapes(open: true)
+        case _ where screen.hasPrefix("diary-"):
+            if let page = pages.first(where: { $0.form == Launch.diaryPage(screen)?.form }) { canvas.view?.scroll(to: page.id, animated: false) }
         case "things-mode": canvas.objects.mode = .objects
-        case "things-picture", "things-half", "things-note", "things-text", "things-crop":
+        case "things-picture", "things-half", "things-note", "things-text", "things-crop",
+             "figures-chosen", "figures-half", "figures-line", "figures-tape":
             guard let page = pages.first?.id, let things = canvas.view?.things,
                   let element = Launch.thing(screen, among: things.elements(on: page)) else { return }
             things.choose(element, on: page)
             if screen == "things-text" { things.perform(.edit) }
             if screen == "things-crop" { things.perform(.crop) }
+        case _ where screen.hasPrefix("figures-lasso") || screen.hasPrefix("lasso-"):
+            guard let view = canvas.view, let page = currentPage ?? pages.first?.id else { return }
+            showChoice(screen, view, view.lasso.origin(of: page), page)
         case "strip":
             stripOpen = true
             // As after a tap on the first page in the strip: a way back to the page left.
@@ -435,30 +688,96 @@ struct NotebookView: View {
                 canvas.view?.scroll(to: first, animated: false)
             }
         case "manager": managing = true
+        case "history":
+            await Launch.seedVersions(store, of: notebookID)
+            historyOpen = true
         case "find", "find-none":
             find.query = screen == "find" ? "מחיר" : "אינטגרל"
             openFind()
             stripOpen = true
+        case "find-kinds", "find-heard":
+            Launch.seedHeard(sound, store, in: notebookID)
+            find.query = "מחיר"
+            openFind()
+            try? await Task.sleep(for: .seconds(1)) // it was looked for by now
+            if screen == "find-heard" { find.narrow(to: .heard) }
         case "contents": contentsOpen = true
         case "paper": paperOpen = true
         case "focus": focused = true
-        case "tools-more": open.more = true
+        case "showing": Showing.shared.begin(on: Launch.audience)
+        case "night": store.setNight(true, in: notebookID)
+        case "reading": store.setReadOnly(true, in: notebookID)
+        case "words-only": store.setTextOnly(true, in: notebookID)
+        case "tools-more": open.page = 1
         case "window", "window-half", "window-right", "window-on":
             guard let view = canvas.view else { return }
             canvas.writing.open(on: view)
             if screen == "window-right" { canvas.writing.turn() }
             if screen == "window-on" { canvas.writing.newLine(); canvas.writing.advance() }
         // As after a squeeze of the pencil over the page.
-        case "tools-palette": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
+        case "what-writes": canvas.asksWhatWrites = true
+        case "tools-palette", "tools-palette-width", "tools-palette-colours": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
+        case _ where screen.hasPrefix("words"):
+            let page = Launch.wordsPage(screen)
+            guard let view = canvas.view, pages.indices.contains(page) else { return }
+            if page > 0 { view.scroll(to: pages[page].id, animated: false) }
+            if ["words-text", "words-half", "words-cell", "words-code", "words-graph"].contains(screen),
+               let element = Launch.words(screen, among: view.things.elements(on: pages[page].id)) {
+                view.things.choose(element, on: pages[page].id)
+                view.things.perform(.edit)
+            }
+            if screen == "words-formula" { canvas.objects.ask(.formula("\\frac{a - P}{b} = \\sqrt{x}")) }
+            if screen == "words-table" { canvas.objects.ask(.table) }
+            if screen == "words-hand" { canvas.objects.ask(.handwriting) }
+        case _ where screen.hasPrefix("media"):
+            if let view = canvas.view, let page = pages.first?.id { Launch.showMedia(screen, view, canvas.objects, on: page) }
+        case _ where screen.hasPrefix("typed"):
+            if let view = canvas.view, let page = pages.first?.id { await Launch.showTyping(screen, view, canvas.objects, tools, on: page) }
+        case _ where screen.hasPrefix("ruler-"):
+            Launch.showRuler(screen, on: pages.first?.id, canvas, tools, open: $open)
+            if screen == "ruler-order" { settingsOpen = true }
         case _ where screen.hasPrefix("sound-"): recordings = await Launch.showSound(screen, sound, in: notebookID)
         default:
             // "tools-highlighter": that tool in hand, with its choices open.
             if screen.hasPrefix("tools-"), let kind = ToolKind(rawValue: String(screen.dropFirst(6))) {
                 tools.tap(kind)
-                open.options = kind
+                open.options = tools.hand
+                // "tools-top" and the ones after it show the row alone; the rest, all that is behind it.
+                if screen != "tools-ballPen", kind != .lasso { open.panel = .all }
             }
             // "hand-eraser": that tool in hand, and nothing open.
             if screen.hasPrefix("hand-"), let kind = ToolKind(rawValue: String(screen.dropFirst(5))) { tools.tap(kind) }
+        }
+    }
+
+    /// Taking hold of what is on the page, as a picture of it needs: places are on the page, at `origin`.
+    private func showChoice(_ screen: String, _ view: NotebookCanvasView, _ origin: CGPoint, _ page: UUID) {
+        func on(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x + origin.x, y: y + origin.y) }
+        func content(_ place: CGPoint) -> CGPoint { CGPoint(x: place.x * view.things.zoom, y: place.y * view.things.zoom) }
+        func round(_ box: CGRect) -> [CGPoint] {
+            stride(from: 0.2, to: 6.2, by: 0.1).map { CGPoint(x: box.midX + cos($0) * box.width / 2, y: box.midY + sin($0) * box.height / 2) }
+        }
+        switch screen {
+        case "lasso-fill":
+            tools.tap(.highlighter)
+            _ = view.fill(at: on(700, 460))
+        case "lasso-eraser":
+            tools.tap(.eraser)
+            tools.style.eraser = .part
+            view.eraser.follow(content(on(600, 400)))
+        case "figures-lasso-points":
+            guard let figure = view.things.elements(on: page).first(where: { $0.shape?.form == .star }) else { return }
+            view.things.choose(figure, on: page)
+            view.things.perform(.points)
+        case "figures-lasso-loop":
+            tools.tap(.lasso)
+            let way = round(CGRect(x: 60, y: 60, width: 420, height: 300)).map { content(on($0.x, $0.y)) }
+            view.lasso.start([way[0]])
+            view.lasso.go(on: way)
+        default:
+            tools.tap(.lasso)
+            // Everything around the lower figures and the writing; on the lecture, two lines of ink.
+            view.lasso.take(round(screen == "lasso-ink" ? CGRect(x: 380, y: 280, width: 370, height: 130) : CGRect(x: 40, y: 360, width: 700, height: 330)), on: page)
         }
     }
 
@@ -470,9 +789,7 @@ struct NotebookView: View {
         }
         .padding(.horizontal, Space.s4)
         .frame(height: Size.control)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-        .modifier(Lifted())
+        .modifier(FloatBox())
     }
 
     /// After a jump through the strip: one tap back to where the student was.
@@ -483,7 +800,7 @@ struct NotebookView: View {
                 canvas.view?.scroll(to: origin, animated: true)
             } label: {
                 HStack(spacing: Space.s2) {
-                    Image(systemName: "arrow.backward").font(.iconSmall).foregroundStyle(Color.text2)
+                    Image(icon: "arrow.backward").font(.iconSmall).foregroundStyle(Color.text2)
                     Text("חזרה לעמוד \(index + 1)")
                 }
                     .font(.app(.label, .medium))
@@ -491,63 +808,38 @@ struct NotebookView: View {
                     .monospacedDigit()
                     .padding(.horizontal, Space.s4)
                     .frame(height: Size.control)
-                    .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-                    .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-                    .modifier(Lifted())
+                    .modifier(FloatBox())
             }
             .buttonStyle(PressStyle())
             .accessibilityIdentifier("notebook.wayBack")
+            .transition(Motion.opens(from: .top))
         }
     }
 }
 
-private extension PageBar.Key {
-    var title: String {
-        switch self {
-        case .pages: "דפים"
-        case .addPage: "עמוד חדש"
-        case .paper: "נייר"
-        case .share: "שיתוף"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .pages: "square.grid.2x2"
-        case .addPage: "doc.badge.plus"
-        case .paper: "doc.text"
-        case .share: "square.and.arrow.up"
-        }
-    }
-
-    /// Nothing to choose paper for or to share in a notebook with no page.
-    var needsPage: Bool { self == .paper || self == .share }
-}
-
-/// A box of the bar, on the ground around the page.
+/// A few keys in a box of their own over the page.
 struct BarBox: ViewModifier {
     func body(content: Content) -> some View {
         content
             .frame(height: Size.control)
             .padding(.horizontal, Space.s1)
-            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+            .modifier(FloatBox(corner: Size.control / 2))
     }
 }
 
-/// A key of the bar: a picture in a square of 44 points. The one that is on, as the pages key
-/// is while the strip is open, stands on a step of the surface.
+/// A key of a bar: a picture in a square of 44 points. The one that is on stands on a step of the
+/// surface.
 struct BarKeyLook: ViewModifier {
     var on = false
 
     func body(content: Content) -> some View {
         content
             .font(.iconBar)
-            .foregroundStyle(on ? Color.text : Color.text2)
+            .foregroundStyle(on ? Color.iconOn : Color.icon)
             .frame(width: Size.control, height: Size.control)
             // On: a step of the surface behind the picture.
             .background {
-                if on { RoundedRectangle(cornerRadius: Radius.small).fill(Color.field).padding(Space.s1) }
+                if on { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field).padding(Space.s1) }
             }
             .contentShape(Rectangle())
     }
@@ -566,12 +858,12 @@ struct BarKey: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
+            Label(title, icon: icon)
                 .labelStyle(.iconOnly)
                 .modifier(BarKeyLook(on: on))
-                .opacity(isEnabled ? 1 : 0.35)
+                .opacity(isEnabled ? 1 : 0.38)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(PressStyle(isKey: true))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

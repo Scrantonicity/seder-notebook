@@ -78,16 +78,14 @@ struct LibraryScreenTests {
     }
 
     @Test func aNewSubjectTakesTheFirstColourNoSubjectHas() {
-        #expect(Library.nextColour(after: []) == "red")
-        #expect(Library.nextColour(after: [subject("א", "red"), subject("ב", "orange")]) == "yellow")
+        #expect(Library.nextColour(after: []) == "teal")
+        #expect(Library.nextColour(after: [subject("א", "teal"), subject("ב", "green")]) == "orange")
         // A colour that was let go is taken again; a subject with none takes none of them.
-        #expect(Library.nextColour(after: [subject("א", "orange"), subject("ב"), subject("ג", "mauve")]) == "red")
-        // A colour an older build gave counts as the one it is drawn in now.
-        #expect(Library.nextColour(after: [subject("א", "pink")]) == "orange")
-        // All six are taken: by turn.
-        let six = SubjectColour.allCases.map { subject($0.title, $0.stored) }
-        #expect(Library.nextColour(after: six) == "red")
-        #expect(Library.nextColour(after: six + [subject("שביעי", "red")]) == "orange")
+        #expect(Library.nextColour(after: [subject("א", "green"), subject("ב"), subject("ג", "mauve")]) == "teal")
+        // All are taken: by turn.
+        let all = Subject.palette.map { subject($0, $0) }
+        #expect(Library.nextColour(after: all) == "teal")
+        #expect(Library.nextColour(after: all + [subject("תשיעי", "red")]) == "green")
     }
 
     @Test func notebooksCanBeMovedToAnySubjectOrToNone() {
@@ -112,14 +110,18 @@ struct LibraryScreenTests {
         #expect(Library.targets(for: [c], subjects: []).isEmpty)
     }
 
-    @Test func deletingASubjectSaysThatItsNotebooksStay() {
+    @Test func deletingASubjectSaysHowMuchIsInIt() {
         let maths = subject("מתמטיקה")
+        var inner = subject("תרגילים")
+        inner.parent = maths.id
         let notebooks = [notebook("הסתברות", subject: maths.id), notebook("חדו״א", subject: maths.id),
                          notebook("ישן", subject: maths.id, trashed: true), notebook("טיוטה")]
-        #expect(Words.subjectDeletion(maths, notebooks: notebooks)
-            == Words.Question(title: "למחוק את הנושא ״מתמטיקה״?", message: "2 המחברות שבו נשארות בספרייה, ללא נושא"))
-        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[0]]).message == "המחברת שבו נשארת בספרייה, ללא נושא")
-        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[3]]).message == "אין בו מחברות")
+        #expect(Words.subjectDeletion(maths, notebooks: notebooks, subjects: [maths])
+            == Words.Question(title: "למחוק את הנושא ״מתמטיקה״?", message: "יש בו 2 מחברות"))
+        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[3]], subjects: [maths]).message == "אין בו מחברות")
+        #expect(Words.subjectDeletion(maths, notebooks: [notebooks[3]], subjects: [maths, inner]).message == "יש בו נושא אחד")
+        #expect(Words.subjectDeletion(maths, notebooks: notebooks + [notebook("דף", subject: inner.id)], subjects: [maths, inner]).message
+            == "יש בו 3 מחברות ונושא אחד")
     }
 
     @Test func aShelfWithNothingOnItSaysSoInOneLine() {
@@ -133,14 +135,14 @@ struct LibraryScreenTests {
 
     @Test func aLongPressOnANotebookOffersWhatFitsItsState() {
         typealias Action = Library.CardAction
-        #expect(Library.cardMenu(for: notebook("הסתברות")) == [.rename, .duplicate, .pin, .move, .export, .trash])
-        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: true)) == [.rename, .duplicate, .unpin, .move, .export, .trash])
+        #expect(Library.cardMenu(for: notebook("הסתברות")) == [.rename, .duplicate, .pin, .move, .cover, .export, .lock, .details, .trash])
+        #expect(Library.cardMenu(for: notebook("הסתברות", pinned: true)) == [.rename, .duplicate, .unpin, .move, .cover, .export, .lock, .details, .trash])
         // A notebook that was pinned once and let go is offered the pin again.
         #expect(Library.cardMenu(for: notebook("הסתברות", pinned: false)).contains(.pin))
-        #expect([Action.rename, .duplicate, .pin, .unpin, .move, .export, .trash].map(\.title)
-            == ["שינוי שם", "שכפול", "הצמדה", "ביטול הצמדה", "העברה לנושא", "ייצוא", "העברה לסל"])
+        #expect([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.title)
+            == ["שינוי שם", "שכפול", "הוספה למועדפות", "הסרה מהמועדפות", "העברה לנושא", "כריכה", "שיתוף", "העברה לסל"])
         // Each has a picture of its own.
-        #expect(Set([Action.rename, .duplicate, .pin, .unpin, .move, .export, .trash].map(\.icon)).count == 7)
+        #expect(Set([Action.rename, .duplicate, .pin, .unpin, .move, .cover, .export, .trash].map(\.icon)).count == 8)
     }
 
     /// The field over the notebooks finds among those on the shelf on screen, in the chosen
@@ -173,36 +175,6 @@ struct LibraryScreenTests {
         #expect(SubjectColour.allCases.map(\.title) == ["אדום", "כתום", "צהוב", "ירוק", "כחול", "סגול"])
     }
 
-    /// The first look at the library says where the student stopped.
-    @Test func theLastNotebookIsTheOneOpenedLastWhileItIsHere() {
-        var (a, b, gone) = (notebook("הסתברות"), notebook("חדו״א"), notebook("ישן", trashed: true))
-        (a.modified, b.modified, gone.modified) = (start + 10, start + 20, start + 30)
-        #expect(Library.last([a, b, gone], opened: a.id)?.id == a.id)
-        // Never opened here, or in the trash by now: the one changed last.
-        #expect(Library.last([a, b, gone], opened: nil)?.id == b.id)
-        #expect(Library.last([a, b, gone], opened: gone.id)?.id == b.id)
-        // One notebook needs no line that points to it.
-        #expect(Library.last([a, gone], opened: a.id) == nil)
-        #expect(Library.last([], opened: nil) == nil)
-    }
-
-    @Test func theLastNotebookSaysWhichPageItWasLeftOn() {
-        var one = notebook("הסתברות")
-        one.pages = (0..<3).map { _ in Page(id: UUID(), paper: .lined, paperColor: .white) }
-        one.modified = start
-        let now = start + 3600
-        #expect(Words.leftAt(one, now: now) == "לפני שעה · 3 עמודים")
-        one.lastPage = one.pages[1].id
-        #expect(Words.leftAt(one, now: now) == "עמוד 2 מתוך 3 · לפני שעה")
-        // The page it was left on is in the trash.
-        one.pages[1].deletedAt = start
-        #expect(Words.leftAt(one, now: now) == "לפני שעה · 2 עמודים")
-        // "Page 1 of 1" says nothing.
-        one.pages = [one.pages[0]]
-        one.lastPage = one.pages[0].id
-        #expect(Words.leftAt(one, now: now) == "לפני שעה · עמוד אחד")
-    }
-
     /// Notebooks to look at or lines to read: what was chosen is read back by its name.
     @Test func theLibraryIsAGridOrAList() {
         #expect(Library.Layout(rawValue: "grid") == .grid && Library.Layout(rawValue: "list") == .list)
@@ -228,5 +200,22 @@ struct LibraryScreenTests {
         // What is carried is read back, and text from anywhere else is no notebook.
         #expect(Library.notebooks(inDrag: Library.dragText([ids[1], ids[2]])) == [ids[1], ids[2]])
         #expect(Library.notebooks(inDrag: "שלום\nעולם").isEmpty)
+    }
+
+    @Test func twoFingersChooseAllThatIsBetweenThem() {
+        let order = (0..<5).map { _ in UUID() }
+        func swept(_ first: Int, _ last: Int, _ chosen: Set<UUID> = []) -> Set<UUID> {
+            Library.swept(from: order[first], to: order[last], order: order, chosen: chosen)
+        }
+        #expect(swept(1, 3) == Set(order[1...3]))
+        // Up the list as well as down it, and on one notebook alone.
+        #expect(swept(3, 1) == Set(order[1...3]))
+        #expect(swept(2, 2) == [order[2]])
+        // What was chosen before stays.
+        #expect(swept(1, 2, [order[4]]) == [order[1], order[2], order[4]])
+        // From a notebook that is chosen, they are taken out of the choice.
+        #expect(swept(1, 2, Set(order)) == [order[0], order[3], order[4]])
+        // One that is not on screen changes nothing.
+        #expect(Library.swept(from: UUID(), to: order[0], order: order, chosen: [order[4]]) == [order[4]])
     }
 }

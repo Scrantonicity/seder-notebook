@@ -18,6 +18,15 @@ nonisolated struct PageFiles: Sendable {
     enum Part: String, CaseIterable, Sendable {
         case ink = "drawing"
         case elements = "elements.json"
+
+        /// The most a file weighs with nothing in it: an emptied page leaves a file of ink of 42
+        /// bytes, and one of elements of 44.
+        var empty: Int {
+            switch self {
+            case .ink: 128
+            case .elements: 64
+            }
+        }
     }
 
     /// The notebook's folder.
@@ -59,5 +68,14 @@ nonisolated struct PageFiles: Sendable {
         for part in Part.allCases where fm.fileExists(atPath: url(part).path(percentEncoded: false)) {
             try fm.removeItem(at: url(part))
         }
+    }
+}
+
+extension Data {
+    /// What a list on the disk holds; nil only when there is no such file. One that is there and does
+    /// not open is empty, which no list is: so it is set aside as a damaged one, and never written over.
+    nonisolated static func kept(at url: URL) -> Data? {
+        if let data = try? Data(contentsOf: url) { return data }
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? Data() : nil
     }
 }

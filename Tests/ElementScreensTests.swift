@@ -55,6 +55,16 @@ struct ElementScreensTests {
         }
     }
 
+    /// Every key of the bar is on the screen of the smallest iPad held upright, with none to scroll to.
+    @Test func theKeysOfTheTextBarFitAnIPadHeldUpright() {
+        let objects = PageObjects(), text = TextBody(string: "ממוצע", size: 22)
+        let bar = TextBar(objects: objects), much = CGSize(width: 10_000, height: 200)
+        let short = UIHostingController(rootView: bar.keys(text, short: true)).sizeThatFits(in: much).width
+        #expect(short <= 744 - 2 * TextBar.margin)
+        // And lying down there is room for all of them.
+        #expect(UIHostingController(rootView: bar.keys(text)).sizeThatFits(in: much).width <= 1024 - 2 * TextBar.margin)
+    }
+
     @Test func theKeysOfAChosenThing() async throws {
         let objects = PageObjects()
         objects.doing = .chosen
@@ -73,6 +83,34 @@ struct ElementScreensTests {
                 #expect(size.width <= room && size.height >= Size.control)
                 look(try await host(ElementBar(objects: objects), size, dark: dark, large: large), "keys-\(name)-\(Int(room))\(dark ? "-dark" : "")\(large ? "-large" : "")")
             }
+        }
+    }
+
+    /// The sample page of figures: its lines lie where they hold, and it is drawn with its strips
+    /// covering and open.
+    @Test func theSamplePageOfFigures() throws {
+        let store = NotebookStore(directory: tempDirectory())
+        let notebook = try #require(Launch.seedFigures(store))
+        #expect(Launch.seedFigures(store) == notebook) // once
+        let page = try #require(store.notebook(notebook)?.livePages.first)
+        let source = store.elements(notebook: notebook, page: page.id)
+        #expect(source.count == 11)
+        #expect(PageElements.followed(source) == source)
+        for screen in ["figures-chosen", "figures-line", "figures-tape"] { #expect(Launch.thing(screen, among: source) != nil) }
+        for open in [false, true] {
+            leave(PageImage.image(page, ink: store.drawing(notebook: notebook, page: page.id), source: nil, elements: PageElements.opened(source, open),
+                                  media: store.mediaFolder(notebook), width: 768, scale: 1.5), as: open ? "figures-open" : "figures-page")
+        }
+    }
+
+    /// The bar's order in the settings, with a tool hidden.
+    @Test func theOrderOfTheBar() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "order.\(UUID().uuidString)"))
+        let tools = ToolState(defaults: defaults)
+        tools.setBar(ToolState.ownBar.filter { $0.kind != .pencil })
+        #expect(tools.folded.contains(ToolSlot(.pencil)))
+        for (dark, large) in [(false, false), (true, false), (false, true)] {
+            look(try await host(ToolOrderSheet(tools: tools), CGSize(width: 480, height: 820), dark: dark, large: large), "order\(dark ? "-dark" : "")\(large ? "-large" : "")")
         }
     }
 
@@ -105,6 +143,36 @@ struct ElementScreensTests {
                 let bars = canvas.things.subviews.filter { $0.bounds.height > 40 && $0.bounds.width > 40 }
                 #expect(!bars.isEmpty)
                 canvas.things.letGo()
+            }
+        }
+    }
+
+    /// Every kind of typed text and every block, drawn as the page, the page strip and the PDF draw it.
+    @Test func thePagesOfTypedTextAreDrawn() throws {
+        let store = NotebookStore(directory: tempDirectory())
+        let id = try #require(Launch.seedWords(store)), pages = try #require(store.notebook(id)).livePages
+        for (number, page) in pages.enumerated() {
+            for color in [PaperColor.white, .dark] {
+                var page = page
+                page.paperColor = color
+                let things = store.elements(notebook: id, page: page.id)
+                #expect(things.isEmpty == (number == 2))
+                let image = PageImage.image(page, ink: store.drawing(notebook: id, page: page.id), source: nil, elements: things, width: page.size.width, scale: 1.5)
+                leave(image, as: "words-page-\(number + 1)-\(color)")
+                guard color == .white else { continue }
+                let pixels = try Pixels(image)
+                for thing in things { #expect(pixels.marks(in: thing.frame.insetBy(dx: 4, dy: 4)) > 0, "page \(number + 1)") }
+            }
+        }
+    }
+
+    @Test func theScreensThatMakeABlockAtEachWidth() async throws {
+        for width in Self.widths {
+            for (dark, large) in [(false, false), (true, false), (false, true)] {
+                let name = "\(Int(width))\(dark ? "-dark" : "")\(large ? "-large" : "")", size = CGSize(width: min(width, 720), height: 900)
+                look(try await host(TableSheet { _, _, _ in }, size, dark: dark, large: large), "sheet-table-" + name)
+                look(try await host(FormulaSheet(latex: "\\frac{a}{b} + \\foo") { _ in }, size, dark: dark, large: large), "sheet-formula-" + name)
+                look(try await host(GraphSheet(graph: GraphBody("a sin(x)", "x^2 / 4"), isNew: false) { _ in }, size, dark: dark, large: large), "sheet-graph-" + name)
             }
         }
     }

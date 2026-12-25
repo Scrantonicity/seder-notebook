@@ -3,7 +3,7 @@ import Observation
 import PencilKit
 
 /// A notebook: an ordered list of pages, each with its own paper.
-struct Notebook: Codable, Identifiable, Hashable {
+nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     var title: String
     var created: Date
@@ -25,23 +25,39 @@ struct Notebook: Codable, Identifiable, Hashable {
     /// How this notebook shows its pages: one at a time, or as one scroll. Absent: as the
     /// settings say for every notebook.
     var onePage: Bool?
+    /// Whether its light pages are shown dark. Nil for a notebook that does as the settings say.
+    var night: Bool?
+    /// True while it is only read: no touch writes on its pages.
+    var readOnly: Bool?
+    /// True while only its typed text is shown.
+    var textOnly: Bool?
+    /// What a point of its pages stands for, set once by a known length. Absent: nothing was measured here.
+    var scale: Measure?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// The live pages without the empty ones the app keeps at the end: what is counted, chosen,
     /// printed and sent.
     var ownPages: [Page] { Array(livePages.prefix((livePages.lastIndex { !$0.isWaiting } ?? -1) + 1)) }
+    /// How many pages the student is told of.
+    var pageCount: Int { max(ownPages.count, min(1, livePages.count)) }
     /// Where a page that goes at the end is put: before those empty ones.
     var end: Int { (pages.lastIndex { !$0.isWaiting } ?? -1) + 1 }
     var isPinned: Bool { pinned ?? false }
 }
 
-/// A subject: the library's one level of order. The student names it and puts notebooks under it.
+/// A subject: the library's order. The student names it and puts notebooks and other subjects in it.
 nonisolated struct Subject: Codable, Identifiable, Hashable, Sendable {
     let id: UUID
     var name: String
     /// One of `palette`, by name. Nil, or a name this build does not know: no colour.
     var colour: String?
     var created: Date
+    /// The subject it is in. Absent: it stands by itself, as every subject did in earlier builds.
+    var parent: UUID?
+    /// One of the `Shade`s, in place of `colour`, which is then the nearest name to it. Absent: `colour`.
+    var shade: Int?
+    /// A small picture in place of a colour. Absent: none.
+    var emoji: String?
 
     /// The colours a subject can have. The names are what is stored; the screen gives each its colour.
     static let palette = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"]
@@ -76,6 +92,8 @@ enum SaveState: Equatable {
 /// trash, or another change to a notebook's pages.
 enum Trashed: Equatable {
     case pages([UUID], in: UUID), notebook(UUID), notebooks([UUID]), changed(PageChange)
+    /// A notebook that was made out of another, and what is said about it.
+    case made(UUID, String)
 
     var message: String {
         switch self {
@@ -83,6 +101,7 @@ enum Trashed: Equatable {
         case .notebook: "המחברת הועברה לסל"
         case .notebooks(let ids): "\(ids.count) מחברות הועברו לסל"
         case .changed(let change): change.message
+        case .made(_, let message): message
         }
     }
 }
@@ -100,6 +119,8 @@ struct PageChange: Equatable {
     var made: [UUID: Int] = [:]
     /// The live pages in the order they had, when the order is what changed.
     var order: [UUID]?
+    /// Pages as they were, when their paper is what changed.
+    var looks: [UUID: Page] = [:]
 }
 
 /// Pages that were copied, for a paste into the same notebook or another. They are named, not
@@ -111,6 +132,10 @@ struct PageClipboard: Equatable {
 
 /// Local-first storage. Everything lives on the device:
 ///
+///     <directory>/locks.json                what asks for a password (`Locks`)
+///     <directory>/lessons.json              the notebook of each lesson, by its name (`LessonDesk`)
+///     <directory>/timetable.json            the lessons added by hand and the links of timetables, once there are any
+///     <directory>/timetables/               the last file each link gave; a cache, safe to delete
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
 ///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}
@@ -121,6 +146,7 @@ struct PageClipboard: Equatable {
 ///     <directory>/<notebook>/media/         the pictures on its pages, each named by its SHA-256; one
 ///                                           that no page names goes when the store next opens
 ///     <directory>/<notebook>/sources/       the PDFs its slide pages show, each named by its SHA-256
+///     <directory>/<notebook>/history/       earlier versions of the notebook (`History`)
 ///     <directory>/<notebook>/import.json    while slides are still being added: which file, how, and the next slide
 ///     <directory>/<notebook>/thumbs/<page>-<revision>e<elementsRevision>.png   small pictures of pages; a
 ///                                           cache, safe to delete
@@ -139,8 +165,9 @@ struct PageClipboard: Equatable {
 /// student deletes it for good ("מחיקה לצמיתות", "ריקון הסל"), which the UI asks to hold for.
 ///
 /// Opening the store writes nothing, with one exception: a notebook's folder that holds ink and
-/// that the index does not list is put back in the list (`recoverUnlisted`), and the index is
-/// then written once. Build 0.1 could drop a notebook from its index and leave its ink on disk.
+/// that the index does not list is put back in the list (`recoverUnlisted`), and so is a page of
+/// a listed notebook (`recoverUnlistedPages`), and the index is then written. Build 0.1 could drop
+/// a notebook from its index and leave its ink on disk.
 /// It removes what went to the trash more than 30 days ago (`purge`), and the pictures that no
 /// page names any more (`removeUnusedPictures`).
 ///
@@ -181,8 +208,23 @@ final class NotebookStore {
     /// while saves fail (strokes are shared, not copied). Folding those too needs to know which
     /// strokes moved between the pages; do it if a long outage shows in memory.
     @ObservationIgnored private var unsaved: [Unsaved] = []
+    /// Of those, the ones whose bytes are being made off the main actor (`save(later:)`).
+    @ObservationIgnored private var encoding: [UUID: Task<Void, Never>] = [:]
+    /// Counts what the canvas said of its ink (`inkChanged`).
+    @ObservationIgnored private(set) var inkChanges = 0
     @ObservationIgnored private var retry: Task<Void, Never>?
-    /// How often ink that waits is tried again.
+    /// True while the index on disk is older than what is here, because it could not be written.
+    /// It is tried again with the ink that waits, and until it is written nothing reads as saved.
+    @ObservationIgnored private var indexWaits = false
+    /// Changes of the index that may wait a second (`persistIndexSoon`), counted, and how many of
+    /// them are on disk.
+    @ObservationIgnored private var indexChanges = 0
+    @ObservationIgnored private var indexOnDisk = 0
+    /// Runs for the second after such a change was written.
+    @ObservationIgnored private var indexSoon: Task<Void, Never>?
+    /// While `together` saves: whether a page got its first thing.
+    @ObservationIgnored private var firstWaits: Bool?
+    /// How often ink that waits, and an index that waits, is tried again.
     private let retryEvery: Duration
     /// Page files known to hold what this build can read (or to be absent). Any other file is
     /// checked before it is written over.
@@ -195,6 +237,13 @@ final class NotebookStore {
     nonisolated static let notKept = "השינוי האחרון בטקסט או בתמונה לא נשמר."
 
     let directory: URL
+    /// The papers to start a page from: the student's own, and those they use most.
+    let templates: TemplateShelf
+    let stickers: StickerShelf
+    /// The background a paste puts on other pages.
+    private(set) var look: PageLook?
+    /// Which notebooks and subjects ask for a password, in a file of its own.
+    let locks: Locks
     /// The clock, injected so tests can move it.
     private let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
@@ -212,7 +261,10 @@ final class NotebookStore {
 
     init(directory: URL, now: @escaping () -> Date = Date.init, retryEvery: Duration = .seconds(5)) {
         self.directory = directory
+        templates = TemplateShelf(directory: directory)
+        stickers = StickerShelf(directory: directory)
         self.now = now
+        locks = Locks(directory: directory, now: now)
         self.retryEvery = retryEvery
         let opened = now()
         lastSaved = opened
@@ -250,12 +302,14 @@ final class NotebookStore {
         let filed = readSubjects()
         if let filed { (subjects, subjectsInIndex) = (filed.subjects, false) }
         recoverUnlisted()
+        recoverUnlistedPages()
         // After the notebooks that were found on disk are back, so that they too are under their subjects.
         if let filed {
             for i in notebooks.indices { notebooks[i].subject = filed.of[notebooks[i].id.uuidString] }
         } else if subjectsInIndex {
             persistSubjects()
         }
+        if let trouble = locks.trouble { lastError = trouble }
         purge() // a store is made once, at launch
         for notebook in notebooks { dropWaitingPages(in: notebook.id) }
         removeUnusedPictures()
@@ -276,10 +330,8 @@ final class NotebookStore {
     /// the index is written, once. Run at every launch it adds nothing the second time, since
     /// the notebook is then in the index; one deleted for good has no folder to be found.
     private func recoverUnlisted() {
-        let fm = FileManager.default
-        let dates: Set<URLResourceKey> = [.creationDateKey, .contentModificationDateKey]
         func contents(_ folder: URL) -> [URL] {
-            (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(dates))) ?? []
+            (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         }
         /// The id a file or folder is named by, when its name is that id exactly as this store writes it.
         func id(_ name: String) -> UUID? { UUID(uuidString: name).flatMap { $0.uuidString == name ? $0 : nil } }
@@ -287,25 +339,109 @@ final class NotebookStore {
         var found: [Notebook] = []
         for folder in contents(directory) {
             guard let notebook = id(folder.lastPathComponent), self.notebook(notebook) == nil else { continue }
-            // A page is as old as the first of its files and changed when the last of them did.
-            var dated: [UUID: (made: Date, changed: Date)] = [:]
-            for file in contents(folder) {
-                guard let page = PageFiles.part(named: file.lastPathComponent)?.page else { continue }
-                let values = try? file.resourceValues(forKeys: dates)
-                let made = values?.creationDate ?? values?.contentModificationDate ?? now()
-                let changed = values?.contentModificationDate ?? made
-                dated[page] = dated[page].map { (min($0.made, made), max($0.changed, changed)) } ?? (made, changed)
-            }
-            let pages = dated.map { (id: $0.key, made: $0.value.made, changed: $0.value.changed) }
-                .sorted { ($0.made, $0.id.uuidString) < ($1.made, $1.id.uuidString) }
+            let pages = pagesOnDisk(in: folder)
             guard let first = pages.first else { continue }
+            var records = pages.map { Page(id: $0.id, paper: .lined, paperColor: .white) }
+            // A board has one page. Files of another are of one that was in the trash, and go back to it.
+            if FileManager.default.fileExists(atPath: folder.appending(path: Board.marker).path(percentEncoded: false)),
+               let last = pages.max(by: { $0.changed < $1.changed }) {
+                records = pages.map { page in
+                    var record = Page(id: page.id, size: Board.size, paper: .dotted, paperColor: .white)
+                    if page.id != last.id { record.deletedAt = now() }
+                    return record
+                }
+            }
             found.append(Notebook(id: notebook, title: Self.recoveredTitle, created: first.made,
-                                  modified: pages.map(\.changed).max() ?? first.made,
-                                  pages: pages.map { Page(id: $0.id, paper: .lined, paperColor: .white) }))
+                                  modified: pages.map(\.changed).max() ?? first.made, pages: records))
         }
         guard !found.isEmpty else { return }
         notebooks += found.sorted { ($0.created, $0.id.uuidString) < ($1.created, $1.id.uuidString) }
         persistIndex()
+    }
+
+    /// The pages that have a file in a notebook's folder, but for those named in `but`, oldest first.
+    /// A page is as old as the first of its files and changed when the last of them did. Only the
+    /// names are read of the files of the others, so a start with nothing to put back is quick.
+    /// `written`: only those with a file that holds something.
+    private func pagesOnDisk(in folder: URL, but listed: Set<String> = [], written: Bool = false) -> [(id: UUID, made: Date, changed: Date)] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        var dated: [UUID: (made: Date, changed: Date)] = [:]
+        for name in names where !listed.contains(String(name.prefix(36))) {
+            guard let (page, part) = PageFiles.part(named: name) else { continue }
+            let values = try? folder.appending(path: name).resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey, .fileSizeKey])
+            if written, values?.fileSize ?? 0 <= part.empty { continue }
+            let made = values?.creationDate ?? values?.contentModificationDate ?? now()
+            let changed = values?.contentModificationDate ?? made
+            dated[page] = dated[page].map { (min($0.made, made), max($0.changed, changed)) } ?? (made, changed)
+        }
+        return dated.map { (id: $0.key, made: $0.value.made, changed: $0.value.changed) }
+            .sorted { ($0.made, $0.id.uuidString) < ($1.made, $1.id.uuidString) }
+    }
+
+    /// Puts back the pages of a listed notebook that have something on disk and that its record
+    /// does not name, live or in the trash: the list could not be written when they were made, and
+    /// then the app was closed. They come at the notebook's end, oldest first, on the paper of its
+    /// last page (of a file's page, a plain one like it), and to the trash of a board, which has one
+    /// page. As in `recoverUnlisted`, no file is read or touched and the second launch finds nothing.
+    private func recoverUnlistedPages() {
+        var found = false
+        for i in notebooks.indices {
+            let notebook = notebooks[i]
+            let lost = pagesOnDisk(in: folder(notebook.id), but: Set(notebook.pages.map(\.id.uuidString)), written: true)
+            guard !lost.isEmpty else { continue }
+            let like = notebook.ownPages.last
+            let pages = lost.map { page in
+                var record = Page(id: page.id, size: like?.size ?? PageGeometry.size, paper: like?.paper ?? .lined, paperColor: like?.paperColor ?? .white)
+                if notebook.isBoard { record.deletedAt = now() }
+                return record
+            }
+            notebooks[i].pages.insert(contentsOf: pages, at: notebook.end)
+            found = true
+        }
+        if found { persistIndex() }
+    }
+
+    // MARK: Boards
+
+    /// A notebook with no pages and no edge (`Board`).
+    @discardableResult
+    func createBoard(title: String, color: PaperColor = .white) -> Notebook {
+        create(title: title, pages: [.board(color: color)])
+    }
+
+    /// Makes a board of a notebook that was just made and has nothing in it. One with something
+    /// written, in the trash too, stays what it is: a page and a board do not become each other.
+    func becomeBoard(_ id: UUID) {
+        guard canBecomeBoard(id) else { return }
+        mutate(id) { notebook in
+            notebook.pages = [.board(color: notebook.pages.first?.paperColor ?? .white)]
+            (notebook.lastPage, notebook.onePage) = (nil, nil)
+        }
+        if let board = notebook(id) { markBoard(board) }
+        if lastTrashed != nil { lastTrashed = nil } // of the page that was there, and is no more
+    }
+
+    func canBecomeBoard(_ id: UUID) -> Bool {
+        guard let notebook = notebook(id), !notebook.isBoard, !notebook.isSample, !importWaits(in: id), imports[id] == nil else { return false }
+        let pages = notebook.pages
+        return pages.allSatisfy { ($0.background == nil || $0.isOwn) && !$0.isDiary && !isWritten($0.id, in: id) }
+            && pages.count(where: { !$0.isCover && $0.waiting != true }) == 1
+    }
+
+    /// Takes away a board that nothing was ever put on, as it is left.
+    func dropEmptyBoard(_ id: UUID) {
+        guard let notebook = notebook(id), notebook.isBoard, notebook.pages.allSatisfy({ $0.revision == 0 && !isWritten($0.id, in: id) }),
+              (try? FileManager.default.contentsOfDirectory(atPath: audioFolder(id).path(percentEncoded: false)))?.isEmpty ?? true else { return }
+        mutate(id, touch: false) { $0.deletedAt = now() }
+        deleteForever(notebook: id)
+    }
+
+    /// Says in the notebook's own folder that it is a board, for `recoverUnlisted`: the index
+    /// alone knows a page's size. A failure costs nothing while the index is there.
+    private func markBoard(_ notebook: Notebook) {
+        guard notebook.isBoard else { return }
+        try? FileManager.default.createDirectory(at: folder(notebook.id), withIntermediateDirectories: true)
+        try? Data().write(to: folder(notebook.id).appending(path: Board.marker))
     }
 
     /// The notebooks that are not in the trash.
@@ -329,8 +465,19 @@ final class NotebookStore {
 
     @discardableResult
     func create(title: String, style: PageStyle) -> Notebook {
-        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(), pages: [style.page()])
+        let id = UUID()
+        let notebook = Notebook(id: id, title: title, created: now(), modified: now(), pages: [page(of: style, in: id)])
         notebooks.append(notebook)
+        persistIndex()
+        return notebook
+    }
+
+    /// A notebook of pages that are ready, such as a diary's.
+    @discardableResult
+    func create(title: String, pages: [Page]) -> Notebook {
+        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(), pages: pages)
+        notebooks.append(notebook)
+        markBoard(notebook)
         persistIndex()
         return notebook
     }
@@ -376,7 +523,7 @@ final class NotebookStore {
         var pages: [Page] = []
         do {
             try fm.createDirectory(at: folder(copy), withIntermediateDirectories: true)
-            for page in original.livePages {
+            for page in original.livePages.prefix(original.pageCount) {
                 var copied = page.copy()
                 (copied.elementsRevision, copied.bookmarked, copied.bookmarkName) = (page.elementsRevision, page.bookmarked, page.bookmarkName)
                 try files(notebook: id, page: page.id).copy(to: files(notebook: copy, page: copied.id))
@@ -395,10 +542,12 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject, onePage: original.onePage)
+                              subject: original.subject, onePage: original.onePage, night: original.night, scale: original.scale)
+        markBoard(record)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
         if record.subject != nil { persistSubjects() }
+        locks.carry(from: id, to: copy)
         return copy
     }
 
@@ -407,13 +556,41 @@ final class NotebookStore {
     /// A new subject, at the end of the list. A name of nothing but spaces becomes
     /// `Subject.unnamed`, and a colour that is not in the palette becomes none.
     @discardableResult
-    func createSubject(name: String, colour: String? = nil) -> Subject {
+    func createSubject(name: String, colour: String? = nil, in parent: UUID? = nil) -> Subject {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let subject = Subject(id: UUID(), name: name.isEmpty ? Subject.unnamed : name,
+        var subject = Subject(id: UUID(), name: name.isEmpty ? Subject.unnamed : name,
                               colour: colour.flatMap { Subject.palette.contains($0) ? $0 : nil }, created: now())
+        if chain(to: parent).count < Library.levels { subject.parent = parent }
         subjects.append(subject)
         persistSubjects()
         return subject
+    }
+
+    /// The subject and before it those it is in, the outermost first.
+    func chain(to id: UUID?) -> [Subject] {
+        var chain: [Subject] = [], next = id
+        while let subject = subjects.first(where: { $0.id == next }), !chain.contains(where: { $0.id == subject.id }) {
+            chain.insert(subject, at: 0)
+            next = subject.parent
+        }
+        return chain
+    }
+
+    /// Finds the place a notebook that comes from a copy was in: each subject by its id, else by its
+    /// name in the same place, and one that is not here is made again. Returns the innermost.
+    func adopt(_ chain: [Subject]) -> UUID? {
+        var above: UUID?, made = false
+        for var wanted in chain {
+            if let here = subjects.first(where: { $0.id == wanted.id }) ?? subjects.first(where: { $0.parent == above && $0.name == wanted.name }) {
+                above = here.id
+                continue
+            }
+            wanted.parent = above
+            subjects.append(wanted)
+            (above, made) = (wanted.id, true)
+        }
+        if made { persistSubjects() }
+        return above
     }
 
     /// A name of nothing but spaces leaves the name as it is.
@@ -424,32 +601,23 @@ final class NotebookStore {
         persistSubjects()
     }
 
-    /// Nil, or a colour that is not in the palette: no colour.
-    func setSubjectColour(_ colour: String?, subject id: UUID) {
+    /// Nil, or a colour that is not in the palette: no colour. `shade` and `emoji` stand in its place.
+    func setSubjectColour(_ colour: String?, shade: Int? = nil, emoji: String? = nil, subject id: UUID) {
         let colour = colour.flatMap { Subject.palette.contains($0) ? $0 : nil }
-        guard let i = subjects.firstIndex(where: { $0.id == id }), subjects[i].colour != colour else { return }
-        subjects[i].colour = colour
-        persistSubjects()
+        changeSubjects(subjects.map { one in
+            guard one.id == id else { return one }
+            var one = one
+            (one.colour, one.shade, one.emoji) = (colour, shade, emoji)
+            return one
+        })
     }
 
-    /// Reorders the subjects as a list on screen reports a move: the subjects at `fromOffsets`
-    /// go, in their order, to where `toOffset` was before the move.
-    func moveSubject(fromOffsets: IndexSet, toOffset: Int) {
-        let moving = fromOffsets.filter(subjects.indices.contains)
-        guard !moving.isEmpty else { return }
-        var order = subjects.indices.filter { !moving.contains($0) }
-        order.insert(contentsOf: moving, at: order.filter { $0 < toOffset }.count)
-        guard order != Array(subjects.indices) else { return }
-        subjects = order.map { subjects[$0] }
-        persistSubjects()
-    }
-
-    /// Removes the subject. Its notebooks stay where they are, live or in the trash, with
-    /// everything in them, and are under no subject from here on.
-    func deleteSubject(_ id: UUID) {
-        guard subjects.contains(where: { $0.id == id }) else { return }
-        subjects.removeAll { $0.id == id }
-        for i in notebooks.indices where notebooks[i].subject == id { notebooks[i].subject = nil }
+    /// The subjects as they are to be from here on, and notebooks that go to `subject` with the
+    /// change. Not a change to what is in them.
+    func changeSubjects(_ next: [Subject], moving ids: [UUID] = [], to subject: UUID? = nil) {
+        guard next != subjects || !ids.isEmpty else { return }
+        subjects = next
+        for i in notebooks.indices where ids.contains(notebooks[i].id) { notebooks[i].subject = subject }
         persistSubjects()
     }
 
@@ -470,12 +638,14 @@ final class NotebookStore {
     /// Adds a blank page after `page` (or at the end) and returns its id. It takes the paper,
     /// colour and size of `page`, or of the last page that is not in the trash; after a slide it
     /// is an A4 page. `size`: the sheet the student asked for, whatever the page before it is.
+    /// `style`: all of its paper, from the templates. Its colour is then the student's choice too,
+    /// but the family of the notebook's paper, light or dark, stays: its ink is shown in one way.
     @discardableResult
-    func addPage(to id: UUID, after page: UUID? = nil, size: (sheet: PaperSize, sideways: Bool)? = nil) -> UUID? {
-        guard let notebook = notebook(id) else { return nil }
+    func addPage(to id: UUID, after page: UUID? = nil, size: (sheet: PaperSize, sideways: Bool)? = nil, style wanted: PageStyle? = nil) -> UUID? {
+        guard let notebook = notebook(id), !notebook.isBoard else { return nil }
         let before = notebook.pages.firstIndex { $0.id == page }
         // The empty page that already waits there is the page that was asked for.
-        if size == nil {
+        if size == nil, wanted == nil {
             let place = before.map { $0 + 1 } ?? notebook.end
             if let next = notebook.pages.dropFirst(place).first(where: { $0.deletedAt == nil }), next.isWaiting {
                 mutate(id) { Self.keep(next.id, in: &$0) }
@@ -484,9 +654,14 @@ final class NotebookStore {
         }
         let model = before.map { notebook.pages[$0] } ?? notebook.livePages.last
         var style = model.map(PageStyle.init(of:)) ?? PageStyle()
+        if let wanted {
+            let beside = style
+            style = wanted
+            if model != nil, wanted.color.isDark != beside.color.isDark { (style.color, style.tint) = (beside.color, beside.tint) }
+        }
         if let size { (style.size, style.sideways) = (size.sheet, size.sideways) }
-        let newPage = style.page()
-        mutate(id) { $0.pages.insert(newPage, at: before.map { $0 + 1 } ?? $0.end) }
+        let newPage = self.page(of: style, in: id, sized: size != nil)
+        mutate(id) { $0.pages.insert(newPage, at: before.map { min($0 + 1, notebook.end) } ?? $0.end) }
         return newPage.id
     }
 
@@ -495,11 +670,16 @@ final class NotebookStore {
     /// Another empty page at the end, for a student who is about to reach it. It is not a
     /// change to the notebook and nothing is written for it: it goes into the index with
     /// whatever is written next, and always before anything that is put on it (`write`).
-    func addWaitingPage(to id: UUID) {
-        guard let i = notebooks.firstIndex(where: { $0.id == id }), let last = notebooks[i].livePages.last else { return }
-        var page = PageStyle(of: last).page()
+    /// A diary has all the pages it needs, and pages on their way in come first.
+    /// Says whether a page was added.
+    @discardableResult func addWaitingPage(to id: UUID) -> Bool {
+        guard let i = notebooks.firstIndex(where: { $0.id == id }), let last = notebooks[i].livePages.last,
+              !notebooks[i].isBoard, !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return false }
+        if case .running = imports[id]?.state { return false }
+        var page = page(of: PageStyle(of: last), in: id)
         page.waiting = true
         notebooks[i].pages.append(page)
+        return true
     }
 
     /// The empty pages at the end that nothing was put on go, when the notebook is closed and
@@ -525,6 +705,14 @@ final class NotebookStore {
     private static func keep(_ page: UUID, in notebook: inout Notebook) {
         guard let at = notebook.pages.firstIndex(where: { $0.id == page }) else { return }
         for i in notebook.pages[...at].indices { notebook.pages[i].waiting = nil }
+    }
+
+    /// An empty page that pages of a file are about to follow is the one that waits after them.
+    func letWait(_ page: UUID, in id: UUID) {
+        guard notebook(id)?.livePages.last?.id == page, !isWritten(page, in: id) else { return }
+        mutate(id, touch: false) { notebook in
+            if let i = notebook.pages.firstIndex(where: { $0.id == page }) { notebook.pages[i].waiting = true }
+        }
     }
 
     /// A blank page right after each of `pages`; returns the new ids in the same order.
@@ -594,20 +782,131 @@ final class NotebookStore {
     /// then given to every page; the pages not chosen keep their own ruling. `spacing` nil
     /// leaves the distance between the lines as it is on each page.
     func setPaper(_ paper: Paper, color: PaperColor, spacing: LineSpacing? = nil, pages: [UUID]?, in id: UUID, oneFamily: Bool = false) {
+        restyle(pages, in: id, oneFamily: oneFamily) { style in
+            style.choose(paper)
+            style.choose(color)
+            if let spacing { style.spacing = spacing }
+        }
+    }
+
+    /// The same for anything of a page's paper: `change` is given the style of each page as it is.
+    func restyle(_ pages: [UUID]?, in id: UUID, oneFamily: Bool = false, _ change: (inout PageStyle) -> Void) {
+        let chosen = pages.map(Set.init)
+        guard var model = notebook(id)?.pages.first(where: { chosen?.contains($0.id) ?? true })?.style else { return }
+        change(&model)
+        let template = keepTemplate(model.form, in: id)
+        // A template that cannot be read changes nothing: the page would stay without paper.
+        if template == nil, model.form?.hasPrefix(Page.own) ?? false { return }
         mutate(id) { notebook in
             for i in notebook.pages.indices {
-                var page = notebook.pages[i]
-                if pages?.contains(page.id) ?? true {
-                    (page.paper, page.paperColor) = (paper, color)
-                    if let spacing { page.spacing = spacing == .regular ? nil : spacing }
-                } else if oneFamily, page.paperColor.isDark != color.isDark {
-                    page.paperColor = color
+                var page = notebook.pages[i], style = page.style
+                if chosen?.contains(page.id) ?? true {
+                    change(&style)
+                } else if oneFamily, page.paperColor.isDark != model.color.isDark {
+                    (style.color, style.tint) = (model.color, model.tint)
                 }
+                page.wear(style)
+                if page.isOwn, page.background == nil, page.form == model.form { page.background = template?.on(page.size) }
                 guard page != notebook.pages[i] else { continue }
                 page.revision += 1
                 notebook.pages[i] = page
             }
         }
+    }
+
+    /// Puts a cover at the front of the notebook, or gives the one that is there another look; one
+    /// step takes it back. `picture`: a PDF whose first page fills the cover. The cover has the
+    /// colour family of the notebook, which says how ink on it is shown, and the paper of the
+    /// first page, for the page that is added after it. A notebook opens on its first page of
+    /// writing, not on the cover that was just added.
+    func setCover(_ design: Cover, tint: String?, picture: URL? = nil, in id: UUID) throws {
+        guard let first = notebook(id)?.livePages.first else { return }
+        let there = first.isCover
+        var cover = there ? first : PageStyle(of: first).page()
+        (cover.form, cover.tint, cover.background) = (design.name, tint, nil)
+        if let picture {
+            guard let size = TemplateShelf.size(of: picture) else { throw ImportError.unreadable }
+            // All of the cover is filled, and what is over is cut.
+            let scale = max(cover.size.width / size.width, cover.size.height / size.height)
+            let drawn = CGSize(width: size.width * scale, height: size.height * scale)
+            let place = CGRect(x: (cover.size.width - drawn.width) / 2, y: (cover.size.height - drawn.height) / 2, width: drawn.width, height: drawn.height)
+            cover.background = PageBackground(source: try keepSource(picture, in: id), pageIndex: 0, slideRect: place)
+        }
+        if there { cover.revision += 1 }
+        mutate(id) { [cover] notebook in
+            guard let at = notebook.pages.firstIndex(where: { $0.id == first.id }) else { return }
+            if there { notebook.pages[at] = cover } else { notebook.pages.insert(cover, at: at) }
+            if notebook.lastPage == nil, !there { notebook.lastPage = first.id }
+        }
+        lastTrashed = .changed(there ? PageChange(notebook: id, message: "הכריכה הוחלפה", looks: [first.id: first])
+            : PageChange(notebook: id, message: "נוספה כריכה", made: [cover.id: cover.revision]))
+    }
+
+    /// The background that was copied last (`copyLook`). For as long as the app runs.
+    struct PageLook {
+        let notebook: UUID
+        /// The page as it was when it was copied.
+        let page: Page
+    }
+
+    /// An empty page of `style` for this notebook. One with a template of the student's own is of
+    /// the template's size, unless the student asked for a sheet (`sized`).
+    private func page(of style: PageStyle, in id: UUID, sized: Bool = false) -> Page {
+        var page = style.page()
+        guard page.isOwn else { return page }
+        guard let template = keepTemplate(page.form, in: id) else {
+            page.form = nil
+            return page
+        }
+        if !sized { (page.size, page.sheet) = (template.size, nil) }
+        page.background = template.on(page.size)
+        return page
+    }
+
+    /// A template of the student's own as a page of a notebook shows it: a page of a file among
+    /// the notebook's sources, whole, in the middle of the page.
+    private struct KeptTemplate {
+        let source: String
+        let size: CGSize
+
+        func on(_ page: CGSize) -> PageBackground {
+            let part = min(page.width / size.width, page.height / size.height)
+            let shown = CGSize(width: size.width * part, height: size.height * part)
+            return PageBackground(source: source, pageIndex: 0, slideRect: CGRect(x: (page.width - shown.width) / 2, y: (page.height - shown.height) / 2,
+                                                                                 width: shown.width, height: shown.height))
+        }
+    }
+
+    /// Copies the template a page names to the notebook, which then shows it also after the
+    /// template is deleted. Nil for any other paper, and when it cannot be read.
+    private func keepTemplate(_ form: String?, in id: UUID) -> KeptTemplate? {
+        guard let form, form.hasPrefix(Page.own) else { return nil }
+        let name = String(form.dropFirst(Page.own.count)), source = name + ".pdf"
+        let copy = sourceURL(notebook: id, source: source), fm = FileManager.default
+        do {
+            // Named by its content, so a file of that name is that template.
+            if !fm.fileExists(atPath: copy.path(percentEncoded: false)) {
+                try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try fm.copyItem(at: templates.file(name), to: copy)
+            }
+            guard let size = TemplateShelf.size(of: copy) else { throw ImportError.unreadable }
+            return KeptTemplate(source: source, size: size)
+        } catch {
+            lastError = "התבנית לא נפתחה, והנייר לא השתנה."
+            return nil
+        }
+    }
+
+    /// Offers one step back from every change to the notebook's paper since its pages were `before`.
+    func offerPaperBack(to before: [Page], in id: UUID) {
+        let now = Dictionary(uniqueKeysWithValues: (notebook(id)?.pages ?? []).map { ($0.id, $0) })
+        let changed = before.filter { old in
+            guard var page = now[old.id] else { return false }
+            page.putBack(old)
+            return page != now[old.id]
+        }
+        guard !changed.isEmpty else { return }
+        lastTrashed = .changed(PageChange(notebook: id, message: "הנייר הוחלף", looks: Dictionary(uniqueKeysWithValues: changed.map { ($0.id, $0) })))
     }
 
     /// Marks a page to be found again, or takes the mark off. Not a change to what is on the
@@ -628,10 +927,9 @@ final class NotebookStore {
     }
 
     /// Remembers where the student is. Not a change to the notebook, so `modified` stays.
-    /// ponytail: one index write per page change; debounce in the caller if scrolling shows it.
     func setLastPage(_ page: UUID, in id: UUID) {
         guard notebook(id)?.lastPage != page else { return }
-        mutate(id, touch: false) { $0.lastPage = page }
+        mutate(id, touch: false, soon: true) { $0.lastPage = page }
     }
 
     /// One page at a time or one scroll, for this notebook alone. Not a change to the notebook.
@@ -640,16 +938,38 @@ final class NotebookStore {
         mutate(id, touch: false) { $0.onePage = on }
     }
 
+    /// Its light pages shown dark, or not; nil to do as the settings say. Its paper does not change.
+    func setNight(_ on: Bool?, in id: UUID) {
+        guard notebook(id)?.night != on else { return }
+        mutate(id, touch: false) { $0.night = on }
+    }
+
+    /// Only read, or written in again. Nothing on its pages changes.
+    func setReadOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.readOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.readOnly = on ? true : nil }
+    }
+
+    /// Only its typed text on the screen, or its pages again. Nothing on them changes.
+    func setTextOnly(_ on: Bool, in id: UUID) {
+        guard (notebook(id)?.textOnly == true) != on else { return }
+        mutate(id, touch: false) { $0.textOnly = on ? true : nil }
+    }
+
+    /// The scale the notebook is measured by. Not a change to the notebook.
+    func setScale(_ scale: Measure?, in id: UUID) {
+        guard notebook(id)?.scale != scale else { return }
+        mutate(id, touch: false) { $0.scale = scale }
+    }
+
     // MARK: Clear, turn, copy and paste
 
-    /// Whether something is written, typed or put on the page. By the size of its files alone:
-    /// an emptied page leaves a file of ink of 42 bytes, and one of elements of 44.
+    /// Whether something is written, typed or put on the page. By the size of its files alone.
     func isWritten(_ page: UUID, in id: UUID) -> Bool {
         let page = files(notebook: id, page: page)
-        func holds(_ part: PageFiles.Part, over empty: Int) -> Bool {
-            ((try? page.url(part).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > empty
+        return unsaved.contains { $0.page == page.page } || PageFiles.Part.allCases.contains { part in
+            ((try? page.url(part).resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > part.empty
         }
-        return unsaved.contains { $0.page == page.page } || holds(.ink, over: 128) || holds(.elements, over: 64)
     }
 
     /// Takes everything the student put on the pages off them; the paper and the slide stay. The
@@ -674,42 +994,106 @@ final class NotebookStore {
         retryFailedSaves()
         var turned: [(old: Page, new: Page)] = []
         for page in notebook(id)?.livePages ?? [] where ids.contains(page.id) && page.background != nil {
-            let (new, transform) = page.turned()
-            let inkFile = pageURL(notebook: id, page: page.id), made = files(notebook: id, page: new.id)
-            let hasInk = FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false))
-            let ink: (drawing: PKDrawing, whole: Bool)? = hasInk ? Self.ink(at: inkFile) : (PKDrawing(), true)
-            guard !unsaved.contains(where: { $0.page == page.id }), let ink, ink.whole,
-                  let elements = storedElements(notebook: id, page: page.id) else {
-                lastError = "הדף לא סובב: יש בו תוכן שלא נקרא או שעדיין לא נשמר."
-                continue
-            }
-            do {
-                if !ink.drawing.strokes.isEmpty {
-                    try Unsaved(notebook: id, page: new.id, content: .ink(ink.drawing.transformed(using: transform))).data()
-                        .write(to: made.url(.ink), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            let new = remade(page, in: id, orSay: "הדף לא סובב") { ink, elements in
+                let (new, transform) = page.turned()
+                let moved = elements.map { element in
+                    var element = element
+                    let centre = CGPoint(x: element.frame.midX, y: element.frame.midY).applying(transform)
+                    element.frame.origin = CGPoint(x: centre.x - element.frame.width / 2, y: centre.y - element.frame.height / 2)
+                    return element
                 }
-                if !elements.isEmpty {
-                    let moved = elements.map { element in
-                        var element = element
-                        let centre = CGPoint(x: element.frame.midX, y: element.frame.midY).applying(transform)
-                        element.frame.origin = CGPoint(x: centre.x - element.frame.width / 2, y: centre.y - element.frame.height / 2)
-                        return element
-                    }
-                    try PageElements.encode(moved).write(to: made.url(.elements), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                }
-            } catch {
-                try? made.remove()
-                lastError = "הדף לא סובב: \(error.localizedDescription)"
-                continue
+                return (new, ink.transformed(using: transform), moved)
             }
-            turned.append((old: page, new: new))
+            if let new { turned.append((old: page, new: new)) }
         }
         replace(turned, in: id, saying: turned.count == 1 ? "הדף סובב" : "\(turned.count) דפים סובבו")
     }
 
-    /// Puts each new page in the place of the old one, which goes to the trash.
-    private func replace(_ pages: [(old: Page, new: Page)], in id: UUID, saying message: String) {
-        guard !pages.isEmpty else { return }
+    /// Another page to stand in the place of `page`, with what `change` makes of its ink and the
+    /// things on it already in its files. Nil, and the reason in `lastError`, for a page with
+    /// something that cannot be read, or that still waits to be written.
+    private func remade(_ page: Page, in id: UUID, orSay trouble: String,
+                        _ change: (PKDrawing, [PageElement]) -> (page: Page, ink: PKDrawing, elements: [PageElement])) -> Page? {
+        let inkFile = pageURL(notebook: id, page: page.id)
+        let hasInk = FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false))
+        let ink: (drawing: PKDrawing, whole: Bool)? = hasInk ? Self.ink(at: inkFile) : (PKDrawing(), true)
+        guard !unsaved.contains(where: { $0.page == page.id }), let ink, ink.whole,
+              let elements = storedElements(notebook: id, page: page.id) else {
+            lastError = "\(trouble): יש בו תוכן שלא נקרא או שעדיין לא נשמר."
+            return nil
+        }
+        let new = change(ink.drawing, elements), made = files(notebook: id, page: new.page.id)
+        do {
+            if !new.ink.strokes.isEmpty {
+                try Unsaved(notebook: id, page: new.page.id, content: .ink(new.ink)).data()
+                    .write(to: made.url(.ink), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+            if !new.elements.isEmpty {
+                try PageElements.encode(new.elements).write(to: made.url(.elements), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+        } catch {
+            try? made.remove()
+            lastError = "\(trouble): \(error.localizedDescription)"
+            return nil
+        }
+        return new.page
+    }
+
+    /// Whether another size may move what is on one of these pages: something is written on it,
+    /// and the sheet is not of the same proportions.
+    func resizeMoves(_ ids: [UUID], to size: PaperSize, sideways: Bool, in id: UUID) -> Bool {
+        notebook(id)?.livePages.contains {
+            ids.contains($0.id) && $0.takesSheet && $0.size != size.points(sideways: sideways) && isWritten($0.id, in: id)
+        } ?? false
+    }
+
+    /// Gives pages of paper another sheet; a page of a file and a page of a diary keep theirs.
+    /// What is written stays where it is. When it reaches below the new sheet all of it is made
+    /// smaller until it fits, so nothing is cut: then the page as it was goes to the trash, and
+    /// the new one stands in its place. One step to take back.
+    func resizePages(_ ids: [UUID], to size: PaperSize, sideways: Bool, in id: UUID) {
+        retryFailedSaves()
+        let before = notebook(id)?.livePages.filter { ids.contains($0.id) && $0.takesSheet } ?? []
+        func onSheet(_ page: Page) -> Page {
+            var page = page.on(size, sideways: sideways)
+            if page.isOwn, let template = keepTemplate(page.form, in: id) { page.background = template.on(page.size) }
+            return page
+        }
+        var remade: [(old: Page, new: Page)] = [], light: [UUID: Page] = [:]
+        for page in before {
+            let sized = onSheet(page)
+            guard sized.size != page.size, isWritten(page.id, in: id) else {
+                if sized != page { light[page.id] = sized }
+                continue
+            }
+            let new = self.remade(page, in: id, orSay: "גודל הדף לא השתנה") { ink, elements in
+                var new = sized.copy()
+                (new.bookmarked, new.bookmarkName) = (page.bookmarked, page.bookmarkName)
+                let bottom = max(ink.strokes.isEmpty ? 0 : ink.bounds.maxY, elements.map { ElementGeometry.bounds(of: $0).maxY }.max() ?? 0)
+                let part = min(1, sized.size.height / max(1, bottom))
+                guard part < 1 else { return (new, ink, elements) }
+                // Smaller towards the side the lines begin at.
+                let transform = CGAffineTransform(a: part, b: 0, c: 0, d: part, tx: page.size.width * (1 - part), ty: 0)
+                return (new, ink.transformed(using: transform), elements.map { $0.smaller(by: part, transform) })
+            }
+            if let new { remade.append((old: page, new: new)) }
+        }
+        if !light.isEmpty {
+            mutate(id) { notebook in
+                for i in notebook.pages.indices {
+                    guard let page = light[notebook.pages[i].id] else { continue }
+                    notebook.pages[i] = page
+                    notebook.pages[i].revision += 1
+                }
+            }
+        }
+        replace(remade, looks: before.filter { light[$0.id] != nil }, in: id, saying: "גודל הדף השתנה")
+    }
+
+    /// Puts each new page in the place of the old one, which goes to the trash. `looks`: pages
+    /// that were changed in their place in the same step, as they were.
+    private func replace(_ pages: [(old: Page, new: Page)], looks: [Page] = [], in id: UUID, saying message: String) {
+        guard !pages.isEmpty || !looks.isEmpty else { return }
         let date = now()
         mutate(id) { notebook in
             for (old, new) in pages {
@@ -720,7 +1104,44 @@ final class NotebookStore {
             }
         }
         lastTrashed = .changed(PageChange(notebook: id, message: message, gone: pages.map(\.old.id),
-                                          made: Dictionary(uniqueKeysWithValues: pages.map { ($0.new.id, $0.new.revision) })))
+                                          made: Dictionary(uniqueKeysWithValues: pages.map { ($0.new.id, $0.new.revision) }),
+                                          looks: Dictionary(uniqueKeysWithValues: looks.map { ($0.id, $0) })))
+    }
+
+    /// Makes the notebook show these pages in this order. One it shows already stays as it is, one
+    /// that is not here goes to the trash beside where it was, and the rest are new, with their
+    /// files written before. One step takes it all back.
+    func arrange(_ wanted: [Page], in id: UUID, saying message: String) {
+        guard let before = notebook(id) else { return }
+        let there = before.livePages.map(\.id), kept = Set(there).intersection(wanted.map(\.id))
+        let gone = there.filter { !kept.contains($0) }, made = wanted.filter { !kept.contains($0.id) }
+        guard !wanted.isEmpty, there != wanted.map(\.id) else { return }
+        let date = now()
+        mutate(id) { notebook in
+            // A page in the trash stays behind the page it was behind.
+            var first: [Page] = [], behind: [UUID: [Page]] = [:], last: UUID?
+            for var page in notebook.pages {
+                if kept.contains(page.id) { last = page.id; continue }
+                page.deletedAt = page.deletedAt ?? date
+                if let last { behind[last, default: []].append(page) } else { first.append(page) }
+            }
+            let now = Dictionary(uniqueKeysWithValues: notebook.livePages.map { ($0.id, $0) })
+            notebook.pages = first + wanted.flatMap { [now[$0.id] ?? $0] + (behind[$0.id] ?? []) }
+            if let page = notebook.lastPage, let at = there.firstIndex(of: page), !kept.contains(page) {
+                notebook.lastPage = wanted[min(at, wanted.count - 1)].id
+            }
+        }
+        lastTrashed = .changed(PageChange(notebook: id, message: message, gone: gone,
+                                          made: Dictionary(uniqueKeysWithValues: made.map { ($0.id, $0.revision) }), order: there))
+    }
+
+    /// Puts a notebook whose folder is already written in the list, behind `other` or at the end.
+    func add(_ notebook: Notebook, after other: UUID? = nil) {
+        guard self.notebook(notebook.id) == nil else { return }
+        notebooks.insert(notebook, at: notebooks.firstIndex { $0.id == other }.map { $0 + 1 } ?? notebooks.endIndex)
+        markBoard(notebook)
+        persistIndex()
+        if notebook.subject != nil { persistSubjects() }
     }
 
     /// Remembers the pages for a paste, in the order they have in the notebook.
@@ -741,7 +1162,7 @@ final class NotebookStore {
     /// the colour of the pages there: the canvas shows the ink of a notebook in one way.
     @discardableResult
     func pastePages(after page: UUID? = nil, in id: UUID) -> [UUID] {
-        guard let clipboard, let target = notebook(id) else { return [] }
+        guard let clipboard, let target = notebook(id), !target.isBoard else { return [] }
         retryFailedSaves()
         let there = notebook(clipboard.notebook)?.pages ?? []
         let beside = target.pages.first { $0.id == page } ?? target.livePages.last
@@ -756,7 +1177,10 @@ final class NotebookStore {
                 continue
             }
             var copy = original.copy()
-            if let beside, beside.paperColor.isDark != copy.paperColor.isDark { copy.paperColor = beside.paperColor }
+            if let beside, beside.paperColor.isDark != copy.paperColor.isDark {
+                copy.paperColor = beside.paperColor
+                if !copy.isCover { copy.tint = beside.isCover ? nil : beside.tint }
+            }
             do {
                 try copyFiles(of: original, in: clipboard.notebook, to: copy.id, in: id)
                 copies.append(copy)
@@ -775,6 +1199,21 @@ final class NotebookStore {
         return copies.map(\.id)
     }
 
+    /// Pages that were dragged here from another place where a notebook is open: this notebook's own
+    /// move, and those of another are copied, so that none is ever missing there. What was copied
+    /// for a paste stays copied.
+    func bringPages(_ pages: [UUID], from other: UUID, after page: UUID, in id: UUID) {
+        let live = notebook(id)?.livePages.map(\.id) ?? []
+        guard other != id else {
+            if let drop = PageLayout.drop(Set(pages), on: page, in: live) { movePages(pages, in: id, toLiveIndex: drop.index) }
+            return
+        }
+        let kept = clipboard
+        copyPages(pages, in: other)
+        pastePages(after: page, in: id)
+        clipboard = kept
+    }
+
     /// The files of a page to a page of another notebook, or of the same one. What the page
     /// shows from elsewhere in its folder (its slide's PDF, its pictures) goes first, so that a
     /// failure leaves a spare file and never a page without them.
@@ -783,10 +1222,8 @@ final class NotebookStore {
         func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path(percentEncoded: false)) }
         try fm.createDirectory(at: folder(target), withIntermediateDirectories: true)
         if id != target {
+            if let source = page.background?.source { try copySource(source, from: id, to: target) }
             var beside: [(from: URL, to: URL)] = []
-            if let source = page.background?.source {
-                beside.append((sourceURL(notebook: id, source: source), sourceURL(notebook: target, source: source)))
-            }
             for picture in (storedElements(notebook: id, page: page.id) ?? []).compactMap(\.pictureFile) {
                 beside.append((mediaURL(notebook: id, file: picture), mediaURL(notebook: target, file: picture)))
             }
@@ -799,13 +1236,69 @@ final class NotebookStore {
         try files(notebook: id, page: page.id).copy(to: files(notebook: target, page: copy))
     }
 
+    /// The PDF behind a page, for a page of another notebook. Named by its content, so a file of
+    /// that name there is the same file.
+    private func copySource(_ source: String, from id: UUID, to target: UUID) throws {
+        let fm = FileManager.default
+        let from = sourceURL(notebook: id, source: source), to = sourceURL(notebook: target, source: source)
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path(percentEncoded: false)) }
+        guard id != target, exists(from), !exists(to) else { return }
+        try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.copyItem(at: from, to: to)
+    }
+
+    // MARK: A background alone
+
+    /// Remembers what lies behind a page, for `pasteLook`: its paper and the page of a file it
+    /// shows, without the ink and the things on it.
+    func copyLook(of page: UUID, in id: UUID) {
+        guard let page = notebook(id)?.pages.first(where: { $0.id == page }) else { return }
+        look = PageLook(notebook: id, page: page)
+    }
+
+    /// Puts the copied background behind the live pages in `ids`. What is on them stays, and so
+    /// does each page's size: a page of a file is made as small as it has to be. A page of a
+    /// dark notebook takes no light background's colour, nor the other way. One step to take back.
+    func pasteLook(on ids: [UUID], in id: UUID) {
+        guard let look, let before = notebook(id)?.livePages.filter({ ids.contains($0.id) && !$0.isCover && !$0.isDiary }), !before.isEmpty else { return }
+        if let source = look.page.background?.source {
+            do {
+                try copySource(source, from: look.notebook, to: id)
+            } catch {
+                lastError = "הרקע לא הודבק: \(error.localizedDescription)"
+                return
+            }
+            guard FileManager.default.fileExists(atPath: sourceURL(notebook: id, source: source).path(percentEncoded: false)) else {
+                lastError = "הרקע לא הודבק: המחברת שממנה הועתק כבר נמחקה."
+                return
+            }
+        }
+        mutate(id) { notebook in
+            for i in notebook.pages.indices where before.contains(where: { $0.id == notebook.pages[i].id }) {
+                var page = notebook.pages[i], style = PageStyle(of: look.page)
+                if style.color.isDark != page.paperColor.isDark { (style.color, style.tint) = (page.paperColor, page.tint) }
+                page.background = nil
+                page.wear(style)
+                page.background = look.page.background.map { $0.fitting(page.size) }
+                guard page != notebook.pages[i] else { continue }
+                page.revision += 1
+                notebook.pages[i] = page
+            }
+        }
+        offerPaperBack(to: before, in: id)
+    }
+
     // MARK: Trash
 
     /// Marks the pages as deleted. They keep their place in `pages` and their ink. A page
-    /// already in the trash keeps its date, so its 30 days do not start again.
+    /// already in the trash keeps its date, so its 30 days do not start again. The empty page
+    /// that waits at the end stays where it is.
     func trashPages(_ ids: [UUID], in id: UUID) {
         let date = now()
         var trashed: [UUID] = []
+        let waits = notebook(id)?.livePages.filter { $0.waiting == true && !isWritten($0.id, in: id) }.map(\.id) ?? []
+        let ids = ids.filter { !waits.contains($0) }
+        guard !ids.isEmpty else { return }
         mutate(id) { notebook in
             for i in notebook.pages.indices where ids.contains(notebook.pages[i].id) && notebook.pages[i].deletedAt == nil {
                 notebook.pages[i].deletedAt = date
@@ -856,6 +1349,7 @@ final class NotebookStore {
         case .notebook(let id): restoreNotebook(id)
         case .notebooks(let ids): ids.forEach(restoreNotebook)
         case .changed(let change): takeBack(change)
+        case .made(let id, _): mutate(id, touch: false) { $0.deletedAt = now() }
         }
     }
 
@@ -871,11 +1365,19 @@ final class NotebookStore {
             settled && change.made[page.id] == page.revision && !unsaved.contains { $0.page == page.id }
         }.map(\.id)
         let date = now()
+        // A page that was written on in its new size keeps it: the old one may be too short.
+        let sized = Set(pages.filter { page in
+            change.looks[page.id].map { $0.size != page.size } ?? false && isWritten(page.id, in: change.notebook)
+        }.map(\.id))
         mutate(change.notebook) { notebook in
             for i in notebook.pages.indices {
                 let page = notebook.pages[i]
                 if change.gone.contains(page.id) { notebook.pages[i].deletedAt = nil }
                 if change.made[page.id] != nil, page.deletedAt == nil { notebook.pages[i].deletedAt = date }
+                if let look = change.looks[page.id], !sized.contains(page.id) {
+                    notebook.pages[i].putBack(look)
+                    notebook.pages[i].revision += 1
+                }
             }
             if let last = notebook.lastPage, change.made[last] != nil { notebook.lastPage = change.gone.first }
             if let order = change.order {
@@ -927,7 +1429,7 @@ final class NotebookStore {
     }
 
     /// What a notebook's folder holds beside the files of its pages, by name.
-    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json", "audio"]
+    private static let besidePages: Set<String> = ["media", "sources", "thumbs", "import.json", "audio", "history", Board.marker]
 
     /// Removes the pictures that no page of their notebook names: taken off a page, left by a
     /// page that was deleted for good, or added and never put on a page. Runs when the store
@@ -1048,16 +1550,37 @@ final class NotebookStore {
     /// seconds and in `retryFailedSaves`. A notebook's pages are written in the order they were
     /// saved, and a page waits behind one that failed: the canvas saves the page a stroke moved
     /// to before the page it left, so a failure leaves the stroke on disk twice and never nowhere.
-    /// ponytail: one synchronous write per save on the main thread (a page is tens of KB); move
-    /// to a background writer if saves show up in traces.
+    ///
+    /// `later`: a save in the middle of writing, where nobody reads the file next. Ink of very
+    /// many strokes, as a whole board has on its one page, is then put into bytes off the main
+    /// actor, so that the pen does not wait for it. Until it is written it is in the line like
+    /// ink that could not be written: shown to whoever asks for the page, and written at once by
+    /// the next save that is not `later` and by `retryFailedSaves`.
     @discardableResult
-    func save(_ drawing: PKDrawing, notebook: UUID, page: UUID) -> Bool {
-        take(Unsaved(notebook: notebook, page: page, content: .ink(drawing)))
+    func save(_ drawing: PKDrawing, notebook: UUID, page: UUID, later: Bool = false) -> Bool {
+        let item = Unsaved(notebook: notebook, page: page, content: .ink(drawing))
+        guard later, drawing.strokes.count > Self.many else { return take(item, later: later) }
+        let changes = inkChanges
+        encoding[item.id] = Task { [weak self] in
+            let data = await Self.bytes(of: drawing)
+            guard let self, !Task.isCancelled, encoding.removeValue(forKey: item.id) != nil,
+                  let i = unsaved.firstIndex(where: { $0.id == item.id }) else { return }
+            unsaved[i].made = data
+            writeUnsaved()
+            // What was written since is on the canvas and not in what was saved now.
+            if inkChanges != changes { inkChanged() }
+        }
+        return take(item, later: true)
     }
 
+    /// The most strokes that are put into bytes between two frames.
+    private static let many = 600
+
+    @concurrent private nonisolated static func bytes(of drawing: PKDrawing) async -> Data { drawing.dataRepresentation() }
+
     /// Puts something at the end of the line and writes what can be written. False when it
-    /// still waits.
-    private func take(_ item: Unsaved) -> Bool {
+    /// still waits. Where the save is not `later`, the index is written with it.
+    private func take(_ item: Unsaved, later: Bool) -> Bool {
         // A file saved again takes the place of its older save: nothing of it was to be written
         // in between. Only while no other page of the notebook was saved after it, in the same
         // kind of file. The order of those is what keeps a stroke on disk as it moves from page
@@ -1065,19 +1588,23 @@ final class NotebookStore {
         // kind of file (ink for text, text for ink) and other notebooks share nothing with it.
         if let last = unsaved.lastIndex(where: { $0.notebook == item.notebook && $0.part == item.part }),
            unsaved[last].page == item.page {
+            encoding.removeValue(forKey: unsaved[last].id)?.cancel()
             unsaved.remove(at: last)
         }
         unsaved.append(item)
         writeUnsaved()
+        if !later { persistOldIndex() }
         return !unsaved.contains { $0.page == item.page && $0.part == item.part }
     }
 
     /// Writes what waits, oldest first. After a failure the rest of that notebook's ink stays
     /// waiting behind it; other notebooks go on.
     private func writeUnsaved() {
+        if indexWaits { persistIndex() }
         var stuck: Set<UUID> = [], waiting: [Unsaved] = [], wrote = false
         for item in unsaved {
-            if !stuck.contains(item.notebook), write(item) {
+            // One whose bytes are being made holds back what was saved after it, as a failure does.
+            if !stuck.contains(item.notebook), encoding[item.id] == nil, write(item) {
                 wrote = true
             } else {
                 stuck.insert(item.notebook)
@@ -1085,14 +1612,19 @@ final class NotebookStore {
             }
         }
         unsaved = waiting
-        if unsaved.isEmpty {
+        if unsaved.isEmpty, !indexWaits {
             if wrote { saveState = .saved(lastSaved) }
             retry?.cancel()
             retry = nil
-        } else if retry == nil {
-            retry = Task { [weak self, retryEvery] in
-                while (try? await Task.sleep(for: retryEvery)) != nil, let self { self.writeUnsaved() }
-            }
+        } else {
+            keepTrying()
+        }
+    }
+
+    private func keepTrying() {
+        guard retry == nil else { return }
+        retry = Task { [weak self, retryEvery] in
+            while (try? await Task.sleep(for: retryEvery)) != nil, let self { self.writeUnsaved() }
         }
     }
 
@@ -1120,9 +1652,14 @@ final class NotebookStore {
         }
         readable.insert(part)
         lastSaved = now()
-        mutate(item.notebook) { notebook in
+        // The first ink on a page, and its first text, are what says that there is any: at once.
+        let before = notebook(item.notebook)?.pages.first { $0.id == item.page }
+        let again = item.part == .ink ? before?.revision != 0 : before?.elementsRevision != nil
+        if !again, firstWaits != nil { firstWaits = true }
+        mutate(item.notebook, soon: again || firstWaits != nil) { notebook in
             guard let i = notebook.pages.firstIndex(where: { $0.id == item.page }) else { return }
             notebook.pages[i].revision += 1
+            notebook.pages[i].waiting = nil // something is on it: a page like any other
             if item.part == .elements { notebook.pages[i].elementsRevision = (notebook.pages[i].elementsRevision ?? 0) + 1 }
         }
         return true
@@ -1172,8 +1709,10 @@ final class NotebookStore {
     /// A list that can never be written (`PageElements.canBeStored`) is refused: it is not
     /// kept, the page stays as it was, and the save state says so. Waiting, it would never
     /// leave the line, and all that the notebook saves after it would wait behind it.
+    ///
+    /// `later`: a save in the middle of the work, as of ink. Here only the index may wait.
     @discardableResult
-    func save(_ elements: [PageElement], notebook: UUID, page: UUID) -> Bool {
+    func save(_ elements: [PageElement], notebook: UUID, page: UUID, later: Bool = false) -> Bool {
         guard PageElements.canBeStored(elements) else {
             lastError = Self.notKept
             saveState = .failed(Self.notKept)
@@ -1185,7 +1724,7 @@ final class NotebookStore {
             let was = Set(self.elements(notebook: notebook, page: page).map(\.id))
             tie(elements.map(\.id).filter { !was.contains($0) })
         }
-        let written = take(Unsaved(notebook: notebook, page: page, content: .elements(elements)))
+        let written = take(Unsaved(notebook: notebook, page: page, content: .elements(elements)), later: later)
         if inkOnItsWay, case .saved = saveState { saveState = .saving }
         if !written, let n = notebooks.firstIndex(where: { $0.id == notebook }),
            let i = notebooks[n].pages.firstIndex(where: { $0.id == page }) {
@@ -1225,6 +1764,7 @@ final class NotebookStore {
 
     /// The canvas holds ink that is not on disk yet. A failure stays shown until a save goes through.
     func inkChanged() {
+        inkChanges += 1
         if case .saved = saveState { saveState = .saving }
     }
 
@@ -1232,12 +1772,17 @@ final class NotebookStore {
     /// undone), the time shown is still that of the last write. While something waits to be
     /// written, in this notebook or another, the failure stays shown.
     func inkSettled() {
-        if unsaved.isEmpty, saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
+        if unsaved.isEmpty, !indexWaits, saveState != .saved(lastSaved) { saveState = .saved(lastSaved) }
     }
 
     /// Tries now, instead of in a few seconds, to write the ink that did not reach disk.
+    /// Ink whose bytes are being made elsewhere is written here and now, too, and so is an index
+    /// that waits for its second to pass.
     func retryFailedSaves() {
+        for task in encoding.values { task.cancel() }
+        encoding = [:]
         writeUnsaved()
+        persistOldIndex()
     }
 
     /// True while ink of this notebook waits to be written.
@@ -1260,14 +1805,15 @@ final class NotebookStore {
 
     /// Every change to a notebook's record goes through here: the record in memory, then the
     /// index on disk. `touch` marks it as changed now, which is what the library sorts by.
-    private func mutate(_ id: UUID, touch: Bool = true, _ change: (inout Notebook) -> Void) {
+    /// `soon`: the index may follow within a second (`persistIndexSoon`).
+    private func mutate(_ id: UUID, touch: Bool = true, soon: Bool = false, _ change: (inout Notebook) -> Void) {
         guard let i = notebooks.firstIndex(where: { $0.id == id }) else { return }
         var notebook = notebooks[i]
         change(&notebook)
         if touch { notebook.modified = now() }
         let moved = notebook.subject != notebooks[i].subject
         notebooks[i] = notebook
-        persistIndex()
+        if soon { persistIndexSoon() } else { persistIndex() }
         if moved { persistSubjects() }
     }
 
@@ -1304,7 +1850,7 @@ final class NotebookStore {
 
     /// The PDF a slide page shows: `<sha256>.pdf` in the notebook's `sources`.
     func sourceURL(notebook: UUID, source: String) -> URL {
-        folder(notebook).appending(path: "sources").appending(path: source)
+        folder(notebook).appending(path: "sources").appending(path: URL(fileURLWithPath: source).lastPathComponent)
     }
 
     /// Where the small picture of a page as it is now is kept: `<page>-<revision>e<elementsRevision>.png`.
@@ -1329,17 +1875,78 @@ final class NotebookStore {
         if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { try FileManager.default.removeItem(at: url) }
     }
 
-    private func persistIndex() {
-        // Without the subjects, which have their own file; with them, as they were read from
-        // the index, for as long as that file does not hold them.
-        let index = subjectsInIndex
+    /// Writes the index, whole and atomically. When it cannot be written that is said once, the
+    /// save state goes on saying it, and it is tried again until it is (`writeUnsaved`). What is
+    /// on the pages is written meanwhile: a page the index does not name yet is found by its file.
+    /// `made`: its bytes, when they were made before.
+    private func persistIndex(_ made: Data? = nil) {
+        indexOnDisk = indexChanges // or `indexWaits` says that it is not, and sees to it
+        do {
+            try (made ?? Self.encoder.encode(index)).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            guard indexWaits else { return }
+            indexWaits = false
+            if unsaved.isEmpty { saveState = .saved(lastSaved) }
+        } catch {
+            if !indexWaits { lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)" }
+            indexWaits = true
+            saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
+            keepTrying()
+        }
+    }
+
+    /// Without the subjects, which have their own file; with them, as they were read from the
+    /// index, for as long as that file does not hold them.
+    private var index: Index {
+        subjectsInIndex
             ? Index(notebooks: notebooks, subjects: subjects.isEmpty ? nil : subjects)
             : Index(notebooks: notebooks.map { var notebook = $0; notebook.subject = nil; return notebook })
-        do {
-            try Self.encoder.encode(index).write(to: indexURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        } catch {
-            lastError = "רשימת המחברות לא נשמרה: \(error.localizedDescription)"
+    }
+
+    @concurrent private nonisolated static func bytes(of index: Index) async -> Data? { try? encoder.encode(index) }
+
+    /// For what the pen, the keys and the scroll change all the time: that a page was written on
+    /// again, and where the student is. The index holds every page of every notebook, so it is
+    /// written now and then once a second at the most, and a long one is put into bytes off the
+    /// main actor. Whatever else writes the index, and `retryFailedSaves`, takes this with it.
+    /// The app stopped within that second: the files of the pages are all there, and the index
+    /// has the numbers that these had before.
+    private func persistIndexSoon() {
+        indexChanges += 1
+        guard indexSoon == nil else { return }
+        let isLong = notebooks.reduce(0) { $0 + $1.pages.count } > Self.manyPages
+        if !isLong { persistIndex() }
+        indexSoon = Task { [weak self] in
+            if isLong { await self?.persistIndexAside() }
+            try? await Task.sleep(for: .seconds(1))
+            guard let self else { return }
+            indexSoon = nil
+            if indexOnDisk != indexChanges { persistIndexSoon() }
         }
+    }
+
+    /// The most pages, of all the notebooks, whose index is put into bytes between two frames.
+    private static let manyPages = 300
+
+    private func persistIndexAside() async {
+        let changes = indexChanges
+        // Bytes that cannot be made are tried again where that is said.
+        let made = await Self.bytes(of: index)
+        guard indexOnDisk < changes else { return } // a newer one was written meanwhile
+        persistIndex(made)
+        if made != nil { indexOnDisk = changes }
+    }
+
+    /// `saves` may put the first thing on many pages, as a long text does: the index is written
+    /// for all of them once, at the end.
+    func together(_ saves: () -> Void) {
+        firstWaits = false
+        saves()
+        if firstWaits == true { persistOldIndex() }
+        firstWaits = nil
+    }
+
+    private func persistOldIndex() {
+        if indexOnDisk != indexChanges { persistIndex() }
     }
 
     /// What `subjects.json` holds, or nil when there is none or it cannot be read: damaged, or
@@ -1382,7 +1989,7 @@ final class NotebookStore {
         }
     }
 
-    private static let encoder: JSONEncoder = {
+    private nonisolated static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -1402,9 +2009,12 @@ private struct Unsaved {
         case ink(PKDrawing), elements([PageElement])
     }
 
+    let id = UUID()
     let notebook: UUID
     let page: UUID
     let content: Content
+    /// Its bytes, when they were made before the write.
+    var made: Data?
 
     var part: PageFiles.Part {
         switch content {
@@ -1414,7 +2024,8 @@ private struct Unsaved {
     }
 
     func data() throws -> Data {
-        switch content {
+        if let made { return made }
+        return switch content {
         case .ink(let drawing): drawing.dataRepresentation()
         case .elements(let elements): try PageElements.encode(elements)
         }
@@ -1428,7 +2039,7 @@ private struct PagePart: Hashable {
 }
 
 /// The index file. A bare array instead of this wrapper is build 0.1's index.
-private struct Index: Codable {
+private nonisolated struct Index: Codable {
     static let current = 2
     var schemaVersion = Index.current
     var notebooks: [Notebook]

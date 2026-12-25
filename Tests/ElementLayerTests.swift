@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import ImageIO
 import PencilKit
 import Testing
 import UIKit
@@ -57,7 +58,7 @@ struct ElementLayerTests {
         return true
     }
 
-    private var typing: ElementTextView? { things.subviews.compactMap { $0 as? ElementTextView }.first }
+    private var typing: ElementTextView? { typed(in: things) }
 
     /// The keyboard's letters, one after the other, as the text view is asked about each.
     private func type(_ string: String) throws {
@@ -150,6 +151,52 @@ struct ElementLayerTests {
         #expect(strings() == ["א"])
     }
 
+    /// A tap chooses a figure and a second one writes in it; the figure grows only when it has to.
+    @Test func lettersAreTypedInAFigure() async throws {
+        let empty = PageElement(frame: CGRect(x: 200, y: 200, width: 240, height: 120), kind: .shape(ShapeBody(form: .rectangle)))
+        lay(empty)
+        tap(320, 260)
+        #expect(objects.doing == .chosen && onPage() == [empty])
+        tap(320, 260)
+        #expect(objects.doing == .typing)
+        things.letGo()
+        try await turn()
+        #expect(onPage() == [empty] && !manager.canUndo) // opened and left: nothing was done
+
+        tap(320, 260)
+        tap(320, 260)
+        try type("ביקוש")
+        things.flush()
+        #expect(onPage().first?.letters?.string == "ביקוש")
+        tap(320, 215) // beside the letters, in the figure: the typing goes on
+        #expect(objects.doing == .typing)
+        things.letGo()
+        let written = try #require(onPage().first)
+        #expect(written.frame == empty.frame && written.letters?.string == "ביקוש" && written.letters?.alignment == .middle)
+        try await turn()
+
+        things.letGo()
+        tap(320, 260)
+        things.perform(.write)
+        try type(String(repeating: "\nשורה", count: 6))
+        things.letGo()
+        let grown = try #require(onPage().first)
+        #expect(grown.frame.height > 150 && grown.frame.minY == 200 && grown.frame.width == 240)
+        try await turn()
+        manager.undo()
+        #expect(onPage() == [written])
+        manager.undo()
+        #expect(onPage() == [empty])
+
+        // Where a text was asked for, an empty figure is a place on the page like another.
+        things.letGo()
+        objects.insert(.text)
+        tap(320, 260)
+        try type("ליד")
+        things.letGo()
+        #expect(onPage().count == 2 && strings() == ["ליד"])
+    }
+
     @Test func aTextOpenedAndLeftAsItWasIsNoStep() async throws {
         let long = "משפט ארוך עם mean ו־median שממשיך גם בשורה השנייה של התיבה"
         let element = PageElement(frame: CGRect(x: 100, y: 100, width: 240, height: 120), kind: .text(TextBody(string: long)))
@@ -179,6 +226,45 @@ struct ElementLayerTests {
         // The side a later line starts with changes nothing.
         try type("\nשונות")
         #expect(objects.text?.string == "1. Variance b\n2. שונות")
+    }
+
+    /// A box whose ground is seen is as wide as its letters, at every one of them.
+    @Test func aBoxWithAGroundGrowsWithItsLetters() throws {
+        objects.insert(.text)
+        tap(500, 300)
+        try type("אב")
+        objects.write { $0.change { $0.changeGround { $0.colour = [1, 1, 0, 1] } } }
+        let short = try #require(objects.chosen?.frame)
+        #expect(short.width < 100)
+        try type(" ועוד שלוש")
+        let long = try #require(objects.chosen?.frame)
+        #expect(long.width > short.width + 40 && abs(long.maxX - short.maxX) < 0.01 && long.height == short.height)
+        things.letGo()
+        #expect(onPage().first?.frame == long)
+        // Opened again it goes on so, and its lines go on below at the page's end.
+        tap(long.midX, long.midY)
+        tap(long.midX, long.midY)
+        typing?.selectedRange = NSRange(location: 12, length: 0)
+        try type(String(repeating: " מילים", count: 40))
+        let full = try #require(objects.chosen?.frame)
+        #expect(full.height > long.height && full.minX > 0 && full.minX < 60)
+        // Without the ground the letters stay where they are.
+        objects.write { $0.change { $0.ground = nil } }
+        #expect(abs((objects.chosen?.frame.maxX ?? 0) - (full.maxX - TextBody.notePadding)) < 0.01)
+    }
+
+    @Test func aBoxTheStudentMadeWideOrNarrowKeepsItsWidth() throws {
+        for (width, string) in [(CGFloat(300), "אב"), (120, "ממוצע, חציון ושכיח הם מדדי מרכז")] {
+            var text = TextBody(string: string)
+            text.ground = TextBody.Ground(colour: [1, 1, 0, 1])
+            lay(PageElement(frame: CGRect(x: 200, y: 100, width: width, height: 200), kind: .text(text)))
+            tap(210, 110)
+            tap(210, 110)
+            try type("ג")
+            #expect(objects.chosen?.frame.width == width)
+            things.letGo()
+            #expect(onPage().first?.frame.width == width && strings().first?.utf16.count == string.utf16.count + 1)
+        }
     }
 
     @Test func theLastLookOfATextIsTheNextOnes() throws {
@@ -358,7 +444,7 @@ struct ElementLayerTests {
         #expect(onPage() == [element] && objects.doing == .nothing && things.shown(on: page) == [element])
 
         // What was typed stays when the pencil comes down in the middle of it.
-        objects.mode = .text
+        objects.insert(.text)
         tap(500, 600)
         try type("רגע")
         write()
@@ -523,6 +609,55 @@ struct ElementLayerTests {
         #expect(onPage().isEmpty && !manager.canUndo)
     }
 
+    /// A picture copied in another app, in each form that one may leave it in.
+    @Test(arguments: ["image", "png", "jpeg", "heic", "tiff"]) func aPictureFromAnotherAppIsPasted(_ form: String) async throws {
+        let png = try testPicture(400, 200), image = try #require(UIImage(data: png))
+        switch form {
+        case "image": things.pasteboard.image = image
+        case "png": things.pasteboard.setData(png, forPasteboardType: UTType.png.identifier)
+        case "jpeg": things.pasteboard.setData(try #require(image.jpegData(compressionQuality: 0.8)), forPasteboardType: UTType.jpeg.identifier)
+        default:
+            let type = form == "heic" ? UTType.heic : .tiff, written = NSMutableData()
+            let file = try #require(CGImageDestinationCreateWithData(written, type.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(file, try #require(image.cgImage), nil)
+            try #require(CGImageDestinationFinalize(file))
+            things.pasteboard.setData(written as Data, forPasteboardType: type.identifier)
+            // What a machine without the codec makes of it is told apart from what the clipboard does to it.
+            #expect((try? PictureFile(written as Data)) != nil, "\(form) of \(written.length) bytes does not open here")
+            #expect(things.pasteboard.data(forPasteboardType: type.identifier) == written as Data, "the clipboard does not give \(form) back")
+        }
+        #expect(things.pasteboard.holdsPicture) // the menu offers to paste it
+        objects.insert(.paste)
+        for _ in 0..<500 where onPage().isEmpty && objects.trouble == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(onPage().count == 1 && objects.trouble == nil, "\(objects.trouble ?? "nothing came")")
+    }
+
+    /// The first form of it does not come, or cannot be opened, and another can.
+    @Test(arguments: [nil, Data("no picture".utf8)]) func anotherFormOfAPictureIsTaken(_ first: Data?) async throws {
+        let provider = NSItemProvider(), png = try testPicture(400, 200)
+        for (type, data) in [(UTType.heic, first), (.png, png)] {
+            provider.registerDataRepresentation(for: type, visibility: .all) { done in
+                done(data, data == nil ? CocoaError(.fileReadUnknown) : nil)
+                return nil
+            }
+        }
+        #expect(try await ElementLayer.reading(provider)() == png)
+        // As a Mac leaves it: the form with every pixel is asked for last.
+        #expect(ElementLayer.forms(["public.tiff", "public.utf8-plain-text", "public.png"]) == ["public.png", "public.tiff"])
+    }
+
+    /// What does not come is told in other words than what is no picture.
+    @Test func aPictureThatDoesNotComeIsTold() async throws {
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(for: .png, visibility: .all) { done in
+            done(nil, CocoaError(.fileReadUnknown))
+            return nil
+        }
+        things.bring([ElementLayer.reading(provider)])
+        for _ in 0..<500 where objects.trouble == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(objects.trouble?.contains("לא הגיעה") == true && onPage().isEmpty && objects.arriving == 0)
+    }
+
     /// With no room for its file a picture is not shown as if it were there.
     @Test func aPictureThatCannotBeWrittenIsNotAdded() throws {
         try FileManager.default.createDirectory(at: store.mediaFolder(notebook).deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -549,6 +684,22 @@ struct ElementLayerTests {
         view.reload()
         #expect(objects.doing == .nothing && objects.chosen == nil)
         #expect(onPage().count == 1) // it is in the trash with the page
+    }
+
+    /// Its page goes while a finger moves it: the line it was held at goes too.
+    @Test func whatHeldAMovedThingGoesWithItsPage() async throws {
+        lay(try picture(CGRect(x: 100, y: 100, width: 200, height: 100)))
+        let lines = { (things.layer.sublayers ?? []).compactMap { $0 as? CAShapeLayer }.filter { !$0.isHidden && $0.path?.isEmpty == false }.count }
+        let before = lines()
+        tap(200, 150)
+        let middle = things.size(of: page).width / 2
+        drag(from: CGPoint(x: 200, y: 150), to: CGPoint(x: middle, y: 400), lifts: false)
+        #expect(things.chosen?.element.frame.midX == middle && lines() > before)
+        store.trashPages([page], in: notebook)
+        view.reload()
+        #expect(lines() == before)
+        things.drop()
+        #expect(lines() == before && onPage().count == 1)
     }
 
     /// A page the pencil writes on costs what it did, whatever lies on it: its things are in one picture.

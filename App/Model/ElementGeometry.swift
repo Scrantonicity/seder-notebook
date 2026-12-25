@@ -9,10 +9,14 @@ nonisolated enum ElementGeometry {
     enum Grip: Hashable, Sendable {
         case body, turn
         case edge(x: CGFloat, y: CGFloat)
+        /// An end of a line, its start or its other end, where it stands in the line's frame.
+        case end(first: Bool, x: CGFloat, y: CGFloat)
+        /// A corner of a figure that is changed by its points, where it stands in the figure's frame.
+        case point(Int, x: CGFloat, y: CGFloat)
     }
 
     /// The lines an element lies on while it is moved: shown until the finger lifts.
-    struct Guides: Equatable, Sendable {
+    struct Guides: Hashable, Sendable {
         var x: CGFloat?
         var y: CGFloat?
     }
@@ -53,7 +57,21 @@ nonisolated enum ElementGeometry {
 
     /// The highest element under `point`. `slack` reaches a little past a small one's edge.
     static func element(at point: CGPoint, in elements: [PageElement], slack: CGFloat = 0) -> PageElement? {
-        PageElements.pile(elements).last { $0.isKnown && $0.frame.insetBy(dx: -slack, dy: -slack).contains(local(point, in: $0)) }
+        let pile = PageElements.pile(elements)
+        // A figure is found by its line first: what stands inside an empty one is not hidden by it.
+        return pile.last { touches(point, $0, slack: slack) } ?? pile.last { touches(point, $0, slack: slack, inside: true) }
+    }
+
+    /// Whether a place on the page touches what an element shows. `inside`: the empty middle of
+    /// a figure counts as well.
+    static func touches(_ point: CGPoint, _ element: PageElement, slack: CGFloat, inside: Bool = false) -> Bool {
+        guard !element.isHidden else { return false }
+        let place = local(point, in: element)
+        return switch element.kind {
+        case .text, .picture: element.frame.insetBy(dx: -slack, dy: -slack).contains(place)
+        case .shape(let shape): shape.touches(place, in: element.frame, slack: slack, inside: inside)
+        case .tape, .unknown: false
+        }
     }
 
     // MARK: A new one
@@ -61,6 +79,10 @@ nonisolated enum ElementGeometry {
     /// Where a text starts that is typed from `point`: its first letter stands there, its lines
     /// run on to the page's margin, and it is on the page whole.
     static func textBox(from point: CGPoint, rightToLeft: Bool, lineHeight: CGFloat, page: CGSize) -> CGRect {
+        if page.isEndless {
+            let width = (page.sheet.width * 0.6).rounded()
+            return CGRect(x: rightToLeft ? point.x - width : point.x, y: point.y - lineHeight / 2, width: width, height: lineHeight)
+        }
         let least: CGFloat = 120
         let y = min(max(0, point.y - lineHeight / 2), max(0, page.height - lineHeight))
         let start = min(max(margin, point.x), page.width - margin)
@@ -74,7 +96,7 @@ nonisolated enum ElementGeometry {
 
     /// `frame` moved by the least that puts it on the page; one larger than the page is at its start.
     static func onPage(_ frame: CGRect, page: CGSize) -> CGRect {
-        CGRect(x: max(0, min(frame.minX, page.width - frame.width)), y: max(0, min(frame.minY, page.height - frame.height)),
+        page.isEndless ? frame : CGRect(x: max(0, min(frame.minX, page.width - frame.width)), y: max(0, min(frame.minY, page.height - frame.height)),
                width: frame.width, height: frame.height)
     }
 
@@ -93,6 +115,7 @@ nonisolated enum ElementGeometry {
         guard let text = element.text, text.note == nil, element.angle == 0 else { return element }
         let (frame, x) = (element.frame, anchor(of: text))
         let width = switch x {
+        case _ where page.isEndless: page.sheet.width * 0.6
         case 1: frame.maxX - margin
         case -1: page.width - margin - frame.minX
         default: 2 * min(frame.midX - margin, page.width - margin - frame.midX)
@@ -108,7 +131,14 @@ nonisolated enum ElementGeometry {
     /// The handles of a chosen element. A text's height is that of its lines, so it is only
     /// made wider or narrower.
     static func grips(of element: PageElement) -> [Grip] {
-        (element.text != nil && !element.isNote ? [.edge(x: -1, y: 0), .edge(x: 1, y: 0)] : corners) + [.turn]
+        switch element.kind {
+        case .text(let text): (text.isFree ? corners : [.edge(x: -1, y: 0), .edge(x: 1, y: 0)]) + [.turn]
+        case .picture: corners + [.turn]
+        case .shape(let shape):
+            shape.isLine ? [.end(first: true, x: 2 * shape.start.x - 1, y: 2 * shape.start.y - 1), .end(first: false, x: 2 * shape.end.x - 1, y: 2 * shape.end.y - 1)]
+                : corners + sides + [.turn]
+        case .tape, .unknown: []
+        }
     }
 
     /// Where a handle of `box` stands before the box is turned; the one that turns it, `stem` under it.
@@ -116,7 +146,7 @@ nonisolated enum ElementGeometry {
         switch grip {
         case .body: centre(of: box)
         case .turn: CGPoint(x: box.midX, y: box.maxY + stem)
-        case .edge(let x, let y): CGPoint(x: box.midX + x * box.width / 2, y: box.midY + y * box.height / 2)
+        case .edge(let x, let y), .end(_, let x, let y), .point(_, let x, let y): CGPoint(x: box.midX + x * box.width / 2, y: box.midY + y * box.height / 2)
         }
     }
 
@@ -125,7 +155,9 @@ nonisolated enum ElementGeometry {
     /// at most, so that there is always a middle to move it by.
     static func grip(at point: CGPoint, of box: CGRect, among grips: [Grip], reach: CGFloat, stem: CGFloat) -> Grip? {
         let inside = box.contains(point)
-        let reach = inside ? min(reach, min(box.width, box.height) / 3) : reach
+        // A level line's box is as low as the line: its ends are held by its length.
+        let isLine = if case .end = grips.first { true } else { false }
+        let reach = inside ? min(reach, (isLine ? max(box.width, box.height) : min(box.width, box.height)) / 3) : reach
         let near = grips.map { grip -> (grip: Grip, away: CGFloat) in
             let at = Self.point(of: grip, on: box, stem: stem)
             return (grip, hypot(at.x - point.x, at.y - point.y))
@@ -135,26 +167,39 @@ nonisolated enum ElementGeometry {
 
     // MARK: Moved, sized, turned
 
-    /// The element moved by `by`. Within `reach` of the page's middle or its edges it goes the
-    /// rest of the way, and says on which line it lies. Its middle never leaves the page.
-    static func moved(_ element: PageElement, by: CGPoint, page: CGSize, reach: CGFloat) -> (element: PageElement, guides: Guides) {
+    /// The element moved by `by`. Within `reach` of the page's middle or its edges, or of the
+    /// middle or an edge of another thing (`others`, their boxes), it goes the rest of the way,
+    /// and says on which line it lies. Its middle never leaves the page. Where nothing else is near,
+    /// its left side and its foot go to a line of the paper (`ruling`), from half as far.
+    static func moved(_ element: PageElement, by: CGPoint, page: CGSize, reach: CGFloat, others: [CGRect] = [],
+                      ruling: (x: [CGFloat], y: [CGFloat]) = ([], [])) -> (element: PageElement, guides: Guides) {
         var element = element, guides = Guides()
         element.frame.origin.x += by.x
         element.frame.origin.y += by.y
         let box = bounds(of: element)
-        /// The nearest line of the page, and how far it is.
-        func snap(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat) -> (line: CGFloat, by: CGFloat)? {
-            [(length / 2, length / 2 - (low + high) / 2), (0, -low), (length, length - high)]
-                .filter { abs($0.1) <= reach }.min { abs($0.1) < abs($1.1) }.map { ($0.0, $0.1) }
+        /// The nearest line of the page or of another thing, and how far it is.
+        func snap(_ low: CGFloat, _ high: CGFloat, _ length: CGFloat, _ lines: [CGFloat]) -> (line: CGFloat, by: CGFloat)? {
+            let middle = (low + high) / 2
+            var ways: [(line: CGFloat, by: CGFloat)] = page.isEndless ? [] : [(length / 2, length / 2 - middle), (0, -low), (length, length - high)]
+            for line in lines {
+                for own in [middle, low, high] { ways.append((line, line - own)) }
+            }
+            return ways.filter { abs($0.by) <= reach }.min { abs($0.by) < abs($1.by) }
         }
-        if let x = snap(box.minX, box.maxX, page.width) {
+        func near(_ side: CGFloat, _ lines: [CGFloat]) -> CGFloat? { lines.min { abs($0 - side) < abs($1 - side) }.flatMap { abs($0 - side) <= reach / 2 ? $0 : nil } }
+        if let x = snap(box.minX, box.maxX, page.width, others.flatMap { [$0.midX, $0.minX, $0.maxX] }) {
             element.frame.origin.x += x.by
             guides.x = x.line
+        } else if let line = near(box.minX, ruling.x) {
+            element.frame.origin.x += line - box.minX
         }
-        if let y = snap(box.minY, box.maxY, page.height) {
+        if let y = snap(box.minY, box.maxY, page.height, others.flatMap { [$0.midY, $0.minY, $0.maxY] }) {
             element.frame.origin.y += y.by
             guides.y = y.line
+        } else if let line = near(box.maxY, ruling.y) {
+            element.frame.origin.y += line - box.maxY
         }
+        guard !page.isEndless else { return (element, guides) }
         element.frame.origin.x = min(max(element.frame.midX, 0), page.width) - element.frame.width / 2
         element.frame.origin.y = min(max(element.frame.midY, 0), page.height) - element.frame.height / 2
         return (element, guides)
@@ -210,6 +255,20 @@ nonisolated enum ElementGeometry {
         return CGRect(x: frame.minX - crop.minX * size.width, y: frame.minY - crop.minY * size.height, width: size.width, height: size.height)
     }
 
+    /// The upright box on the page around `part` of a picture's file, given in parts of its width
+    /// and height from its top left.
+    static func box(of part: CGRect, in picture: PictureBody, of element: PageElement) -> CGRect {
+        let whole = whole(element.frame, crop: picture.shown), seen = picture.turnedOver(part)
+        let place = CGRect(x: whole.minX + seen.minX * whole.width, y: whole.minY + seen.minY * whole.height,
+                           width: seen.width * whole.width, height: seen.height * whole.height)
+        // It turns with the picture, around the middle of what is shown.
+        let middle = centre(of: element.frame)
+        let at = turned(CGPoint(x: place.midX - middle.x, y: place.midY - middle.y), by: element.angle)
+        var small = element
+        small.frame = CGRect(x: middle.x + at.x - place.width / 2, y: middle.y + at.y - place.height / 2, width: place.width, height: place.height)
+        return bounds(of: small)
+    }
+
     /// A picture that shows only `part`, a box in the element's own space inside `whole`. What
     /// stays is where it was on the page. All of it: no crop.
     static func cropped(_ element: PageElement, to part: CGRect, of whole: CGRect) -> PageElement {
@@ -218,7 +277,7 @@ nonisolated enum ElementGeometry {
         guard !part.isNull, part.width > 0, part.height > 0 else { return element }
         let crop = CGRect(x: (part.minX - whole.minX) / whole.width, y: (part.minY - whole.minY) / whole.height,
                           width: part.width / whole.width, height: part.height / whole.height)
-        picture.crop = crop.width > 0.999 && crop.height > 0.999 ? nil : crop
+        picture.shown = crop.width > 0.999 && crop.height > 0.999 ? nil : crop
         var element = element
         element.kind = .picture(picture)
         // Its middle turns around the middle it had.
@@ -249,13 +308,21 @@ nonisolated extension PageElements {
 
     /// The elements with `id` one step higher in the pile, or lower: past the next one it
     /// touches, since past one that lies elsewhere nothing would be seen. Nil when there is none.
-    static func moved(_ id: UUID, up: Bool, in elements: [PageElement]) -> [PageElement]? {
-        var pile = pile(elements)
-        guard let from = pile.firstIndex(where: { $0.id == id }) else { return nil }
-        let box = ElementGeometry.bounds(of: pile[from])
-        let touches = { (i: Int) in ElementGeometry.bounds(of: pile[i]).intersects(box) }
-        guard let to = up ? pile.indices.first(where: { $0 > from && touches($0) }) : pile.indices.last(where: { $0 < from && touches($0) }) else { return nil }
-        pile.insert(pile.remove(at: from), at: to)
+    static func moved(_ id: UUID, up: Bool, in elements: [PageElement]) -> [PageElement]? { moved([id], up: up, in: elements) }
+
+    /// Several at once: each goes past what it touches, and none past another of them.
+    static func moved(_ ids: Set<UUID>, up: Bool, in elements: [PageElement]) -> [PageElement]? {
+        var pile = pile(elements), changed = false
+        let order = pile.map(\.id).filter(ids.contains)
+        for id in up ? order.reversed() : order {
+            guard let from = pile.firstIndex(where: { $0.id == id }) else { continue }
+            let boxes = pile.map(ElementGeometry.bounds)
+            let next = up ? pile.indices.first { $0 > from && boxes[$0].intersects(boxes[from]) } : pile.indices.last { $0 < from && boxes[$0].intersects(boxes[from]) }
+            guard let next, !ids.contains(pile[next].id) else { continue }
+            pile.insert(pile.remove(at: from), at: next)
+            changed = true
+        }
+        guard changed else { return nil }
         for i in pile.indices { pile[i].z = i }
         return pile
     }
@@ -268,5 +335,20 @@ nonisolated extension PageElements {
             element.z = top + i
             return element
         }
+    }
+}
+
+nonisolated extension ElementGeometry {
+    /// Within this many degrees of a level, an upright or a half-straight line, a line is that one.
+    static let straightReach: CGFloat = 5
+
+    /// Where a line from `start` to `end` ends once it is straightened, if it is near enough.
+    static func straightened(from start: CGPoint, to end: CGPoint, within reach: CGFloat = straightReach) -> CGPoint {
+        let (dx, dy) = (end.x - start.x, end.y - start.y), length = hypot(dx, dy)
+        guard length > 0 else { return end }
+        let degrees = atan2(dy, dx) * 180 / .pi, straight = (degrees / 45).rounded() * 45
+        guard abs(degrees - straight) <= reach else { return end }
+        let along = length * cos((degrees - straight) * .pi / 180)
+        return CGPoint(x: start.x + along * cos(straight * .pi / 180), y: start.y + along * sin(straight * .pi / 180))
     }
 }

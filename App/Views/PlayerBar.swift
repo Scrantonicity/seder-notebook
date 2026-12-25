@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Under the bar of a notebook while a recording is open: plays it, moves in it, and says
+/// Over the page while a recording is open: plays it, moves in it, and says
 /// where it is. It stays when only the page is shown, for writing along with what is heard.
 struct PlayerBar: View {
     let desk: SoundDesk
     /// Asks for the list of recordings.
     let list: () -> Void
     @Binding var wordsOpen: Bool
+    /// Words of a recording stand beside a page, which a board has none of.
+    var hasWords = true
 
     private var player: Player { desk.player }
 
@@ -16,11 +18,11 @@ struct PlayerBar: View {
             HStack(spacing: Space.s2) {
                 name
                 moves
-                PlayerTime(player: player).frame(minWidth: Space.steps(75))
+                PlayerTime(player: player, marks: desk.marks).frame(minWidth: Space.steps(75))
                 choices
             }
             VStack(spacing: 0) {
-                PlayerTime(player: player)
+                PlayerTime(player: player, marks: desk.marks)
                 HStack(spacing: Space.s2) {
                     name
                     Spacer(minLength: 0)
@@ -32,10 +34,8 @@ struct PlayerBar: View {
         }
         .padding(.horizontal, Space.s2)
         .padding(.vertical, Space.s1)
-        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: Radius.surface))
-        .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
+        .modifier(FloatBox())
         .padding(.horizontal, Space.s4)
-        .padding(.bottom, Space.s3)
     }
 
     /// Which recording it is. A tap shows them all.
@@ -47,7 +47,7 @@ struct PlayerBar: View {
                     .font(.app(.label, .medium))
                     .foregroundStyle(player.failed ? Color.danger : Color.text)
                     .lineLimit(1)
-                Image(systemName: "chevron.down").font(.iconSmall).foregroundStyle(Color.text3)
+                Image(icon: "chevron.down").font(.iconSmall).foregroundStyle(Color.text3)
             }
             .padding(.horizontal, Space.s2)
             .frame(maxWidth: Space.steps(45), minHeight: Size.control, alignment: .leading)
@@ -62,16 +62,25 @@ struct PlayerBar: View {
         // Back is on the left and on is on the right, as time is on the line beside them.
         HStack(spacing: 0) {
             BarKey("10 שניות אחורה", "gobackward.10") { Task { await player.skip(-Player.jump) } }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .shift])
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .shift], localization: .withoutMirroring)
                 .accessibilityIdentifier("player.back")
             BarKey(player.isPlaying ? "השהיה" : "ניגון", player.isPlaying ? "pause.fill" : "play.fill") { player.toggle() }
                 .keyboardShortcut(.space, modifiers: [])
                 .accessibilityIdentifier("player.toggle")
             BarKey("10 שניות קדימה", "goforward.10") { Task { await player.skip(Player.jump) } }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .shift], localization: .withoutMirroring)
                 .accessibilityIdentifier("player.on")
         }
         .environment(\.layoutDirection, .leftToRight)
+        // The same two with ⌃ in place of ⌘. An arrow is a direction in time, so none is mirrored in Hebrew.
+        .background {
+            Group {
+                Button("") { Task { await player.skip(-Player.jump) } }.keyboardShortcut(.leftArrow, modifiers: [.control, .shift], localization: .withoutMirroring)
+                Button("") { Task { await player.skip(Player.jump) } }.keyboardShortcut(.rightArrow, modifiers: [.control, .shift], localization: .withoutMirroring)
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
     }
 
     private var choices: some View {
@@ -91,10 +100,12 @@ struct PlayerBar: View {
             .accessibilityLabel("מהירות")
             .accessibilityValue(speed(player.rate))
             .accessibilityIdentifier("player.speed")
-            BarKey("הגברת קול רחוק", "waveform.badge.plus", on: player.boost) { player.setBoost(!player.boost) }
-                .accessibilityIdentifier("player.boost")
-            BarKey("תמלול", "text.quote", on: wordsOpen) { wordsOpen.toggle() }
-                .accessibilityIdentifier("player.words")
+            PlayerToneKey(player: player)
+            PlayerStarKey(desk: desk)
+            if hasWords {
+                BarKey("תמלול", "text.quote", on: wordsOpen) { wordsOpen.toggle() }
+                    .accessibilityIdentifier("player.words")
+            }
             BarKey("סגירת הנגן", "xmark") { player.close() }
                 .accessibilityIdentifier("player.close")
         }
@@ -108,6 +119,8 @@ struct PlayerBar: View {
 /// recording plays.
 struct PlayerTime: View {
     let player: Player
+    /// The stars on the line. A tap beside one goes right to it.
+    var marks: [RecordingBook.Mark] = []
     /// Where the finger was last, while it holds the line.
     @State private var held: CGFloat?
 
@@ -139,6 +152,13 @@ struct PlayerTime: View {
         return ZStack(alignment: .leading) {
             Capsule().fill(Color.outline).frame(height: Size.track)
             Capsule().fill(Color.text).frame(width: at + Size.knob / 2, height: Size.track)
+            ForEach(marks) { mark in
+                Image(icon: "star.fill")
+                    .font(.iconSmall)
+                    .foregroundStyle(Color.text2)
+                    .frame(width: Size.knob, height: Size.knob)
+                    .offset(x: player.length > 0 ? room * mark.second / player.length : 0, y: -Size.knob)
+            }
             Circle().fill(Color.text).frame(width: Size.knob, height: Size.knob).offset(x: at)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,9 +173,13 @@ struct PlayerTime: View {
                 }
                 held = finger.location.x
             }
-            .onEnded { _ in
+            .onEnded { finger in
                 held = nil
-                Task { await player.seek(to: player.second) }
+                let isTap = abs(finger.translation.width) < Space.s1 && abs(finger.translation.height) < Space.s1
+                let reach = Double(Size.knob / room) * player.length
+                let star = isTap ? marks.min { abs($0.second - player.second) < abs($1.second - player.second) } : nil
+                let place = star.flatMap { abs($0.second - player.second) <= reach ? $0.second : nil } ?? player.second
+                Task { await player.seek(to: place) }
             })
     }
 

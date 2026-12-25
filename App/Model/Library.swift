@@ -9,6 +9,8 @@ enum Library {
         case recent
         /// By name, as a Hebrew index orders names.
         case name
+        /// The notebook made last comes first.
+        case created
 
         var id: Self { self }
 
@@ -16,6 +18,7 @@ enum Library {
             switch self {
             case .recent: "אחרונות"
             case .name: "לפי שם"
+            case .created: "לפי יצירה"
             }
         }
     }
@@ -41,9 +44,10 @@ enum Library {
     /// found in it: "תרגילים" by "תרגילימ" and the other way.
     nonisolated static let finalLetters: [Unicode.Scalar: Unicode.Scalar] = ["ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ"]
 
-    /// What the side bar chooses between: every notebook, those under one subject, or those under none.
+    /// What the side bar chooses between: every notebook, those opened last, the pinned ones,
+    /// those under one subject, or those under none.
     nonisolated enum Shelf: Hashable, Sendable {
-        case all, subject(UUID), noSubject
+        case all, opened, pinned, subject(UUID), noSubject
     }
 
     /// One line of the side bar: "הכול · 12", "סטטיסטיקה · 4", "ללא נושא · 3".
@@ -61,6 +65,34 @@ enum Library {
 
     static let everything = "הכול"
     static let noSubject = "ללא נושא"
+    static let openedLast = "אחרונות"
+    static let pinned = "מועדפות"
+
+    /// The settings key the notebooks opened last are kept under, by their ids (`dragText`).
+    nonisolated static let openedKey = "library.opened"
+
+    /// The ids of the notebooks opened last once `id` is opened: it, and up to nine before it.
+    nonisolated static func opening(_ id: UUID, after opened: [UUID]) -> [UUID] {
+        Array(([id] + opened.filter { $0 != id }).prefix(10))
+    }
+
+    /// The side bar's lines between everything and the subjects: the notebooks opened last, and
+    /// the pinned ones. Each is there only when it has notebooks. `opened`: their ids.
+    static func quickRows(_ notebooks: [Notebook], opened: [UUID]) -> [Row] {
+        [(Shelf.opened, openedLast), (.pinned, pinned)].compactMap { shelf, title in
+            let count = self.notebooks(notebooks, on: shelf, subjects: [], opened: opened).count
+            return count == 0 ? nil : Row(shelf: shelf, title: title, count: count, colour: nil)
+        }
+    }
+
+    /// The notebooks of the first screen: those opened last, in that order, and after them those
+    /// written in last. `opened`: the ids of the first.
+    static func latest(_ notebooks: [Notebook], opened: [UUID], count: Int) -> [Notebook] {
+        let known = shown(notebooks, on: .opened, opened: opened)
+        let ids = Set(known.map(\.id))
+        let rest = notebooks.filter { $0.deletedAt == nil && !ids.contains($0.id) }.sorted { $0.modified > $1.modified }
+        return Array((known + rest).prefix(count))
+    }
 
     /// The subject a notebook is under, when that subject is still in the list.
     static func subject(of notebook: Notebook, in subjects: [Subject]) -> Subject? {
@@ -68,14 +100,19 @@ enum Library {
     }
 
     /// The notebooks on a shelf: those not in the trash, in the order they are given. A
-    /// notebook whose subject is no longer in the list is under none.
-    static func notebooks(_ notebooks: [Notebook], on shelf: Shelf, subjects: [Subject]) -> [Notebook] {
+    /// notebook whose subject is no longer in the list is under none. `deep`: those in the
+    /// subjects inside a subject too. `opened`: the ids of those opened last.
+    static func notebooks(_ notebooks: [Notebook], on shelf: Shelf, subjects: [Subject], deep: Bool = false, opened: [UUID] = []) -> [Notebook] {
         let known = Set(subjects.map(\.id))
+        var wanted: Set<UUID> = []
+        if case .subject(let id) = shelf, known.contains(id) { wanted = deep ? inside(id, subjects) : [id] }
         return notebooks.filter { notebook in
             guard notebook.deletedAt == nil else { return false }
             return switch shelf {
             case .all: true
-            case .subject(let id): notebook.subject == id && known.contains(id)
+            case .opened: opened.contains(notebook.id)
+            case .pinned: notebook.isPinned
+            case .subject: notebook.subject.map(wanted.contains) ?? false
             case .noSubject: !(notebook.subject.map(known.contains) ?? false)
             }
         }
@@ -99,19 +136,22 @@ enum Library {
     /// their name and their subject's together, in the chosen order, pinned ones first. Every
     /// word typed must be there, whole or as part of a word; nothing typed finds everything.
     /// `content` are the notebooks whose pages hold the words (`Finder`): they are found by that.
-    /// Give it the store's notebooks and subjects; notebooks in the trash are left out.
+    /// Give it the store's notebooks and subjects; notebooks in the trash are left out. Those
+    /// opened last stand in the order they were opened, whatever the chosen one.
     static func shown(_ notebooks: [Notebook], on shelf: Shelf = .all, subjects: [Subject] = [], query: String = "",
-                      content: Set<UUID> = [], sort: Sort = .recent) -> [Notebook] {
-        var found = self.notebooks(notebooks, on: shelf, subjects: subjects)
+                      content: Set<UUID> = [], sort: Sort = .recent, opened: [UUID] = []) -> [Notebook] {
         let words = folded(query).split(separator: " ")
+        // What is typed is looked for in the subjects inside too; what a subject shows is its own.
+        var found = self.notebooks(notebooks, on: shelf, subjects: subjects, deep: !words.isEmpty, opened: opened)
         if !words.isEmpty {
-            let names = Dictionary(subjects.map { ($0.id, folded($0.name)) }) { first, _ in first }
+            let names = paths(subjects).mapValues(folded)
             found = found.filter { notebook in
                 if content.contains(notebook.id) { return true }
                 let text = folded(notebook.title) + " " + (notebook.subject.flatMap { names[$0] } ?? "")
                 return words.allSatisfy { text.contains($0) }
             }
         }
+        if shelf == .opened { return opened.compactMap { id in found.first { $0.id == id } } }
         return found.sorted { a, b in
             if a.isPinned != b.isPinned { return a.isPinned }
             switch sort {
@@ -120,6 +160,8 @@ enum Library {
             case .name:
                 let order = nameOrder(a.title, b.title)
                 if order != .orderedSame { return order == .orderedAscending }
+            case .created:
+                if a.created != b.created { return a.created > b.created }
             }
             // Never by chance: two that are equal so far keep one order.
             return (a.created, a.id.uuidString) < (b.created, b.id.uuidString)

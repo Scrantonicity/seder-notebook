@@ -26,7 +26,11 @@ final class LiftedElement: UIView {
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    private var bleed: CGFloat { element.text == nil ? 0 : Self.bleed }
+    private var bleed: CGFloat {
+        if let picture = element.picture { return picture.reach(in: element.frame) }
+        // The letters on a line may be wider and higher than the box between its ends.
+        return element.gap.map { max($0.width, $0.height) } ?? Self.bleed
+    }
 
     private func size() {
         bounds.size = CGSize(width: element.frame.width + 2 * bleed, height: element.frame.height + 2 * bleed)
@@ -38,7 +42,8 @@ final class LiftedElement: UIView {
         element = new
         guard new.frame.size != old.frame.size || new.kind != old.kind else { return }
         size()
-        if new.kind != old.kind || new.text != nil { setNeedsDisplay() }
+        // A figure's line stays as thick as it is while its box grows.
+        if new.kind != old.kind || new.picture?.look != nil || new.pictureFile == nil { setNeedsDisplay() }
     }
 
     /// Puts it with its middle at `centre`, `zoom` times its size on the page, sharp on a screen of `scale`.
@@ -64,6 +69,8 @@ final class LiftedElement: UIView {
 /// every zoom. Its middle is the point the element turns around.
 final class ElementFrame: UIView {
     private let shade = CAShapeLayer(), line = CAShapeLayer(), handles = CAShapeLayer()
+    /// The row or the column of a table that is dragged, and the line where it lands.
+    private let carried = CALayer(), landing = CALayer()
 
     init() {
         super.init(frame: .zero)
@@ -73,12 +80,39 @@ final class ElementFrame: UIView {
             part.lineWidth = Thing.line
             layer.addSublayer(part)
         }
+        for part in [carried, landing] {
+            part.isHidden = true
+            layer.addSublayer(part)
+        }
         shade.fillColor = UIColor(white: 0, alpha: Thing.cropShade).cgColor
         shade.fillRule = .evenOdd
         shade.lineWidth = 0
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
+
+    func carry(_ box: CGRect?, landing line: CGRect?, dark: Bool) {
+        guard box != nil || !carried.isHidden else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let ink = UIColor.objectLine(dark: dark)
+        (carried.isHidden, landing.isHidden) = (box == nil, line == nil)
+        (carried.frame, landing.frame) = (box ?? .zero, line ?? .zero)
+        (carried.backgroundColor, landing.backgroundColor) = (ink.withAlphaComponent(0.12).cgColor, ink.cgColor)
+    }
+
+    /// The dashes go around what the lasso chose, for as long as it is chosen.
+    func march(_ on: Bool) {
+        guard on else { return line.removeAnimation(forKey: Self.marching) }
+        guard line.animation(forKey: Self.marching) == nil else { return }
+        let steps = CABasicAnimation(keyPath: "lineDashPhase")
+        (steps.fromValue, steps.toValue) = (0, Thing.dash.reduce(0) { $0 + $1.doubleValue })
+        (steps.duration, steps.repeatCount, steps.isRemovedOnCompletion) = (Thing.march, .infinity, false)
+        line.add(steps, forKey: Self.marching)
+    }
+
+    private static let marching = "marching"
 
     /// `box` is around the element, or the part of a picture that stays, from the point it turns
     /// around; `whole` the picture while it is cropped.
@@ -89,7 +123,9 @@ final class ElementFrame: UIView {
         defer { CATransaction.commit() }
         (line.strokeColor, handles.strokeColor, handles.fillColor) = (ink, ink, UIColor.objectHandle(dark: dark).cgColor)
         line.lineDashPattern = locked ? Thing.dash : nil
-        let around = UIBezierPath(rect: box), dots = UIBezierPath()
+        // A line has its two ends and no box around it.
+        let isLine = if case .end = grips.first { true } else { false }
+        let around = isLine ? UIBezierPath() : UIBezierPath(rect: box), dots = UIBezierPath()
         for grip in grips {
             let at = ElementGeometry.point(of: grip, on: box, stem: Thing.turnStem)
             if grip == .turn {

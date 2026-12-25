@@ -4,12 +4,10 @@ import SwiftUI
 // typed, and in the place of the writing tools while the page is in another mode.
 
 /// What these bars are made of, as the bar of tools is.
-private struct FloatingSurface: ViewModifier {
+struct FloatingSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.surface))
-            .overlay { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.edge) }
-            .modifier(Lifted())
+            .modifier(FloatBox())
     }
 }
 
@@ -33,7 +31,7 @@ struct ElementBar: View {
 
     var body: some View {
         if let element = objects.chosen {
-            let keys = ElementAction.keys(for: element, cropping: objects.doing == .cropping)
+            let keys = ElementAction.keys(for: element, cropping: objects.doing == .cropping, pointing: objects.pointing)
             GeometryReader { bar in
                 let words = !typeSize.isAccessibilitySize && bar.size.width >= Self.wide(keys)
                 ScrollView(.horizontal) {
@@ -50,22 +48,34 @@ struct ElementBar: View {
         }
     }
 
-    private func key(_ action: ElementAction, words: Bool, of element: PageElement) -> some View {
-        let off = action == .forwards && !objects.rises || action == .backwards && !objects.sinks
-        return Button { objects.perform(action) } label: {
-            VStack(spacing: Space.nudge) {
-                Image(systemName: action.icon).font(.iconBar).frame(height: Size.iconColumn)
-                if words { Text(action.title).font(.app(.small)).lineLimit(1).minimumScaleFactor(0.7) }
-            }
-            .foregroundStyle(action == .delete ? Color.danger : Color.text)
-            .frame(width: words ? action.width : Size.control, height: words ? Thing.barKey.height : Size.control)
-            .contentShape(Rectangle())
-            .opacity(off ? 0.35 : 1)
+    @ViewBuilder private func key(_ action: ElementAction, words: Bool, of element: PageElement) -> some View {
+        if action == .more {
+            Menu {
+                ForEach(ElementAction.more(for: element), id: \.self) { action in
+                    Button(action.title, icon: action.icon) { objects.perform(action) }
+                        .accessibilityIdentifier("element.\(action)")
+                }
+            } label: { face(action, words: words) }
+            .accessibilityLabel(action.title)
+            .accessibilityIdentifier("element.\(action)")
+        } else {
+            let off = action == .forwards && !objects.rises || action == .backwards && !objects.sinks
+            Button { objects.perform(action) } label: { face(action, words: words).opacity(off ? 0.35 : 1) }
+                .buttonStyle(PressStyle())
+                .disabled(off)
+                .accessibilityLabel(action.title)
+                .accessibilityIdentifier("element.\(action)")
         }
-        .buttonStyle(PressStyle())
-        .disabled(off)
-        .accessibilityLabel(action.title)
-        .accessibilityIdentifier("element.\(action)")
+    }
+
+    private func face(_ action: ElementAction, words: Bool) -> some View {
+        VStack(spacing: Space.nudge) {
+            Image(icon: action.icon).font(.iconBar).frame(height: Size.iconColumn)
+            if words { Text(action.title).font(.app(.small)).lineLimit(1).minimumScaleFactor(0.7) }
+        }
+        .foregroundStyle(action == .delete ? Color.danger : Color.text)
+        .frame(width: words ? action.width : Size.control, height: words ? Thing.barKey.height : Size.control)
+        .contentShape(Rectangle())
     }
 }
 
@@ -74,6 +84,10 @@ extension ElementAction {
         switch self {
         case .edit: "עריכה"
         case .crop: "חיתוך"
+        case .style: "עיצוב"
+        case .write: "טקסט"
+        case .points: "נקודות"
+        case .box: "גודל"
         case .copy: "העתקה"
         case .duplicate: "שכפול"
         case .cut: "גזירה"
@@ -84,13 +98,27 @@ extension ElementAction {
         case .delete: "מחיקה"
         case .whole: "תמונה שלמה"
         case .done: "סיום"
+        case .more: "עוד"
+        case .fit: "לרוחב הדף"
+        case .mirror: LassoAction.flipAcross.title
+        case .flip: LassoAction.flipDown.title
+        case .front: LassoAction.front.title
+        case .back: LassoAction.back.title
+        case .replace: "החלפת התמונה…"
+        case .open: "פתיחת הקישור"
+        case .sticker: "שמירה כמדבקה"
+        case .toInk: "הפיכה לכתב יד"
+        case .relink: "שינוי הקישור"
         }
     }
 
     var icon: String {
         switch self {
-        case .edit: "character.cursor.ibeam"
+        case .edit, .write: "character.cursor.ibeam"
         case .crop: "crop"
+        case .style: "paintbrush"
+        case .points: "point.topleft.down.to.point.bottomright.curvepath"
+        case .box: "arrow.up.left.and.arrow.down.right"
         case .copy: "doc.on.doc"
         case .duplicate: "plus.square.on.square"
         case .cut: "scissors"
@@ -101,157 +129,22 @@ extension ElementAction {
         case .delete: "trash"
         case .whole: "photo"
         case .done: "checkmark"
+        case .more: "ellipsis"
+        case .fit: "arrow.left.and.right.square"
+        case .mirror: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+        case .flip: "arrow.up.and.down.righttriangle.up.righttriangle.down"
+        case .front: "square.3.layers.3d.top.filled"
+        case .back: "square.3.layers.3d.bottom.filled"
+        case .replace: "arrow.triangle.2.circlepath"
+        case .open: "arrow.up.forward.square"
+        case .sticker: "face.smiling"
+        case .toInk: "scribble.variable"
+        case .relink: "link"
         }
     }
 
     /// Wide enough for its words.
-    fileprivate var width: CGFloat { self == .unlock || self == .whole ? Thing.barKeyWide : Thing.barKey.width }
-}
-
-/// How the text being typed looks, over the keyboard: its size, its colour, bold and
-/// underlined, where its lines lie and start, and its lists.
-struct TextBar: View {
-    static let height: CGFloat = Size.toolStrip
-    static let margin: CGFloat = Space.s2
-
-    let objects: PageObjects
-    /// The colours in the place of the keys, until one is chosen.
-    @State var choosingColour = false
-
-    var body: some View {
-        if let text = objects.text {
-            ViewThatFits(in: .horizontal) {
-                keys(text)
-                ScrollView(.horizontal) { keys(text) }.scrollIndicators(.hidden)
-            }
-            .frame(height: Self.height)
-            .modifier(FloatingSurface())
-            .padding(Self.margin)
-        }
-    }
-
-    private func keys(_ text: TextBody) -> some View {
-        HStack(spacing: 0) {
-            if choosingColour { colours(text) } else { looks(text) }
-        }
-        .padding(.horizontal, Space.s1)
-    }
-
-    @ViewBuilder private func looks(_ text: TextBody) -> some View {
-        BarKey("להקטין את הטקסט", "textformat.size.smaller") { resize(-1) }
-            .disabled(text.size(-1) == nil)
-            .accessibilityIdentifier("text.smaller")
-        Text("\(Int(text.size))")
-            .font(.app(.label, .medium))
-            .monospacedDigit()
-            .foregroundStyle(Color.text)
-            .frame(minWidth: Size.iconColumn)
-            .accessibilityLabel("גודל \(Int(text.size))")
-        BarKey("להגדיל את הטקסט", "textformat.size.larger") { resize(1) }
-            .disabled(text.size(1) == nil)
-            .accessibilityIdentifier("text.larger")
-        Button { choosingColour = true } label: { Swatch(colour: Color(ink: text.colour)) }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel("צבע הטקסט, \(Words.colour(text.colour))")
-            .accessibilityIdentifier("text.colour")
-        BarKey("הדגשה", "bold", on: objects.caret.bold) { objects.write { $0.toggleBold() } }
-        BarKey("קו תחתון", "underline", on: objects.caret.underlined) { objects.write { $0.toggleUnderline() } }
-        lines(text)
-        lists
-        Button("סיום") { objects.perform(.done) }
-            .font(.app(.label, .medium))
-            .foregroundStyle(Color.text)
-            .padding(.horizontal, Space.s3)
-            .frame(minWidth: Size.control, minHeight: Size.control)
-            .contentShape(Rectangle())
-            .buttonStyle(PressStyle())
-            .accessibilityIdentifier("text.done")
-    }
-
-    /// Where the lines lie, and the side they start at.
-    private func lines(_ text: TextBody) -> some View {
-        let side: TextBody.Alignment = text.rightToLeft ? .right : .left
-        return Menu {
-            Section("יישור") {
-                ForEach(TextBody.Alignment.inOrder, id: \.self) { alignment in
-                    chosen(alignment.title, alignment.icon, on: (text.alignment ?? side) == alignment) {
-                        // The side the lines start at needs no saying, and then follows it.
-                        objects.write { $0.change { $0.alignment = alignment == ($0.rightToLeft ? .right : .left) ? nil : alignment } }
-                    }
-                }
-            }
-            Section("כיוון הכתיבה") {
-                chosen("מימין לשמאל", "arrow.left", on: text.rightToLeft) { objects.write { $0.change { $0.rightToLeft = true } } }
-                chosen("משמאל לימין", "arrow.right", on: !text.rightToLeft) { objects.write { $0.change { $0.rightToLeft = false } } }
-            }
-        } label: {
-            Image(systemName: (text.alignment ?? side).icon).modifier(BarKeyLook())
-        }
-        .accessibilityLabel("יישור וכיוון")
-        .accessibilityIdentifier("text.lines")
-    }
-
-    private var lists: some View {
-        Menu {
-            chosen("תבליטים", "list.bullet", on: objects.caret.list == .bullets) { objects.write { $0.makeList(.bullets) } }
-            chosen("מספור", "list.number", on: objects.caret.list == .numbers) { objects.write { $0.makeList(.numbers) } }
-            chosen("תיבות סימון", "checklist", on: objects.caret.list == .checks) { objects.write { $0.makeList(.checks) } }
-        } label: {
-            Image(systemName: "list.bullet").modifier(BarKeyLook(on: objects.caret.list != nil))
-        }
-        .accessibilityLabel("רשימה")
-        .accessibilityIdentifier("text.lists")
-    }
-
-    /// A row of a menu that has a tick while it holds.
-    private func chosen(_ title: String, _ icon: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Toggle(isOn: Binding(get: { on }, set: { _ in action() })) { Label(title, systemImage: icon) }
-    }
-
-    @ViewBuilder private func colours(_ text: TextBody) -> some View {
-        BarKey("חזרה", "chevron.backward") { choosingColour = false }
-        ForEach(ToolKind.penColours, id: \.self) { colour in
-            Button {
-                objects.write { $0.change { $0.colour = colour } }
-                choosingColour = false
-            } label: { Swatch(colour: Color(ink: colour), chosen: colour == text.colour) }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel(Words.colour(colour))
-                .accessibilityAddTraits(colour == text.colour ? .isSelected : [])
-        }
-    }
-
-    private func resize(_ step: Int) {
-        objects.write { $0.change { $0.size = $0.size(step) ?? $0.size } }
-    }
-}
-
-private extension TextBody.Alignment {
-    static let inOrder: [Self] = [.right, .middle, .left]
-
-    var title: String {
-        switch self {
-        case .right: "לימין"
-        case .middle: "למרכז"
-        case .left: "לשמאל"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .right: "text.alignright"
-        case .middle: "text.aligncenter"
-        case .left: "text.alignleft"
-        }
-    }
-}
-
-private extension Words {
-    /// The name of a pen's colour, for who does not see it.
-    static func colour(_ colour: [CGFloat]) -> String {
-        let names = ["שחור", "אפור", "כחול", "אדום", "ירוק", "כתום", "סגול", "חום"]
-        return ToolKind.penColours.firstIndex(of: colour).map { names[$0] } ?? "צבע אחר"
-    }
+    fileprivate var width: CGFloat { self == .unlock || self == .whole || self == .open ? Thing.barKeyWide : Thing.barKey.width }
 }
 
 /// In the place of the writing tools while the pen is not in hand: what a tap does now, and

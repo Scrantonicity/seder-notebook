@@ -1,171 +1,198 @@
 import CoreGraphics
 import Foundation
 
-/// Where the bar of writing tools is docked: under the page (where it starts) or over it. The
-/// student drags it; where it was left is kept on the iPad under `key`.
+/// Where the box of writing tools is docked: over the page (where it starts), under it, or standing
+/// upright at one of its sides. The student drags it; where it was left is kept on the iPad under
+/// `key`. (An earlier build knows no sides: there it is under the page.)
 enum ToolBarDock: String, CaseIterable {
-    case bottom, top
+    case bottom, top, right, left
 
     static let key = "tools.dock"
 
-    /// Where the bar docks when it is let go at height `y` of a page area `height` high: in
-    /// the half it is in.
-    static func after(dragEndingAt y: CGFloat, in height: CGFloat) -> ToolBarDock {
-        y < height / 2 ? .top : .bottom
+    /// It stands upright.
+    var isSide: Bool { self == .right || self == .left }
+
+    /// Where it stands over a page area `width` wide: with no room for it beside the keys at the
+    /// top, at the foot of the page.
+    func standing(in width: CGFloat) -> ToolBarDock { self == .top && width < ToolBarLayout.narrow ? .bottom : self }
+
+    /// Where the bar docks when it is let go `moved` away from where it was docked, over a page
+    /// area of `size`: at the edge its middle is nearest to.
+    func after(_ moved: CGSize, in size: CGSize) -> ToolBarDock {
+        let half = ToolBarLayout.height / 2 + ToolBarLayout.margin
+        var middle = CGPoint(x: size.width / 2, y: size.height / 2)
+        switch self {
+        case .bottom: middle.y = size.height - half
+        case .top: middle.y = half
+        case .right: middle.x = size.width - half
+        case .left: middle.x = half
+        }
+        middle.x += moved.width
+        middle.y += moved.height
+        let far: [(ToolBarDock, CGFloat)] = [(.bottom, size.height - middle.y), (.top, middle.y), (.right, size.width - middle.x), (.left, middle.x)]
+        return far.min { $0.1 < $1.1 }?.0 ?? self
     }
 
-    var other: ToolBarDock { self == .top ? .bottom : .top }
     /// What the key that moves the bar here says.
-    var moveName: String { self == .top ? "הכלים למעלה" : "הכלים למטה" }
-}
-
-/// What stands in the bar of tools over a page area `width` points wide. The six tools always
-/// do. Beside them, where there is room: undo and redo; the quick strip of the tool in hand
-/// (its first colours and its three widths), in the bar's own row from 900 points and as a row
-/// of its own under that; and from 600 points as many saved pens as fit, with a key that saves
-/// the pen in hand. What has no room is behind the last key.
-struct ToolBarLayout: Equatable {
-    /// Where the quick strip of the tool in hand is.
-    enum Strip: Equatable {
-        /// In the bar's own row, after the tools.
-        case inRow
-        /// A row of its own, at the bar's side towards the page.
-        case row
-        /// A row of its own with the colours only: the widths are in the tool's panel.
-        case short
-    }
-
-    /// A key of the bar is this wide, the least a control is to tap.
-    static let key: CGFloat = 44
-    /// The bar is this high, and so is every key in it.
-    static let height: CGFloat = 64
-    /// The quick strip as a row of its own, and the room between it and the bar.
-    static let stripHeight: CGFloat = 52
-    static let gap: CGFloat = 4
-    /// Between the bar and the edge of the page area, and between the bar and the page.
-    static let margin: CGFloat = 12
-    /// A line between two groups of keys, with the room around it.
-    static let divider: CGFloat = 9
-    /// From this width on the quick strip stands in the bar's own row.
-    static let wide: CGFloat = 900
-    /// Under this width the saved pens are behind the last key.
-    static let folds: CGFloat = 600
-    /// How many colours the quick strip shows before its key to the rest.
-    static let stripColours = 5
-    /// The strip's colours with the key to the rest, and with the three widths after a line.
-    static let shortStrip = CGFloat(stripColours + 1) * key
-    static let fullStrip = shortStrip + divider + 3 * key
-
-    /// Undo and redo stand in the bar.
-    let undo: Bool
-    let strip: Strip
-    /// How many saved pens stand in the bar, from the first one on.
-    let pens: Int
-    /// The key that saves the pen in hand stands after them.
-    let saves: Bool
-    /// Some saved pens are not in the bar: all of them are behind the last key.
-    let pensFolded: Bool
-    /// The room inside the bar's ends: less in a sliver.
-    let padding: CGFloat
-
-    init(undo: Bool, strip: Strip, pens: Int, saves: Bool, pensFolded: Bool, padding: CGFloat = 8) {
-        (self.undo, self.strip, self.pens, self.saves, self.pensFolded, self.padding) = (undo, strip, pens, saves, pensFolded, padding)
-    }
-
-    init(width: CGFloat, savedPens: Int) {
-        let room = width - 2 * Self.margin
-        let bare = ToolBarLayout(undo: false, strip: .row, pens: 0, saves: false, pensFolded: false)
-        let padding: CGFloat = bare.width <= room ? 8 : 4
-        let strip: Strip = width >= Self.wide ? .inRow : 2 * padding + Self.fullStrip <= room ? .row : .short
-        let base = ToolBarLayout(undo: true, strip: strip, pens: 0, saves: false, pensFolded: false, padding: padding).width
-        let undo = base <= room
-        // The saved pens and the key that saves one, after a line: as many pens as fit.
-        let left = room - base - Self.divider - Self.key
-        let saves = undo && width >= Self.folds && left >= 0
-        let pens = saves ? min(savedPens, Int(left / Self.key)) : 0
-        self.init(undo: undo, strip: strip, pens: pens, saves: saves, pensFolded: pens < savedPens, padding: padding)
-    }
-
-    /// How wide the bar's own row is: its keys, the lines between its groups and the room at
-    /// its ends. The same with every tool in hand, so no key moves under the hand: the lasso
-    /// has no quick strip, and the strip's room is then empty.
-    var width: CGFloat {
-        let tools = CGFloat(ToolKind.allCases.count)
-        // The six tools and the last key always; in a sliver they stand with no line between them.
-        var width = 2 * padding + (tools + 1) * Self.key
-        if undo { width += 2 * Self.key + 2 * Self.divider }
-        if strip == .inRow { width += Self.divider + Self.fullStrip }
-        if saves { width += Self.divider + CGFloat(pens + 1) * Self.key }
-        return width
-    }
-
-    /// How wide the quick strip is: in the bar's row its keys, as a row of its own with the
-    /// room at its ends.
-    var stripWidth: CGFloat {
-        switch strip {
-        case .inRow: Self.fullStrip
-        case .row: 2 * padding + Self.fullStrip
-        case .short: 2 * padding + Self.shortStrip
+    var moveName: String {
+        switch self {
+        case .bottom: "למטה"
+        case .top: "למעלה"
+        case .right: "מימין"
+        case .left: "משמאל"
         }
     }
+}
 
-    /// How high the bar is with everything that belongs to it.
-    func height(strip shown: Bool) -> CGFloat {
-        strip == .inRow || !shown ? Self.height : Self.height + Self.gap + Self.stripHeight
+/// One key of the box of tools.
+enum BarItem: Hashable {
+    case tool(ToolSlot)
+    /// What puts something on the page: typed text, any other thing, and a recording; and what plays the last one.
+    case text, insert, record, play
+    /// On its second page: the writing window, the ruler, and the order of the tools.
+    case window, ruler, arrange
+}
+
+/// What stands in the box of tools over a page area: the student's tools, as many as fit; the keys
+/// that put something on the page; and past a line the tool last taken from the box's second page,
+/// with the arrow that turns to it. The choices of the tool in hand open inside the box, in a row of
+/// their own at its side towards the page: the box grows, and nothing else on the screen moves.
+struct ToolBarLayout: Equatable {
+    /// A key of the box is this wide, and the box this high; in a box that stands upright, the other way.
+    static let key: CGFloat = 40
+    static let height: CGFloat = 44
+    /// The choices of the tool in hand, open.
+    static let stripHeight: CGFloat = 44
+    /// Between the box and the edge of the page area, and between it and the keys beside it.
+    static let margin: CGFloat = 10
+    static let edge: CGFloat = 12
+    /// The room inside its ends.
+    static let padding: CGFloat = 8
+    /// A line between two groups of keys, with the room around it.
+    static let divider: CGFloat = 17
+    /// Under this width the box has no room beside the keys at the top of the page.
+    static let narrow: CGFloat = 480
+    /// The keys at the page's top corners: the way back, and a capsule of so many keys.
+    static func capsule(_ keys: Int) -> CGFloat { CGFloat(keys) * key + 2 * padding }
+    /// The room those take over the page, and the box with them.
+    static let top = height + 2 * margin
+    /// How many colours the row of choices shows before its key to the rest: in a box with room for
+    /// all its tools, and in a shorter one.
+    static let stripColours = (whole: 5, short: 3)
+
+    /// How many tools stand in the box; the others are behind its arrow.
+    let tools: Int
+    /// How many of the keys that put something on the page stand after them. The others are behind the arrow.
+    let adds: Int
+    /// The box stands upright at a side of the page.
+    let upright: Bool
+
+    /// The box where it is docked, over a page area of `size`. `adding`: how many keys put something on the page.
+    init(dock: ToolBarDock, size: CGSize, tools asked: Int, adding: Int) {
+        let room = switch dock {
+        case .top: size.width - 2 * Self.edge - Self.height - Self.capsule(4) - 2 * Self.edge
+        case .bottom: size.width - 2 * Self.margin
+        // Under the keys at the page's top corners.
+        case .right, .left: size.height - Self.top - Self.margin
+        }
+        /// The tools that fit beside so many other keys, the line and the arrow.
+        func fits(_ others: Int) -> Int { Int((room - 2 * Self.padding - Self.divider) / Self.key) - 1 - others }
+        // The keys that add stay while at least three tools stand beside them. The one that plays, the
+        // last of four, is the first to go: the others stay where they were before there was a recording.
+        adds = [adding, min(adding, 3)].first { fits($0) >= min(asked, 3) } ?? 0
+        tools = max(1, min(asked, fits(adds)))
+        upright = dock.isSide
     }
 
-    /// The room the canvas keeps free of pages for a bar `height` high, over the notebook's
-    /// first page or under its last, so that every line of a page can be scrolled clear of it:
-    /// the bar, its margin, and as much again between it and the page. Under the page the
-    /// canvas reaches below the screen's safe area (`safeBottom`) and the bar stands above it.
-    /// No bar (`dock` nil), no room.
-    static func room(dock: ToolBarDock?, height: CGFloat, safeBottom: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
-        guard let dock else { return (0, 0) }
-        let room = height + 2 * margin
-        return dock == .top ? (room, 0) : (0, room + safeBottom)
+    /// Whether the notebook's name has room beside the way back, in a page area `width` wide with a
+    /// box so long next to it.
+    static func named(in width: CGFloat, beside box: CGFloat) -> Bool {
+        width - 4 * edge - height - capsule(4) - box >= 4 * key
     }
+
+    /// How long the box is.
+    var length: CGFloat { CGFloat(tools + adds + 1) * Self.key + Self.divider + 2 * Self.padding }
+
+    /// The colours in the row of choices, which is as long as the box.
+    var colours: Int { length >= Self.key * 10 ? Self.stripColours.whole : Self.stripColours.short }
+
+    /// The box's pages, each as many keys as the first at the most. On the first the tools of the
+    /// student's order, and `adding`; then everything that has no room there, and what is asked for less.
+    func pages(of tools: ToolState, adding: [BarItem]) -> [[BarItem]] {
+        let first = tools.shown(most: self.tools), size = max(first.count + adds, 1)
+        let guest = first.last.flatMap { $0 == tools.guest ? $0 : nil }
+        let own = (guest == nil ? first : first.dropLast()).map(BarItem.tool) + adding.prefix(adds) + (guest.map { [.tool($0)] } ?? [])
+        let rest = tools.away(most: self.tools).map(BarItem.tool) + adding.dropFirst(adds) + [.window, .ruler, .arrange]
+        return [own] + stride(from: 0, to: rest.count, by: size).map { Array(rest.dropFirst($0).prefix(size)) }
+    }
+
+    /// The room the canvas keeps free of pages over the notebook's first page and under its last,
+    /// so that every line of a page can be scrolled clear of what floats: at the top for the keys at
+    /// its corners, and at the bottom for the box when it is docked there. With only the page on
+    /// screen no room; and beside a box that is upright the canvas itself is narrower.
+    static func room(bars: Bool, dock: ToolBarDock?, safe: UIEdges) -> (top: CGFloat, bottom: CGFloat) {
+        (bars ? top + safe.top : 0, dock == .bottom ? top + safe.bottom : 0)
+    }
+
+    /// What the system keeps at the screen's edges.
+    typealias UIEdges = (top: CGFloat, bottom: CGFloat)
 }
 
 extension ToolKind {
-    /// The tool in hand shows its quick strip beside the bar. The lasso has nothing to show.
-    var hasStrip: Bool { self != .lasso }
-    /// How many of the tool's colours the quick strip shows.
-    var quickColours: Int { min(ToolBarLayout.stripColours, colours.count) }
+    /// The tool in hand shows its quick strip beside the bar, when it has anything to show.
+    var hasStrip: Bool { hasOptions }
 }
 
 extension ToolStyle {
+    /// How many of the tool's colours the quick strip shows, where it has room for `most`.
+    func quickColours(of kind: ToolKind, most: Int = ToolBarLayout.stripColours.whole) -> Int { min(most, colours(of: kind).count) }
+
     /// The colour in hand is none of those the quick strip shows: one further along the
     /// tool's row, or one from the colour picker.
-    func usesOtherColour(of kind: ToolKind) -> Bool {
-        customColour != nil || colour >= kind.quickColours
+    func usesOtherColour(of kind: ToolKind, most: Int = ToolBarLayout.stripColours.whole) -> Bool {
+        customColour != nil || colour >= quickColours(of: kind, most: most)
     }
 }
 
-/// What stands open over the bar: the options of the tool in hand, or what is behind the key
-/// for more. One thing at a time.
+/// What stands open in the box of tools: the choices of the tool in hand, a panel over them, and which
+/// of the box's pages is shown.
 struct ToolBarOpen: Equatable {
-    /// The tool whose options are open.
-    var options: ToolKind?
-    var more = false
+    /// What a tool has to choose and its row does not show; its colours, from the key after them or
+    /// from the one in hand; how wide the chosen one of its widths is; and what fills a figure.
+    enum Panel { case all, colours, colour, fill }
+
+    /// The tool whose choices are open, in a row of the box.
+    var options: ToolSlot?
+    /// Opened from a key of that row.
+    var panel: Panel?
+    /// Which of the box's pages is shown, the first of them with the tools that stand in it.
+    var page = 0
 
     /// A tap on a tool. Another tool than the one in hand comes to hand, and whatever was open
-    /// closes. The tool in hand opens its options, and closes them when they are open.
-    mutating func tap(_ kind: ToolKind, in tools: ToolState) {
-        let wasOpen = options == kind
+    /// closes. The tool in hand opens its choices, and closes them when they are open.
+    mutating func tap(_ slot: ToolSlot, in tools: ToolState) {
+        let wasOpen = options == slot
         close()
-        if tools.tap(kind), !wasOpen { options = kind }
+        if tools.tap(slot), !wasOpen { options = slot }
+    }
+
+    /// The arrow: to the box's next page, and from the last back to the first.
+    mutating func turn(of pages: Int) {
+        let next = (page + 1) % max(pages, 1)
+        close()
+        page = next
     }
 
     /// The pencil asked for the choices of the tool in hand (a double tap, where the iPad is
-    /// set so). The lasso has none.
+    /// set so). The hand has none.
     mutating func showOptions(in tools: ToolState) {
         close()
-        if tools.tool.hasOptions { options = tools.tool }
+        if tools.tool.hasOptions { options = tools.hand }
     }
 
-    /// Another tool came to hand, and not by a tap on the bar (the pencil's double tap): the
-    /// options of the tool before it close. They would show this one's.
-    mutating func toolChanged(to tool: ToolKind) {
+    /// Another tool came to hand, and not by a tap on the box (the pencil's double tap): the
+    /// choices of the tool before it close. They would show this one's.
+    mutating func toolChanged(to tool: ToolSlot) {
         if let options, options != tool { close() }
     }
 
@@ -174,9 +201,14 @@ struct ToolBarOpen: Equatable {
     }
 }
 
+extension ToolSlot {
+    var name: String { copy == 0 ? kind.name : "\(kind.name) \(copy + 1)" }
+}
+
 /// One of the choices a tool's panel holds.
 enum ToolOption: Equatable {
-    case width, colour, line, smoothing, save, opacity, alwaysStraight, eraserMode, backToPen
+    case width, colour, line, smoothing, save, opacity, alwaysStraight, followsText, eraserMode, onlyMarker, backToPen
+    case figure, sides, route, heads, fill, pattern, trail, cover, loop
 }
 
 /// Whether the pen in hand can be saved: there is room for it in the row, it is in the row
@@ -194,14 +226,34 @@ extension ToolState {
 }
 
 extension ToolKind {
-    /// What the tool's panel of choices holds, from its top down. The lasso has no panel.
+    /// What has keys of its own in the tool's row, and opens from them: the panel behind the last key
+    /// does not show it a second time.
+    var inRow: [ToolOption] {
+        switch self {
+        case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser: [.width, .colour]
+        case .eraser: [.eraserMode, .width]
+        case .shapes: [.figure, .fill]
+        case .lasso: [.loop]
+        case .hand: []
+        }
+    }
+
+    /// What the panel behind the last key of the row holds, from its top down.
+    var panel: [ToolOption] { options.filter { !inRow.contains($0) } }
+
+    /// All that the tool has to choose, from the top down. The hand has nothing.
     var options: [ToolOption] {
         switch self {
         case .ballPen, .fountainPen: [.width, .colour, .line, .smoothing, .save]
-        case .pencil: [.width, .colour]
-        case .highlighter: [.width, .colour, .opacity, .alwaysStraight]
-        case .eraser: [.eraserMode, .width, .backToPen]
-        case .lasso: []
+        case .calligraphy: [.width, .colour, .smoothing, .save]
+        case .pencil: [.width, .colour, .smoothing]
+        case .highlighter: [.width, .colour, .opacity, .line, .smoothing, .alwaysStraight, .followsText]
+        case .eraser: [.eraserMode, .width, .onlyMarker, .backToPen]
+        case .shapes: [.figure, .sides, .route, .heads, .width, .colour, .line, .fill]
+        case .tape: [.cover, .width, .colour, .pattern, .alwaysStraight]
+        case .laser: [.trail, .width, .colour]
+        case .lasso: [.loop]
+        case .hand: []
         }
     }
 
@@ -209,10 +261,15 @@ extension ToolKind {
         switch self {
         case .ballPen: "עט כדורי"
         case .fountainPen: "עט נובע"
+        case .calligraphy: "עט קליגרפיה"
         case .pencil: "עיפרון"
         case .highlighter: "מרקר"
         case .eraser: "מחק"
         case .lasso: "לאסו"
+        case .shapes: "צורות"
+        case .tape: "סרט כיסוי"
+        case .laser: "לייזר"
+        case .hand: "יד"
         }
     }
 }
@@ -231,6 +288,108 @@ enum PencilAsk: Equatable {
         case .lastTool: "עוברת לכלי הקודם"
         case .options: "פותחת את העובי והצבעים של הכלי שביד"
         case .palette: "פותחת ליד קצה העט לוח קטן: כלים, עובי וצבעים"
+        }
+    }
+}
+
+extension ToolStyle {
+    /// Whether a choice has anything to choose for the tool as it is now: a polygon has sides,
+    /// a line has ends, a closed figure has an inside.
+    func shows(_ option: ToolOption) -> Bool {
+        switch option {
+        case .sides: figure == .polygon
+        case .route: figure == .connector
+        case .heads: figure == .arrow || figure == .connector
+        case .fill: !figure.isLine
+        default: true
+        }
+    }
+}
+
+extension Figure {
+    var name: String {
+        switch self {
+        case .line: "קו"
+        case .arrow: "חץ"
+        case .connector: "קו מחבר"
+        case .rectangle: "מלבן"
+        case .ellipse: "עיגול"
+        case .triangle: "משולש"
+        case .star: "כוכב"
+        case .diamond: "מעוין"
+        case .polygon: "מצולע"
+        }
+    }
+}
+
+extension ShapeBody.Head {
+    var name: String {
+        switch self {
+        case .none: "ללא"
+        case .arrow: "חץ"
+        case .triangle: "משולש"
+        case .circle: "עיגול"
+        case .diamond: "מעוין"
+        }
+    }
+}
+
+extension ShapeBody.Route {
+    var name: String {
+        switch self {
+        case .straight: "ישר"
+        case .elbow: "עם פינות"
+        case .curved: "מעוגל"
+        }
+    }
+}
+
+extension TapeBody.Pattern {
+    var name: String {
+        switch self {
+        case .stripes: "פסים"
+        case .grid: "רשת"
+        case .dots: "נקודות"
+        case .plain: "חלק"
+        case .stars: "כוכבים"
+        case .flowers: "פרחים"
+        case .hearts: "לבבות"
+        case .waves: "גלים"
+        case .chess: "שחמט"
+        }
+    }
+}
+
+/// A pen's four lines, as the student chooses between them.
+enum PenLine: CaseIterable {
+    case pressed, even, dashed, dotted
+
+    var name: String {
+        switch self {
+        case .pressed: "לפי לחץ"
+        case .even: "אחיד"
+        case .dashed: LineStyle.dashed.name
+        case .dotted: LineStyle.dotted.name
+        }
+    }
+}
+
+extension ToolStyle {
+    var penLine: PenLine {
+        get {
+            switch line {
+            case .solid: even ? .even : .pressed
+            case .dashed: .dashed
+            case .dotted: .dotted
+            }
+        }
+        set {
+            switch newValue {
+            case .pressed: (line, even) = (.solid, false)
+            case .even: (line, even) = (.solid, true)
+            case .dashed: line = .dashed
+            case .dotted: line = .dotted
+            }
         }
     }
 }
@@ -275,10 +434,12 @@ enum ToolWords {
     static let colour = "צבע"
     static let otherColour = "צבע אחר"
     static let line = "סוג הקו"
-    static let smoothing = "ייצוב הקו"
+    static let smoothing = "החלקת הקו"
     static let opacity = "עוצמת הצבע"
     static let eraserMode = "מה נמחק"
     static let alwaysStraight = "תמיד ישר"
+    static let followsText = "היצמדות לטקסט ב\u{2011}PDF"
+    static let onlyMarker = "מחיקת מרקר בלבד"
     static let backToPen = "חזרה לעט כשמרימים"
     static let savePen = "שמירת העט"
     static let penSaved = "העט שמור"
@@ -287,5 +448,40 @@ enum ToolWords {
     static let savedPen = "עט שמור"
     static let remove = "הסרה"
     static let ruler = "סרגל"
+    static let figure = "צורה"
+    static let sides = "צלעות"
+    static let route = "מסלול הקו"
+    static let start = "ההתחלה"
+    static let end = "הסוף"
+    static let swap = "החלפה בין הקצוות"
+    static let fill = "מילוי"
+    static let noFill = "ללא מילוי"
+    static let outlined = "קו מסביב"
+    static let pattern = "דוגמה"
+    static let trail = "שביל שנעלם"
+    static let dot = "נקודה בלבד"
+    static let loop = "איך בוחרים"
+    static let freeLoop = "חופשי"
+    static let boxLoop = "מלבן"
+    static let coverAll = "כיסוי הכול"
+    static let openAll = "חשיפת הכול"
+    static let otherWidths = "עוד על הכלי"
+    static let addColour = "עוד צבע בשורה"
+    static let editColour = "שינוי הצבע"
+    static let readyColours = "צבעים"
+    static let myColours = "הצבעים שלי"
+    static let newColour = "צבע חדש"
+    static let ownColours = "חזרה לצבעים הרגילים"
+    static let arrange = "סידור הכלים"
+    static let arrangeHint = "גוררים כדי לסדר. הסימן עם הפלוס מוסיף עוד כלי כמו זה, עם צבע ועובי משלו. כלי שמוסתר נמצא מאחורי החץ."
+    static let hiddenTools = "כלים מוסתרים"
+    static let ownOrder = "חזרה לסדר הרגיל"
+    static func hide(_ slot: ToolSlot) -> String { "להסתיר: \(slot.name)" }
+    static func show(_ slot: ToolSlot) -> String { "להחזיר לסרגל: \(slot.name)" }
+    static func copy(_ slot: ToolSlot) -> String { "עוד כלי כמו זה: \(slot.name)" }
+    static func delete(_ slot: ToolSlot) -> String { "למחוק: \(slot.name)" }
+    static let otherTools = "לכלים הנוספים"
+    static let mainTools = "חזרה לכלים הראשונים"
+    static let place = "מקום הכלים"
     static let settings = "הגדרות"
 }
