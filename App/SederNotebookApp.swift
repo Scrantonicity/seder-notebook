@@ -12,6 +12,8 @@ struct SederNotebookApp: App {
     /// Nil in a build that was given no address of the learning platform.
     @State private var seder: SederDesk?
     @State private var doorway: Doorway
+    /// There was nothing in the library when the app began, and the opening was not gone through.
+    @State private var isNew: Bool
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -23,6 +25,7 @@ struct SederNotebookApp: App {
         }
         let store = NotebookStore(directory: Launch.directory)
         _store = State(initialValue: store)
+        _isNew = State(initialValue: Launch.opens(store))
         _thumbnails = State(initialValue: Thumbnails(store: store))
         let sound = Launch.soundDesk(store: store), doorway = Doorway()
         _sound = State(initialValue: sound)
@@ -43,7 +46,7 @@ struct SederNotebookApp: App {
 
     var body: some Scene {
         WindowGroup(for: WindowStart.self) { start in
-            LibraryView(start: start.wrappedValue)
+            LibraryView(start: start.wrappedValue, isNew: isNew && start.wrappedValue == nil && !Launch.toolDefaults.bool(forKey: OpeningAnswers.done))
                 .modifier(RecordingArrival(desk: sound))
                 .modifier(KeepsCopy(desk: copies))
                 .modifier(SaysFileOpens())

@@ -15,6 +15,8 @@ struct LibraryHome<Lessons: View, Latest: View>: View {
     /// The notebooks open last, as cards side by side.
     @ViewBuilder let latest: Latest
     @State private var drag = SubjectDragging()
+    /// The subjects that were chosen in the question here, by their names, while this screen stands.
+    @State private var picked: [String: UUID] = [:]
 
     var body: some View {
         ScrollView {
@@ -44,8 +46,13 @@ struct LibraryHome<Lessons: View, Latest: View>: View {
                     }
                     latest.padding(.bottom, Space.steps(11))
                 }
-                HomeHeading(title: "נושאים") { EmptyView() }
-                folders.padding(.horizontal, LibraryView.margin)
+                // Asked until there is a subject, and as long as those there are were chosen right here.
+                if store.subjects.allSatisfy({ picked.values.contains($0.id) }) {
+                    FirstSubjects(picked: $picked) { naming = SubjectNaming(open: true) }.padding(.horizontal, LibraryView.margin)
+                } else {
+                    HomeHeading(title: "נושאים") { EmptyView() }
+                    folders.padding(.horizontal, LibraryView.margin)
+                }
             }
             .padding(.bottom, Space.s10)
         }
@@ -120,6 +127,78 @@ private struct HomeHeading<Way: View>: View {
         .frame(minHeight: Size.control)
         .padding(.horizontal, LibraryView.margin)
         .padding(.bottom, Space.s2)
+    }
+}
+
+/// What the student learns, asked where the subjects will be: a touch on a cover makes its subject,
+/// and another takes it back as long as nothing is in it.
+private struct FirstSubjects: View {
+    @Environment(NotebookStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Binding var picked: [String: UUID]
+    let another: () -> Void
+
+    static let offered = [("סטטיסטיקה", "blue"), ("כלכלה", "green"), ("מתמטיקה", "purple"), ("פסיכולוגיה", "pink"), ("משפטים", "orange"),
+                          ("מדעי המחשב", "teal"), ("ביולוגיה", "green"), ("היסטוריה", "orange"), ("פיזיקה", "blue")]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("מה לומדים הסמסטר?").font(.appTitle(.title)).foregroundStyle(Color.text).openingWords()
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("home.question")
+            Text("נוגעים בנושא, והוא נוסף למחברות.").font(.app(.body)).foregroundStyle(Color.text2).openingWords()
+                .padding(.top, Space.s1)
+                .padding(.bottom, Space.s5)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 156 : 132, maximum: 172), spacing: Space.s5, alignment: .top)], alignment: .leading, spacing: Space.s7) {
+                ForEach(Self.offered, id: \.0) { name, colour in
+                    let on = picked[name] != nil
+                    Button { touch(name, colour) } label: {
+                        cell(name, isOn: on) { CourseCover(family: CourseArt.family(of: name), tones: CourseTones(colour: colour, shade: nil)) }
+                    }
+                    .buttonStyle(PressStyle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(name)
+                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("home.offered")
+                }
+                Button(action: another) {
+                    cell("נושא אחר", isOn: false) { Color.field.overlay { Image(icon: "plus").font(.iconLarge).foregroundStyle(Color.text2) } }
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("נושא אחר")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("home.addSubject")
+            }
+        }
+        .felt(.selection, picked)
+    }
+
+    private func cell(_ name: String, isOn: Bool, @ViewBuilder cover: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: Space.s3) {
+            Color.clear
+                .aspectRatio(OpeningCover.shape, contentMode: .fit)
+                .overlay { cover() }
+                .clipShape(RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
+                .overlay(alignment: .topTrailing) { if isOn { OpeningTick(size: Space.s8).padding(Space.s2) } }
+                .modifier(Lifted(high: false))
+                .openingRing(isOn, corner: Radius.key)
+            Text(name).font(.app(.body, .medium)).foregroundStyle(Color.text).multilineTextAlignment(.leading)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func touch(_ name: String, _ colour: String) {
+        withAnimation(Motion.land) {
+            if let id = picked[name] {
+                guard !store.notebooks.contains(where: { $0.subject == id }) else { return }
+                picked[name] = nil
+                store.deleteSubject(id)
+            } else {
+                // The name first: the subject is known as chosen here from its first moment.
+                picked[name] = store.createSubject(name: name, colour: colour).id
+            }
+        }
     }
 }
 

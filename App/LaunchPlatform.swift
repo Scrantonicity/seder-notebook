@@ -11,7 +11,7 @@ extension Launch {
 
     /// Nil in a build that was given no address (`SederDesk.ofThisBuild`).
     static func sederDesk(store: NotebookStore, lessons: LessonDesk) -> SederDesk? {
-        guard isPlatform else { return .ofThisBuild(store: store, lessons: lessons, settings: toolDefaults) }
+        guard isPlatform || isSignedOut else { return .ofThisBuild(store: store, lessons: lessons, settings: toolDefaults) }
         return try? madeUpPlatform(store, lessons)
     }
 
@@ -30,7 +30,7 @@ extension Launch {
         let token = sample == "platform-again" ? nil : PenToken(token: Secret("made-up"), account: "made-up")
         let vault = TokenVault(read: { token }, save: { _ in }, clear: {})
         let connection = store.directory.appending(path: "connection", directoryHint: .isDirectory)
-        if sample != "platform-off" { try ConnectFile.write(Record(), to: connection.appending(path: "connection.json")) }
+        if !isSignedOut { try ConnectFile.write(Record(), to: connection.appending(path: "connection.json")) }
         let made = SederConnection(address: address, library: store.directory, vault: vault)
         guard let folder = made.accountFolder else { return SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults) }
 
@@ -55,7 +55,7 @@ extension Launch {
         }
         let day = Day(of: .now)
         let today = sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: []) : PenToday(now: .now, lessons: [
-            lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: -45, "מעבדה 204", [deck]),
+            lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: sample == "platform-opened" ? 240 : -45, "מעבדה 204", [deck]),
             lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 30, "אולם 3", Array(files.prefix(2))),
             lesson(long, "תרגול", nil, in: 150, nil),
         ], due: [
@@ -77,6 +77,13 @@ extension Launch {
         answers.today = today
         answers.files = [statistics: .init(files: files, asked: .now)]
         for course in courses.dropFirst() { answers.files[course.id] = .init(files: [], asked: .now) }
+        // The slides of the next lesson were brought already.
+        if sample == "platform-opened", let deck = try? slides() {
+            let hash = String(repeating: "5", count: 64), kept = SederDesk.kept(in: folder)
+            try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: deck, to: kept.appending(path: "\(hash).pdf"))
+            ties.hashes[files[0].id] = hash
+        }
         try ConnectFile.write(ties, to: folder.appending(path: "ties.json"))
         try ConnectFile.write(answers, to: SederDesk.kept(in: folder).appending(path: "answers.json"))
         let desk = SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults)

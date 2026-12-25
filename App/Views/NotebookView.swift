@@ -47,6 +47,8 @@ struct NotebookView: View {
     /// Light pages are shown dark while the app is dark, for a notebook with no choice of its own.
     @AppStorage(InputSettings.pageNight) private var pageNight = true
     @Environment(\.colorScheme) private var look
+    /// The thing to try on the first page after the opening that the student is at; 0 for none.
+    @AppStorage(Tries.key, store: Launch.toolDefaults) private var trying = 0
     @AppStorage(InputSettings.pageCounter) private var countsPages = true
     /// What just happened, over the page for a few seconds.
     @State private var passing: String?
@@ -319,7 +321,11 @@ struct NotebookView: View {
                     .transition(.opacity.lettingGo)
             }
             MeasurePanel(tools: tools, canvas: canvas, top: focused ? 0 : ToolBarLayout.top)
-            if fresh, let page {
+            if trying > (fresh ? 1 : 0), toolsShown, !typing, canvas.objects.mode == .ink, !canvas.writing.isOpen, place.isActive {
+                TriesBox(canvas: canvas, tools: tools, things: pages.reduce(0) { $0 + ($1.elementsRevision ?? 0) },
+                         top: ToolBarLayout.top + Space.s2, bottom: Space.s4 + foot(notebook), at: $trying)
+                    .transition(Motion.opens(from: .bottom).lettingGo)
+            } else if fresh, let page {
                 FreshPage(notebookID: notebook.id, page: page) { bringing = $0 }
                     .padding(.bottom, Space.s4 + foot(notebook))
                     .frame(maxHeight: .infinity, alignment: .bottom)
@@ -410,7 +416,7 @@ struct NotebookView: View {
         HStack(spacing: 0) {
             GlyphKey(ToolWords.undo, .undo) {
                 canvas.view?.undo()
-                tell(.undo)
+                if trying == 0 { tell(.undo) } // the box on the page tells it
             }
                 .disabled(!canvas.canUndo)
                 .accessibilityIdentifier("tools.undo")
@@ -709,6 +715,7 @@ struct NotebookView: View {
         case "reading": store.setReadOnly(true, in: notebookID)
         case "words-only": store.setTextOnly(true, in: notebookID)
         case "tools-more": open.page = 1
+        case "try", "try-done": trying = 2
         case "window", "window-half", "window-right", "window-on":
             guard let view = canvas.view else { return }
             canvas.writing.open(on: view)

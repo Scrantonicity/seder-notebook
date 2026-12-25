@@ -12,6 +12,7 @@ let package = Package(
         // `sources`: add a folder or file once nothing in it needs UIKit or SwiftUI
         // (guard the rest with `#if canImport(UIKit)`).
         .target(name: "SederNotebook", path: "App", sources: ["Model", "Import", "Settings", "Tools", "Connect", "Canvas/NotebookLayout.swift", "Canvas/StrokeSplitter.swift", "Canvas/BackgroundCache.swift", "Canvas/WritingWindowFrame.swift", "Audio/RecordingBook.swift", "Audio/RecordingStars.swift", "Audio/SoundTone.swift", "Audio/SpokenWords.swift"], swiftSettings: settings),
-        .testTarget(name: "SederNotebookTests", dependencies: ["SederNotebook"], path: "Tests", swiftSettings: settings),
+        // `exclude`: tests of the app's own screens. CI runs them.
+        .testTarget(name: "SederNotebookTests", dependencies: ["SederNotebook"], path: "Tests", exclude: ["CopiesTests.swift", "CoverTests.swift", "InkFillTests.swift", "LessonsTests.swift", "NightTests.swift", "PageShapeTests.swift", "ShowingTests.swift", "TroublesTests.swift", "WaitingPageTests.swift"], swiftSettings: settings),
     ]
 )

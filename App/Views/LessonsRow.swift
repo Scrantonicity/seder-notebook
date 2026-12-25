@@ -202,7 +202,7 @@ struct CalendarOffer: View {
 
     var body: some View {
         if !told, Launch.isOrdinary || Launch.sample == "calendar-offered",
-           Self.isDue(store.liveNotebooks, inUse: desk.isInUse, backupStands: copies != nil && copies?.place == nil && BackupLine.isOffered(told: backupTold, at: backupToldAt) && BackupLine.isDue(store.liveNotebooks) && Launch.isOrdinary) {
+           Self.isDue(store.liveNotebooks, inUse: desk.isInUse, backupStands: BackupLine.stands(copies, store, told: backupTold, at: backupToldAt)) {
             OfferLine(text: "השיעורים של היום יכולים להופיע כאן, עם תזכורת.", way: "חיבור היומן", key: "library.calendar", act: open) { told = true }
         }
     }

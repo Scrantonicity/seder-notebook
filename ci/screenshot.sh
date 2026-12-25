@@ -1,12 +1,10 @@
 #!/bin/bash
 # Installs the simulator build on an iPad simulator and saves pictures of its screens to screenshots/.
-# The first is the first launch of a new install: the library with the notebook to try the pen in,
-# and the card that offers it. For the others the app makes sample notebooks and shows the screen
+# For most of them the app makes sample notebooks and shows the screen
 # named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page, the
 # library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
-# the settings, and the first page of the
-# notebook the first launch made, and what is asked before a deck of slides comes in.
+# the settings, and what is asked before a deck of slides comes in.
 # Every picture is of an upright iPad: only a test can turn it (UITests/SidewaysTests.swift).
 # The last ones put the sample notebooks under subjects, so they come after every other: the
 # library on one subject, a search in progress with a pinned notebook first, and two notebooks
@@ -48,6 +46,8 @@
 # box with marks in it, also on dark paper; and a table with the handles of a row and a column.
 # Picture 218 is of the question to who writes with no pencil the iPad knows; 222 and 223 of the pencil's own menu
 # with its slider of widths, and with the pages of colours open.
+# Pictures 300 to 319 are of the first opening: its screens with and without a platform, the courses of a
+# school, long names and fourteen notebooks; also in the dark, a third of an iPad wide and with very large words.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -89,7 +89,6 @@ shoot 7-trash 5 trash
 shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
-shoot 12-sample-notebook 7 start
 shoot 13-import 12 import
 shoot 16-subjects 5 subjects
 shoot 17-search 5 search
@@ -316,4 +315,29 @@ shoot 266-platform-home-dark 8 platform-home
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-large
 shoot 267-platform-home-large-words 8 platform-home
+xcrun simctl ui "$UDID" content_size large
+shoot 300-opening-start 7 opening-start
+shoot 301-opening-platform 7 platform-opening
+shoot 302-opening-place 7 opening-place
+shoot 303-opening-fields 7 opening-fields
+shoot 304-opening-courses 7 opening-courses
+shoot 305-opening-ready 7 opening-ready
+shoot 306-opening-school 7 opening-school
+shoot 307-opening-long 7 opening-long
+shoot 308-opening-many 7 opening-many
+shoot 309-opening-connected 8 platform-opened
+shoot 310-opening-home 7 opening-home
+# The first page after it: one thing to try, and what is said once it was done.
+shoot 318-try 9 try
+shoot 319-try-done 9 try-done
+shoot 311-opening-third-start 7 opening-third-start
+shoot 312-opening-third-courses 7 opening-third-courses
+shoot 313-opening-third-ready 7 opening-third-ready
+xcrun simctl ui "$UDID" appearance dark
+shoot 314-opening-dark-start 7 platform-opening
+shoot 315-opening-dark-ready 7 opening-ready
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 316-opening-large-start 7 platform-opening
+shoot 317-opening-large-courses 7 opening-courses
 xcrun simctl ui "$UDID" content_size large

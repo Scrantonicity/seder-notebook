@@ -246,4 +246,36 @@ import Testing
         #expect(iPad.store.notebook(own.id)?.title == "שלי" && iPad.store.notebook(own.id)?.subject == nil)
         #expect(iPad.store.notebook(opened)?.title == "הרצאה 6, רווחי סמך לתוחלת")
     }
+
+    // MARK: What the opening shows after signing in
+
+    @Test func theNextLessonIsTheOneThatRunsAndThenTheOneAfterIt() async throws {
+        #expect(iPad.desk.next == nil)
+        try has(deck)
+        let hour = 3600.0, one = first(), two = first(id: UUID(), starts: one.starts + 26 * hour, material: [])
+        let after = PenToday.Lesson(id: two.id, course: two.course, kind: two.kind, title: two.title, topic: two.topic, starts: two.starts, ends: two.starts + hour, room: two.room, material: [])
+        iPad.campus.has(lessons: [after, one])
+        try await iPad.connect()
+        #expect(iPad.desk.next?.id == one.id)
+        let file = try #require(iPad.desk.next.flatMap { iPad.desk.brought(for: $0) })
+        #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        #expect(iPad.desk.brought(for: after) == nil)
+        iPad.wait(minutes: one.ends.timeIntervalSince(one.starts) / 60 + 61)
+        #expect(iPad.desk.next?.id == after.id)
+    }
+
+    @Test func aLessonIsSaidByItsDayItsHourAndItsRoom() {
+        let calendar = Calendar(identifier: .gregorian)
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 9))!
+        func said(_ hours: Double, room: String?) -> String {
+            let known = first(), starts = morning + hours * 3600
+            return Words.meeting(.init(id: known.id, course: known.course, kind: known.kind, title: known.title, topic: nil, starts: starts, ends: starts + 5400, room: room, material: []),
+                                 course: "סטטיסטיקה", now: morning)
+        }
+        #expect(said(3, room: "204") == "סטטיסטיקה, היום ב־12:00, חדר 204")
+        #expect(said(25, room: "אולם 3") == "סטטיסטיקה, מחר ב־10:00, אולם 3")
+        #expect(said(72, room: nil) == "סטטיסטיקה, יום ראשון ב־09:00")
+        #expect(said(-1, room: " ") == "סטטיסטיקה, עכשיו, מ־08:00")
+        #expect(Words.coursesHere(1) == "קורס אחד מהסמסטר הזה." && Words.coursesHere(6) == "שישה קורסים מהסמסטר הזה." && Words.coursesHere(14) == "14 קורסים מהסמסטר הזה.")
+    }
 }

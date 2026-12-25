@@ -23,6 +23,11 @@ struct BackupLine: View {
     /// Whether it may be offered: never put away, or long enough ago.
     static func isOffered(told: Bool, at: Double, now: Date = .now) -> Bool { !told || now.timeIntervalSince1970 - at > 14 * 24 * 3600 }
 
+    /// Whether the line that offers a copy is on the screen: another offer waits for it.
+    static func stands(_ copies: CopyDesk?, _ store: NotebookStore, told: Bool, at: Double) -> Bool {
+        Launch.isOrdinary && copies != nil && copies?.place == nil && isOffered(told: told, at: at) && isDue(store.liveNotebooks)
+    }
+
     var body: some View {
         if let copies, Launch.isOrdinary || ["backup", "backup-behind", "backup-cloud"].contains(Launch.sample) {
             Group {
@@ -47,6 +52,10 @@ struct BackupLine: View {
 
 /// For who comes with a backup from another iPad: the way to bring the notebooks back from it.
 struct RestoreLink: View {
+    /// In the opening the words are at its size, and stand on its margin.
+    var fit: OpeningFit?
+    /// The screen it opened is closed again.
+    var closed: () -> Void = {}
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
@@ -54,10 +63,12 @@ struct RestoreLink: View {
 
     var body: some View {
         if let copies {
-            Button { open = true } label: { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
+            Button { open = true } label: {
+                if let fit { Text("החזרת מחברות מגיבוי").modifier(OpeningLink(fit: fit)) } else { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
+            }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("library.restore")
-                .sheet(isPresented: $open) {
+                .sheet(isPresented: $open, onDismiss: closed) {
                     NavigationStack { CopyScreen(desk: copies) }.presented(with: store, thumbnails)
                 }
         }
@@ -71,6 +82,8 @@ struct OfferLine: View {
     let way: String
     /// What a test calls the way by.
     let key: String
+    /// What the key that puts it away says; a cross where nothing is given.
+    var later: String?
     let act: () -> Void
     let close: () -> Void
 
@@ -84,7 +97,11 @@ struct OfferLine: View {
             Button(action: act) { Text(way).modifier(LinkLook()) }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier(key)
-            RoundKey("לא עכשיו", "xmark", action: close)
+            if let later {
+                Button(action: close) { Text(later).modifier(LinkLook()) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityIdentifier(key + ".later")
+            } else { RoundKey("לא עכשיו", "xmark", action: close) }
         }
         .padding(.leading, Space.s4)
         .frame(minHeight: Size.control)
