@@ -62,6 +62,15 @@ final class LibraryFlowTests: XCTestCase {
         tap("sideBar.\(row)", in: app)
     }
 
+    /// The learning platform, in a build that was given no address of one: nothing on the screen leads to it.
+    @MainActor func testABuildWithNoAddressSaysNothingOfThePlatform() {
+        let app = launch()
+        openSideBar("settings", in: app)
+        XCTAssertTrue(element("settings.lessons", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(element("settings.seder", in: app).exists)
+        XCTAssertFalse(app.staticTexts["סדר"].exists)
+    }
+
     @MainActor func testCreateWriteAddPageTrashRestore() {
         let app = launch()
         createNotebook(in: app)

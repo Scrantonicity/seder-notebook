@@ -295,3 +295,21 @@ shoot 234-syllabus 9 syllabus
 shoot 240-backup-behind 7 backup-behind
 shoot 241-crashed 7 crashed
 shoot 242-report 8 report
+# The learning platform, with a made-up student of a made-up one: the settings before it is connected, connected, and when
+# the student has to sign in again; the first screen and the page of a course, also in the dark, with very large words and
+# at half the screen's width; a course with no files; and a day with no lessons.
+shoot 260-platform-off 7 platform-off
+shoot 261-platform-on 7 platform-on
+shoot 262-platform-again 7 platform-again
+shoot 263-platform-home 8 platform-home
+shoot 264-platform-course 8 platform-course
+shoot 265-platform-files 8 platform-files
+shoot 268-platform-half 8 platform-half
+shoot 269-platform-bare 7 platform-bare
+shoot 270-platform-quiet 7 platform-quiet
+xcrun simctl ui "$UDID" appearance dark
+shoot 266-platform-home-dark 8 platform-home
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-large
+shoot 267-platform-home-large-words 8 platform-home
+xcrun simctl ui "$UDID" content_size large
