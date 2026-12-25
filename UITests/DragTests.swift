@@ -18,6 +18,10 @@ final class DragTests: XCTestCase {
         app.descendants(matching: .any)[id].firstMatch
     }
 
+    /// A notebook's card, by its key: behind it in the grid lies a mark for the fingers that sweep over
+    /// cards, which goes by the same name and takes no touch.
+    @MainActor private func card(in app: XCUIApplication) -> XCUIElement { app.buttons["library.notebook"].firstMatch }
+
     @MainActor private func tap(_ id: String, in app: XCUIApplication) {
         let target = element(id, in: app)
         XCTAssertTrue(target.waitForExistence(timeout: 10), "\(id) is not on screen")
@@ -78,10 +82,11 @@ final class DragTests: XCTestCase {
     /// Onto the sign of a subject on the rail, or onto its folder on the first screen.
     @MainActor private func library(holding: Double, sample: String = "subjects", onto place: String = "sideBar.subject") {
         let app = launch(sample: sample)
-        let subject = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH 'שיטות מחקר'", place)).firstMatch
+        // Contains and not begins: a name inside a sentence comes between marks of direction.
+        let subject = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS 'שיטות מחקר'", place)).firstMatch
         XCTAssertTrue(subject.waitForExistence(timeout: 10))
         let before = subject.label
-        drag(element("library.notebook", in: app), to: subject, holding: holding)
+        drag(card(in: app), to: subject, holding: holding)
         let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: subject)
         XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 5), .completed, "the subject still says \(subject.label)")
     }
@@ -102,7 +107,7 @@ final class DragTests: XCTestCase {
     /// The drag is around the menu, and does not take the press from it.
     @MainActor func testAHeldNotebookOffersItsMenu() {
         let app = everyNotebook()
-        let card = element("library.notebook", in: app)
+        let card = self.card(in: app)
         XCTAssertTrue(card.waitForExistence(timeout: 10))
         card.press(forDuration: Self.long)
         XCTAssertTrue(app.buttons["שינוי שם"].waitForExistence(timeout: 5))
@@ -112,17 +117,19 @@ final class DragTests: XCTestCase {
     @MainActor func testANotebookOpensAndGoesBackToItsCard() {
         let app = everyNotebook()
         for _ in 0..<2 {
-            tap("library.notebook", in: app)
+            XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
+            card(in: app).tap()
             XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
             tap("notebook.home", in: app)
-            XCTAssertTrue(element("library.notebook", in: app).waitForExistence(timeout: 10))
+            XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
         }
     }
 
     /// Pulled down with a finger, a page stays where it is: only the key goes back.
     @MainActor func testAPageIsNotPulledBackIntoItsCard() {
         let app = everyNotebook()
-        tap("library.notebook", in: app)
+        XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
+        card(in: app).tap()
         let canvas = element("canvas", in: app)
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
         sleep(2)
@@ -130,5 +137,30 @@ final class DragTests: XCTestCase {
             .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)))
         sleep(1)
         XCTAssertTrue(element("notebook.home", in: app).isHittable)
+    }
+
+    // Probe, on a check branch only.
+    @MainActor func testProbeFolderShort() { library(holding: 1, sample: "library", onto: "library.subject") }
+    @MainActor func testProbeFolderLong() { library(holding: 7, sample: "library", onto: "library.subject") }
+    @MainActor func testProbeHomeOntoTheRail() { library(holding: 3, sample: "library") }
+    /// The second gesture on a warm app: the first screen was left and come back to.
+    @MainActor func testProbeFolderWarm() {
+        let app = launch(sample: "library")
+        tap("sideBar.all", in: app)
+        sleep(2)
+        tap("sideBar.home", in: app)
+        sleep(4)
+        let subject = app.buttons.matching(NSPredicate(format: "identifier == 'library.subject' AND label CONTAINS 'שיטות מחקר'")).firstMatch
+        XCTAssertTrue(subject.waitForExistence(timeout: 10))
+        let before = subject.label
+        drag(card(in: app), to: subject, holding: 3)
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", before), object: subject)
+        XCTAssertEqual(XCTWaiter.wait(for: [counted], timeout: 15), .completed, "the subject still says \(subject.label)")
+    }
+    @MainActor func testProbeHeldOnTheFirstScreen() {
+        let app = launch(sample: "library")
+        XCTAssertTrue(card(in: app).waitForExistence(timeout: 10))
+        card(in: app).press(forDuration: 1.4)
+        XCTAssertTrue(app.buttons["שינוי שם"].waitForExistence(timeout: 15))
     }
 }
