@@ -372,6 +372,7 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
+            case "platform-home", "platform-half", "platform-quiet": break // the first screen
             case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
             case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))

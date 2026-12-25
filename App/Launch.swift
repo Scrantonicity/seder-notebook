@@ -241,6 +241,8 @@ enum Launch {
     /// Made once, in a library that holds nothing but the notebook the first launch made;
     /// returns the lecture, which opens on its second page.
     static func seedSample(_ store: NotebookStore) -> UUID? {
+        // The made-up platform comes with notebooks of its own.
+        if isPlatform, let first = store.liveNotebooks.first { return first.id }
         let lecture = seedLecture(store)
         if sample?.hasPrefix("things") == true { return seedThings(store) }
         if sample?.hasPrefix("words") == true { return seedWords(store) }
