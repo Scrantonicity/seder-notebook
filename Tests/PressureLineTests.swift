@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import PDFKit
 import PencilKit
 import Testing
 import UIKit
@@ -66,6 +67,8 @@ private final class Landing: UIView, PKCanvasViewDelegate {
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { owner?.canvasViewDidBeginUsingTool?(canvasView) }
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { owner?.canvasViewDidEndUsingTool?(canvasView) }
+    func scrollViewDidZoom(_ scrollView: UIScrollView) { owner?.scrollViewDidZoom?(scrollView) }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { owner?.scrollViewDidScroll?(scrollView) }
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         if !mine { sets += 1 }
         owner?.canvasViewDrawingDidChange?(canvasView)
@@ -214,6 +217,7 @@ struct PressureLineTests {
         hand.land()
         try await pause()
         #expect(drawn == pen && widths(strokes[1]).allSatisfy { abs($0 - PenPressure.middle(pen)) < 0.01 })
+        try await until { view.line.isEmpty }
         hand.write(at: 500, as: .level) { hand in
             #expect(view.line.isEmpty)
             hand.up()
@@ -325,7 +329,7 @@ struct PressureLineTests {
         view.restedAtLift = { 2 }
         hand.write(at: 500)
         hand.land()
-        try await pause()
+        try await until { strokes.count == 1 }
         view.undo()
         #expect(strokes.count == 2 && swells(strokes[1]))
     }
@@ -370,7 +374,7 @@ struct PressureLineTests {
         try await until { strip.line.isEmpty }
     }
 
-    @Test func aFigureThatThePencilHeldTakesTheLinesPlace() throws {
+    @Test func aFigureThatThePencilHeldTakesTheLinesPlace() async throws {
         let watcher = view.paper.gestureRecognizers!.compactMap { $0 as? RestWatcher }.first!
         hand.down(CGPoint(x: 300, y: 200), force: 0.5)
         for i in 1...30 { hand.move(to: CGPoint(x: 300 + CGFloat(i) * 8, y: 200 + CGFloat(i) * 4), force: 0.5 + CGFloat(i) / 30) }
@@ -380,7 +384,8 @@ struct PressureLineTests {
         hand.move(to: CGPoint(x: 560, y: 330), force: 1)
         #expect(view.line.isEmpty)
         hand.up()
-        view.undo()
+        view.undo() // comes a moment later: PencilKit might still have a stroke on its way
+        try await until { !strokes.isEmpty }
         // The stroke as it was drawn, wide enough to be seen.
         #expect(strokes.count == 1 && swells(strokes[0]))
     }
@@ -396,6 +401,229 @@ struct PressureLineTests {
         #expect(swells(pressed))
         let round = try #require(HeldFigure.stroke(steps { _ in 1 }, tool: PKInkingTool(.monoline, color: .black, width: width)))
         #expect(widths(round).allSatisfy { abs($0 - 2 * width) < 0.01 })
+    }
+
+    // MARK: What the student does to it before its widths came
+
+    /// The time the drawing gets the widths in, tried at many moments: what was taken back stays so.
+    @Test func undoAtAnyMomentTakesTheStrokeAndItsLineAway() async throws {
+        for wait in stride(from: 270, through: 480, by: 15) {
+            hand.write(at: 300)
+            hand.land()
+            try await Task.sleep(for: .milliseconds(wait))
+            view.undo()
+            #expect(strokes.isEmpty && view.line.isEmpty)
+            #expect(!view.paper.undoManager!.canUndo) // the widths were no step of their own
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(strokes.isEmpty)
+        view.redo()
+        try await pause()
+        #expect(strokes.count == 1 && swells(strokes[0]))
+    }
+
+    @Test func aStrokeThatWasTakenOrMovedMeanwhileStaysSo() async throws {
+        for x in [300, 400, 500] as [CGFloat] {
+            hand.write(at: x)
+            hand.land()
+        }
+        // As the lasso, or the notebook where it is open beside itself, does it.
+        var moved = strokes[2]
+        moved.transform = CGAffineTransform(translationX: 40, y: 0)
+        view.paper.change(InkChange(out: [(0, strokes[0]), (2, strokes[2])], put: [(1, moved)]), undoManager: view.paper.undoManager)
+        try await pause()
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells) && strokes[1].transform.tx == 40)
+        view.undo()
+        try await pause()
+        #expect(strokes.count == 3 && swells(strokes[1]) && strokes[2].transform == .identity)
+    }
+
+    @Test func theLassoMovesItWithItsWidths() async throws {
+        hand.write(at: 300)
+        hand.land()
+        tools.tap(.lasso)
+        try await turn()
+        let page = notebook.pages[0].id, origin = view.lasso.origin(of: page)
+        view.lasso.take([(270, 180), (340, 180), (340, 340), (270, 340)].map { CGPoint(x: $0.0 - origin.x, y: $0.1 - origin.y) }, on: page)
+        #expect(view.lasso.selection?.ink == [0])
+        func content(_ x: CGFloat, _ y: CGFloat) -> CGPoint { view.paper.convert(view.things.onScreen(CGPoint(x: x - origin.x, y: y - origin.y), of: page), from: view.things) }
+        view.lasso.start([content(301, 260)])
+        view.lasso.go(on: [content(330, 260)])
+        view.lasso.go(on: [content(381, 260)])
+        view.lasso.end(at: [content(381, 260)])
+        let way = try #require(strokes.first?.transform)
+        #expect(strokes.count == 1 && swells(strokes[0]) && abs(way.tx + strokes[0].path[0].location.x - 380) < 8)
+        view.undo()
+        #expect(strokes.count == 1 && swells(strokes[0]) && abs(strokes[0].path[0].location.applying(strokes[0].transform).x - 300) < 1)
+    }
+
+    /// Crossed out at once, and brought back: it is as it was seen.
+    @Test func aScribbleTakesItOffAndUndoBringsItWithItsWidths() async throws {
+        defaults.set(true, forKey: InputSettings.scribbleErases)
+        hand.write(at: 300)
+        hand.land()
+        hand.down(CGPoint(x: 260, y: 200), force: 0.4)
+        for i in 1...24 {
+            let (from, to) = (CGFloat(i % 2 == 0 ? 340 : 260), CGFloat(i % 2 == 0 ? 260 : 340))
+            for step in 1...5 { hand.move(to: CGPoint(x: from + (to - from) * CGFloat(step) / 5, y: 195 + CGFloat(i) * 5), force: 1.5) }
+        }
+        hand.up()
+        hand.land()
+        try await until { strokes.isEmpty }
+        #expect(view.line.isEmpty)
+        hand.write(at: 500) // a stroke after it: what waited before that is waited for no more
+        hand.land()
+        try await pause()
+        view.undo()
+        view.undo()
+        #expect(strokes.count == 1 && swells(strokes[0]))
+    }
+
+    // MARK: What else goes by the ink
+
+    @Test func aPlaceClosedByItIsFilledAndTheRestingPenLeavesNoLine() async throws {
+        let corners = [CGPoint(x: 300, y: 200), CGPoint(x: 420, y: 200), CGPoint(x: 420, y: 320), CGPoint(x: 300, y: 320), CGPoint(x: 300, y: 198)]
+        hand.down(corners[0], force: 0.4)
+        for (a, b) in zip(corners, corners.dropFirst()) {
+            for i in 1...12 { hand.move(to: CGPoint(x: a.x + (b.x - a.x) * CGFloat(i) / 12, y: a.y + (b.y - a.y) * CGFloat(i) / 12), force: 0.4 + CGFloat(i) / 12) }
+        }
+        hand.up()
+        hand.land()
+        try await Task.sleep(for: .milliseconds(150)) // no hand draws it in less
+        hand.down(CGPoint(x: 360, y: 260), force: 0.4)
+        hand.move(to: CGPoint(x: 360.2, y: 260), force: 0.9)
+        #expect(!view.line.isEmpty)
+        let page = notebook.pages[0].id
+        try await until { !store.elements(notebook: notebook.id, page: page).isEmpty }
+        hand.move(to: CGPoint(x: 360.3, y: 260), force: 1.2)
+        hand.up()
+        try await pause()
+        try await until { view.line.isEmpty }
+        #expect(strokes.count == 1)
+        let fill = try #require(store.elements(notebook: notebook.id, page: page).first)
+        #expect(abs(fill.frame.width - 120) < 6 && abs(fill.frame.height - 120) < 6)
+    }
+
+    /// The picture of a view or of ink, and how much of each row of it is not see-through, in points.
+    private struct Picture {
+        let pixels: [UInt8], wide: Int, scale: CGFloat
+        init(_ size: CGSize, scale: CGFloat = 4, _ draw: (CGContext) -> Void) {
+            let format = UIGraphicsImageRendererFormat()
+            (format.scale, format.opaque) = (scale, false)
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }.cgImage!
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            (self.pixels, wide, self.scale) = (pixels, image.width, scale)
+        }
+        /// The ink of the row at `y`: where its middle lies, how wide it is, and how light.
+        func row(_ y: CGFloat) -> (middle: CGFloat, width: CGFloat, light: CGFloat) {
+            let row = Int(y * scale) * wide * 4
+            var (sum, places, light) = (CGFloat(0), CGFloat(0), CGFloat(0))
+            for x in 0..<wide {
+                let there = CGFloat(pixels[row + x * 4 + 3]) / 255
+                sum += there
+                places += there * (CGFloat(x) + 0.5)
+                light += CGFloat(pixels[row + x * 4]) / 255
+            }
+            return sum > 0 ? (places / sum / scale, sum / scale, light / sum) : (0, 0, 0)
+        }
+    }
+    /// The line that lies over the canvas, as the screen has it.
+    private func shown() -> Picture { Picture(view.line.bounds.size, scale: 2) { view.line.layer.render(in: $0) } }
+
+    @Test func onDarkPaperTheLineIsLightAsItsInkIs() async throws {
+        store.setPaper(.lined, color: .dark, pages: nil, in: notebook.id)
+        view.reload()
+        try #require(view.paper.overrideUserInterfaceStyle == .dark)
+        hand.write(at: 300)
+        let zoom = view.paper.zoomScale, offset = view.paper.contentOffset
+        let live = shown().row(300 * zoom - offset.y)
+        #expect(live.width > 1 && live.light > 0.8)
+        hand.land()
+        try await pause()
+        var ink: UIImage?
+        UITraitCollection(userInterfaceStyle: .dark).performAsCurrent { ink = view.paper.drawing.image(from: CGRect(x: 250, y: 200, width: 100, height: 140), scale: 4) }
+        let kept = Picture(CGSize(width: 100, height: 140)) { _ in ink!.draw(at: .zero) }.row(100)
+        #expect(abs(kept.light - live.light) < 0.05 && abs(kept.width - live.width / zoom) < 0.3)
+    }
+
+    /// The page is scrolled and zoomed before the widths came: the line lies where the ink is, as large.
+    @Test func theLineGoesWithThePageWhenItIsMovedAndZoomed() async throws {
+        hand.write(at: 300)
+        let paper = view.paper, before = shown().row(300 * paper.zoomScale - paper.contentOffset.y), was = paper.zoomScale
+        #expect(before.width > 0)
+        paper.setZoomScale(2 * was, animated: false)
+        paper.contentOffset = CGPoint(x: 120, y: 260)
+        view.layoutIfNeeded()
+        let after = shown().row(300 * paper.zoomScale - paper.contentOffset.y)
+        #expect(abs(after.middle - (301 * paper.zoomScale - paper.contentOffset.x)) < 3)
+        #expect(abs(after.width - 2 * before.width) < 0.8)
+        hand.land()
+        try await pause()
+        #expect(swells(strokes[0]))
+    }
+
+    @Test func itsMomentInTheRecordingIsTheOneItWasWrittenAt() async throws {
+        let sound = UUID(), recording = UUID(), page = view.layout.slots[0]
+        var book = RecordingBook()
+        book.sounds = [.init(id: sound, file: "a.aac", seconds: 100)]
+        book.spans = [.init(sound: sound, at: .now.addingTimeInterval(-20), seconds: 100)]
+        book.recordings = [.init(id: recording, title: "הרצאה", made: .now, clips: [.init(sound: sound, from: 0, to: 100)])]
+        func mark() async -> InkMark? {
+            await InkMoments.marks(ink: view.paper.drawing, elements: [], pages: [.init(id: page.id, frame: page.frame)], book: book, map: book.map, first: nil).first
+        }
+        hand.write(at: 300)
+        hand.land()
+        let drawn = try #require(await mark())
+        try await pause()
+        let kept = try #require(await mark())
+        #expect(swells(strokes[0]) && abs(kept.second - 20) < 2)
+        #expect(kept.second == drawn.second && kept.lasted == drawn.lasted && kept.path.boundingBoxOfPath == drawn.path.boundingBoxOfPath)
+    }
+
+    @Test func theExportedPageHasTheWidths() throws {
+        hand.write(at: 300)
+        hand.land()
+        view.leave()
+        let made = try #require(store.notebook(notebook.id)), slot = view.layout.slots[0]
+        let url = try PDFExport.write(made, store: store)
+        let page = try #require(PDFDocument(url: url)?.page(at: 0))
+        let size = page.bounds(for: .mediaBox).size, scale: CGFloat = 4
+        let picture = page.thumbnail(of: CGSize(width: size.width * scale, height: size.height * scale), for: .mediaBox)
+        // Dark ink on white paper: the row is read as what is not white, between the rules of the page.
+        let part = Picture(CGSize(width: 40, height: 160)) { context in
+            picture.draw(in: CGRect(x: slot.origin.x - 280, y: slot.origin.y - 190, width: size.width, height: size.height))
+        }
+        func dark(_ y: CGFloat) -> CGFloat {
+            let row = Int((y - 190) * part.scale) * part.wide * 4
+            return (0..<part.wide).reduce(0) { $0 + (part.pixels[row + $1 * 4] < 110 ? 1 : 0) } / part.scale
+        }
+        func middle(_ from: Int) -> CGFloat { (0..<9).map { dark(CGFloat(from + $0)) }.sorted()[4] }
+        print("MEASURE exported line: \(middle(204)) wide where it began, \(middle(308)) where it ended")
+        #expect(middle(204) > 0.2 && middle(308) > 1.8 * middle(204))
+    }
+
+    /// A word after a word with hardly a pause, while the page is scrolled between them.
+    @Test func whoWritesFastLeavesFewLinesWaitingAndAllOfThemSwell() async throws {
+        var most = 0
+        for i in 0..<60 {
+            hand.down(CGPoint(x: 200 + CGFloat(i % 20) * 20, y: 200 + CGFloat(i / 20) * 150), force: 0.4)
+            for step in 1...12 {
+                hand.move(to: CGPoint(x: 200 + CGFloat(i % 20) * 20 + CGFloat(step % 3), y: 200 + CGFloat(i / 20) * 150 + CGFloat(step) * 8), force: 0.4 + CGFloat(step) / 8)
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            hand.up()
+            hand.land()
+            most = max(most, view.owed.count)
+            if i % 10 == 9 { view.paper.contentOffset.y += 7 }
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        print("MEASURE strokes that waited for their widths in fast writing: \(most) of 60 at most")
+        try await pause()
+        #expect(strokes.count == 60 && strokes.allSatisfy(swells) && most < 30)
+        #expect(zip(strokes, strokes.dropFirst()).allSatisfy { $0.path.creationDate < $1.path.creationDate })
+        try await until { view.line.isEmpty }
     }
 
     // MARK: What stays as it was
