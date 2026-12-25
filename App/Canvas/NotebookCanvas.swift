@@ -767,11 +767,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private var trail: [String] = [], trailFrom = Date()
     func trace(_ what: String) {
         trail.append(String(format: "%.2f ", Date().timeIntervalSince(trailFrom)) + what)
-        canvas.accessibilityLabel = trail.suffix(60).joined(separator: " | ")
+        canvas.accessibilityLabel = trail.suffix(220).joined(separator: " | ")
     }
-    @objc private func traceDrawing(_ g: UIGestureRecognizer) { trace("g\(g.state.rawValue)") }
+    @objc private func traceDrawing(_ g: UIGestureRecognizer) { if g.state != .changed { trace("g\(g.state.rawValue)") } }
     private func traceAfter() {
-        for wait in [0.3, 1, 3, 6] {
+        for wait in [0.3, 1, 3, 6, 12, 20, 30] {
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(wait))
                 guard let self else { return }

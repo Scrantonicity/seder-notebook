@@ -59,6 +59,7 @@ struct SederNotebookApp: App {
                 .environment(lessons)
                 .environment(seder)
                 .environment(doorway)
+                .overlay { if ProcessInfo.processInfo.arguments.contains("-bareCanvas") { BareCanvas().ignoresSafeArea() } }
                 .onChange(of: phase) {
                     if phase == .active {
                         lessons.refresh()
