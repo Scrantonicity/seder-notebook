@@ -160,7 +160,9 @@ import Testing
         iPad.campus.says.withLock { ($0.pdfs[deck.id], $0.pdfs[twin.id]) = (pdf, pdf) }
         iPad.campus.has(lessons: [first(), first(id: UUID(), starts: first().starts + 86_400, material: [twin])])
         // The student had imported it already.
-        let own = tempDirectory().appending(path: "own.pdf")
+        let folder = tempDirectory(), own = folder.appending(path: "own.pdf")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
         try pdf.write(to: own)
         let mine = try iPad.store.importPDF(at: own, options: ImportOptions(title: "שלי", margin: .none, blankAfterEach: false)).notebookID
         _ = await iPad.pages(mine)
