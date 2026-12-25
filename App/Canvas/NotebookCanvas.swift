@@ -1675,9 +1675,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// After erasing, the pen comes back to hand when the student set it so.
-    private func backToPen() {
-        if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
-    }
+    private func backToPen() { liftedAfterErasing(at: rest.steps.last?.place) }
 
     /// What the pen's choices make of the stroke the pencil just lifted from is put in its
     /// place (`finishLastStroke`), and reaches the page's file as any ink does.
@@ -1737,6 +1735,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             guard let self else { return }
             canvas.change(change, undoManager: history(canvas), and: things.leaving(figures))
             tools?.scribbled()
+            drawing.feeler.made(at: CGPoint(x: box.midX * zoom, y: box.midY * zoom))
         }
     }
 
@@ -2057,9 +2056,11 @@ extension NotebookCanvasView {
         followTools()
     }
 
-    /// The pencil lifted from erasing in the window: the pen comes back when it was set so.
-    func liftedAfterErasing() {
-        if !systemTools, tools?.liftedAfterErasing() != nil { followTools() }
+    /// The pencil lifted from erasing, on the page or in the window: the pen comes back when it was
+    /// set so, and the hand feels that it did. `place` is on the page.
+    func liftedAfterErasing(at place: CGPoint? = nil) {
+        guard !systemTools, tools?.liftedAfterErasing() != nil else { return }
+        tookTool(at: place.map { convert(CGPoint(x: $0.x * canvas.zoomScale, y: $0.y * canvas.zoomScale), from: canvas) })
     }
 
     /// Fingers tapped the window as they do the page.

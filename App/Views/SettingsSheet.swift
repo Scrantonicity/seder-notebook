@@ -274,7 +274,7 @@ struct SettingsSheet: View {
             } label: { SettingRow(icon: "dot.circle", title: HoverWords.title, text: HoverWords.text) }
                 .accessibilityIdentifier("settings.hover")
             toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
-                ? "מרגישים כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
+                ? "מרגישים כשהעט מחליף כלי, כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
         } footer: {
             Text("בכל עט אחר, גם בעט פשוט: מניחים אצבע על הדף ובוחרים \"כלי הכתיבה\". הכלים נפתחים שם.")
         }

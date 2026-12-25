@@ -92,8 +92,8 @@ final class PageTouch: UIGestureRecognizer {
     }
 }
 
-/// What the hand feels when a line snaps or a stroke becomes a figure. The student turns it off
-/// in the settings.
+/// What the hand feels when a line snaps, a stroke becomes a figure or the pencil takes another
+/// tool. The student turns it off in the settings.
 enum Feel {
     static let key = "tools.feel"
 
@@ -101,27 +101,37 @@ enum Feel {
 }
 
 final class Feeler {
+    enum Tick { case snapped, made }
+
     private let settings: UserDefaults
-    private let onPage: UIFeedbackGenerator
+    /// Gives one tick, at a place on the canvas.
+    var give: (Tick, CGPoint) -> Void
     /// The last thing felt: the same line is felt once and not at every step along it.
     private var last: AnyHashable?
 
     init(view: UIView, settings: UserDefaults) {
         self.settings = settings
         // From 17.5 on the pencil that can be felt is the one that moves; before it, the iPad.
-        onPage = if #available(iOS 17.5, *) { UICanvasFeedbackGenerator(view: view) } else { UISelectionFeedbackGenerator() }
+        if #available(iOS 17.5, *) {
+            let onPage = UICanvasFeedbackGenerator(view: view)
+            give = { $0 == .snapped ? onPage.alignmentOccurred(at: $1) : onPage.pathCompleted(at: $1) }
+        } else {
+            let onPage = UISelectionFeedbackGenerator()
+            give = { _, _ in onPage.selectionChanged() }
+        }
     }
 
     /// Lies on a line, a side or an angle (`what`); nil when it left it.
     func snapped(_ what: AnyHashable?, at place: CGPoint) {
         defer { last = what }
         guard let what, what != last, Feel.isOn(settings) else { return }
-        if #available(iOS 17.5, *), let onPage = onPage as? UICanvasFeedbackGenerator { onPage.alignmentOccurred(at: place) } else { (onPage as? UISelectionFeedbackGenerator)?.selectionChanged() }
+        give(.snapped, place)
     }
 
-    /// A stroke became a figure, a figure was made, or the pencil took another tool.
+    /// A stroke became a figure or took what it went over off the page, a figure was made, or the
+    /// pencil holds another tool.
     func made(at place: CGPoint) {
         guard Feel.isOn(settings) else { return }
-        if #available(iOS 17.5, *), let onPage = onPage as? UICanvasFeedbackGenerator { onPage.pathCompleted(at: place) } else { (onPage as? UISelectionFeedbackGenerator)?.selectionChanged() }
+        give(.made, place)
     }
 }

@@ -390,6 +390,51 @@ struct CanvasToolsTests {
         #expect(canvas.tool is PKInkingTool) // at once, not a turn later
     }
 
+    /// What the hand feels in the pencil, counted: one tick when the eraser gives the pen back by
+    /// itself, one when a double tap or a squeeze takes another tool, and none for writing or for
+    /// an eraser that stays. The switch in the settings turns all of it off.
+    @Test func theHandFeelsATickForEachChangeOfToolItDidNotSeeAndNoneForWriting() async throws {
+        let (view, canvas, _) = try open()
+        var ticks: [Feeler.Tick] = []
+        view.drawing.feeler.give = { tick, _ in ticks.append(tick) }
+        func erases() {
+            view.canvasViewDidBeginUsingTool(canvas)
+            view.canvasViewDidEndUsingTool(canvas)
+        }
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        #expect(ticks.isEmpty)
+        tools.tap(.eraser) // from the bar, seen
+        try await turn()
+        #expect(ticks.isEmpty)
+        erases()
+        #expect(tools.tool == .ballPen && ticks == [.made])
+        try await turn()
+        view.liftedAfterErasing() // told of twice, felt once
+        #expect(ticks == [.made])
+
+        ticks = []
+        view.pencilAsked(.eraser)
+        #expect(ticks == [.made])
+        tools.style.backToPen = false
+        erases()
+        #expect(tools.tool == .eraser && ticks == [.made])
+        tools.style.backToPen = true
+        // The eraser lent by a held squeeze goes back when the pencil lifts, and not again when the fingers let go.
+        tools.tap(.ballPen)
+        ticks = []
+        view.pencilSqueezed(.began, asks: .eraser, now: 10)
+        erases()
+        view.pencilSqueezed(.ended, asks: .eraser, now: 11)
+        #expect(tools.tool == .ballPen && ticks == [.made, .made])
+
+        ticks = []
+        defaults.set(false, forKey: Feel.key)
+        view.pencilAsked(.eraser)
+        erases()
+        #expect(tools.tool == .ballPen && ticks.isEmpty)
+    }
+
     @Test func theBarIsToldWhatCanBeTakenBackAndWhetherTheRulerIsOut() async throws {
         let (view, canvas, handle) = try open()
         tools.style.smoothing = .off
