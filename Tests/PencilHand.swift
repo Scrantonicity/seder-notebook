@@ -92,6 +92,14 @@ final class Writer {
         move(to: CGPoint(x: at.x, y: at.y + 4), force: force + 0.1)
     }
 
+    /// PencilKit tells that the stroke before ended, and that the one under the pencil began.
+    func pencilKitFollows() {
+        guard isPencilKits else { return }
+        canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
+        canvas.delegate?.canvasViewDidBeginUsingTool?(canvas)
+        begun = Date()
+    }
+
     init(_ canvas: PKCanvasView) {
         self.canvas = canvas
         watcher = canvas.gestureRecognizers!.compactMap { $0 as? RestWatcher }.first!
@@ -191,5 +199,4 @@ struct Picture {
         return sum > 0 ? (places / sum / scale, sum / scale, light / sum) : (0, 0, 0)
     }
 }
-
 #endif

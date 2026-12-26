@@ -30,7 +30,7 @@ struct OneLookTests {
         hand = Writer(view.paper)
     }
 
-    enum Hand: CaseIterable {
+    nonisolated enum Hand: CaseIterable {
         case light, firm, slow
         func force(_ part: CGFloat) -> CGFloat {
             switch self {
@@ -82,14 +82,14 @@ struct OneLookTests {
         }
     }
 
-    struct Case: CustomTestStringConvertible {
+    nonisolated struct Case: CustomTestStringConvertible {
         var pen: CGFloat, hand: Hand, close: Bool
         var testDescription: String { "pen \(pen), \(hand)\(close ? ", as close as can be" : "")" }
         static let all = [0.3, 0.5, 1, 2].flatMap { pen in Hand.allCases.flatMap { hand in [false, true].map { Case(pen: pen, hand: hand, close: $0) } } }
     }
 
     /// Nothing changes when the pencil lifts: not the width of the line, not its place, not its colour.
-    @Test(arguments: Case.all) func theLineStaysAsItWasUnderThePencil(_ what: Case) throws {
+    @Test(arguments: Case.all) func theLineStaysAsItWasUnderThePencil(_ what: Case) async throws {
         tools.setWidth(what.pen)
         (view.tools, view.tools) = (nil, tools)
         let paper = view.paper, at = CGPoint(x: 200, y: 200), size: CGFloat = what.close ? 4 : 16
@@ -107,8 +107,12 @@ struct OneLookTests {
         // It is in the drawing in the frame of the lift, and that is what the page shows from then on.
         #expect(paper.drawing.strokes.count == 1)
         guard paper.drawing.strokes.isEmpty == false || hand.isPencilKits else { return }
-        if paper.drawing.strokes.isEmpty { hand.land() }
+        if paper.drawing.strokes.isEmpty {
+            hand.land()
+            try await Task.sleep(for: .seconds(1)) // whatever is still to be made of it
+        }
         let after = kept(part, scale: scale), apart = before!.apart(from: after)
+        print("MEASURE look, \(what.testDescription): edges \(apart) of the screen's points apart, ink before \(before!.ink), after \(after.ink)")
         #expect(apart <= 1 / 3, "\(apart) of the screen's points")
         #expect(abs(before!.colour - after.colour) < 0.02)
     }
@@ -136,6 +140,8 @@ extension Picture {
     }
 
     private var there: [Bool] { stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] > 127 } }
+    /// How much of it is covered, in square points.
+    var ink: CGFloat { stride(from: 3, to: pixels.count, by: 4).reduce(0) { $0 + CGFloat(pixels[$1]) / 255 } / (scale * scale) }
     /// How light the ink is where it is whole.
     var colour: CGFloat {
         let whole = stride(from: 0, to: pixels.count, by: 4).filter { pixels[$0 + 3] > 250 }
