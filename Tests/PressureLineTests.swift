@@ -744,7 +744,7 @@ struct PressureLineTests {
 
     // MARK: What stays as it was
 
-    enum Same: CaseIterable { case finger, level, even, dashed, dotted, seeThrough, pencil, highlighter, fountain }
+    enum Same: CaseIterable { case finger, level, even, seeThrough, pencil, highlighter, fountain }
 
     @Test(arguments: Same.allCases) func theseAreDrawnByPencilKitAlone(_ what: Same) async throws {
         defaults.set(what != .finger, forKey: InputSettings.pencilPresses) // it was seen to press before
@@ -752,8 +752,6 @@ struct PressureLineTests {
         case .finger: fingersWrite()
         case .level: defaults.set(false, forKey: InputSettings.pencilPresses)
         case .even: tools.style.even = true
-        case .dashed: tools.style.line = .dashed
-        case .dotted: tools.style.line = .dotted
         case .seeThrough: tools.style.opacity = 0.5
         case .pencil: tools.tap(.pencil)
         case .highlighter: tools.tap(.highlighter)
@@ -769,7 +767,6 @@ struct PressureLineTests {
         }
         hand.land()
         try await Task.sleep(for: .milliseconds(500))
-        guard what != .dashed, what != .dotted else { return } // cut in parts, as ever
         #expect(strokes.count == 1 && zip(strokes[0].path, stroke.path).allSatisfy { abs($0.size.width - $1.size.width) < 0.01 })
     }
 
@@ -815,8 +812,8 @@ struct PressureLineTests {
     }
 
     /// Ten seconds without a lift, at the pencil's own pace: its last steps come within a frame as its first do.
-    @Test(arguments: [Smoothing.off, .high]) func aLongStrokeIsNoSlowerAtItsEnd(_ smoothing: Smoothing) {
-        tools.style.smoothing = smoothing
+    @Test(arguments: [Smoothing.off, .high], [LineStyle.solid, .dashed]) func aLongStrokeIsNoSlowerAtItsEnd(_ smoothing: Smoothing, line: LineStyle) {
+        (tools.style.smoothing, tools.style.line) = (smoothing, line)
         followNow()
         let clock = ContinuousClock()
         hand.down(CGPoint(x: 200, y: 200), force: 0.4)
@@ -827,8 +824,9 @@ struct PressureLineTests {
             return took / .milliseconds(1)
         }
         let up = clock.measure { hand.up() } / .milliseconds(1), last = steps.suffix(240).sorted()
-        print("MEASURE a stroke of 2400 steps, smoothing \(smoothing): a step at its begin \(steps.prefix(240).sorted()[120]) ms, at its end \(last[120]) ms, one of a hundred over \(last[237]); the lift \(up) ms")
-        #expect(strokes.count == 1 && last[120] < 8 * pace)
+        print("MEASURE a stroke of 2400 steps, \(line), smoothing \(smoothing): a step at its begin \(steps.prefix(240).sorted()[120]) ms, at its end \(last[120]) ms, one of a hundred over \(last[237]); the lift \(up) ms")
+        #expect(strokes.count == 1 || line != .solid)
+        #expect(last[120] < 8 * pace)
     }
 }
 #endif

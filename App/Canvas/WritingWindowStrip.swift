@@ -279,7 +279,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         page.pencilWrote(rest.steps)
         if let drawn = PenPressure.stroke(steps, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: begun) {
             style?.smoothing = .off // the line had it from the start
-            put(drawn, on: page)
+            put(drawn, by: pen, on: page)
             stale = true // it is in the page's drawing, and not in this one
         }
         line.lift()
@@ -362,13 +362,13 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// One stroke, as its pen's choices make it: steadied, dashed, or a line or a figure when
     /// the pencil was held still at its end. That last is a second step, as on the page, so
     /// that one undo brings back the stroke as drawn.
-    private func put(_ drawn: PKStroke, on page: NotebookCanvasView) {
+    private func put(_ drawn: PKStroke, by pen: Nib? = nil, on page: NotebookCanvasView) {
         let own = fine.flatMap { PenPressure.shaped(drawn, pen: $0.width) }, stroke = own ?? drawn
         if own != nil { stale = true }
         let clean = style.flatMap {
             StrokeProcessor.finish(stroke, style: $0, rested: rested, hold: page.tools?.hold, zoom: canvas.zoomScale, pages: page.layout.slots.map(\.frame))
         }
-        let strokes = clean.flatMap { $0.held ? nil : $0.strokes } ?? [stroke]
+        let strokes = clean?.held == true ? [stroke] : pen?.cut(stroke) ?? clean?.strokes ?? [stroke]
         let at = page.paper.drawing.strokes.count
         change([], for: strokes, at: at, on: page)
         if let clean {

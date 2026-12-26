@@ -2126,18 +2126,18 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     // is what the stroke will be, and at the lift that stroke is put in the drawing, in one step.
     // Every other tool, a finger, and a pencil that tells no force write through PencilKit.
 
-    /// The pen in hand, when it is one whose line answers the hand's force: the ballpoint with a
-    /// plain line that nothing is seen through.
+    /// The pen in hand, when it is one whose line answers the hand's force: the ballpoint, whole, in dashes
+    /// or in dots, that nothing is seen through.
     var pressurePen: Nib? {
-        guard PenPressure.isOn, !systemTools, !canvas.isRulerActive, let tools, tools.tool == .ballPen, tools.style.line == .solid,
+        guard PenPressure.isOn, !systemTools, !canvas.isRulerActive, let tools, tools.tool == .ballPen,
               let pen = tools.canvasTool as? PKInkingTool, pen.inkType == .pen, pen.color.cgColor.alpha > 0.99 else { return nil }
-        return Nib(pen, width: tools.style.width(of: .ballPen))
+        return Nib(pen, width: tools.style.width(of: .ballPen), line: tools.style.line)
     }
 
     /// The same, when a pencil's strokes with it are the app's to write. A pencil that has yet to show
-    /// whether it tells its force is taken to; and nothing but the app writes a pen this fine.
+    /// whether it tells its force is taken to; and nothing but the app writes a pen this fine, or dashes that lie under the pencil as they stay.
     var ownPen: Nib? {
-        guard let pen = pressurePen, pen.isFine || settings.object(forKey: InputSettings.pencilPresses) as? Bool != false else { return nil }
+        guard let pen = pressurePen, pen.isFine || pen.line != .solid || settings.object(forKey: InputSettings.pencilPresses) as? Bool != false else { return nil }
         return pen
     }
 
@@ -2180,16 +2180,16 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         pencilWrote(rest.steps)
         guard let drawn else { return line.drop() }
         penStroke = true // what the canvas tells of now is this stroke
-        if land(drawn, rested: rested, asIs: wasCut) { line.lift() } else { line.drop() }
+        if land(drawn, by: pen, rested: rested, asIs: wasCut) { line.lift() } else { line.drop() }
         penStroke = false
         if wasCut { flush() }
     }
 
     /// Puts the stroke in the drawing, or what the pen's choices make of it. False when it is not what
     /// was seen under the pencil.
-    private func land(_ drawn: PKStroke, rested: TimeInterval, asIs: Bool) -> Bool {
+    private func land(_ drawn: PKStroke, by pen: Nib, rested: TimeInterval, asIs: Bool) -> Bool {
         let pages = ledger.layout.slots.map(\.frame)
-        func put(_ stroke: PKStroke) { canvas.change(InkChange(put: [(Int.max, stroke)]), undoManager: history(canvas)) } // on top of all
+        func put(_ stroke: PKStroke) { canvas.change(InkChange(put: pen.cut(stroke).map { (Int.max, $0) }), undoManager: history(canvas)) } // on top of all
         if !asIs {
             if InputSettings.isOn(InputSettings.scribbleErases, in: settings), scribble(out: drawn, landed: false) { return false }
             var style = strokeStyle

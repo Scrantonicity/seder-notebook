@@ -116,6 +116,28 @@ struct OneLookTests {
         #expect(apart <= 1 / 3, "\(apart) of the screen's points")
         #expect(abs(before!.colour - after.colour) < 0.02)
     }
+
+    /// The dashes and the dots of the pen are there from the first touch on, each where it stays: they do
+    /// not take the place of a whole line when the pencil lifts.
+    @Test(arguments: [LineStyle.dashed, .dotted], [true, false]) func dashesStayAsTheyWereUnderThePencil(_ line: LineStyle, presses: Bool) async throws {
+        defaults.set(presses, forKey: InputSettings.pencilPresses)
+        tools.style.line = line
+        (view.tools, view.tools) = (nil, tools)
+        let paper = view.paper, at = CGPoint(x: 200, y: 200), size: CGFloat = 80
+        let part = CGRect(origin: at, size: CGSize(width: size, height: size)).insetBy(dx: -6, dy: -6)
+        var before: Picture?
+        write(.firm, at: at, size: size) {
+            before = written(part, scale: 4)
+            hand.up()
+        }
+        if hand.isPencilKits { hand.land() }
+        try await Task.sleep(for: .seconds(1)) // whatever is still to be made of it
+        let after = kept(part, scale: 4), apart = before!.apart(from: after)
+        print("MEASURE look, \(line): edges \(apart) of the screen's points apart, ink before \(before!.ink), after \(after.ink)")
+        #expect(paper.drawing.strokes.count > 5 && Set(paper.drawing.strokes.map(\.path.creationDate)).count == 1)
+        #expect(apart <= 1 / 3, "\(apart) of the screen's points")
+        #expect(abs(before!.ink - after.ink) < 0.1 * after.ink && abs(before!.colour - after.colour) < 0.02)
+    }
 }
 
 extension Picture {

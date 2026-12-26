@@ -192,11 +192,14 @@ nonisolated enum StrokeProcessor {
     /// then stretched or squeezed a little, all alike, so that the stroke begins with a whole
     /// dash and ends with one. Nil for a whole line, and for a stroke too short to hold two
     /// dashes or two dots: that one stays as it was drawn.
-    static func dashed(_ stroke: PKStroke, line: LineStyle) -> [PKStroke]? {
+    ///
+    /// `steady`: how wide the pen is, for a line that is cut while it is being written. Its dashes go
+    /// from its start, each where it is however the line goes on, and the last ends where the line does.
+    static func dashed(_ stroke: PKStroke, line: LineStyle, steady: CGFloat? = nil) -> [PKStroke]? {
         let path = stroke.path
         guard line != .solid, stroke.mask == nil, !path.isEmpty else { return nil }
         let middle = path[path.count / 2].size
-        let width = max(middle.width, middle.height)
+        let width = steady ?? max(middle.width, middle.height)
         guard width > 0, width.isFinite else { return nil }
         // Points close enough together that the dashes follow every turn of the stroke.
         let samples = Array(path.interpolatedPoints(by: .distance(min(2, max(0.5, width / 4)))))
@@ -209,7 +212,10 @@ nonisolated enum StrokeProcessor {
 
         // Where each dash begins and ends, along the stroke. A dot begins and ends at one place.
         var spans: [(from: CGFloat, to: CGFloat)] = []
-        if line == .dashed {
+        if steady != nil {
+            let (dash, every) = line == .dashed ? (dash * width, (dash + gap) * width) : (0, dotGap * width)
+            spans = stride(from: 0, through: length, by: every).map { ($0, min(length, $0 + dash)) }
+        } else if line == .dashed {
             let (dash, gap) = (dash * width, gap * width)
             let count = Int(((length + gap) / (dash + gap)).rounded())
             guard count >= 2 else { return nil }

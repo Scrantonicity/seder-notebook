@@ -7,8 +7,14 @@ import UIKit
 struct Nib {
     var tool: PKInkingTool
     var width: CGFloat
+    var line: LineStyle
 
-    init(_ tool: PKInkingTool, width: CGFloat? = nil) { (self.tool, self.width) = (tool, width ?? tool.width) }
+    init(_ tool: PKInkingTool, width: CGFloat? = nil, line: LineStyle = .solid) { (self.tool, self.width, self.line) = (tool, width ?? tool.width, line) }
+
+    /// What the app writes of a stroke with this pen: the stroke, or its dashes or dots.
+    func cut(_ stroke: PKStroke) -> [PKStroke] {
+        StrokeProcessor.dashed(stroke, line: line, steady: PenPressure.size(ofWidth: PenPressure.middle(width))) ?? [stroke]
+    }
 
     var inkType: PKInkingTool.InkType { tool.inkType }
     var color: UIColor { tool.color }
@@ -67,20 +73,44 @@ final class PressureLine: UIView {
 
     /// The line under the pencil is that of `steps`, all of it, and is expected to go on through `ahead`.
     func go(_ steps: [HeldFigure.Step], ahead: [HeldFigure.Step] = [], with pen: Nib, smoothing: Smoothing, on canvas: PKCanvasView) {
-        let spots = PenPressure.spots((steps + ahead).map { ($0.place, $0.time, $0.force) }, pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
         let colour = canvas.overrideUserInterfaceStyle == .dark ? PKInkingTool.convertColor(pen.color, from: .light, to: .dark) : pen.color
+        guard pen.line == .solid else {
+            let whole = PenPressure.stroke(steps + ahead, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast)
+            return go(whole.map(pen.cut) ?? [], zoom: canvas.zoomScale, colour: colour)
+        }
+        let spots = PenPressure.spots((steps + ahead).map { ($0.place, $0.time, $0.force) }, pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
         go(spots, zoom: canvas.zoomScale, colour: colour)
+    }
+
+    /// The dashes or the dots of a line, as the strokes they will be.
+    // ponytail: all of them again at each step. Seal those that lie still, as the whole line's are, if long ones trail.
+    private func go(_ dashes: [PKStroke], zoom: CGFloat, colour: UIColor) {
+        guard !dashes.isEmpty else { return }
+        let way = CGMutablePath()
+        for dash in dashes {
+            way.addPath(PenPressure.outline(dash.path.map { .init(place: $0.location, width: PenPressure.width(ofSize: $0.size.width), mark: 0) }, zoom: zoom))
+        }
+        still {
+            let line = begun(colour)
+            line.tail.path = way
+            live = line
+        }
+    }
+
+    /// The line under the pencil, or a new one where there is none.
+    private func begun(_ colour: UIColor) -> Live {
+        if let live { return live }
+        let line = Live(colour: colour.cgColor, tail: shape(colour.cgColor))
+        line.whole.addSublayer(line.tail)
+        sheet.addSublayer(line.whole)
+        return line
     }
 
     func go(_ spots: [PenPressure.Spot], zoom: CGFloat = 1, colour: UIColor) {
         guard !spots.isEmpty else { return }
         still {
             if let live, live.sealed > 0, !spots.indices.contains(live.sealed) || spots[live.sealed] != live.seam { drop() }
-            var line = live ?? Live(colour: colour.cgColor, tail: shape(colour.cgColor))
-            if live == nil {
-                line.whole.addSublayer(line.tail)
-                sheet.addSublayer(line.whole)
-            }
+            var line = begun(colour)
             while spots.count - line.sealed > Self.longest {
                 let next = line.sealed + Self.seals
                 line.tail.path = PenPressure.outline(spots, line.sealed...next, zoom: zoom)
