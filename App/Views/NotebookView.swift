@@ -256,7 +256,7 @@ struct NotebookView: View {
         return ZStack {
             NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page, sight: place.sight,
                            focused: focused || trayAway || reading || textOnly, onePage: !notebook.isBoard && (notebook.onePage ?? onePage), night: isNight(notebook), reading: reading,
-                           bar: toolsShown ? dock : nil, bars: !focused, onFocusTap: { focused.toggle() },
+                           bar: toolsShown ? dock : nil, bars: !focused, name: isNamed(notebook) ? notebook.title : nil, onName: { renaming = Renaming(notebook) }, onFocusTap: { focused.toggle() },
                            onNight: { setNight(!isNight(notebook), notebook) },
                            onPencilOptions: {
                                // In focus there is no box to open them in.
@@ -351,6 +351,11 @@ struct NotebookView: View {
         .animation(Motion.calm, value: fresh)
     }
 
+    /// The notebook's name stands at the head of its first page, and scrolls with it.
+    private func isNamed(_ notebook: Notebook) -> Bool {
+        !focused && !notebook.isBoard && !(notebook.onePage ?? onePage) && notebook.textOnly != true && !notebook.livePages.isEmpty
+    }
+
     /// The way back in a circle, the box of tools, and the capsule with the rest.
     private func topRow(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, dock: ToolBarDock, area: CGSize, boxShown: Bool, writes: Bool) -> some View {
         HStack(alignment: .top, spacing: ToolBarLayout.edge) {
@@ -363,8 +368,9 @@ struct NotebookView: View {
                 .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel("הספרייה")
                 .accessibilityIdentifier("notebook.home")
-                // Where there is room beside the box: the notebook's name, and a tap gives it another.
-                if ToolBarLayout.named(in: area.width, beside: boxShown && dock == .top ? boxLayout(notebook, dock: dock, area: area).length : 0) {
+                // On a board, and with one page at a time, there is no head of the first page for the name:
+                // it stands here where there is room, and a tap gives the notebook another.
+                if !isNamed(notebook), ToolBarLayout.named(in: area.width, beside: boxShown && dock == .top ? boxLayout(notebook, dock: dock, area: area).length : 0) {
                     Button { renaming = Renaming(notebook) } label: {
                         Text(notebook.title)
                             .font(.app(.label, .medium))

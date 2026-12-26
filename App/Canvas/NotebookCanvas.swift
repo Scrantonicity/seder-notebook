@@ -29,6 +29,9 @@ struct NotebookCanvas: UIViewRepresentable {
     var bar: ToolBarDock?
     /// The keys at the page's top corners are on screen.
     var bars = false
+    /// The notebook's name at the head of its first page; nil where it is not shown there.
+    var name: String?
+    var onName: () -> Void = {}
     /// A tap with four fingers asks for the bars and the pen tools to go, or to come back.
     var onFocusTap: () -> Void = {}
     /// A key asks for night, or for day.
@@ -60,6 +63,8 @@ struct NotebookCanvas: UIViewRepresentable {
         view.onePage = onePage
         view.bar = bar
         view.bars = bars
+        view.onName = onName
+        view.name = name
         view.reload()
     }
 
@@ -336,6 +341,26 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var bars = false {
         didSet { if bars != oldValue { setNeedsLayout() } }
     }
+    /// The notebook's name at the head of the first page, when it stands there.
+    var name: String? {
+        didSet {
+            guard name != oldValue else { return }
+            if let name {
+                if title == nil {
+                    let title = PageName { [weak self] in self?.onName() }
+                    insertSubview(title, aboveSubview: canvas)
+                    self.title = title
+                }
+                title?.name = name
+            } else {
+                title?.removeFromSuperview()
+                title = nil
+            }
+            setNeedsLayout()
+        }
+    }
+    var onName: () -> Void = {}
+    private(set) var title: PageName?
     /// The tools of the app's bar. The canvas draws with the one in hand, as it is set.
     var tools: ToolState? {
         didSet {
@@ -1336,7 +1361,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // And room for what floats, over the first page and under the last.
         let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeTop, safeAreaInsets.bottom))
         let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
-        let inset = UIEdgeInsets(top: room.top, left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
+        let inset = UIEdgeInsets(top: room.top + (title == nil ? 0 : PageName.height), left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         let before = now?.seen.first { $0.size == bounds.size }?.sight, resized = grown != 0 || widened != 0
@@ -1477,6 +1502,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func syncUnderlay() {
         hostUnderlay()
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
+        title?.follow(canvas)
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
         line.follow(canvas)

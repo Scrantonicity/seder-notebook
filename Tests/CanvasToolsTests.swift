@@ -631,6 +631,35 @@ struct CanvasToolsTests {
         #expect(canvas.contentOffset.y == 0)
     }
 
+    /// The name stands over the first page, under the keys, scrolls away with the page and takes its
+    /// room with it when it goes.
+    @Test func theNotebooksNameStandsAtTheHeadOfItsFirstPageAndScrollsAway() throws {
+        let (view, canvas, _) = try open()
+        view.bars = true
+        view.bar = .top
+        var asked = 0
+        view.onName = { asked += 1 }
+        view.name = "סטטיסטיקה א · Lecture 3"
+        view.layoutIfNeeded()
+        let title = try #require(view.title)
+        #expect(canvas.contentInset.top == 64 + PageName.height && canvas.contentOffset.y == -canvas.contentInset.top)
+        #expect(title.frame.minY == 64 && title.frame.height == PageName.height && !title.isHidden)
+        title.sendActions(for: .primaryActionTriggered)
+        #expect(asked == 1)
+        #expect(view.hitTest(CGPoint(x: view.bounds.maxX - 40, y: 64 + PageName.height / 2), with: nil)?.isDescendant(of: title) == true)
+
+        canvas.contentOffset.y = 200
+        view.scrollViewDidScroll(canvas)
+        #expect(title.isHidden)
+        canvas.contentOffset.y = -20
+        view.scrollViewDidScroll(canvas)
+        #expect(!title.isHidden && title.frame.maxY == 20)
+
+        view.name = nil
+        view.layoutIfNeeded()
+        #expect(view.title == nil && canvas.contentInset.top == 64)
+    }
+
     @Test func aNotebookOpensOnThePageItWasLeftOnClearOfWhatFloatsOverIt() throws {
         let second = try #require(store.addPage(to: notebook))
         store.setLastPage(second, in: notebook)
