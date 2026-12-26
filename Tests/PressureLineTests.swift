@@ -43,6 +43,12 @@ struct PressureLineTests {
     private func turn() async throws { try await Task.sleep(for: .milliseconds(50)) }
     /// The tools as they are now, as the canvas has them.
     private func followNow() { (view.tools, view.tools) = (nil, tools) }
+    /// Fingers write too, or no more: the canvas takes the choice when the settings are closed.
+    private func fingersWrite(_ on: Bool = true) {
+        defaults.set(on, forKey: InputSettings.fingerDraws)
+        view.showTools()
+        #expect(view.paper.drawingPolicy == (on ? .anyInput : .pencilOnly))
+    }
     private func isSaved(_ count: Int) -> Bool {
         let kept = NotebookStore(directory: store.directory).drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes
         return kept.count == count && kept.allSatisfy(swells)
@@ -86,7 +92,7 @@ struct PressureLineTests {
     /// A pen finer than PencilKit has writes as fine as it says, under a pencil that presses, one
     /// whose force says nothing, and a finger; and it is seen.
     @Test(arguments: [0.3, 0.5, 0.7] as [CGFloat]) func aPenFinerThanPencilKitsWritesAsFineAsItSays(_ fine: CGFloat) async throws {
-        defaults.set(true, forKey: InputSettings.fingerDraws)
+        fingersWrite()
         tools.setWidth(fine)
         followNow()
         try await turn()
@@ -281,14 +287,15 @@ struct PressureLineTests {
 
     // MARK: What the pencil may have come for
 
-    private func strip(_ frame: CGRect) -> PageElement {
-        PageElement(frame: frame, kind: .tape(TapeBody(points: [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)], width: 24, colour: [1, 0.8, 0.2, 1])))
+    private func strip(around at: CGPoint) -> PageElement {
+        PageElement(frame: CGRect(x: at.x - 10, y: at.y - 12, width: 120, height: 24), kind: .tape(TapeBody(points: [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)], width: 24, colour: [1, 0.8, 0.2, 1])))
     }
 
     /// On a strip that covers the page a tap is the strip's to open, and a line is written over it.
     @Test func onAStripATapLeavesNoDotAndALineIsWritten() throws {
-        let slot = view.layout.slots[0]
-        view.things.set([strip(CGRect(x: 290 - slot.origin.x, y: 190 - slot.origin.y, width: 120, height: 24))], on: slot.id)
+        // Where the pencil says it is on the screen, whatever the zoom.
+        let under = try #require(view.things.spot(CGPoint(x: 300, y: 200)))
+        view.things.set([strip(around: under.at)], on: under.page)
         hand.down(CGPoint(x: 300, y: 200), force: 0.4)
         hand.move(to: CGPoint(x: 301, y: 200), force: 0.6)
         #expect(!view.ours && !hand.isPencilKits)
@@ -329,8 +336,7 @@ struct PressureLineTests {
 
     /// Where fingers write too, PencilKit may begin a stroke before the app knows it for a pencil's.
     @Test func pencilKitTellsOfAStrokeBeforeItsTouchIsSeen() async throws {
-        defaults.set(true, forKey: InputSettings.fingerDraws)
-        try await turn()
+        fingersWrite()
         for x in [300, 500] as [CGFloat] {
             hand.down(CGPoint(x: x, y: 200), force: 0.4, early: true)
             #expect(view.ours && !hand.isPencilKits)
@@ -641,7 +647,7 @@ struct PressureLineTests {
     @Test(arguments: Same.allCases) func theseAreDrawnByPencilKitAlone(_ what: Same) async throws {
         defaults.set(what != .finger, forKey: InputSettings.pencilPresses) // it was seen to press before
         switch what {
-        case .finger: defaults.set(true, forKey: InputSettings.fingerDraws)
+        case .finger: fingersWrite()
         case .level: defaults.set(false, forKey: InputSettings.pencilPresses)
         case .even: tools.style.even = true
         case .dashed: tools.style.line = .dashed
@@ -695,7 +701,9 @@ struct PressureLineTests {
             }
             return clock.measure { hand.up() } / .milliseconds(1)
         }
+        fingersWrite()
         let before = (0..<5).map { pencilKits(300 + CGFloat($0)) }.sorted()[2]
+        fingersWrite(false)
         let after = (0..<5).map { own(400 + CGFloat($0)) }.sorted()
         #expect(strokes.count == 30_010)
         steps.sort()
