@@ -13,7 +13,7 @@ extension Launch {
     /// As after it was solved and the key was pressed, and what came of it.
     static func hand(_ desk: SederDesk, _ ask: PenAsk, _ place: NotebookLink, _ store: NotebookStore) {
         if let page = place.page {
-            store.save(PKDrawing(strokes: [300, 420, 540].flatMap { scribble(from: CGPoint(x: 640, y: $0), length: 220, height: 9) }), notebook: place.notebook, page: page)
+            store.save(PKDrawing(strokes: [420, 540, 660].flatMap { scribble(from: CGPoint(x: 640, y: $0), length: 220, height: 9) }), notebook: place.notebook, page: page)
         }
         // Nothing of a picture is sent: whatever is on its way stays so.
         desk.handing = Task { try? await Task.sleep(for: .seconds(3600)) }

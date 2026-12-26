@@ -54,10 +54,12 @@ struct AskMark: View {
     let desk: SederDesk
     let canvas: CanvasHandle
     let isHidden: Bool
+    /// The question of the page on screen. Where its key shows there is no mark: the two would cover the question's words.
+    let ask: UUID?
 
     var body: some View {
         VStack(spacing: 0) {
-            if !isHidden, !desk.waiting.isEmpty {
+            if !isHidden, !desk.waiting.isEmpty, desk.handState(ask) == nil {
                 Label("מחכה לך מסדר", systemImage: "tray")
                     .font(.app(.note))
                     .foregroundStyle(Color.text2)

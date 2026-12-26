@@ -119,7 +119,8 @@ extension SederDesk {
     /// them the page it is on, with room to write at its side.
     private func write(_ ask: PenAsk, on pdf: URL?) -> NotebookLink? {
         let notebook = UUID(), edge: CGFloat = 32
-        let words = Self.printed(ask.question ?? ask.title, in: CGRect(x: edge, y: edge, width: PageGeometry.size.width - 2 * edge, height: 0))
+        // Under the key that hands it back, and two lines of it over the first line of the paper.
+        let words = Self.printed(ask.question ?? ask.title, in: CGRect(x: edge, y: 48, width: PageGeometry.size.width - 2 * edge, height: 0))
         let top = words.frame.maxY + edge
         var page = Page(id: UUID(), paper: .lined, paperColor: .white)
         if let pdf, let number = ask.material?.page {

@@ -545,7 +545,7 @@ struct NotebookView: View {
         VStack(spacing: Space.s2) {
             if !focused { SaveChip().fixedSize() }
             if let seder {
-                AskMark(desk: seder, canvas: canvas, isHidden: focused)
+                AskMark(desk: seder, canvas: canvas, isHidden: focused, ask: page?.ask)
                 if !focused { HandKey(desk: seder, canvas: canvas, ask: page?.ask) }
             }
             if let sound {
