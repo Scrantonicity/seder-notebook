@@ -390,7 +390,7 @@ struct ToolStrip: View {
         .frame(minWidth: upright ? ToolBarLayout.stripHeight : nil, minHeight: upright ? nil : ToolBarLayout.stripHeight)
     }
 
-    private var slider: some View { WidthSlider(tools: tools, upright: upright, length: (tight ? 3 : 4) * Size.choice) }
+    private var slider: some View { WidthSlider(tools: tools, zoom: canvas.zoom, upright: upright, length: (tight ? 3 : 4) * Size.choice) }
 
     private func opens(_ panel: ToolBarOpen.Panel) -> Binding<Bool> {
         Binding(get: { open.panel == panel }, set: { if $0 { open.panel = panel } else if open.panel == panel { open.panel = nil } })
@@ -422,7 +422,7 @@ struct ToolStrip: View {
         Group {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
-            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens, width: WidthSlider.line(style.width(of: kind), of: kind) / 0.7).scaleEffect(0.7).frame(width: Size.control)
+            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens, width: WidthSlider.shown(style, of: kind, zoom: canvas.zoom))
             default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
@@ -472,7 +472,7 @@ private struct StripPanel: ViewModifier {
 struct LineMark: View {
     let line: LineStyle
     var even = false
-    /// How thick, where it is pressed the most: the sample's own, or the tool's.
+    /// How thick, where it is pressed: the sample's own, or the tool's, which fills a key.
     var width: CGFloat?
 
     var body: some View {
@@ -485,10 +485,16 @@ struct LineMark: View {
         let pressed = line == .solid && !even
         return ZStack {
             // Pressed in its middle: the same wave twice, a little apart, and what is between them.
-            if pressed { wave(0.34 * thick).fill(Color.icon) }
-            wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 0.32 * thick : thick, lineCap: .round, lineJoin: .round, dash: dash))
+            if pressed { wave((thick - ends) / 2).applying(fit).fill(Color.icon) }
+            wave(0).applying(fit).stroke(Color.icon, style: StrokeStyle(lineWidth: ends, lineCap: .round, lineJoin: .round, dash: dash))
+        // Its ends as thin as the pen's are where the hand hardly presses.
+        let ends = pressed ? (width == nil ? 0.32 : 0.5) * thick : thick
+        // A thick one is shorter, for its round ends to stay in the key.
+        let side = Size.control, inset = max(3, ends / 2 + 1)
+        let fit: CGAffineTransform = width == nil ? .identity : CGAffineTransform(translationX: inset - 3, y: side / 2 - 10)
+            .translatedBy(x: 3, y: 0).scaledBy(x: (side - 2 * inset) / 46, y: 1).translatedBy(x: -3, y: 0)
         }
-            .frame(width: 52, height: 20)
+            .frame(width: width == nil ? 52 : side, height: width == nil ? 20 : side)
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
     }

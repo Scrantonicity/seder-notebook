@@ -101,6 +101,10 @@ final class CanvasHandle {
     let board = BoardSight()
     /// Measuring to scale.
     let measures = Measures()
+    /// How much larger than the paper itself the page is shown. Told when the pinch ends.
+    fileprivate(set) var zoom: CGFloat = 1
+    /// Closes what the bar of tools has open over the page; nil when nothing is.
+    @ObservationIgnored var closePanel: (() -> Void)?
 }
 
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
@@ -1483,11 +1487,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         held.show()
         wordMarks.show()
         words.show()
+    /// What shows how wide a line will be follows the page.
+    private func tellZoom() {
+        if let handle, handle.zoom != canvas.zoomScale { handle.zoom = canvas.zoomScale }
+    }
+
         lasso.follow()
         if ruler.isOn { ruler.follow(fit: fitScale) }
         veil?.follow(canvas, layout: ledger.layout, pages: pages)
         marks.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale)
         handle?.writing.follow()
+        if !canvas.isZooming { tellZoom() }
         audience?.follow()
     }
 
@@ -2199,6 +2209,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         updateCurrentPage()
         goOn()
     }
+        tellZoom()
 
     // The page to open on next time is written when scrolling comes to rest, not on every
     // page that passes by: each write is the whole index.

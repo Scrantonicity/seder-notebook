@@ -187,7 +187,7 @@ struct PencilArcView: View {
     }
 
     private func dot(_ style: ToolStyle) -> CGFloat {
-        WidthSlider.dot(style.width(of: tools.tool), of: tools.tool)
+        min(WidthSlider.shown(style, of: tools.tool, zoom: canvas?.zoom ?? 1), Size.swatch)
     }
 
     /// A colour of the row or a line closes the arc: the pencil goes on with it. A width is slid, and one of
@@ -197,7 +197,7 @@ struct PencilArcView: View {
             if look == .line {
                 LineChoice(tools: tools)
             } else {
-                if !tools.tool.widths.isEmpty { WidthSlider(tools: tools) }
+                if !tools.tool.widths.isEmpty { WidthSlider(tools: tools, zoom: canvas?.zoom ?? 1) }
                 if !tools.tool.colours.isEmpty {
                     HStack(spacing: 0) {
                         ColourKeys(tools: tools, first: 7, onAgain: { shown.picks.toggle() })

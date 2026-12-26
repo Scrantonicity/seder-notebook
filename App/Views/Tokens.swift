@@ -96,9 +96,9 @@ nonisolated enum Size {
     static let swatch: CGFloat = 24
     /// The bar over the keyboard while a text is typed.
     static let toolStrip: CGFloat = 52
-    /// The dot that stands for a width of a tool, from its thinnest to its thickest.
-    static let widthDots: ClosedRange<CGFloat> = 3...18
-    /// The knob of the slider of widths: the largest dot, with a rim around it.
+    /// The thickest a dot or a line that shows a width is drawn: it stays inside its key.
+    static let widthShown: CGFloat = 36
+    /// The knob of the slider of widths. A thicker dot than that lies over it.
     static let widthKnob: CGFloat = 26
     /// The short line that what can be pulled is held by.
     static let grip = CGSize(width: 28, height: 3)
