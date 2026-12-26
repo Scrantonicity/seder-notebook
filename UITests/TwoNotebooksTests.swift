@@ -48,12 +48,12 @@ final class TwoNotebooksTests: XCTestCase {
         wait(last, for: 3, "a stroke of the first half is in the second")
         draw(on: last, at: 0.4)
         wait(first, for: 4, "the next stroke of the second half is in the first")
-        // Two fingers in the first half take back its own stroke, also when the other wrote after it,
-        // and the other's stay. Three put it back.
-        first.tap(withNumberOfTaps: 1, numberOfTouches: 2)
+        // Undo in the first half takes back its own stroke, also when the other wrote after it, and the
+        // other's stay. By its buttons: a test cannot tap a scrolled canvas with two fingers, the page is in the way.
+        app.buttons.matching(identifier: "tools.undo").element(boundBy: 0).tap()
         wait(first, for: 3, "undo took more or less than one stroke")
         wait(last, for: 3, "the undo did not reach the other half")
-        first.tap(withNumberOfTaps: 1, numberOfTouches: 3)
+        app.buttons.matching(identifier: "tools.redo").element(boundBy: 0).tap()
         wait(first, for: 4, "the stroke did not come again")
         wait(last, for: 4, "it did not come again in the other half")
     }
