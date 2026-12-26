@@ -117,6 +117,7 @@ struct LongWritingTests {
 
         await alone("the system's canvas again", in: window)
     }
+}
 
 /// What each thing that follows a change of the ink leaves behind, with three thousand strokes on thirty pages.
 @Suite(.serialized) @MainActor
