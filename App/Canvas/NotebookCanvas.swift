@@ -286,8 +286,9 @@ final class RestWatcher: UIGestureRecognizer {
 final class PageCanvas: PKCanvasView {
     private let noKeyboard = UIView()
 
-    /// Only its own: a text on the page looks for an input view up the chain, and is to find the keyboard.
-    override var inputView: UIView? { isFirstResponder ? noKeyboard : super.inputView }
+    /// For what is in it too, such as what PencilKit chose: the input view is looked for up the chain.
+    /// Nothing in the canvas is typed in; a text on the page lies beside it, in `ElementLayer`.
+    override var inputView: UIView? { noKeyboard }
 }
 
 /// Owns the one canvas of a notebook, the pages behind it and the save cycle.
