@@ -24,8 +24,9 @@ nonisolated func footprint() -> Double {
     private var task: Task<Void, Never>?
 
     init() {
+        // From here, and not from the task's first turn: work that begins at once would be missed.
+        var last = ContinuousClock.now
         task = Task { [weak self] in
-            var last = ContinuousClock.now
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(4))
                 let now = ContinuousClock.now
@@ -93,11 +94,40 @@ struct LargeFileTests {
         return made
     }
 
+    private func timed<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
+        let start = ContinuousClock.now
+        defer { print("MEASURE large file, of it \(name): \(((ContinuousClock.now - start) / .milliseconds(1)).formatted(.number.precision(.fractionLength(1)))) ms") }
+        return try work()
+    }
+
+    /// What the steps are made of, each by itself.
+    private func parts(of notebook: Notebook, from file: URL, in store: NotebookStore) throws {
+        let copy = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: copy) }
+        try timed("the file's name by its bytes and its copy") { _ = try NotebookStore(directory: copy).keepSource(file, in: UUID()) }
+        let document = try timed("opening the PDF") { try PDFImportJob.open(file) }
+        timed("the pages of five hundred slides") { for i in 0..<Self.count { _ = PDFImportJob.page(forSlide: i, of: document, source: "a", margin: .none) } }
+        timed("one writing of the list of pages") { store.update(notebook) }
+        timed("reading the ink of every page") { for page in notebook.pages { _ = store.drawing(notebook: notebook.id, page: page.id) } }
+        let layout = timed("laying the pages out") { NotebookLayout(pages: notebook.pages) }
+        timed("finding the place of every page") { for page in notebook.pages { _ = layout.frame(of: page.id) } }
+        for index in [0, 9, 19, 19] {
+            let page = notebook.pages[index]
+            timed("drawing page \(index + 1) on the screen's own thread") {
+                _ = UIGraphicsImageRenderer(size: page.size).image {
+                    PageImage.drawBackground(page, source: store.sourceDocument(notebook: notebook.id, source: page.background!.source), elements: [], media: nil, in: $0.cgContext)
+                }
+            }
+        }
+    }
+
     private func open(_ notebook: UUID, in store: NotebookStore, on window: UIWindow) throws -> NotebookCanvasView {
-        let view = NotebookCanvasView(store: store, notebookID: notebook)
+        let view = timed("making the canvas") { NotebookCanvasView(store: store, notebookID: notebook) }
         view.frame = window.bounds
-        window.addSubview(view)
-        view.layoutIfNeeded()
+        timed("its place in the window") {
+            window.addSubview(view)
+            view.layoutIfNeeded()
+        }
         return view
     }
 
@@ -131,6 +161,8 @@ struct LargeFileTests {
         try #require(pages.count == Self.count)
         #expect(pages.map(\.background?.pageIndex) == Array(0..<Self.count)) // each once, in the order of the file
 
+        try parts(of: #require(store.notebook(id)), from: file, in: store)
+
         var view: NotebookCanvasView? = try await step("open") {
             let view = try open(id, in: store, on: window)
             try await drawn(view)
@@ -138,7 +170,7 @@ struct LargeFileTests {
         }
         let far = pages[399]
         try await step("go to page 400") {
-            view!.scroll(to: far.id, animated: false)
+            timed("the scroll itself") { view!.scroll(to: far.id, animated: false) }
             try await drawn(view!)
         }
         #expect(view!.current == far.id)
