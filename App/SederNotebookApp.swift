@@ -1,4 +1,5 @@
 import AppIntents
+import PencilKit
 import SwiftUI
 
 @main
@@ -46,7 +47,11 @@ struct SederNotebookApp: App {
 
     var body: some Scene {
         WindowGroup(for: WindowStart.self) { start in
-            LibraryView(start: start.wrappedValue, isNew: isNew && start.wrappedValue == nil && !Launch.toolDefaults.bool(forKey: OpeningAnswers.done))
+            Group {
+                if ProcessInfo.processInfo.arguments.contains("-plainCanvas") { PlainCanvas().ignoresSafeArea() } else {
+                    LibraryView(start: start.wrappedValue, isNew: isNew && start.wrappedValue == nil && !Launch.toolDefaults.bool(forKey: OpeningAnswers.done))
+                }
+            }
                 .modifier(RecordingArrival(desk: sound))
                 .modifier(KeepsCopy(desk: copies))
                 .modifier(SaysFileOpens())
@@ -81,4 +86,35 @@ struct SederNotebookApp: App {
               let key = Bundle.main.object(forInfoDictionaryKey: "FaultsKey") as? String else { return }
         await Troubles.shared.tell(key: key, model: AboutScreen.model, system: UIDevice.current.systemVersion)
     }
+}
+
+/// PencilKit alone, with nothing of the app's.
+private struct PlainCanvas: UIViewRepresentable {
+    final class Told: NSObject, PKCanvasViewDelegate {
+        let label = UILabel()
+        func canvasViewDrawingDidChange(_ canvas: PKCanvasView) {
+            guard let path = canvas.drawing.strokes.last?.path, let a = path.first, let b = path.last else { return }
+            label.text = "\(path.count) points; first size \(a.size) azimuth \(a.azimuth) altitude \(a.altitude) opacity \(a.opacity) force \(a.force); last size \(b.size) azimuth \(b.azimuth)"
+        }
+    }
+    func makeCoordinator() -> Told { Told() }
+    func makeUIView(context: Context) -> UIView {
+        let all = UIView(), canvas = PKCanvasView(), label = context.coordinator.label
+        all.backgroundColor = .white
+        canvas.frame = all.bounds
+        canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        canvas.overrideUserInterfaceStyle = .light
+        canvas.drawingPolicy = .anyInput
+        canvas.tool = PKInkingTool(.marker, color: UIColor(red: 1, green: 0.9, blue: 0.1, alpha: 1), width: 20)
+        canvas.delegate = context.coordinator
+        canvas.accessibilityIdentifier = "canvas"
+        canvas.isAccessibilityElement = true
+        label.frame = CGRect(x: 20, y: 40, width: 900, height: 60)
+        label.numberOfLines = 0
+        label.accessibilityIdentifier = "plain.told"
+        all.addSubview(canvas)
+        all.addSubview(label)
+        return all
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
 }

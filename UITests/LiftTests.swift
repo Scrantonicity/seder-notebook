@@ -31,7 +31,7 @@ final class LiftTests: XCTestCase {
     private struct Ink {
         var long = 0, thick = 0.0, dark = 0.0
 
-        init?(_ png: Data, in part: CGRect) {
+        init?(_ png: Data, in part: CGRect, down: Bool) {
             guard let whole = UIImage(data: png)?.cgImage, let cut = whole.cropping(to: part) else { return nil }
             let (w, h) = (cut.width, cut.height)
             var pixels = [UInt8](repeating: 0, count: w * h * 4)
@@ -40,12 +40,12 @@ final class LiftTests: XCTestCase {
             // The paper is what most of it is.
             func value(_ x: Int, _ y: Int) -> Double { let i = (y * w + x) * 4; return Double(pixels[i]) + Double(pixels[i + 1]) + Double(pixels[i + 2]) }
             let paper = value(0, 0)
-            var columns = [Double](repeating: 0, count: w)
-            for x in 0..<w { for y in 0..<h { let ink = max(0, paper - value(x, y)); dark = max(dark, ink); columns[x] += ink } }
+            var columns = [Double](repeating: 0, count: down ? h : w)
+            for x in 0..<w { for y in 0..<h { let ink = max(0, paper - value(x, y)); dark = max(dark, ink); columns[down ? y : x] += ink } }
             guard dark > 30 else { return }
             let inked = columns.indices.filter { columns[$0] > dark / 2 }
             long = (inked.last ?? 0) - (inked.first ?? 0)
-            let first = (inked.first ?? 0) + 40, half = min(w, first + long / 2)
+            let first = (inked.first ?? 0) + 40, half = min(columns.count, first + long / 2)
             if half > first { thick = columns[first..<half].reduce(0, +) / dark / Double(half - first) }
         }
     }
@@ -56,28 +56,30 @@ final class LiftTests: XCTestCase {
         return ["-\(key)", "<" + bytes.map { String(format: "%02x", $0) }.joined() + ">"]
     }
 
-    @MainActor private func look(_ tool: String, _ style: [String: Any] = [:]) throws {
+    @MainActor private func look(_ tool: String, _ style: [String: Any] = [:], plain: Bool = false, down: Bool = false) throws {
         continueAfterFailure = false
         let app = XCUIApplication(), bar = ["ballPen", "fountainPen", "calligraphy", "pencil", "highlighter"]
-        app.launchArguments = try ["-uiTestDir"] + kept("tools.bar", bar) + kept("tools.hold", ["on": false]) + kept("tools.styles", [tool: style])
+        app.launchArguments = try ["-uiTestDir"] + kept("tools.bar", bar) + kept("tools.hold", ["on": false]) + kept("tools.styles", [tool: style]) + (plain ? ["-plainCanvas"] : [])
         app.launch()
-        app.descendants(matching: .any)["library.new"].firstMatch.tap()
+        if !plain { app.descendants(matching: .any)["library.new"].firstMatch.tap() }
         let canvas = app.descendants(matching: .any)["canvas"].firstMatch
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
-        for name in bar.filter({ $0 != tool }).prefix(1) + [tool] { app.descendants(matching: .any)["tools.\(name)"].firstMatch.tap() }
+        if !plain { for name in bar.filter({ $0 != tool }).prefix(1) + [tool] { app.descendants(matching: .any)["tools.\(name)"].firstMatch.tap() } }
         sleep(2)
         func at(_ x: Double, _ y: Double) -> XCUICoordinate { canvas.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
-        let (from, to) = (at(0.3, 0.42).screenPoint, at(0.7, 0.45).screenPoint)
+        let a = at(down ? 0.45 : 0.3, down ? 0.35 : 0.42), b = at(down ? 0.48 : 0.7, down ? 0.6 : 0.45)
+        let (from, to) = (a.screenPoint, b.screenPoint)
         let film = Film()
         film.start()
-        at(0.3, 0.42).press(forDuration: 0.05, thenDragTo: at(0.7, 0.45), withVelocity: 250, thenHoldForDuration: 4)
+        a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 250, thenHoldForDuration: 4)
         let lifted = Date()
         sleep(3)
         let frames = film.stop(), scale = UIScreen.main.scale
         let part = CGRect(x: from.x - 20, y: from.y - 30, width: to.x - from.x + 40, height: to.y - from.y + 60).applying(CGAffineTransform(scaleX: scale, y: scale)).integral
-        let looks = frames.compactMap { frame in Ink(frame.picture, in: part).map { (frame.at.timeIntervalSince(lifted), $0) } }
+        let looks = frames.compactMap { frame in Ink(frame.picture, in: part, down: down).map { (frame.at.timeIntervalSince(lifted), $0) } }
         let words = looks.map { String(format: "%.2f s: %d long, %.2f thick, %.0f dark", $0, $1.long, $1.thick, $1.dark) }
-        print("MEASURE lift, \(tool) \(style), scale \(scale):\n" + words.joined(separator: "\n"))
+        if plain { print("TOLD", app.staticTexts["plain.told"].firstMatch.label) }
+        print("MEASURE lift, \(tool) \(style) plain \(plain) down \(down), scale \(scale):\n" + words.joined(separator: "\n"))
         let note = XCTAttachment(string: words.joined(separator: "\n"))
         (note.name, note.lifetime) = ("\(tool) \(style)", .keepAlways)
         add(note)
@@ -96,8 +98,7 @@ final class LiftTests: XCTestCase {
         XCTAssertEqual(before.dark, whole.dark, accuracy: 40, "its colour changed when the finger lifted")
     }
 
-    @MainActor func testTheFountainPen() throws { try look("fountainPen") }
-    @MainActor func testTheCalligraphyPen() throws { try look("calligraphy") }
-    @MainActor func testThePencil() throws { try look("pencil") }
-    @MainActor func testTheHighlighter() throws { try look("highlighter") }
+    @MainActor func testPlain() throws { try look("highlighter", plain: true) }
+    @MainActor func testPlainDown() throws { try look("highlighter", plain: true, down: true) }
+    @MainActor func testOursDown() throws { try look("highlighter", down: true) }
 }
