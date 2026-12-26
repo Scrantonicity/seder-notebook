@@ -104,7 +104,7 @@ struct LargeFileTests {
     private func parts(of notebook: Notebook, from file: URL, in store: NotebookStore) throws {
         let copy = tempDirectory()
         defer { try? FileManager.default.removeItem(at: copy) }
-        try timed("the file's name by its bytes and its copy") { _ = try NotebookStore(directory: copy).keepSource(file, in: UUID()) }
+        try timed("the file's copy") { _ = try NotebookStore(directory: copy).keepSource(file, in: UUID(), name: "a.pdf") }
         let document = try timed("opening the PDF") { try PDFImportJob.open(file) }
         timed("the pages of five hundred slides") { for i in 0..<Self.count { _ = PDFImportJob.page(forSlide: i, of: document, source: "a", margin: .none) } }
         timed("one writing of the list of pages") { store.update(notebook) }
@@ -153,7 +153,7 @@ struct LargeFileTests {
 
         let store = NotebookStore(directory: dir)
         let options = ImportOptions(title: "Book", margin: .none, blankAfterEach: false)
-        let job = try await step("import, the first page") { try store.importPDF(at: file, options: options) }
+        let job = try await step("import, the first page") { try await store.importPDF(at: file, name: NotebookStore.sourceName(of: file), options: options) }
         await step("import, the rest") { await job.task?.value }
         let id = job.notebookID
         #expect(job.state == .finished(skipped: 0))
