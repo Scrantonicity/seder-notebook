@@ -125,7 +125,7 @@ extension PKCanvasView {
         step { $0.exchange([drawn], for: [], at: at, manager: $1) }
         step(and: more) { $0.exchange(new, for: [drawn], at: at, manager: $1) }
         // The drawing is not set for nothing: the pencil may be on its way down again.
-        if !new.isEmpty { drawing = PKDrawing(strokes: drawing.strokes + new) }
+        if !new.isEmpty { drawing.append(PKDrawing(strokes: new)) }
     }
 
     /// Puts the strokes `new` where the strokes `old` are, from `index` on, and registers the
@@ -154,20 +154,29 @@ extension PKCanvasView {
     /// is not there.
     @discardableResult
     func change(_ change: InkChange, of whole: PKDrawing? = nil, undoManager manager: UndoManager?, and more: (@MainActor () -> Void)? = nil) -> Bool {
-        guard let (strokes, back) = change.made(on: (whole ?? drawing).strokes) else { return false }
-        func make() {
-            if !change.isEmpty { drawing = PKDrawing(strokes: strokes) }
+        let was = (whole ?? drawing).strokes, new = change.put.map(\.stroke), back: InkChange, make: () -> Void
+        if whole == nil, change.out.isEmpty, change.put.allSatisfy({ $0.at >= was.count }) {
+            // What only comes on top is added to the drawing: to make one anew of a long notebook's
+            // strokes takes many times as long, and this is each lift of the pen.
+            back = InkChange(out: new.enumerated().map { (was.count + $0, $1) })
+            make = { self.drawing.append(PKDrawing(strokes: new)) }
+        } else if let made = change.made(on: was) {
+            back = made.back
+            make = { self.drawing = PKDrawing(strokes: made.strokes) }
+        } else { return false }
+        func goOn() {
+            if !change.isEmpty { make() }
             more?()
         }
         guard let manager else {
-            make()
+            goOn()
             return true
         }
         manager.asOneStep {
             if !change.isEmpty {
                 manager.registerUndo(withTarget: manager) { [weak self] manager in self?.change(back, undoManager: manager) }
             }
-            make()
+            goOn()
         }
         return true
     }

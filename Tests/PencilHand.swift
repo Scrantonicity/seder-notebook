@@ -33,7 +33,8 @@ final class Landing: UIView, PKCanvasViewDelegate {
     }
 
     private unowned let canvas: PKCanvasView
-    private let owner: (any PKCanvasViewDelegate)?
+    /// The view around the canvas, which holds the canvas and so this one.
+    private weak var owner: (any PKCanvasViewDelegate)?
     private var sets = 0, mine = false
 
     init(_ canvas: PKCanvasView) {

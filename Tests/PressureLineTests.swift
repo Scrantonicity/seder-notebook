@@ -285,6 +285,22 @@ struct PressureLineTests {
         #expect(strokes.count == 1 && !view.ours && view.paper.pinchGestureRecognizer?.isEnabled != true)
     }
 
+    /// Nothing of the app's own pen holds on to a notebook that was written in and closed.
+    @Test func aNotebookThatWasWrittenInIsLetGoOf() async throws {
+        weak var gone: NotebookCanvasView?
+        autoreleasepool {
+            let other = NotebookCanvasView(store: store, notebookID: store.create(title: "חשבונאות").id, settings: defaults)
+            other.tools = tools
+            other.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+            other.layoutIfNeeded()
+            gone = other
+            Writer(other.paper).write(at: 300)
+            #expect(other.paper.drawing.strokes.count == 1)
+            other.leave()
+        }
+        try await until { gone == nil }
+    }
+
     // MARK: What the pencil may have come for
 
     private func strip(around at: CGPoint) -> PageElement {
