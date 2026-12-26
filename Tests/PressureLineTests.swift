@@ -710,8 +710,11 @@ struct PressureLineTests {
         followNow()
         let clock = ContinuousClock()
         hand.down(CGPoint(x: 200, y: 200), force: 0.4)
-        let steps = (1...2400).map { i in
-            clock.measure { hand.move(to: CGPoint(x: 200 + CGFloat(i) / 4, y: 260 + 40 * sin(CGFloat(i) / 12)), force: 0.4 + CGFloat(i % 60) / 40) } / .milliseconds(1)
+        let steps: [Double] = (1...2400).map { (i: Int) -> Double in
+            let part = CGFloat(i), force = 0.4 + CGFloat(i % 60) / 40
+            let place = CGPoint(x: 200 + part / 4, y: 260 + 40 * sin(part / 12))
+            let took: Duration = clock.measure { hand.move(to: place, force: force) }
+            return took / .milliseconds(1)
         }
         let up = clock.measure { hand.up() } / .milliseconds(1), last = steps.suffix(240).sorted()
         print("MEASURE a stroke of 2400 steps, smoothing \(smoothing): a step at its begin \(steps.prefix(240).sorted()[120]) ms, at its end \(last[120]) ms, one of a hundred over \(last[237]); the lift \(up) ms")
