@@ -123,6 +123,13 @@ final class Writer {
         watcher.touchesMoved([touch], with: UIEvent())
     }
 
+    /// Another finger comes down beside the one that writes.
+    func join() {
+        let other = Pencil()
+        (other.at, other.isFinger, other.seconds) = (CGPoint(x: 500, y: 200), true, ProcessInfo.processInfo.systemUptime)
+        watcher.touchesBegan([other], with: UIEvent())
+    }
+
     func tells(force: CGFloat) {
         touch.press = force
         watcher.touchesEstimatedPropertiesUpdated([touch])
