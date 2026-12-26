@@ -29,6 +29,8 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         /// On the page.
         var places: [CGPoint]
         var boxed: Bool
+        /// How far the hand went, on the screen, and which dash of the line was felt last, and when.
+        var gone: CGFloat = 0, dash = 0, felt = 0.0
 
         /// The way around what is chosen. A box is named by the corner it began at and the one opposite.
         var way: [CGPoint] {
@@ -61,6 +63,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     private var preparing: Task<Void, Never>?
     private var leaving: (picture: UIView, task: Task<Void, Never>)?
     private var resting: Task<Void, Never>?
+    var clock: () -> TimeInterval = CACurrentMediaTime
 
     private let line = CAShapeLayer()
     private let around = ElementFrame()
@@ -97,7 +100,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         clipsToBounds = true
         line.fillColor = nil
         line.lineWidth = Thing.line
-        line.lineDashPattern = Thing.dash
+        line.lineDashPattern = Thing.loopDash.map { $0 as NSNumber }
         layer.addSublayer(line)
         around.isHidden = true
         addSubview(around)
@@ -164,7 +167,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        gesture === touch && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
+        gesture === touch && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer || canvas.isOwn(other))
     }
 
     /// Only the bar takes a touch; any other goes on to the canvas.
@@ -229,6 +232,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
             let at = here(first)
             guard let page = things.spot(at)?.page ?? things.layout.nearestPage(to: (at.y + things.offset.y) / things.zoom) else { return }
             loop = Loop(page: page, places: [], boxed: tools?.style.boxed ?? false)
+            feeler.prepare()
         }
         go(on: places, pair: pair)
     }
@@ -239,6 +243,13 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         let new = places.map { things.point(here($0), on: loop.page) }
         let last = loop.places.last
         loop.places += new
+        for (a, b) in zip([last].compactMap(\.self) + new, new.dropFirst(last == nil ? 1 : 0)) { loop.gone += hypot(b.x - a.x, b.y - a.y) * things.zoom }
+        // A dash comes out of the pencil and is felt at once.
+        let dash = Int(loop.gone / Thing.loopDash.reduce(0, +)), time = clock()
+        if dash > loop.dash, time - loop.felt >= Thing.loopTick, let at = places.last {
+            (loop.dash, loop.felt) = (dash, time)
+            feeler.snapped(dash, at: at)
+        }
         self.loop = loop
         showLoop()
         guard !loop.boxed, let end = new.last, last.map({ hypot($0.x - end.x, $0.y - end.y) * things.zoom > 1 }) ?? true else { return }
@@ -258,6 +269,9 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
         self.loop = nil
         showLoop()
         take(loop.way, on: loop.page)
+        feeler.snapped(nil, at: .zero)
+        // It took something: another tick than those of the line.
+        if selection != nil || things.chosen != nil, let at = places.last { feeler.made(at: at) }
     }
 
     /// Something took the touch: what was in the hand is back where it was.

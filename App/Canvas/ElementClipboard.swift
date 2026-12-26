@@ -222,7 +222,7 @@ extension ElementLayer: UIDropInteractionDelegate {
 /// app. It is copied there and stays here: a thing is never on its way with no page that has it.
 extension ElementLayer: UIDragInteractionDelegate {
     func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
-        guard let chosen, doing == .chosen, holdsChosen(at: session.location(in: self)), let item = item(of: chosen.element) else { return [] }
+        guard let chosen, doing == .chosen, holdsBody(at: session.location(in: self)), let item = item(of: chosen.element) else { return [] }
         let provider = NSItemProvider()
         for (type, value) in item {
             guard let data = value as? Data ?? (value as? String).map({ Data($0.utf8) }) else { continue }

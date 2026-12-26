@@ -645,20 +645,16 @@ struct LassoLayerTests {
         #expect(fill(200, 160) && elements().count == 1 && elements()[0].shape?.fill == tools.style.ink(of: .pencil) && elements()[0].shape?.outlined == true)
     }
 
-    @Test func aFigureShowsItsPointsWithAPenAndItsBoxOtherwise() async throws {
+    @Test(arguments: [ToolKind.ballPen, .lasso, .shapes]) func aFigureShowsItsBoxAndItsPointsWhenAsked(_ tool: ToolKind) async throws {
         let figure = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 120), kind: .shape(ShapeBody(form: .rectangle, width: 3)))
         put(figure)
-        try await take(.ballPen)
-        things.choose(figure, on: page)
-        #expect(things.pointing)
-        things.perform(.box)
-        #expect(!things.pointing)
-        things.letGo()
-        try await take(.lasso)
+        try await take(tool)
         things.choose(figure, on: page)
         #expect(!things.pointing)
         things.perform(.points)
         #expect(things.pointing && elements() == [figure])
+        things.perform(.box)
+        #expect(!things.pointing)
     }
 
     @Test(.enabled(if: isInTheApp)) func marksAlongWordsAreInkInOneStepAndTheNextGoOnAtOnce() async throws {

@@ -82,7 +82,7 @@ struct MeasurePanel: View {
                 units($unit)
             }
             HStack(spacing: Space.s2) {
-                Button(MeasureWords.back) { measures.again() }.buttonStyle(KeyStyle())
+                BarKey(MeasureWords.back, "chevron.right") { measures.again() }
                 Spacer(minLength: 0)
                 Button(MeasureWords.go, action: go).buttonStyle(KeyStyle(filled: true)).disabled(length == nil)
                     .accessibilityIdentifier("measure.continue")

@@ -87,7 +87,7 @@ struct ToolOptions: View {
 
     /// For the eraser it is its size.
     private func widths(_ kind: ToolKind) -> some View {
-        section(kind == .eraser ? ToolWords.size : ToolWords.width) { WidthSlider(tools: tools) }
+        section(kind == .eraser ? ToolWords.size : ToolWords.width) { WidthSlider(tools: tools, zoom: canvas?.zoom ?? 1) }
     }
 
     /// The tool's row of colours with a key for one more, and under it the pages of colours: a tap
@@ -152,6 +152,8 @@ struct ToolOptions: View {
 /// eraser it is its size, which counts only when it takes a part of a stroke: one that takes whole strokes has none.
 struct WidthSlider: View {
     let tools: ToolState
+    /// How much larger than the paper itself the page is shown.
+    var zoom: CGFloat = 1
     var upright = false
     /// How long it is with its number; nil for all the room there is.
     var length: CGFloat?
@@ -204,9 +206,9 @@ struct WidthSlider: View {
                 .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
                 .modifier(Lifted(high: false))
                 .overlay {
-                    let dot = Self.dot(width, of: kind)
+                    let dot = Self.shown(tools.style, of: kind, zoom: zoom)
                     Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(tools.style.ink(of: kind))))
-                        .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) } // yellow on white is seen too
+                        .overlay { if dot > 3 { Circle().strokeBorder(Color.edge, lineWidth: 0.5) } } // yellow on white is seen too
                         .frame(width: dot, height: dot)
                 }
                 .frame(width: knob, height: knob)
@@ -227,22 +229,21 @@ struct WidthSlider: View {
         .frame(width: upright ? Size.control : length.map { $0 - Self.number }, height: upright ? length.map { $0 - Self.numberHeight } : Size.control)
     }
 
-    /// How thick the line beside the slider is, in points: about as it looks on a page as wide as the screen,
-    /// and at the thick end no more than the bar has room for. Every stop is thicker than the one before.
-    static func line(_ width: CGFloat, of kind: ToolKind) -> CGFloat {
-        let all = kind.allWidths
-        guard let thin = all.first, let thick = all.last, thin > 0, thick > thin, width > 0 else { return 2 }
-        let ends = (min(thin * 1.3, 4), CGFloat(14)), share = min(max(log(width / thin) / log(thick / thin), 0), 1)
-        return ends.0 * pow(ends.1 / ends.0, share)
+    /// How thick a line of this width is on the screen, on a page as large as it is now: the dot on
+    /// the slider and the line beside it are both as thick as that. What is thicker than their place is
+    /// shown as thick as the place allows.
+    static func shown(_ style: ToolStyle, of kind: ToolKind, zoom: CGFloat) -> CGFloat {
+        min(drawn(style, of: kind) * (kind == .eraser ? 1 : zoom), Size.widthShown) // the eraser is as large on the screen at every zoom
     }
 
-    /// How large the dot of a width is: from the thinnest the tool has to the thickest, by how many
-    /// times thicker, as the eye tells lines apart.
-    static func dot(_ width: CGFloat, of kind: ToolKind) -> CGFloat {
-        let all = kind.allWidths, ends = Size.widthDots
-        guard let thin = all.first, let thick = all.last, thin > 0, thick > thin, width > 0 else { return ends.lowerBound }
-        let share = min(max(log(width / thin) / log(thick / thin), 0), 1)
-        return ends.lowerBound + (ends.upperBound - ends.lowerBound) * share
+    /// And on the paper, under a hand that presses neither lightly nor firmly.
+    static func drawn(_ style: ToolStyle, of kind: ToolKind) -> CGFloat {
+        let width = style.width(of: kind)
+        return switch style.ink(for: kind) {
+        case .pen: PenPressure.middle(width)
+        case .monoline: 2 * width
+        default: width
+        }
     }
 }
 
@@ -311,6 +312,8 @@ private struct SmoothMark: View {
 /// The row of colours of the tool in hand, a key each; the chosen one wears a ring.
 struct ColourKeys: View {
     let tools: ToolState
+    /// The page under the panel that a second tap opens: writing on it closes the panel.
+    var canvas: CanvasHandle?
     /// Only the first so many of the row; nil for all of it.
     var first: Int?
     /// Whether the pages of colours stand open from the chosen one: a second tap on it. Nil where
@@ -335,6 +338,7 @@ struct ColourKeys: View {
                 .buttonStyle(PressStyle(isKey: true))
                 .popover(isPresented: Binding(get: { chosen && changes?.wrappedValue == true }, set: { if !$0 { changes?.wrappedValue = false } })) {
                     ToolOptions(tools: tools, only: .colour)
+                        .background { PageUnder(canvas: canvas) }
                         .presentationCompactAdaptation(.popover)
                         .environment(\.layoutDirection, .rightToLeft)
                 }
@@ -350,6 +354,39 @@ struct ColourKeys: View {
                 .accessibilityLabel("\(ToolWords.colour) \(index + 1)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("tools.colour.\(index)")
+        }
+    }
+}
+
+/// In a panel over the page: the pencil that comes down on the page writes at once, and that closes
+/// the panel (`CanvasHandle.closePanel`). Without it the first touch is only the one that closes.
+struct PageUnder: UIViewControllerRepresentable {
+    let canvas: CanvasHandle?
+
+    func makeUIViewController(context: Context) -> Finder { Finder(canvas) }
+    func updateUIViewController(_ finder: Finder, context: Context) {}
+
+    final class Finder: UIViewController {
+        private weak var canvas: CanvasHandle?
+
+        init(_ canvas: CanvasHandle?) {
+            self.canvas = canvas
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            guard let page = canvas?.view else { return }
+            var top: UIViewController = self
+            while let parent = top.parent { top = parent }
+            top.popoverPresentationController?.passthroughViews = [page]
         }
     }
 }

@@ -106,6 +106,10 @@ final class CanvasHandle {
     let board = BoardSight()
     /// Measuring to scale.
     let measures = Measures()
+    /// How much larger than the paper itself the page is shown. Told when the pinch ends.
+    fileprivate(set) var zoom: CGFloat = 1
+    /// Closes what the bar of tools has open over the page; nil when nothing is.
+    @ObservationIgnored var closePanel: (() -> Void)?
 }
 
 /// Watches the touches on the canvas and never takes one from it: all it keeps is how long
@@ -624,8 +628,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rest.onDown = { [weak self] in
             guard let self else { return }
             hover.leave()
-            if rest.pencilDown { steps.isPencil = true } // the canvas may have told of its stroke already
+            handle?.closePanel?()
+            guard rest.pencilDown else { return }
+            steps.isPencil = true // the canvas may have told of its stroke already
+            closeArc() // a finger's touch may be the hand that rests: its arc closes once it writes or scrolls
         }
+        for touch in [drawing.touch, lasso.touch, eraser.touch] { touch.addTarget(self, action: #selector(toolTouched)) }
         rest.onMove = { [weak self] in
             guard let self else { return }
             erase(with: $0, $1)
@@ -944,6 +952,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         arc = layer
         drawing.feeler.made(at: point ?? overBar)
         UIAccessibility.post(notification: .screenChanged, argument: layer)
+    }
+
+    /// A finger draws, erases or goes around things with a tool of the app's.
+    @objc private func toolTouched(_ touch: UIGestureRecognizer) {
+        if touch.state == .began { closeArc() }
     }
 
     func closeArc() {
@@ -1499,12 +1512,18 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         [fitScale, whole].filter { $0 >= canvas.minimumZoomScale && abs(zoom / $0 - 1) < 0.07 }.min { abs($0 - zoom) < abs($1 - zoom) }
     }
 
+    /// What shows how wide a line will be follows the page.
+    private func tellZoom() {
+        if let handle, handle.zoom != canvas.zoomScale { handle.zoom = canvas.zoomScale }
+    }
+
     private func syncUnderlay() {
         hostUnderlay()
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: canvas.zoomScale, fit: fitScale)
         title?.follow(canvas)
         things.follow(ledger.layout, offset: canvas.contentOffset, zoom: canvas.zoomScale)
         drawing.pageMoved(to: canvas.contentOffset, zoom: canvas.zoomScale)
+        if !canvas.isZooming { tellZoom() }
         line.follow(canvas)
         held.show()
         wordMarks.show()
@@ -1789,6 +1808,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         opened = nil
+        closeArc()
         penDown = true
         rest.strokeBegan()
         steps.began(pencil: rest.pencilDown)
@@ -2215,6 +2235,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         UIView.animate(withDuration: 0.25, delay: 0.6, options: .beginFromCurrentState) { self.zoomPill.alpha = 0 }
         lookForContent()
+        tellZoom()
         guard !layout.isBoard, let zoom = caught(scale), abs(zoom - scale) > 0.0005 else { return }
         zoomPill.text = Words.zoom(zoom, fit: fitScale)
         canvas.setZoomScale(zoom, animated: !UIAccessibility.isReduceMotionEnabled)
@@ -2234,12 +2255,14 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         opened = nil
+        closeArc()
         if canvas.drawingPolicy == .pencilOnly, scrollView.panGestureRecognizer.numberOfTouches == 1, !isReading, tools?.tool.inkType != nil,
            InputSettings.asksWhatWrites(in: settings) { handle?.asksWhatWrites = true }
     }
 
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
         opened = nil
+        closeArc()
     }
 
     func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {

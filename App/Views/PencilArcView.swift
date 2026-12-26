@@ -35,6 +35,8 @@ struct PencilArcView: View {
     @State private var isOpen = false
     /// The key the tip is over, when it does something.
     @State private var under: Int?
+    /// Where the pencil is when it came over that key.
+    @State private var tip: CGPoint?
 
     private static let place = "arc"
     private var slots: [ToolKind?] { tools.arc.shown(bar: tools.kinds) }
@@ -113,7 +115,7 @@ struct PencilArcView: View {
         .animation(Motion.move, value: shown.look)
         .animation(Motion.move, value: shown.picks)
         .animation(Motion.give, value: under)
-        .felt(.selection, under) { $1 != nil }
+        .felt(.selection, under, at: tip) { $1 != nil }
         .onAppear { withAnimation(Motion.open) { isOpen = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.palette")
@@ -124,8 +126,8 @@ struct PencilArcView: View {
     // MARK: The keys, by their order along the band
 
     private func follow(_ tip: CGPoint?) {
-        let key = shown.look == nil ? tip.flatMap { plan.key(at: $0) } : nil
-        under = key.flatMap { isLive($0) ? $0 : nil }
+        let key = (shown.look == nil ? tip.flatMap { plan.key(at: $0) } : nil).flatMap { isLive($0) ? $0 : nil }
+        if key != under { (self.tip, under) = (tip, key) }
     }
 
     /// The key has something to do now.
@@ -187,7 +189,7 @@ struct PencilArcView: View {
     }
 
     private func dot(_ style: ToolStyle) -> CGFloat {
-        WidthSlider.dot(style.width(of: tools.tool), of: tools.tool)
+        min(WidthSlider.shown(style, of: tools.tool, zoom: canvas?.zoom ?? 1), Size.swatch)
     }
 
     /// A colour of the row or a line closes the arc: the pencil goes on with it. A width is slid, and one of
@@ -197,7 +199,7 @@ struct PencilArcView: View {
             if look == .line {
                 LineChoice(tools: tools)
             } else {
-                if !tools.tool.widths.isEmpty { WidthSlider(tools: tools) }
+                if !tools.tool.widths.isEmpty { WidthSlider(tools: tools, zoom: canvas?.zoom ?? 1) }
                 if !tools.tool.colours.isEmpty {
                     HStack(spacing: 0) {
                         ColourKeys(tools: tools, first: 7, onAgain: { shown.picks.toggle() })
@@ -211,9 +213,15 @@ struct PencilArcView: View {
             }
             HStack {
                 Spacer()
-                Button(shown.picks ? ArcWords.done : ArcWords.back) { if shown.picks { close() } else { shown.look = nil } }
-                    .font(.app(.label, .medium)).foregroundStyle(Color.text2)
-                    .frame(minWidth: Size.control, minHeight: Size.control)
+                Group {
+                    if shown.picks {
+                        Button(ArcWords.done, action: close)
+                            .font(.app(.label, .medium)).foregroundStyle(Color.text2)
+                            .frame(minWidth: Size.control, minHeight: Size.control)
+                    } else {
+                        BarKey(ArcWords.back, "chevron.right") { shown.look = nil }
+                    }
+                }
                     .accessibilityIdentifier("arc.back")
             }
         }
