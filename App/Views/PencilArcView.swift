@@ -213,9 +213,15 @@ struct PencilArcView: View {
             }
             HStack {
                 Spacer()
-                Button(shown.picks ? ArcWords.done : ArcWords.back) { if shown.picks { close() } else { shown.look = nil } }
-                    .font(.app(.label, .medium)).foregroundStyle(Color.text2)
-                    .frame(minWidth: Size.control, minHeight: Size.control)
+                Group {
+                    if shown.picks {
+                        Button(ArcWords.done, action: close)
+                            .font(.app(.label, .medium)).foregroundStyle(Color.text2)
+                            .frame(minWidth: Size.control, minHeight: Size.control)
+                    } else {
+                        BarKey(ArcWords.back, "chevron.right") { shown.look = nil }
+                    }
+                }
                     .accessibilityIdentifier("arc.back")
             }
         }
