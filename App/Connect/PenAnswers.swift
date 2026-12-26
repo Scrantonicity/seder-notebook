@@ -32,6 +32,8 @@ nonisolated struct PenMe: Codable, Equatable, Sendable {
     struct Can: Codable, Equatable, Sendable {
         let material: Bool
         var asks: Bool?
+        /// Whether a page may be handed back.
+        var pages: Bool?
     }
     let account: String
     let institution: Institution
@@ -95,6 +97,58 @@ nonisolated struct PenAsk: Codable, Equatable, Identifiable, Sendable {
     let question: String?
     let material: Source?
     let state: State
+}
+
+/// A page as the platform is told of it. Ids are written as they are sent, in small letters.
+nonisolated struct PenPage: Codable, Equatable, Sendable {
+    struct Notebook: Codable, Equatable, Sendable { let id: String, title: String }
+    struct Size: Codable, Equatable, Sendable { let width: Double, height: Double }
+    struct Source: Codable, Equatable, Sendable { let id: String, page: Int? }
+    struct File: Codable, Equatable, Sendable { let bytes: Int, sha256: String }
+    struct Files: Codable, Equatable, Sendable { let ink: File, picture: File }
+
+    let notebook: Notebook
+    /// Its place in the notebook, from 0.
+    let position: Int
+    let size: Size
+    let revision: Int
+    let changedAt: Date
+    let trashed: Bool
+    let course: String?
+    let lesson: String?
+    let material: Source?
+    let ask: String?
+    let files: Files
+
+    /// What is not known is sent as null: the platform asks for every field.
+    func encode(to encoder: Encoder) throws {
+        var all = encoder.container(keyedBy: CodingKeys.self)
+        try all.encode(notebook, forKey: .notebook)
+        try all.encode(position, forKey: .position)
+        try all.encode(size, forKey: .size)
+        try all.encode(revision, forKey: .revision)
+        try all.encode(changedAt, forKey: .changedAt)
+        try all.encode(trashed, forKey: .trashed)
+        try all.encode(course, forKey: .course)
+        try all.encode(lesson, forKey: .lesson)
+        try all.encode(material, forKey: .material)
+        try all.encode(ask, forKey: .ask)
+        try all.encode(files, forKey: .files)
+    }
+}
+
+/// Where to put the files of a page that the platform does not have yet.
+nonisolated struct PenPut: Decodable, Equatable, Sendable {
+    struct Place: Decodable, Equatable, Sendable {
+        let url: URL
+        let headers: [String: String]?
+    }
+    struct Places: Decodable, Equatable, Sendable {
+        let ink: Place?
+        let picture: Place?
+    }
+    let revision: Int
+    let uploads: Places
 }
 
 /// The lessons of this week, what is due, and the exams ahead.

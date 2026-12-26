@@ -1,7 +1,8 @@
 import Foundation
 
-/// The calls between the notebook and the learning platform, one function each. Nothing here
-/// sends what is in a notebook: only signing in and out, and that a question was opened.
+/// The calls between the notebook and the learning platform, one function each. What is in a
+/// notebook goes out only through `put` and `upload`, and only from `SederAnswers.swift`: the pages of a
+/// question, when the student hands it back.
 /// A call asks once and answers, or throws a `PenError`; when to ask again is its caller's to decide.
 ///
 /// What comes back is read as builds of any age must read it: a field this build does not know
@@ -60,6 +61,34 @@ nonisolated struct PenAPI: Sendable {
 
     /// The question has its page: it waits no longer. Saying so again changes nothing.
     func opened(_ ask: UUID) async throws { _ = try await self.ask("POST", "asks/\(wire(ask))/opened", after: nil, body: NoBody?.none) }
+
+    // MARK: Handing back
+
+    /// Tells of a page's new revision, and learns where to put those of its files that are not
+    /// there yet. The revision counts as the page's copy only after `done`.
+    func put(_ page: PenPage, as id: String) async throws -> PenPut { try await answer("PUT", "pages/\(id)", body: page) }
+
+    /// A file of a page, straight to where `put` said. The token does not go there.
+    func upload(_ data: Data, to place: PenPut.Place) async throws {
+        try checkLink(place.url)
+        var request = URLRequest(url: place.url)
+        hush(&request)
+        request.httpMethod = "PUT"
+        for (name, value) in place.headers ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
+        let (_, response) = try await reached { try await session.upload(for: request, from: data, delegate: NoRedirect.one) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw status == 413 ? PenError.tooLarge : .other(status: status, code: nil) }
+    }
+
+    /// The files of that revision of the page are all there.
+    func done(_ id: String, revision: Int) async throws {
+        _ = try await ask("POST", "pages/\(id)/done", after: nil, body: ["revision": revision])
+    }
+
+    /// These pages are the answer to the question, in place of an earlier one.
+    func answer(_ ask: UUID, pages: [String]) async throws {
+        _ = try await self.ask("POST", "asks/\(wire(ask))/answer", after: nil, body: ["pages": pages])
+    }
 
     /// The bytes behind a signed link, in a temporary file that is the caller's to move or remove.
     func download(_ link: URL) async throws -> URL {
@@ -167,7 +196,7 @@ nonisolated struct PenAPI: Sendable {
     }
 }
 
-/// Why a call did not do what was asked. The first six are the platform's own answers, known
+/// Why a call did not do what was asked. The first eight are the platform's own answers, known
 /// by the code in the body and not by the status alone: a campus network's sign-in page can
 /// answer 401 or 404 too, and that must not sign anyone out or drop anything.
 nonisolated enum PenError: Error, Equatable {
@@ -181,6 +210,10 @@ nonisolated enum PenError: Error, Equatable {
     case notFound
     /// The request itself is wrong: a fault of this app, not to be repeated.
     case badRequest
+    /// The platform has a newer revision of the page. The one here stays as it is.
+    case newerThere
+    /// A file of the page is over the platform's limit.
+    case tooLarge
     /// Too often. Nothing is asked again for that many seconds.
     case tooOften(retryAfter: TimeInterval)
     /// No answer came.
@@ -189,6 +222,9 @@ nonisolated enum PenError: Error, Equatable {
     case unreadable
     /// Any other refusal.
     case other(status: Int, code: String?)
+
+    /// The scope of the consent to hand pages back.
+    static let handingBack = "pen_pages"
 
     init(_ response: HTTPURLResponse, body: Data) {
         struct Body: Decodable {
@@ -204,6 +240,8 @@ nonisolated enum PenError: Error, Equatable {
         case "SDR-PEN-002": self = .closedByInstitution
         case "SDR-PEN-003": self = .consentMissing(scope: refusal?.scope)
         case "SDR-PEN-004": self = .notFound
+        case "SDR-PEN-005": self = .newerThere
+        case "SDR-PEN-006": self = .tooLarge
         case "SDR-PEN-007": self = .badRequest
         case _ where response.statusCode == 429:
             self = .tooOften(retryAfter: Self.wait(response.value(forHTTPHeaderField: "Retry-After")))

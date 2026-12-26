@@ -148,6 +148,14 @@ nonisolated final class Campus: Sendable {
         var asks: [PenAsk] = []
         /// Said to every call but signing in and out.
         var instead: StubPlatform.Answer?
+        /// Said to the calls that have these words in them.
+        var refuses: (step: String, answer: StubPlatform.Answer)?
+        /// The pages that were handed back: the revision of each, what its files are, and whether all of them came.
+        var pages: [String: (revision: Int, files: [String], isDone: Bool)] = [:]
+        /// The files that came, by what is in them.
+        var uploads: [String: Data] = [:]
+        /// The pages of each question's answer.
+        var answers: [UUID: [String]] = [:]
     }
     let says: Locked<Says>
     let platform = StubPlatform()
@@ -177,6 +185,7 @@ nonisolated final class Campus: Sendable {
             return .status(200, Data(#"{"token":"spn_\#(account)","account":"\#(account)"}"#.utf8))
         case ("DELETE", "token"): return .status(204)
         case _ where says.instead != nil: return says.instead ?? .noNetwork
+        case _ where says.refuses.map { asked.call.contains($0.step) } == true: return says.refuses?.answer ?? .noNetwork
         case ("GET", "me"): return json(says.me)
         case ("GET", "today"): return json(says.today)
         case ("GET", "asks"):
@@ -199,6 +208,26 @@ nonisolated final class Campus: Sendable {
                               "bytes": pdf.count, "mime": "application/pdf", "expiresAt": "2099-01-01T00:00:00Z"]) { $1 }
             }
             return .status(200, (try? JSONSerialization.data(withJSONObject: answer)) ?? Data())
+        case ("PUT", "pages"):
+            let files = asked.json["files"] as? [String: [String: Any]] ?? [:], shas = ["ink", "picture"].compactMap { files[$0]?["sha256"] as? String }
+            guard let revision = asked.json["revision"] as? Int, shas.count == 2 else { return StubPlatform.refusal(400, "SDR-PEN-007") }
+            if let had = says.pages[parts[1]], had.revision > revision || had.revision == revision && had.files != shas { return StubPlatform.refusal(409, "SDR-PEN-005") }
+            says.pages[parts[1]] = (revision, shas, false)
+            let places = zip(["ink", "picture"], shas).filter { says.uploads[$1] == nil }.map { ($0, ["url": "\(origin)/put/\($0)/\($1)", "headers": ["content-type": "x/\($0)"]] as [String: Any]) }
+            return .status(200, (try? JSONSerialization.data(withJSONObject: ["revision": revision, "uploads": Dictionary(uniqueKeysWithValues: places)])) ?? Data())
+        case ("PUT", "put"):
+            guard SHA256.hash(data: asked.body).map({ String(format: "%02x", $0) }).joined() == parts[2] else { return .status(400) }
+            says.uploads[parts[2]] = asked.body
+            return .status(200)
+        case ("POST", "pages"):
+            guard let page = says.pages[parts[1]], page.revision == asked.json["revision"] as? Int, page.files.allSatisfy({ says.uploads[$0] != nil }) else { break }
+            says.pages[parts[1]]?.isDone = true
+            return .status(204)
+        case ("POST", "asks") where parts.last == "answer":
+            let pages = asked.json["pages"] as? [String] ?? []
+            guard let id, !pages.isEmpty, pages.allSatisfy({ says.pages[$0]?.isDone == true }) else { return StubPlatform.refusal(400, "SDR-PEN-007") }
+            says.answers[id] = pages
+            return .status(204)
         case ("GET", "pdf"): if let id, let pdf = says.pdfs[id] { return .status(200, pdf) }
         default: break
         }

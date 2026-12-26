@@ -5,10 +5,13 @@ import Observation
 /// lessons, the dates ahead and the courses' files. The screens ask it, and it asks the platform
 /// through `SederConnection`.
 ///
-/// Nothing the student wrote is sent, and in no state is a notebook moved, renamed
-/// or deleted by it. A page is added to one only when the student asks for a file to be.
+/// What the student wrote is sent only when they hand a question back, and then its pages alone
+/// (`SederAnswers.swift`). In no state is a notebook moved, renamed or deleted by it. A page is added
+/// to one only when the student asks for a file to be.
 ///
 ///     <library>/connection/<account>/ties.json            which subject and notebook belong to what (`Ties`)
+///     <library>/connection/<account>/handed.json          the questions solved here, and what was handed back (`HandBacks`)
+///     <library>/connection/<account>/sending/             the files of pages that were handed back and did not leave yet
 ///     <library>/connection/<account>/kept/answers.json    what the platform last said (`KeptAnswers`)
 ///     <library>/connection/<account>/kept/<sha256>.pdf    files brought ahead (`MaterialCache`)
 ///
@@ -39,6 +42,17 @@ final class SederDesk {
     @ObservationIgnored var asksRest = false
     @ObservationIgnored var areAsksWanted = false
     @ObservationIgnored var telling: Task<Void, Never>?
+
+    /// The questions this account solved here, and what was handed back of each (`SederAnswers.swift`).
+    var handed = HandBacks()
+    /// Why the last handing back of a question did not go through.
+    var handTrouble: [UUID: HandTrouble] = [:]
+    /// The questions whose key was pressed, until their pages are read; and the one on its way.
+    var pressed: [UUID] = []
+    var leaving: UUID?
+    @ObservationIgnored var handing: Task<Void, Never>?
+    /// What waits is not tried again before this.
+    @ObservationIgnored var handNext = Date.distantPast
 
     @ObservationIgnored let store: NotebookStore
     @ObservationIgnored let lessons: LessonDesk
@@ -149,6 +163,7 @@ final class SederDesk {
         ties.courses.removeAll { tie in !store.subjects.contains { $0.id == tie.subject } }
         keepTies(in: folder)
         if let folder { try? FileManager.default.removeItem(at: Self.kept(in: folder)) }
+        leaveAnswers(folder)
         (kept, ties, coming, failed, bare) = (KeptAnswers(), Ties(), [:], [:], [:])
         (asks, opened, asksAsked) = ([], [], .distantPast)
     }
@@ -213,6 +228,7 @@ final class SederDesk {
         guard let folder = connection.accountFolder else { return }
         kept = ConnectFile.read(KeptAnswers.self, at: Self.kept(in: folder).appending(path: "answers.json")) ?? KeptAnswers()
         ties = ConnectFile.read(Ties.self, at: folder.appending(path: "ties.json")) ?? Ties()
+        handed = ConnectFile.read(HandBacks.self, at: Self.handed(in: folder)) ?? HandBacks()
         show()
     }
 

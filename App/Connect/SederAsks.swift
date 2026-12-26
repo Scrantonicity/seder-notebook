@@ -11,15 +11,22 @@ extension SederDesk {
     // MARK: Asking
 
     /// The app came to the front: the student may have just chosen a question.
-    func wakeAsks() { (asksStirred, asksAsked, asksRest) = (now(), .distantPast, false) }
+    func wakeAsks() { (asksStirred, asksAsked, asksRest, handNext) = (now(), .distantPast, false, .distantPast) }
+
+    /// Nothing goes in or out while the student writes.
+    var isPenDown: Bool { pens.values.contains { $0() } }
+
+    /// Every quarter of a minute, and every minute once ten passed with nothing new.
+    var askEvery: TimeInterval { isOld(asksStirred) ? 60 : 15 }
 
     /// Asks when it is time to, and says in how many seconds to look again. Every window calls it,
     /// and together they ask no more than one does.
     func lookForAsks() async -> TimeInterval {
-        guard connection.state == .connected, kept.me?.can.asks == true, !asksRest else { return 5 }
-        guard !pens.values.contains(where: { $0() }) else { return 1 }
-        // Every quarter of a minute, and every minute once ten passed with nothing new.
-        let every: TimeInterval = isOld(asksStirred) ? 60 : 15, since = now().timeIntervalSince(asksAsked)
+        guard connection.state == .connected else { return 5 }
+        guard !isPenDown else { return 1 }
+        sendWaiting()
+        guard kept.me?.can.asks == true, !asksRest else { return 5 }
+        let every = askEvery, since = now().timeIntervalSince(asksAsked)
         guard since < 0 || since >= every else { return max(1, every - since) }
         areAsksWanted = true
         await talk()
@@ -96,6 +103,7 @@ extension SederDesk {
         // It may have been opened while its page was on the way.
         guard let place = page(of: ask.id) ?? write(ask, on: pdf) else { return nil }
         opened.insert(ask.id)
+        solves(ask)
         Task { await talk() }
         return place
     }

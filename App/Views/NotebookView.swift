@@ -307,7 +307,7 @@ struct NotebookView: View {
                     topRow(notebook, pages: pages, index: index, page: page, dock: dock, area: area, boxShown: boxShown, writes: !reading && !textOnly)
                         .zIndex(1) // the choices of a tool open over what is said under it
                 }
-                notices(notebook, pages: pages)
+                notices(notebook, pages: pages, page: page)
             }
             .padding(.top, ToolBarLayout.margin)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -541,10 +541,13 @@ struct NotebookView: View {
     }
 
     /// Under the keys, over the page: what has something to say now, and nothing at any other time.
-    private func notices(_ notebook: Notebook, pages: [Page]) -> some View {
+    private func notices(_ notebook: Notebook, pages: [Page], page: Page?) -> some View {
         VStack(spacing: Space.s2) {
             if !focused { SaveChip().fixedSize() }
-            if let seder { AskMark(desk: seder, canvas: canvas, isHidden: focused) }
+            if let seder {
+                AskMark(desk: seder, canvas: canvas, isHidden: focused)
+                if !focused { HandKey(desk: seder, canvas: canvas, ask: page?.ask) }
+            }
             if let sound {
                 if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.words).transition(.move(edge: .top).combined(with: .opacity).lettingGo) }
                 RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard)

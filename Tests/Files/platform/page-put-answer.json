@@ -1,0 +1,17 @@
+{
+  "revision": 7,
+  "uploads": {
+    "ink": {
+      "url": "https://files.example/put-ink",
+      "headers": {
+        "content-type": "application/octet-stream"
+      }
+    },
+    "picture": {
+      "url": "https://files.example/put-picture",
+      "headers": {
+        "content-type": "image/png"
+      }
+    }
+  }
+}

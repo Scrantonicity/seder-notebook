@@ -124,7 +124,7 @@ struct SederAgain: View {
 }
 
 extension Words {
-    static let unseen = "סדר לא רואה מה שכותבים במחברת."
+    static let unseen = "סדר לא רואה מה שכותבים במחברת, חוץ מדפים שבחרת להחזיר."
 
     /// Why connecting did not work, and what to do.
     static func connecting(_ error: any Error) -> String {

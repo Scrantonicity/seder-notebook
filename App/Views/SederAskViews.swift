@@ -79,3 +79,111 @@ struct AskMark: View {
         .onDisappear { desk.pens[ObjectIdentifier(canvas)] = nil }
     }
 }
+
+/// On a page of a question from the platform: the key that hands it back, and what became of it.
+/// Only the question's pages leave, and only when it is pressed.
+struct HandKey: View {
+    let desk: SederDesk
+    let canvas: CanvasHandle
+    let ask: UUID?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var letters
+    @State private var asks = Launch.sample == "platform-hand-first"
+    /// The key was pressed here: only then does the page of consent open.
+    @State private var wasPressed = false
+
+    var body: some View {
+        let state = desk.handState(ask)
+        VStack(spacing: 0) {
+            if let ask, let state {
+                let line = Self.line(state), key = Self.key(state)
+                let row = letters.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.s1))
+                row {
+                    if let line {
+                        Text(line)
+                            .font(.app(.label))
+                            .foregroundStyle(Color.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, Space.s1)
+                            .padding(.horizontal, Space.s2)
+                            .accessibilityIdentifier("notebook.handed")
+                    }
+                    if let key {
+                        Button { press(ask, state) } label: { Text(key).modifier(LinkLook()) }
+                            .buttonStyle(PressStyle())
+                            .accessibilityIdentifier("notebook.hand")
+                    }
+                }
+                .padding(.horizontal, Space.s2)
+                .frame(minHeight: Size.control)
+                .modifier(FloatBox(corner: Size.control / 2))
+                .frame(maxWidth: Size.sentence)
+                .padding(.horizontal, Space.s4)
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.calm, value: state)
+        .onChange(of: state) {
+            guard wasPressed, state != .sending else { return }
+            wasPressed = false
+            if state == .waits(.consent) { consent() }
+        }
+        .alert("להחזיר את השאלה לסדר?", isPresented: $asks) {
+            Button("להחזיר") { if let ask { hand(ask) } }
+            Button("לא עכשיו", role: .cancel) {}
+        } message: {
+            Text("יישלחו רק הדפים של השאלה הזו: הכתב, תמונה של כל דף ושם המחברת. שום דבר אחר לא נשלח.")
+        }
+    }
+
+    private func press(_ ask: UUID, _ state: HandState) {
+        if state == .waits(.consent) { consent() } else if desk.handed.told == true { hand(ask) } else { asks = true }
+    }
+
+    private func hand(_ ask: UUID) {
+        canvas.view?.flush() // the pages are read from the disk
+        wasPressed = true
+        desk.handBack(ask)
+    }
+
+    private func consent() { openURL(desk.connection.address.appending(path: "privacy")) }
+
+    static func key(_ state: HandState) -> String? {
+        switch state {
+        case .ready: "להחזיר למטלה"
+        case .sending, .sent, .waits(.signIn): nil
+        case .waits(.consent): "לאישור"
+        case .waits: "לנסות עכשיו"
+        case .changed: "להחזיר שוב"
+        case .failed: "לנסות שוב"
+        }
+    }
+
+    static func line(_ state: HandState) -> String? {
+        switch state {
+        case .ready: nil
+        case .sending: "בדרך לסדר…"
+        case .sent(let date): "הוחזר לסדר \(Words.moment(date))"
+        case .changed(let date): "הדף השתנה מאז שהוחזר, \(Words.moment(date))"
+        case .waits(let trouble): words(trouble ?? .later)
+        case .failed(let trouble): words(trouble)
+        }
+    }
+
+    private static func words(_ trouble: HandTrouble) -> String {
+        switch trouble {
+        case .offline: "אין רשת. יישלח לבד כשתהיה."
+        case .later: "עוד לא הגיע לסדר. יישלח לבד."
+        case .signIn: "יישלח אחרי חיבור מחדש לסדר, בהגדרות."
+        case .consent: "כדי להחזיר צריך אישור באתר של סדר."
+        case .closed: "לא נשלח. ההחזרה סגורה במוסד שלך."
+        case .gone: "לא נשלח. השאלה כבר לא מחכה בסדר."
+        case .refused: "לא נשלח. סדר לא קיבל את הדפים."
+        case .newerThere: "לא נשלח. בסדר יש גרסה חדשה יותר של הדף. הדף כאן לא השתנה."
+        case .tooLarge: "לא נשלח. דף אחד גדול מדי."
+        case .unreadable: "לא נשלח. דף אחד לא נקרא."
+        case .unsaved: "לא נשלח. הכתב האחרון עוד לא נשמר באייפד."
+        case .noRoom: "לא נשלח. אין מספיק מקום באייפד."
+        }
+    }
+}
