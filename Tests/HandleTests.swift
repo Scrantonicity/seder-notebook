@@ -113,12 +113,13 @@ struct HandleTests {
 
     /// While the app takes the touch itself the canvas holds PencilKit's lasso, whose own
     /// recognisers take the pencil too. Each of them waits for the one that holds the handle,
-    /// also one that is off while a tool of the app's is in the hand (`gate`).
+    /// also one of the lasso's that is off while a tool of the app's is in the hand (`gate`). What draws
+    /// is left out while it is off: it was never on with such a tool.
     @Test(arguments: Way.allCases) func pencilKitWaitsForTheHandle(_ way: Way) async throws {
         let made = try await make(way), pan = try pan
         #expect(pan.delegate?.gestureRecognizer?(pan, shouldReceive: Touch(place(1, 1, of: made))) == true)
         func own(_ view: UIView) -> [UIGestureRecognizer] { view.subviews.flatMap { ($0.gestureRecognizers ?? []) + own($0) } }
-        let pencils = own(view.paper).filter { $0.allowedTouchTypes.contains(NSNumber(value: UITouch.TouchType.pencil.rawValue)) }
+        let pencils = own(view.paper).filter { ($0.isEnabled || $0 !== view.paper.drawingGestureRecognizer) && $0.allowedTouchTypes.contains(NSNumber(value: UITouch.TouchType.pencil.rawValue)) }
         #expect(!pencils.isEmpty)
         for other in pencils { #expect(pan.delegate?.gestureRecognizer?(pan, shouldBeRequiredToFailBy: other) == true, "\(other.name ?? "\(type(of: other))")") }
     }
