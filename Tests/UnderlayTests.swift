@@ -244,6 +244,19 @@ struct UnderlayTests {
         #expect(try colour(of: picture(layers(underlay)[0]), x: x, y: y).allSatisfy { $0 > 245 })
     }
 
+    /// A scanned page is long to draw: what the pen waits for is only its paper.
+    @Test func aSlideIsNotDrawnWhileItsPictureIsBeingMade() async throws {
+        let pages = try await deck(1)
+        let underlay = show(pages, notebook: store.liveNotebooks[0].id)
+        underlay.source = { _ in Issue.record("the slide was read on the main thread"); return nil }
+        try #require(!underlay.making.isEmpty)
+        let now = UIGraphicsImageRenderer(bounds: underlay.bounds).image { _ in underlay.draw(underlay.bounds) }
+        #expect(try colour(of: #require(now.cgImage), x: 0.5, y: 0.05).allSatisfy { $0 > 245 }) // white paper, no lines
+        try await settle(underlay)
+        let blue = try colour(of: picture(layers(underlay)[0]), x: 0.5, y: 0.1)
+        #expect(blue[2] > blue[0] + 40, "\(blue)")
+    }
+
     @Test func whenMemoryIsShortEveryPictureGoesAndOnlyTheScreenGetsOneAgain() async throws {
         let pages = try await deck(8)
         let underlay = show(pages, notebook: store.liveNotebooks[0].id)
