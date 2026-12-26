@@ -926,6 +926,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// lends the tool, and the one before comes back when the fingers let go. What else it may ask
     /// for opens when it ends.
     func pencilSqueezed(_ phase: Squeezed, asks ask: PencilAsk, at point: CGPoint? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if phase == .began { lent = nil } // the end of the one before was never told
         if lent == nil, tools?.tool == .hand { return } // the hand only moves the page: a squeeze on the way changes nothing
         switch phase {
         case .began:
@@ -1374,7 +1375,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         flush()
     }
 
-    /// The app is out of sight, and the pencil's lift may never be told: the stroke under it ends here.
+    /// The app is out of sight, and the pencil's lift may never be told, nor the end of a squeeze:
+    /// the stroke under it ends here, and the tool that was lent goes back.
     @objc func left() {
         endStroke()
         leave()
@@ -1384,6 +1386,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         cut = true // it is no figure, and rubs nothing out
         rest.onLift()
         if let writing = handle?.writing, writing.isOpen { writing.strip.liftOwn() }
+        pencilSqueezed(.cancelled, asks: .nothing)
     }
 
     /// The notebook is closed for good. What was drawn in it can no longer be taken back.

@@ -486,6 +486,23 @@ struct CanvasToolsTests {
         #expect(asked == 1)
     }
 
+    /// The end of a squeeze is told to another app, or to nobody: the tool goes back when this one leaves the screen.
+    @Test func aToolLentBySqueezeGoesBackWhenTheEndIsNotTold() throws {
+        let (view, _, _) = try open()
+        view.pencilSqueezed(.began, asks: .eraser, now: 10)
+        #expect(tools.tool == .eraser)
+        view.left()
+        #expect(tools.tool == .ballPen)
+        // One that was forgotten has no say in the next.
+        view.pencilSqueezed(.began, asks: .eraser, now: 20)
+        tools.tap(.hand)
+        view.pencilSqueezed(.began, asks: .eraser, now: 30)
+        #expect(tools.tool == .hand)
+        tools.tap(.eraser)
+        view.pencilSqueezed(.ended, asks: .eraser, now: 31)
+        #expect(tools.tool == .eraser)
+    }
+
     /// A double tap or a squeeze of the pencil, as the iPad's settings have it.
     @Test func thePencilSwitchesToolsAndAsksForTheChoicesOfTheToolInHand() throws {
         let (view, canvas, _) = try open()

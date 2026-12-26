@@ -428,6 +428,18 @@ struct LassoLayerTests {
         if lifts { view.eraser.end() }
     }
 
+    /// Another tool comes to hand under the eraser: the pass goes on as it began, and takes no more than it should.
+    @Test func thePassOfAnEraserKeepsItsStyleWhenAnotherToolComesToHand() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        write((CGPoint(x: 100, y: 230), CGPoint(x: 300, y: 230)))
+        try await take(.eraser)
+        tools.style.eraser = .part
+        rub(CGPoint(x: 200, y: 190), CGPoint(x: 200, y: 205), lifts: false)
+        tools.tap(.ballPen)
+        rub(CGPoint(x: 200, y: 240))
+        #expect(saved().count == 4) // two lines, each open in its middle
+    }
+
     @Test func aMarkerIsErasedBeforeTheInkUnderItAndTheFileHasBothMeanwhile() async throws {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
         write((CGPoint(x: 100, y: 202), CGPoint(x: 300, y: 202)), ink: PKInk(.marker, color: .yellow))

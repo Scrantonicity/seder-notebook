@@ -72,7 +72,8 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
     var isOn: Bool { tools?.tool == .eraser }
-    private var style: ToolStyle { tools?.style ?? ToolStyle() }
+    /// Its own, also when another tool came to hand in the middle of a pass.
+    private var style: ToolStyle { tools?.style(of: .eraser) ?? ToolStyle() }
     /// On the page: the canvas' own eraser is as wide on the screen at every zoom.
     private var width: CGFloat { style.width(of: .eraser) / canvas.zoomScale }
     /// How wide the way of an eraser of whole strokes is: it takes what it touches.
