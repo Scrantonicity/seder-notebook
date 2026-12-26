@@ -98,6 +98,32 @@ final class LiftTests: XCTestCase {
         XCTAssertEqual(before.dark, whole.dark, accuracy: 40, "its colour changed when the finger lifted")
     }
 
+    @MainActor func testWidths() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDir", "-plainCanvas", "-plainRows"]
+        app.launch()
+        let canvas = app.descendants(matching: .any)["canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 20))
+        func at(_ x: Double, _ y: Double) -> XCUICoordinate { canvas.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        var parts: [(CGRect, Bool)] = []
+        for i in 0..<24 {
+            let down = i > 11, k = Double(i % 12)
+            let a = down ? at(0.5 + 0.04 * k, 0.12) : at(0.05, 0.12 + 0.04 * k), b = down ? at(0.5 + 0.04 * k, 0.5) : at(0.45, 0.12 + 0.04 * k)
+            a.press(forDuration: 0.05, thenDragTo: b, withVelocity: 400, thenHoldForDuration: 0.1)
+            sleep(2)
+            let (p, q) = (a.screenPoint, b.screenPoint)
+            parts.append((down ? CGRect(x: p.x - 20, y: p.y + 40, width: 40, height: q.y - p.y - 80) : CGRect(x: p.x + 40, y: p.y - 20, width: q.x - p.x - 80, height: 40), down))
+        }
+        sleep(3)
+        let shot = XCUIScreen.main.screenshot(), scale = UIScreen.main.scale, told = app.staticTexts["plain.told"].firstMatch.label.components(separatedBy: "|")
+        for (i, part) in parts.enumerated() {
+            let ink = Ink(shot.pngRepresentation, in: part.0.applying(CGAffineTransform(scaleX: scale, y: scale)).integral, down: part.1)
+            print("WIDTH", i, part.1 ? "down" : "across", ink.map { String(format: "%.2f thick, %.0f dark", $0.thick / scale, $0.dark) } ?? "no ink", told.indices.contains(i) ? told[i] : "-")
+        }
+        let kept = XCTAttachment(screenshot: shot)
+        kept.lifetime = .keepAlways
+        add(kept)
+    }
     @MainActor func testPlain() throws { try look("highlighter", plain: true) }
     @MainActor func testPlainDown() throws { try look("highlighter", plain: true, down: true) }
     @MainActor func testOursDown() throws { try look("highlighter", down: true) }

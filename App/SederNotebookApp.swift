@@ -92,8 +92,22 @@ struct SederNotebookApp: App {
 private struct PlainCanvas: UIViewRepresentable {
     final class Told: NSObject, PKCanvasViewDelegate {
         let label = UILabel()
+        /// The four inks, each in its three widths, twice: across and down.
+        let tools: [PKInkingTool] = [ToolKind.fountainPen, .calligraphy, .pencil, .highlighter].flatMap { kind in kind.widths.map { width in
+            PKInkingTool(kind.inkType!, color: kind == .highlighter ? UIColor(red: 1, green: 0.9, blue: 0.1, alpha: 1) : .black, width: width)
+        } }
+        var all: [String] = []
+        var rows = ProcessInfo.processInfo.arguments.contains("-plainRows")
         func canvasViewDrawingDidChange(_ canvas: PKCanvasView) {
             guard let path = canvas.drawing.strokes.last?.path, let a = path.first, let b = path.last else { return }
+            if rows {
+                guard canvas.drawing.strokes.count > all.count, let tool = canvas.tool as? PKInkingTool else { return }
+                let m = path[path.count / 2]
+                all.append("\(all.count) \(tool.inkType.rawValue) \(tool.width): \(m.size.width) x \(m.size.height) force \(m.force) azimuth \(m.azimuth) altitude \(m.altitude) opacity \(m.opacity)")
+                label.text = all.joined(separator: "|")
+                canvas.tool = tools[all.count % tools.count]
+                return
+            }
             label.text = "\(path.count) points; first size \(a.size) azimuth \(a.azimuth) altitude \(a.altitude) opacity \(a.opacity) force \(a.force); last size \(b.size) azimuth \(b.azimuth)"
         }
     }
@@ -106,6 +120,7 @@ private struct PlainCanvas: UIViewRepresentable {
         canvas.overrideUserInterfaceStyle = .light
         canvas.drawingPolicy = .anyInput
         canvas.tool = PKInkingTool(.marker, color: UIColor(red: 1, green: 0.9, blue: 0.1, alpha: 1), width: 20)
+        if context.coordinator.rows { (canvas.tool, label.textColor) = (context.coordinator.tools[0], .clear) }
         canvas.delegate = context.coordinator
         canvas.accessibilityIdentifier = "canvas"
         canvas.isAccessibilityElement = true
