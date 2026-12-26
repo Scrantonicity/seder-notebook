@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import Foundation
+import PencilKit
 import Testing
 @testable import SederNotebook
 
