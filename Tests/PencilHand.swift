@@ -128,10 +128,11 @@ final class Writer {
         watcher.touchesEstimatedPropertiesUpdated([touch])
     }
 
-    func up() {
+    /// `told`: PencilKit tells that its stroke ended.
+    func up(told: Bool = true) {
         touch.stage = .ended
         watcher.touchesEnded([touch], with: UIEvent())
-        if isPencilKits { canvas.delegate?.canvasViewDidEndUsingTool?(canvas) }
+        if told, isPencilKits { canvas.delegate?.canvasViewDidEndUsingTool?(canvas) }
     }
 
     func cancel() {

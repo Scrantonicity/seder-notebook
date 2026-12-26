@@ -331,6 +331,37 @@ struct PressureLineTests {
         #expect(strokes.count == 1)
     }
 
+    /// PencilKit loses a stroke that is not in the drawing yet when the drawing is set: the pages wait for one
+    /// that is under the finger, and for one that lifted and takes long to land.
+    @Test(arguments: [false, true]) func pagesThatMoveWaitForAStrokeOfPencilKits(landsLate: Bool) async throws {
+        let page = notebook.pages[0].id, other = try #require(store.addPage(to: notebook.id))
+        fingersWrite()
+        view.reload()
+        func move() {
+            store.movePages([other], in: notebook.id, toLiveIndex: 0)
+            view.reload()
+        }
+        var lifted = Date()
+        hand.write(at: 300, finger: true) { hand in
+            #expect(hand.isPencilKits)
+            if !landsLate { move() }
+            lifted = Date()
+            hand.up()
+        }
+        if landsLate {
+            try await Task.sleep(for: .milliseconds(700))
+            move()
+        }
+        // A machine that stood still for longer than any stroke takes says nothing.
+        guard Date().timeIntervalSince(lifted) < InkSteps.longest else { return }
+        #expect(view.layout.ids.first == page)
+        hand.land()
+        try await until { view.layout.ids.first == other }
+        view.leave()
+        #expect(store.drawing(notebook: notebook.id, page: page).strokes.count == 1)
+        #expect(store.drawing(notebook: notebook.id, page: other).strokes.isEmpty)
+    }
+
     /// The writing window opens while the pencil writes: the pinch is the window's from then on.
     @Test func theWindowThatOpensUnderAStrokeKeepsThePinch() throws {
         hand.write(at: 300) { hand in

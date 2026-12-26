@@ -404,5 +404,28 @@ struct WritingWindowTests {
         desk.view.reload()
         #expect(!desk.window.isOpen)
     }
+
+    // MARK: A stroke that PencilKit is late with, or silent about
+
+    /// Fingers write, so the strokes are PencilKit's.
+    private func finger() throws -> (Desk, Writer) {
+        defaults.set(true, forKey: InputSettings.fingerDraws)
+        let desk = try open(), hand = Writer(desk.strip.canvas)
+        try #require(hand.canvas.drawingGestureRecognizer.isEnabled)
+        return (desk, hand)
+    }
+
+    /// The strip takes what the page has by setting its drawing, and PencilKit loses a stroke that is still to land there.
+    @Test func aStrokeThatTakesLongToLandIsWaitedFor() async throws {
+        let (desk, hand) = try finger()
+        let lifted = Date()
+        hand.write(at: 300, finger: true)
+        desk.view.paper.change(InkChange(put: [(0, desk.stroke(0.9, 0.7))]), undoManager: manager)
+        try await Task.sleep(for: .milliseconds(700))
+        guard Date().timeIntervalSince(lifted) < InkSteps.longest else { return } // the machine stood still
+        #expect(desk.page.count == 1 && desk.shown.isEmpty)
+        hand.land()
+        try await until { desk.page.count == 2 && desk.agree }
+    }
 }
 #endif

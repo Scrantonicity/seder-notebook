@@ -238,6 +238,34 @@ struct MediaLayerTests {
         #expect(pages.prefix(4).map { store.drawing(notebook: notebook, page: $0).strokes.count } == (isClosed ? [0, 1, 1, 1] : [1, 1, 1]))
     }
 
+    /// Ink that is put on the canvas under a stroke would cost that stroke, and what an eraser took
+    /// in hand comes back without it. So a picture, or a scan, becomes ink once the hand is free.
+    @Test(arguments: [false, true], [false, true]) func inkComesOnceTheHandIsFree(scanned: Bool, erases: Bool) async throws {
+        func line(_ ctx: CGContext, _ line: CGRect) {
+            ctx.setFillColor(UIColor.black.cgColor)
+            ctx.fill(line)
+        }
+        let was = try picture(CGRect(x: 100, y: 200, width: 400, height: 200)) { line($0, CGRect(x: 40, y: 50, width: 320, height: 5)) }
+        try await turn()
+        let isBusy = things.isBusy
+        var asked = 0
+        things.isBusy = {
+            asked += 1
+            return isBusy()
+        }
+        if erases { view.eraser.go(on: [.zero]) } else { view.canvasViewDidBeginUsingTool(canvas) }
+        if scanned {
+            things.trace([photo(120, 800) { line($0, CGRect(x: 20, y: 400, width: 80, height: 6)) }]) { view.flush() }
+        } else {
+            things.trace(was, on: page)
+        }
+        try await until { asked > 1 }
+        #expect(objects.arriving == 1 && canvas.drawing.strokes.isEmpty && onPage() == [was])
+        if erases { view.eraser.end() } else { view.canvasViewDidEndUsingTool(canvas) }
+        try await until { objects.arriving == 0 }
+        #expect(canvas.drawing.strokes.count == 1 && onPage().isEmpty == !scanned)
+    }
+
     /// A board has no pages to add and no edge to fit a scan to: there they lie one under the other,
     /// the first in the middle of what the student sees.
     @Test func scansBecomeInkOnABoard() async throws {

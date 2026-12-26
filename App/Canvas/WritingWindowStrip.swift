@@ -63,6 +63,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     private var down = false
     /// The pencil lifted, and the ink of that stroke is not in the drawing yet.
     private var due = false
+    /// Its touch was seen to lift, so it lands, if late: until then nothing is put in its way.
+    private var landsBy = Date.distantPast
     /// The page's drawing changed otherwise than by what was written here.
     private var stale = false
     /// The page's drawing is being changed by what was written here.
@@ -135,8 +137,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The pencil is on the strip: the canvas told so, or its touch was seen, which is a moment
     /// earlier. The strip does not move and its drawing is not set.
     var writing: Bool { down || rest.pencilDown }
-    /// A stroke of the app's own is under way.
-    var writes: Bool { press != nil }
+    /// A stroke is under way, or lifted and not in the drawing yet: its steps lie where the pages are now.
+    var isBusy: Bool { writing || due }
 
     /// Opens on `page`, with its drawing, its pages and its tool.
     func begin(on page: NotebookCanvasView) {
@@ -328,7 +330,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
             takeErased()
             page?.liftedAfterErasing()
         } else if !take() {
-            due = true
+            (due, landsBy) = (true, rest.isLifted ? Date().addingTimeInterval(InkSteps.longest) : .distantPast)
         }
         clear()
         settle()
@@ -415,7 +417,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     private func settled() {
         guard !down else { return }
-        guard !rest.pencilDown else { return settle() }
+        guard !rest.pencilDown, !due || Date() > landsBy else { return settle() }
         due = false
         clear()
         guard reached else { return }

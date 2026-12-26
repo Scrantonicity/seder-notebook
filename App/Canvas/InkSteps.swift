@@ -40,23 +40,29 @@ final class InkSteps: UndoManager {
     private var coming: [Date] = []
     /// The ink before a pass of another tool.
     private var before: PKDrawing?
-    private var isDown = false, liftedAt = Date.distantPast
+    private var isDown = false, lands = false, liftedAt = Date.distantPast
     /// It is the pencil that is down, or was the last to lift, and no finger.
     var isPencil = false
 
     /// What the tool did is not in the drawing yet. It is there a moment after the lift, and what
     /// is not was given up, as the stroke that the first of two fingers that tap begins. Only a
-    /// stroke of the pencil may take longer.
+    /// stroke of the pencil may take longer, and one whose touch was seen to lift much longer: it lands.
     private var isLanding: Bool {
         guard before != nil || !coming.isEmpty else { return false }
-        return liftedAt.timeIntervalSinceNow > (isPencil && !coming.isEmpty ? -0.5 : -0.1)
+        return -liftedAt.timeIntervalSinceNow < (coming.isEmpty ? 0.1 : lands ? Self.longest : isPencil ? 0.5 : 0.1)
     }
 
-    /// PencilKit loses a stroke that is under the pencil, or on its way to the drawing, when the
-    /// drawing is set. So a step that is asked for by then comes a moment after it: `again` asks for
-    /// it once more, and the first to go is that stroke.
+    /// The first stroke after the app opens, and one in a long notebook, may take this long to land.
+    static let longest: TimeInterval = 2
+
+    /// A stroke is under the pencil, or on its way to the drawing: PencilKit loses it when the
+    /// drawing is set now.
+    var isBusy: Bool { isDown || isLanding }
+
+    /// A step that is asked for under a stroke comes a moment after it: `again` asks for it once
+    /// more, and the first to go is that stroke.
     private func isClear(or again: @escaping (InkSteps) -> Void) -> Bool {
-        guard isDown || isLanding else { return true }
+        guard isBusy else { return true }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(15))
             // PencilKit's steps are of a view inside the canvas, and go with it.
@@ -87,7 +93,8 @@ final class InkSteps: UndoManager {
         coming.append(max(Date().addingTimeInterval(-NotebookCanvasView.early), liftedAt))
     }
 
-    func lifted() { (isDown, liftedAt) = (false, Date()) }
+    /// `lands`: its touch was seen to lift. One that is still on the screen, or was taken away, may have been given up.
+    func lifted(lands: Bool = false) { (isDown, self.lands, liftedAt) = (false, lands, Date()) }
 
     /// PencilKit was told to let go of the stroke: it is not on its way.
     func gaveUp() { (isDown, liftedAt) = (false, .distantPast) }
@@ -99,7 +106,11 @@ final class InkSteps: UndoManager {
         let (own, was) = (open, before)
         (open, newest) = (nil, own)
         if own != nil || !isDown { before = nil }
-        guard let own, let canvas else { return }
+        guard let own, let canvas else {
+            // What is in the drawing is not on its way, also when it came without a step.
+            if !coming.isEmpty, let last = canvas?.drawing.strokes.last?.path.creationDate { coming.removeAll { $0 < last } }
+            return
+        }
         if let was {
             let now = canvas.drawing, change = InkChange.between(now.strokes, was.strokes)
             // When a pen is down by now it is the stroke of the pen that came, unless something went.

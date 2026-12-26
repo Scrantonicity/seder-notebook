@@ -85,6 +85,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var turnTo: (UUID) -> Void = { _ in }
     /// While the writing window is open a tap on the page moves it there, whatever lies under it.
     var windowIsOpen: () -> Bool = { false }
+    /// A stroke is under way, or a tool has ink in its hand.
+    var isBusy: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
     var pasteboard: UIPasteboard = .general
     /// Where the letters that lead somewhere are opened; a test only listens.
