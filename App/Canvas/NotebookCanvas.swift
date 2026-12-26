@@ -149,6 +149,8 @@ final class RestWatcher: UIGestureRecognizer {
         var isTold = false
         /// PencilKit was switched off under it, so it lets go of the stroke: nothing comes of it.
         var isLetGo = false
+        /// Another finger came down beside this one: the two may scroll the page, and then nothing comes of the stroke.
+        var isJoined = false
         weak var touch: UITouch?
     }
 
@@ -168,11 +170,11 @@ final class RestWatcher: UIGestureRecognizer {
 
     /// The stroke that just ended: until when it may still come to the drawing. PencilKit puts it there once it has
     /// rendered it, however long that takes, so a line whose touch was seen to lift is waited for until it is there.
-    /// What may have been a tap is not, for ever. Nil when the touch is still on the screen, or was taken away, or PencilKit from it.
+    /// What may have been a tap, or the first finger of a scroll, is not, for ever. Nil when the touch is still on the screen, or was taken away, or PencilKit from it.
     var landsBy: Date? {
         guard isLifted, let first = now.steps.first?.place else { return nil }
         let zoom = (view as? UIScrollView)?.zoomScale ?? 1
-        return now.steps.contains { hypot($0.place.x - first.x, $0.place.y - first.y) * zoom > Self.tap } ? .distantFuture : Date().addingTimeInterval(2)
+        return !now.isJoined && now.steps.contains { hypot($0.place.x - first.x, $0.place.y - first.y) * zoom > Self.tap } ? .distantFuture : Date().addingTimeInterval(2)
     }
     /// A touch that goes no further than this, in points of the screen, may be a tap.
     private static let tap: CGFloat = 10
@@ -223,6 +225,7 @@ final class RestWatcher: UIGestureRecognizer {
                 add([touch])
             }
         }
+        if !watch.pencilDown, touches.contains(where: { !watch.isWriting(ObjectIdentifier($0)) }) { change { $0.isJoined = true } }
         onDown()
         if let pen = touches.first(where: { $0.type == .pencil && watch.isWriting(ObjectIdentifier($0)) }) { onPen(pen) }
     }

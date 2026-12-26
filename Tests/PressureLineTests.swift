@@ -387,6 +387,18 @@ struct PressureLineTests {
         try await until { !view.things.isBusy() }
     }
 
+    /// Nor does the way of a finger that another one joined: the two scroll the page, and PencilKit
+    /// may tell that the stroke ended only once both are gone.
+    @Test func theFirstFingerOfAScrollIsNotWaitedForForEver() async throws {
+        fingersWrite()
+        hand.write(at: 300, finger: true) { hand in
+            hand.join()
+            hand.up()
+        }
+        #expect(view.things.isBusy())
+        try await until { !view.things.isBusy() }
+    }
+
     /// The writing window opens while the pencil writes: the pinch is the window's from then on.
     @Test func theWindowThatOpensUnderAStrokeKeepsThePinch() throws {
         hand.write(at: 300) { hand in
