@@ -611,11 +611,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         applyInputSettings()
-        if Launch.isUITest {
-            // A UI test reads the number of strokes from outside.
-            canvas.isAccessibilityElement = true
-            canvas.accessibilityIdentifier = "canvas"
-        }
+        canvas.accessibilityIdentifier = "canvas" // for the UI tests, also of the sample library
+        if Launch.isUITest { canvas.isAccessibilityElement = true } // one reads the number of strokes from outside
         canvas.alwaysBounceVertical = true
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.delegate = self
