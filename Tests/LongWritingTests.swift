@@ -119,66 +119,78 @@ struct LongWritingTests {
     }
 }
 
-/// What each thing that follows a change of the ink leaves behind, with three thousand strokes on thirty pages.
+/// What each part of a change leaves behind, with three thousand strokes on thirty pages: ten strokes
+/// go and come back, over and over, first on the canvas alone and then with more of the notebook each time.
 @Suite(.serialized) @MainActor
 struct ChangeCostTests {
-    private func leaves(_ name: String, _ work: () async throws -> Void) async rethrows {
-        let before = footprint()
-        for _ in 0..<20 { try await work() }
-        let now = footprint()
+    /// Megabytes that are in use, without those the system keeps for the next to ask.
+    private func used() -> Double {
+        var all = malloc_statistics_t()
+        malloc_zone_statistics(nil, &all)
+        return Double(all.size_in_use) / 1_048_576
+    }
+
+    private func leaves(_ name: String, on canvas: PKCanvasView, _ manager: UndoManager, then: () -> Void = {}) async {
+        let (before, inUse) = (footprint(), used())
+        for _ in 0..<40 {
+            let strokes = canvas.drawing.strokes
+            canvas.change(InkChange(out: (strokes.count - 10..<strokes.count).map { ($0, strokes[$0]) }), undoManager: manager)
+            then()
+            manager.undo()
+            then()
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        func now() -> String { "\(Int(footprint() - before)) (\(Int(used() - inUse)) in use)" }
+        let atOnce = now()
         try? await Task.sleep(for: .seconds(2))
-        let soon = footprint()
-        try? await Task.sleep(for: .seconds(10))
-        print("MEASURE twenty times \(name): \(Int(now - before)) MB more, \(Int(soon - before)) after 2 s, \(Int(footprint() - before)) after 12 s")
+        let soon = now()
+        manager.removeAllActions()
+        try? await Task.sleep(for: .seconds(1))
+        print("MEASURE eighty changes, \(name): \(atOnce) MB more, \(soon) after 2 s, \(now()) with no steps to take back")
     }
 
-    @concurrent private nonisolated func compareAside(_ ledger: InkLedger, _ ink: PKDrawing, pooled: Bool) async {
-        var ledger = ledger
-        if pooled { autoreleasepool { _ = ledger.changed(in: ink) } } else { _ = ledger.changed(in: ink) }
-    }
-    @concurrent private nonisolated func bytesAside(_ ink: PKDrawing, pooled: Bool) async {
-        if pooled { autoreleasepool { _ = ink.dataRepresentation() } } else { _ = ink.dataRepresentation() }
-    }
-
-    @Test func whatFollowsAChangeLeavesNothing() async throws {
+    @Test func whatEachPartOfAChangeLeaves() async throws {
         let dir = tempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
+        let scene = try #require(UIApplication.shared.connectedScenes.first { $0 is UIWindowScene } as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let ink = PKDrawing(strokes: (0..<300).flatMap { LongWritingTests.words($0, top: CGFloat($0 / 10) * 1110) })
+
+        let bare = PKCanvasView(frame: window.bounds)
+        window.addSubview(bare)
+        bare.drawing = ink
+        await leaves("a canvas alone", on: bare, UndoManager())
+        bare.contentSize = CGSize(width: 800, height: 30 * 1110)
+        await leaves("a canvas alone that scrolls", on: bare, UndoManager())
+        bare.removeFromSuperview()
+
         let store = NotebookStore(directory: dir), id = store.create(title: "Lecture").id
         for _ in 1..<30 { store.addPage(to: id) }
-        let layout = NotebookLayout(pages: store.notebook(id)!.livePages)
-        let ink = PKDrawing(strokes: (0..<300).flatMap { LongWritingTests.words($0, top: CGFloat($0 / 10) * 1110) })
-        let ledger = InkLedger(StrokeSplitter.split(ink, layout: layout), layout: layout, canvas: ink)
-
-        await leaves("comparing on the main thread, in a pool") { autoreleasepool { var ledger = ledger; _ = ledger.changed(in: ink) } }
-        await leaves("comparing on the main thread") { var ledger = ledger; _ = ledger.changed(in: ink) }
-        await leaves("comparing aside, in a pool") { await compareAside(ledger, ink, pooled: true) }
-        await leaves("comparing aside") { await compareAside(ledger, ink, pooled: false) }
-        await leaves("comparing aside, as the canvas does") { _ = await ledger.found(in: ink) }
-        await leaves("bytes aside, in a pool") { await bytesAside(ink, pooled: true) }
-        await leaves("bytes aside") { await bytesAside(ink, pooled: false) }
-        await leaves("reading the strokes") { _ = ink.strokes.count }
-
         let view = NotebookCanvasView(store: store, notebookID: id)
-        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        view.frame = window.bounds
+        window.addSubview(view)
         view.layoutIfNeeded()
         view.canvas.drawing = ink
         view.canvasViewDrawingDidChange(view.canvas)
         view.flush()
-        await leaves("setting the drawing") { view.canvas.drawing = ink }
-        await leaves("telling the canvas, and no save") {
-            view.wait = { _ in try await Task.sleep(for: .seconds(3600)) }
-            view.canvasViewDrawingDidChange(view.canvas)
-        }
-        view.wait = { _ in }
-        await leaves("telling the canvas, with a save") {
-            view.canvasViewDrawingDidChange(view.canvas)
-            try? await until { store.saveState != .saving }
-        }
-        await leaves("writing it all now") {
+        let steps = try #require(view.undoManager), told = view.canvas.delegate
+        view.canvas.delegate = nil
+        await leaves("the notebook's canvas, untold", on: view.canvas, UndoManager())
+        await leaves("and its own steps", on: view.canvas, steps)
+        view.canvas.delegate = told
+        view.wait = { _ in try await Task.sleep(for: .seconds(3600)) }
+        await leaves("and told, with no save", on: view.canvas, steps) { view.canvasViewDrawingDidChange(view.canvas) }
+        await leaves("and written each time", on: view.canvas, steps) {
             view.canvasViewDrawingDidChange(view.canvas)
             view.flush()
         }
+        view.wait = { try await Task.sleep(for: $0) }
+        await leaves("and written in its own time", on: view.canvas, steps) { view.canvasViewDrawingDidChange(view.canvas) }
         view.close()
+        view.removeFromSuperview()
     }
 }
 #endif
