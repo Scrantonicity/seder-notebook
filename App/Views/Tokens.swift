@@ -512,6 +512,10 @@ nonisolated enum Thing {
     static let barKeyWide: CGFloat = 96
     /// The line around a locked one.
     static let dash: [NSNumber] = [4, 4]
+    /// The line the lasso draws: longer, for each of its dashes is felt as it comes out behind the pencil.
+    static let loopDash: [CGFloat] = [9, 7]
+    /// The least time between two of these ticks: about 16 in a second. A fast loop skips dashes, and is a texture and no buzz.
+    static let loopTick: TimeInterval = 0.06
     /// The round of a picture's corners and the line on its edge, when they are first turned on
     /// and as far as they go, in the page's points.
     static let pictureCorner: CGFloat = 16

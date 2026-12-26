@@ -140,6 +140,8 @@ final class Feeler {
     private let settings: UserDefaults
     /// Gives one tick, at a place on the canvas.
     var give: (Tick, CGPoint) -> Void
+    /// A tick may be close: the first one comes at once too.
+    private(set) var prepare: () -> Void
     /// The last thing felt: the same line is felt once and not at every step along it.
     private var last: AnyHashable?
 
@@ -148,10 +150,15 @@ final class Feeler {
         // From 17.5 on the pencil that can be felt is the one that moves; before it, the iPad.
         if #available(iOS 17.5, *) {
             let onPage = UICanvasFeedbackGenerator(view: view)
-            give = { $0 == .snapped ? onPage.alignmentOccurred(at: $1) : onPage.pathCompleted(at: $1) }
+            give = {
+                $0 == .snapped ? onPage.alignmentOccurred(at: $1) : onPage.pathCompleted(at: $1)
+                onPage.prepare()
+            }
+            prepare = { onPage.prepare() }
         } else {
             let onPage = UISelectionFeedbackGenerator()
             give = { _, _ in onPage.selectionChanged() }
+            prepare = {}
         }
     }
 
