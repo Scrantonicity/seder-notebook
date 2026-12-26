@@ -193,6 +193,58 @@ struct PressureLineTests {
         #expect(paper.contentOffset == was.0 && paper.zoomScale == was.1)
     }
 
+    /// PencilKit's own recognisers inside the canvas would take a pencil that rests on ink, or dots it
+    /// twice, for a choice: none is on while the app writes, on the page and in the writing window.
+    @Test(arguments: [false, true]) func whatPencilKitChoosesWithIsOffWhileTheAppWrites(_ inTheWindow: Bool) throws {
+        let hand = inTheWindow ? window().1 : self.hand, paper = hand.canvas
+        let press = UILongPressGestureRecognizer(), off = UITapGestureRecognizer(), inside = UIView(), deeper = UIView()
+        off.isEnabled = false
+        inside.addGestureRecognizer(press)
+        deeper.addGestureRecognizer(off)
+        inside.addSubview(deeper)
+        paper.addSubview(inside)
+        #expect(paper.ownGestures.contains(press) && !paper.ownGestures.contains(off))
+        hand.write(at: 300) { hand in
+            #expect(paper.ownGestures.isEmpty)
+            hand.up()
+        }
+        #expect(press.isEnabled && !off.isEnabled, "each is as it was")
+    }
+
+    /// The pull from the edge that brings a screen in is no writing: the line it began goes, and what
+    /// was written before stays. A pencil that is down writes on.
+    @Test func thePullFromTheEdgeLeavesNoLine() async throws {
+        let stack = UIView()
+        stack.addSubview(view)
+        fingersWrite()
+        hand.write(at: 300, finger: true)
+        hand.land()
+        try await turn()
+        let was = strokes.count
+        try #require(was == 1)
+        for keeps in [false, true] { // PencilKit may keep a stroke it was told to let go of
+            hand.write(at: 400, finger: true) { hand in
+                if keeps { hand.land() }
+                NotebookCanvasView.letGoOfFingers(in: stack)
+                #expect(view.paper.drawingGestureRecognizer.isEnabled)
+                hand.up()
+            }
+            try await turn()
+            #expect(strokes.count == was)
+        }
+        hand.write(at: 500, finger: true)
+        hand.land()
+        try await turn()
+        #expect(strokes.count == was + 1, "the finger writes again")
+        hand.write(at: 600) { hand in
+            NotebookCanvasView.letGoOfFingers(in: stack)
+            hand.up()
+        }
+        hand.land()
+        try await turn()
+        #expect(strokes.count == was + 2, "the pencil's stroke is whole")
+    }
+
     /// Another tool, or the ruler, taken while the pencil writes: the stroke is whole, and the next is the tool's.
     @Test func aToolTakenInTheMiddleOfAStrokeLosesNoInk() async throws {
         hand.write(at: 300) { hand in

@@ -44,6 +44,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     let line = PressureLine()
     private var press: Nib?
     private var cut = false
+    private var heldGestures: [UIGestureRecognizer] = []
     private var fine: Nib?
     /// The canvas of the page, which owns the ink.
     weak var page: NotebookCanvasView?
@@ -254,6 +255,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         if down { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
         (press, cut) = (pen, false)
         gate()
+        heldGestures = canvas.ownGestures
+        heldGestures.forEach { $0.isEnabled = false }
         began()
     }
 
@@ -262,6 +265,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         let steps = rest.steps + (rest.pencilDown ? [] : rest.ahead), smoothing = style?.smoothing ?? .off, wasCut = cut
         line.go(steps, with: pen, smoothing: smoothing, on: canvas)
         (press, down, cut) = (nil, false, false)
+        heldGestures.forEach { $0.isEnabled = true }
+        heldGestures = []
         gate()
         rested = wasCut ? 0 : restedAtLift()
         page.pencilWrote(rest.steps)

@@ -2079,6 +2079,26 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if !change.isEmpty { canvas.change(change, undoManager: history(canvas)) }
     }
 
+    /// A finger that came in from the edge of `stack` pulls a screen in, and does not write: what it
+    /// began on the page is taken back. A pencil that is down writes on.
+    static func letGoOfFingers(in stack: UIView) {
+        for page in open.allObjects where page.isDescendant(of: stack) && !page.rest.pencilDown { page.letGoOfFinger() }
+    }
+
+    private func letGoOfFinger() {
+        let began = penDown && penStroke
+        if began { penStroke = false } // what PencilKit tells of its end is no stroke to finish
+        for touch in [drawing.touch, lasso.touch, eraser.touch, canvas.drawingGestureRecognizer] where touch.isEnabled {
+            touch.isEnabled = false // which ends the touch it has
+            touch.isEnabled = true
+        }
+        guard began else { return }
+        held.stopWatching()
+        wordMarks.stopWatching()
+        filling?.cancel()
+        putInPlace([])
+    }
+
     /// The stroke that is not PencilKit's to finish lifted: whatever writes next may.
     private func strokeOver() {
         penStroke = false
@@ -2133,7 +2153,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         (ours, cut) = (true, false)
         things.gate()
         // The page lies still under the pencil, also one that was still gliding.
-        heldGestures = [canvas.panGestureRecognizer, canvas.pinchGestureRecognizer].compactMap { $0 }.filter(\.isEnabled)
+        heldGestures = [canvas.panGestureRecognizer, canvas.pinchGestureRecognizer].compactMap { $0 }.filter(\.isEnabled) + canvas.ownGestures
         heldGestures.forEach { $0.isEnabled = false }
         canvas.setContentOffset(canvas.contentOffset, animated: false)
         began(with: pen)
