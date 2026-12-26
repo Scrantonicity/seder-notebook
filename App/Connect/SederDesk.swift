@@ -5,7 +5,7 @@ import Observation
 /// lessons, the dates ahead and the courses' files. The screens ask it, and it asks the platform
 /// through `SederConnection`.
 ///
-/// It only reads. Nothing the student wrote is sent, and in no state is a notebook moved, renamed
+/// Nothing the student wrote is sent, and in no state is a notebook moved, renamed
 /// or deleted by it. A page is added to one only when the student asks for a file to be.
 ///
 ///     <library>/connection/<account>/ties.json            which subject and notebook belong to what (`Ties`)
@@ -25,6 +25,20 @@ final class SederDesk {
     var failed: [UUID: PenError] = [:]
     /// The files that have no PDF, and when the platform said so: it may still be making one.
     var bare: [UUID: Date] = [:]
+
+    /// The questions chosen on the platform to be solved by hand, as it last said (`SederAsks.swift`).
+    var asks: [PenAsk] = []
+    /// Those that have their page here, while the platform is yet to be told.
+    var opened: Set<UUID> = []
+    /// Whether a pencil is down, of each notebook on the screen: nothing is asked meanwhile.
+    @ObservationIgnored var pens: [ObjectIdentifier: () -> Bool] = [:]
+    @ObservationIgnored var asksAsked = Date.distantPast
+    /// When there was last something new to wait for: the app came to the front, or a question came.
+    @ObservationIgnored var asksStirred = Date.distantPast
+    /// The platform refused, and is not asked again before the app comes to the front.
+    @ObservationIgnored var asksRest = false
+    @ObservationIgnored var areAsksWanted = false
+    @ObservationIgnored var telling: Task<Void, Never>?
 
     @ObservationIgnored let store: NotebookStore
     @ObservationIgnored let lessons: LessonDesk
@@ -115,6 +129,7 @@ final class SederDesk {
             load()
         }
         await refresh(anyway: true)
+        wakeAsks()
     }
 
     /// The subjects the student has not touched go, and so does what the platform said. Every
@@ -135,6 +150,7 @@ final class SederDesk {
         keepTies(in: folder)
         if let folder { try? FileManager.default.removeItem(at: Self.kept(in: folder)) }
         (kept, ties, coming, failed, bare) = (KeptAnswers(), Ties(), [:], [:], [:])
+        (asks, opened, asksAsked) = ([], [], .distantPast)
     }
 
     // MARK: Courses are subjects

@@ -1,7 +1,7 @@
 import Foundation
 
-/// The calls between the notebook and the learning platform, one function each. All of them read:
-/// nothing here sends what is in a notebook. Signing in and out is the only thing that is sent.
+/// The calls between the notebook and the learning platform, one function each. Nothing here
+/// sends what is in a notebook: only signing in and out, and that a question was opened.
 /// A call asks once and answers, or throws a `PenError`; when to ask again is its caller's to decide.
 ///
 /// What comes back is read as builds of any age must read it: a field this build does not know
@@ -54,6 +54,12 @@ nonisolated struct PenAPI: Sendable {
     }
 
     func material(_ id: UUID) async throws -> PenMaterial { try await answer("GET", "material/\(wire(id))") }
+
+    /// The questions that wait to be solved by hand, the newest first.
+    func asks() async throws -> PenList<PenAsk> { try await answer("GET", "asks") }
+
+    /// The question has its page: it waits no longer. Saying so again changes nothing.
+    func opened(_ ask: UUID) async throws { _ = try await self.ask("POST", "asks/\(wire(ask))/opened", after: nil, body: NoBody?.none) }
 
     /// The bytes behind a signed link, in a temporary file that is the caller's to move or remove.
     func download(_ link: URL) async throws -> URL {

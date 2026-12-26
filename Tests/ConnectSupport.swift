@@ -144,6 +144,8 @@ nonisolated final class Campus: Sendable {
         var files: [UUID: [PenFile]] = [:]
         /// A file that is not here has no PDF.
         var pdfs: [UUID: Data] = [:]
+        /// The questions that wait. One that was opened waits no longer.
+        var asks: [PenAsk] = []
         /// Said to every call but signing in and out.
         var instead: StubPlatform.Answer?
     }
@@ -154,7 +156,7 @@ nonisolated final class Campus: Sendable {
         let says = Locked(Says(me: try PenAPI.decoder.decode(PenMe.self, from: fixture("me")),
                                today: try PenAPI.decoder.decode(PenToday.self, from: fixture("today"))))
         self.says = says
-        platform.answers { [origin = platform.origin] asked in says.withLock { Self.answer(asked, $0, origin) } }
+        platform.answers { [origin = platform.origin] asked in says.withLock { Self.answer(asked, &$0, origin) } }
     }
 
     /// The courses, by name and colour. Those of the saved answers have their ids first.
@@ -166,7 +168,7 @@ nonisolated final class Campus: Sendable {
         says.withLock { $0.today = PenToday(now: $0.today.now, lessons: lessons ?? $0.today.lessons, due: due ?? $0.today.due, exams: exams ?? $0.today.exams) }
     }
 
-    private static func answer(_ asked: StubPlatform.Asked, _ says: Says, _ origin: URL) -> StubPlatform.Answer {
+    private static func answer(_ asked: StubPlatform.Asked, _ says: inout Says, _ origin: URL) -> StubPlatform.Answer {
         let parts = (asked.call.split(separator: " ").last ?? "").split(separator: "/").map(String.init)
         let id = parts.count > 1 ? UUID(uuidString: parts[1]) : nil
         switch (asked.method, parts.first) {
@@ -177,6 +179,13 @@ nonisolated final class Campus: Sendable {
         case _ where says.instead != nil: return says.instead ?? .noNetwork
         case ("GET", "me"): return json(says.me)
         case ("GET", "today"): return json(says.today)
+        case ("GET", "asks"):
+            struct Part: Encodable { let items: [PenAsk] }
+            return json(Part(items: says.asks))
+        case ("POST", "asks") where parts.last == "opened":
+            guard says.asks.contains(where: { $0.id == id }) else { break }
+            says.asks.removeAll { $0.id == id }
+            return .status(204)
         case ("GET", "courses"):
             guard let id, let files = says.files[id] else { break }
             struct Part: Encodable { let items: [PenFile], next: String? }

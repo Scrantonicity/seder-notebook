@@ -535,10 +535,11 @@ final class NotebookStore {
         return notebook
     }
 
-    /// A notebook of pages that are ready, such as a diary's.
+    /// A notebook of pages that are ready, such as a diary's. `id`: of one whose folder already
+    /// holds the file its pages show.
     @discardableResult
-    func create(title: String, pages: [Page]) -> Notebook {
-        let notebook = Notebook(id: UUID(), title: title, created: now(), modified: now(), pages: pages)
+    func create(id: UUID = UUID(), title: String, pages: [Page]) -> Notebook {
+        let notebook = Notebook(id: id, title: title, created: now(), modified: now(), pages: pages)
         notebooks.append(notebook)
         markBoard(notebook)
         persistIndex()
@@ -723,7 +724,8 @@ final class NotebookStore {
             if model != nil, wanted.color.isDark != beside.color.isDark { (style.color, style.tint) = (beside.color, beside.tint) }
         }
         if let size { (style.size, style.sideways) = (size.sheet, size.sideways) }
-        let newPage = self.page(of: style, in: id, sized: size != nil)
+        var newPage = self.page(of: style, in: id, sized: size != nil)
+        newPage.ask = model?.ask
         mutate(id) { $0.pages.insert(newPage, at: before.map { min($0 + 1, notebook.end) } ?? $0.end) }
         return newPage.id
     }
@@ -740,7 +742,7 @@ final class NotebookStore {
               !notebooks[i].isBoard, !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return false }
         if case .running = imports[id]?.state { return false }
         var page = page(of: PageStyle(of: last), in: id)
-        page.waiting = true
+        (page.waiting, page.ask) = (true, last.ask)
         notebooks[i].pages.append(page)
         return true
     }
@@ -1159,7 +1161,8 @@ final class NotebookStore {
         guard !pages.isEmpty || !looks.isEmpty else { return }
         let date = now()
         mutate(id) { notebook in
-            for (old, new) in pages {
+            for (old, var new) in pages {
+                new.ask = old.ask // it answers what the page it takes the place of did
                 guard let at = notebook.pages.firstIndex(where: { $0.id == old.id }) else { continue }
                 notebook.pages[at].deletedAt = date
                 notebook.pages.insert(new, at: at + 1)

@@ -168,7 +168,7 @@ extension SederDesk {
     // MARK: Bringing a file
 
     /// The file's PDF, for a student who waits for it: what happens to it is on screen.
-    private func fetch(_ file: UUID) async -> URL? {
+    func fetch(_ file: UUID) async -> URL? {
         (failed[file], bare[file]) = (nil, nil)
         if let hash = ties.hashes[file], let here = cache?.file(hash) { return here }
         coming[file] = now()

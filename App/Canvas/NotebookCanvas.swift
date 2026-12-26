@@ -2170,6 +2170,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The pencil is on the page: the canvas told that it draws, or its touch was seen, which
     /// is a moment earlier.
     private var writing: Bool { penDown || rest.pencilDown || held.isOn || wordMarks.isOn || ruler.isDrawing || filled }
+    var pencilDown: Bool { penDown || rest.pencilDown }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
         updateContentSize()

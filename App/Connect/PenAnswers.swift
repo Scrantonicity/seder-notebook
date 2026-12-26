@@ -28,8 +28,11 @@ nonisolated struct PenMe: Codable, Equatable, Sendable {
         /// 1 to 6.
         let colour: Int
     }
-    /// What the institution has open. Of what the platform says here, this build reads the material alone.
-    struct Can: Codable, Equatable, Sendable { let material: Bool }
+    /// What the institution has open. What an earlier platform does not say is not open.
+    struct Can: Codable, Equatable, Sendable {
+        let material: Bool
+        var asks: Bool?
+    }
     let account: String
     let institution: Institution
     let courses: [Course]
@@ -74,6 +77,24 @@ nonisolated struct PenMaterial: Decodable, Equatable, Identifiable, Sendable {
     let sha256: String?
     let url: URL?
     let expiresAt: Date?
+}
+
+/// A question the student chose, on the platform, to solve by hand.
+nonisolated struct PenAsk: Codable, Equatable, Identifiable, Sendable {
+    enum State: String, OpenList { case open, other }
+    /// The page the question is on. `page` counts from 1, and is nil when it is not known.
+    struct Source: Codable, Equatable, Sendable {
+        let id: UUID
+        let page: Int?
+    }
+    let id: UUID
+    let at: Date
+    let course: UUID
+    let title: String
+    /// Its words. Nil when the platform has only the page.
+    let question: String?
+    let material: Source?
+    let state: State
 }
 
 /// The lessons of this week, what is due, and the exams ahead.
