@@ -837,11 +837,15 @@ struct PressureLineTests {
     /// The same of a line in dashes or dots, told of in parts: what lies still is not made again.
     @Test(arguments: [LineStyle.dashed, .dotted]) func aLongLineOfDashesIsNoSlowerAtItsEnd(_ style: LineStyle) throws {
         let pen = Nib(try #require(view.paper.tool as? PKInkingTool), width: 1, line: style), line = PressureLine(), clock = ContinuousClock()
-        let steps = (0...2400).map { i in
-            HeldFigure.Step(place: CGPoint(x: 200 + CGFloat(i) / 4, y: 260 + 40 * sin(CGFloat(i) / 12)), time: Double(i) / 240, force: 0.4 + CGFloat(i % 60) / 40, azimuth: 0, altitude: 1)
+        let steps = (0...2400).map { (i: Int) -> HeldFigure.Step in
+            let part = CGFloat(i), place = CGPoint(x: 200 + part / 4, y: 260 + 40 * sin(part / 12))
+            return HeldFigure.Step(place: place, time: Double(i) / 240, force: 0.4 + CGFloat(i % 60) / 40)
         }
         for i in stride(from: 40, to: 2360, by: 40) { line.go(Array(steps[...i]), with: pen, smoothing: .off, on: view.paper) }
-        let last = (2360...2400).map { i in clock.measure { line.go(Array(steps[...i]), with: pen, smoothing: .off, on: view.paper) } / .milliseconds(1) }.sorted()
+        let last = (2360...2400).map { (i: Int) -> Double in
+            let took: Duration = clock.measure { line.go(Array(steps[...i]), with: pen, smoothing: .off, on: view.paper) }
+            return took / .milliseconds(1)
+        }.sorted()
         let anew = clock.measure { PressureLine().go(steps, with: pen, smoothing: .off, on: view.paper) } / .milliseconds(1)
         print("MEASURE a line of 2400 steps, \(style): a step at its end \(last[20]) ms, at most \(last[40]), all of it \(anew)")
         #expect(last[20] < 0.8 * anew && last[20] < 8 * pace)
