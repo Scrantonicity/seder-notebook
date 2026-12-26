@@ -6,6 +6,32 @@ import Foundation
 extension Launch {
     static var isPlatform: Bool { sample?.hasPrefix("platform") == true }
 
+    /// A question that is handed back, each time at another point of it.
+    static var isHanding: Bool { sample?.hasPrefix("platform-hand") == true }
+
+    /// As after the key was pressed, and what came of it.
+    static func hand(_ desk: SederDesk, _ ask: PenAsk, _ store: NotebookStore) {
+        // Nothing of a picture is sent: whatever is on its way stays so.
+        desk.handing = Task { try? await Task.sleep(for: .seconds(3600)) }
+        let pages = store.liveNotebooks.flatMap(\.livePages).filter { $0.ask == ask.id }
+        let answered = Dictionary(uniqueKeysWithValues: pages.map { ($0.id.uuidString.lowercased(), $0.revision) })
+        func waits(_ trouble: HandTrouble) {
+            desk.handed.questions[ask.id]?.waiting = []
+            desk.handTrouble[ask.id] = trouble
+        }
+        switch sample {
+        case "platform-hand-sending": desk.leaving = ask.id
+        case "platform-hand-sent":
+            desk.handed.questions[ask.id]?.sent = .now
+            desk.handed.questions[ask.id]?.answered = answered
+        case "platform-hand-changed": desk.handed.questions[ask.id]?.sent = .now
+        case "platform-hand-offline": waits(.offline)
+        case "platform-hand-consent": waits(.consent)
+        case "platform-hand-newer": desk.handTrouble[ask.id] = .newerThere
+        default: break
+        }
+    }
+
     /// The library of those pictures, as new each time.
     static var platformLibrary: URL { FileManager.default.temporaryDirectory.appending(path: "platform sample", directoryHint: .isDirectory) }
 
@@ -73,12 +99,12 @@ extension Launch {
         }
         var answers = KeptAnswers()
         answers.asked = .now
-        answers.me = PenMe(account: "made-up", institution: .init(name: "המכללה לדוגמה"), courses: courses, can: .init(material: true))
+        answers.me = PenMe(account: "made-up", institution: .init(name: "המכללה לדוגמה"), courses: courses, can: .init(material: true, pages: isHanding))
         answers.today = today
         answers.files = [statistics: .init(files: files, asked: .now)]
         for course in courses.dropFirst() { answers.files[course.id] = .init(files: [], asked: .now) }
         // The slides of the next lesson were brought already.
-        if sample == "platform-opened" || sample == "platform-ask-page", let deck = try? slides() {
+        if sample == "platform-opened" || sample == "platform-ask-page" || isHanding, let deck = try? slides() {
             let hash = String(repeating: "5", count: 64), kept = SederDesk.kept(in: folder)
             try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: deck, to: kept.appending(path: "\(hash).pdf"))
@@ -88,7 +114,7 @@ extension Launch {
         try ConnectFile.write(answers, to: SederDesk.kept(in: folder).appending(path: "answers.json"))
         let desk = SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults)
         desk.bare[files[2].id] = .now
-        if sample?.hasPrefix("platform-ask") == true {
+        if sample?.hasPrefix("platform-ask") == true || isHanding {
             desk.asks = [("תרגיל 5, שאלה 2", "במדגם מקרי של 36 סטודנטים נמצא ממוצע של 74.5 שעות לימוד בסמסטר, וסטיית תקן ידועה של 12. חשבו רווח סמך ברמה של 95% לתוחלת שעות הלימוד."), ("תרגיל 5, שאלה 3", "")]
                 .map { PenAsk(id: UUID(), at: .now, course: statistics, title: $0.0, question: $0.1, material: .init(id: files[1].id, page: 1), state: .open) }
             if sample == "platform-ask-failed" { desk.failed[files[1].id] = .offline }

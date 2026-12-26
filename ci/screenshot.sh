@@ -353,4 +353,17 @@ shoot 336-ask-page-dark 9 platform-ask-page
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-large
 shoot 337-ask-large-words 8 platform-ask-half
+shoot 338-hand-large-words 9 platform-hand-newer
 xcrun simctl ui "$UDID" content_size large
+# Its page, handed back.
+shoot 340-hand 9 platform-hand
+shoot 341-hand-first 9 platform-hand-first
+shoot 342-hand-sending 9 platform-hand-sending
+shoot 343-hand-sent 9 platform-hand-sent
+shoot 344-hand-changed 9 platform-hand-changed
+shoot 345-hand-offline 9 platform-hand-offline
+shoot 346-hand-consent 9 platform-hand-consent
+shoot 347-hand-newer 9 platform-hand-newer
+xcrun simctl ui "$UDID" appearance dark
+shoot 348-hand-dark 9 platform-hand-changed
+xcrun simctl ui "$UDID" appearance light
