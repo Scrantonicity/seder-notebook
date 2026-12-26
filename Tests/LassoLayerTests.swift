@@ -488,8 +488,10 @@ struct LassoLayerTests {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 500), CGPoint(x: 160, y: 500)))
         let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x - 10, y: $0.y + 80) }, at: 5000)
         canvas.change(InkChange(put: [(2, scribble)]), undoManager: manager)
+        var ticks = 0
+        view.drawing.feeler.give = { _, _ in ticks += 1 }
         #expect(view.scribble(out: try #require(canvas.drawing.strokes.last)))
-        #expect(saved().map { start($0).y.rounded() } == [500])
+        #expect(saved().map { start($0).y.rounded() } == [500] && ticks == 1)
         manager.undo()
         #expect(saved().count == 2)
         // Over nothing it is ink like any other.
@@ -497,7 +499,7 @@ struct LassoLayerTests {
         canvas.change(InkChange(put: [(2, other)]), undoManager: manager)
         let last = try #require(canvas.drawing.strokes.last)
         #expect(!view.scribble(out: last))
-        #expect(saved().count == 3)
+        #expect(saved().count == 3 && ticks == 1)
     }
 
     /// A picture that became ink is as many lines as it had, and not the dashes of one.

@@ -20,10 +20,14 @@ final class HeldFigure {
     }
 
     private let canvas: PKCanvasView
+    /// The pen in hand. The canvas may draw with a finer one (`PenPressure.thin`).
+    lazy var pen: () -> Nib? = { [weak canvas] in (canvas?.tool as? PKInkingTool).map { Nib($0) } }
     private let feeler: Feeler
     private let preview = CAShapeLayer()
     private var watching: Task<Void, Never>?
     private var figure: (shape: RecognizedShape, from: CGPoint, now: RecognizedShape, drawn: PKStroke, pages: [CGRect])?
+    /// The stroke in hand became a figure.
+    var onTake: () -> Void = {}
     /// The pencil lifted from a figure: the stroke as it was drawn, the figure as a stroke, and
     /// what it is. Whoever is told lets PencilKit draw again.
     var onMade: (PKStroke, PKStroke, RecognizedShape) -> Void = { _, _, _ in }
@@ -66,12 +70,13 @@ final class HeldFigure {
     /// Makes the stroke of `steps` the figure it clearly draws. False when it draws none.
     @discardableResult
     func make(_ steps: [Step], pages: [CGRect]) -> Bool {
-        guard figure == nil, let tool = canvas.tool as? PKInkingTool, let last = steps.last?.place,
+        guard figure == nil, canvas.tool is PKInkingTool, let tool = pen(), let last = steps.last?.place,
               let drawn = Self.stroke(steps, tool: tool), StrokeProcessor.snapped(drawn, zoom: canvas.zoomScale, pages: pages) != nil,
               let clear = ShapeRecognizer.recognize(drawn, zoom: canvas.zoomScale) else { return false }
         let shape = settle(clear, pages)
         stopWatching()
         figure = (shape, last, shape, drawn, pages)
+        onTake()
         // PencilKit lets go of the stroke, and takes no other until the pencil has lifted.
         canvas.drawingGestureRecognizer.isEnabled = false
         show()
@@ -109,14 +114,15 @@ final class HeldFigure {
 
     /// Draws the figure where it is now, also after the page moved under it.
     func show() {
-        guard let figure, let tool = canvas.tool as? PKInkingTool else { return }
+        guard let figure, let tool = pen() else { return }
         let zoom = canvas.zoomScale, offset = canvas.contentOffset
         let path = CGMutablePath()
         path.addLines(between: ShapeRecognizer.outline(of: figure.now),
                       transform: CGAffineTransform(a: zoom, b: 0, c: 0, d: zoom, tx: -offset.x, ty: -offset.y))
         let dark = canvas.overrideUserInterfaceStyle == .dark
         preview.path = path
-        preview.lineWidth = tool.width * zoom
+        let points = figure.drawn.path, isLine = [.pen, .monoline].contains(tool.inkType) && !points.isEmpty
+        preview.lineWidth = (isLine ? PenPressure.width(ofSize: points[points.count / 2].size.width) : tool.width) * zoom
         preview.lineCap = tool.inkType == .marker ? .butt : .round
         preview.strokeColor = (dark ? PKInkingTool.convertColor(tool.color, from: .light, to: .dark) : tool.color).cgColor
         preview.opacity = tool.inkType == .marker ? 0.5 : 1
@@ -126,18 +132,23 @@ final class HeldFigure {
     private func onScreen(_ place: CGPoint) -> CGPoint { CGPoint(x: place.x * canvas.zoomScale, y: place.y * canvas.zoomScale) }
 
     /// The stroke PencilKit would have made of the touch.
-    /// ponytail: as wide as the tool all along; if it differs from the ink around it on an iPad,
-    /// take the size from a stroke of the same tool.
-    static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? {
+    /// ponytail: the pencil's and the marker's are as wide as the tool all along; if that differs
+    /// from the ink around it on an iPad, take the size from a stroke of the same tool.
+    static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? { stroke(steps, tool: Nib(tool)) }
+
+    static func stroke(_ steps: [Step], tool: Nib) -> PKStroke? {
         guard let first = steps.first else { return nil }
         var before: CGPoint?
+        // Of these inks PencilKit draws a line as wide as `PenPressure.width(ofSize:)`, and none of 2 or less.
+        let isLine = [.pen, .monoline].contains(tool.inkType), size = isLine ? PenPressure.size(ofWidth: 2 * tool.width) : tool.width
         let points = steps.compactMap { step -> PKStrokePoint? in
             // A resting pencil tells of the same place over and over.
             if let before, hypot(step.place.x - before.x, step.place.y - before.y) < 0.5 { return nil }
             before = step.place
-            return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: tool.width, height: tool.width), opacity: 1,
+            return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: size, height: size), opacity: 1,
                                  force: step.force, azimuth: step.azimuth, altitude: step.altitude)
         }
-        return PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width, thin: true) ?? stroke : stroke
     }
 }

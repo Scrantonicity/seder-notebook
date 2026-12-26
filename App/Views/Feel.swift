@@ -59,8 +59,61 @@ extension AnyTransition {
 
 extension View {
     /// One tick for one change, in the frame the change is seen in, unless the student turned them
-    /// off. It is felt in a pencil or a trackpad that has it: an iPad does not vibrate.
+    /// off. It is felt in a pencil that has it: an iPad does not vibrate.
     func felt<Change: Equatable>(_ what: SensoryFeedback, _ change: Change, when: @escaping (Change, Change) -> Bool = { _, _ in true }) -> some View {
-        sensoryFeedback(trigger: change) { old, new in Feel.isOn(.standard) && when(old, new) ? what : nil }
+        modifier(Felt(what: what, change: change, when: when))
     }
+}
+
+/// SwiftUI's own feedback goes to the device that shows the change, and an iPad has nothing to
+/// vibrate with. Only a generator tied to a view on the screen reaches the pencil.
+private struct Felt<Change: Equatable>: ViewModifier {
+    let what: SensoryFeedback
+    let change: Change
+    let when: (Change, Change) -> Bool
+    @State private var place = FeltPlace()
+
+    func body(content: Content) -> some View {
+        if #available(iOS 17.5, *) {
+            content
+                .background(FeltView(place: place).accessibilityHidden(true))
+                .onChange(of: change) { old, new in
+                    if Feel.isOn(.standard), when(old, new) { place.tick(done: what == .success) }
+                }
+        } else {
+            content.sensoryFeedback(trigger: change) { old, new in Feel.isOn(.standard) && when(old, new) ? what : nil }
+        }
+    }
+}
+
+@MainActor private final class FeltPlace {
+    private weak var view: UIView?
+    private var generator: UIFeedbackGenerator?
+
+    func stands(in view: UIView) {
+        guard self.view !== view else { return }
+        self.view = view
+        if #available(iOS 17.5, *) { generator = UICanvasFeedbackGenerator(view: view) }
+    }
+
+    @available(iOS 17.5, *) func tick(done: Bool) {
+        guard let view, let pencil = generator as? UICanvasFeedbackGenerator else { return }
+        let middle = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        if done { pencil.pathCompleted(at: middle) } else { pencil.alignmentOccurred(at: middle) }
+        pencil.prepare() // the next stop of a slider comes at once
+    }
+}
+
+/// Nothing to see and nothing to touch: the view the tick is tied to.
+private struct FeltView: UIViewRepresentable {
+    let place: FeltPlace
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        place.stands(in: view)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { place.stands(in: view) }
 }

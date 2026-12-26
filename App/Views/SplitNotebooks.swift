@@ -76,8 +76,8 @@ struct SplitNotebooks: View {
                 let isActive = side.id == open.front, shown = arrangement != .one || isActive
                 LockGate(notebook: side.notebook, cancel: open.isSplit ? { open.close(side.id) } : nil) {
                     NotebookView(notebookID: side.notebook, finding: finding,
-                                 place: NotebookPlace(side: side.id, page: side.page, isActive: isActive,
-                                                      onList: { listed = true }) { open.turned(to: $0, in: side.id) },
+                                 place: NotebookPlace(side: side.id, page: side.page, sight: side.sight, isActive: isActive, onList: { listed = true },
+                                                      onSight: { open.looked(at: $0, in: side.id) }) { open.turned(to: $0, in: side.id) },
                                  onFocus: { if $0 { bare.insert(side.id) } else { bare.remove(side.id) } },
                                  newNotebook: newNotebook) { open.open($0, at: $1) }
                 }
@@ -159,10 +159,13 @@ struct NotebookPlace {
     var side: UUID?
     /// The page it opens on; nil for where it was left.
     var page: UUID?
+    /// Where the student was looking on it; nil opens it as wide as the screen.
+    var sight: Sight?
     /// The side in use. The keys and the lines that offer a way back are its alone.
     var isActive = true
     /// Opens the list of notebooks.
     var onList: () -> Void = {}
+    var onSight: (Sight?) -> Void = { _ in }
     var onPage: (UUID) -> Void = { _ in }
 }
 

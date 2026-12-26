@@ -72,7 +72,7 @@ struct CanvasToolsTests {
         #expect(!view.systemTools)
         // A notebook never written in: the ball pen, black, its middle width.
         var pen = try #require(canvas.tool as? PKInkingTool)
-        #expect(pen.inkType == .pen && abs(pen.width - 2.7) < 0.01)
+        #expect(pen.inkType == .pen && abs(pen.width - 3) < 0.01)
 
         tools.tap(.highlighter)
         try await turn()
@@ -390,6 +390,51 @@ struct CanvasToolsTests {
         #expect(canvas.tool is PKInkingTool) // at once, not a turn later
     }
 
+    /// What the hand feels in the pencil, counted: one tick when the eraser gives the pen back by
+    /// itself, one when a double tap or a squeeze takes another tool, and none for writing or for
+    /// an eraser that stays. The switch in the settings turns all of it off.
+    @Test func theHandFeelsATickForEachChangeOfToolItDidNotSeeAndNoneForWriting() async throws {
+        let (view, canvas, _) = try open()
+        var ticks: [Feeler.Tick] = []
+        view.drawing.feeler.give = { tick, _ in ticks.append(tick) }
+        func erases() {
+            view.canvasViewDidBeginUsingTool(canvas)
+            view.canvasViewDidEndUsingTool(canvas)
+        }
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        #expect(ticks.isEmpty)
+        tools.tap(.eraser) // from the bar, seen
+        try await turn()
+        #expect(ticks.isEmpty)
+        erases()
+        #expect(tools.tool == .ballPen && ticks == [.made])
+        try await turn()
+        view.liftedAfterErasing() // told of twice, felt once
+        #expect(ticks == [.made])
+
+        ticks = []
+        view.pencilAsked(.eraser)
+        #expect(ticks == [.made])
+        tools.style.backToPen = false
+        erases()
+        #expect(tools.tool == .eraser && ticks == [.made])
+        tools.style.backToPen = true
+        // The eraser lent by a held squeeze goes back when the pencil lifts, and not again when the fingers let go.
+        tools.tap(.ballPen)
+        ticks = []
+        view.pencilSqueezed(.began, asks: .eraser, now: 10)
+        erases()
+        view.pencilSqueezed(.ended, asks: .eraser, now: 11)
+        #expect(tools.tool == .ballPen && ticks == [.made, .made])
+
+        ticks = []
+        defaults.set(false, forKey: Feel.key)
+        view.pencilAsked(.eraser)
+        erases()
+        #expect(tools.tool == .ballPen && ticks.isEmpty)
+    }
+
     @Test func theBarIsToldWhatCanBeTakenBackAndWhetherTheRulerIsOut() async throws {
         let (view, canvas, handle) = try open()
         tools.style.smoothing = .off
@@ -534,6 +579,20 @@ struct CanvasToolsTests {
         view.tools = others
         try await turn()
         #expect(others.darkPaper)
+    }
+
+    /// The paper turned dark and light again before the bar was told of either, as the app's look
+    /// does while it goes to the background: black is black in the bar.
+    @Test func theBarIsToldThePaperAsItIsAndNotAsItWasOnTheWay() async throws {
+        let (view, _, _) = try open()
+        try await turn()
+        view.night = true
+        view.reload()
+        view.night = false
+        view.reload()
+        #expect(view.paper.overrideUserInterfaceStyle == .light)
+        try await turn()
+        #expect(!tools.darkPaper && tools.shown([0, 0, 0, 1]) == [0, 0, 0, 1])
     }
 
     /// The page runs from side to side, and can always be scrolled clear of what floats over it: the

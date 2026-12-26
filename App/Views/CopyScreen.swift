@@ -3,13 +3,14 @@ import UniformTypeIdentifiers
 
 /// Over the notebooks, once there is something to lose and no copy of it: where they are, and the way
 /// to a copy. Put away, it comes back after two weeks. Where there is a copy that has not kept up it
-/// says so, at every launch until it does.
+/// says so, at every launch until it does. When the copy began in iCloud by itself, it says that once.
 struct BackupLine: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @AppStorage(Self.key) private var told = false
     @AppStorage(Self.dateKey) private var toldAt = 0.0
+    @AppStorage("told.cloud") private var toldCloud = false
     @State private var open = false
     /// The line about a copy that is behind was put away, in this run.
     @State private var seen = false
@@ -23,7 +24,7 @@ struct BackupLine: View {
     static func isOffered(told: Bool, at: Double, now: Date = .now) -> Bool { !told || now.timeIntervalSince1970 - at > 14 * 24 * 3600 }
 
     var body: some View {
-        if let copies, Launch.isOrdinary || Launch.sample == "backup" || Launch.sample == "backup-behind" {
+        if let copies, Launch.isOrdinary || ["backup", "backup-behind", "backup-cloud"].contains(Launch.sample) {
             Group {
                 if copies.place == nil, Launch.sample != "backup-behind" {
                     if Self.isOffered(told: told, at: toldAt), Self.isDue(store.liveNotebooks) || open {
@@ -33,6 +34,8 @@ struct BackupLine: View {
                     }
                 } else if !seen || open, copies.isBehind() || open || Launch.sample == "backup-behind" {
                     OfferLine(text: copies.behind, way: "לבדוק", key: "library.backupBehind") { open = true } close: { seen = true }
+                } else if copies.isInCloud, !toldCloud, copies.last != nil, store.liveNotebooks.contains(where: { !$0.isSample }) || Launch.sample == "backup-cloud" {
+                    OfferLine(text: CopyDesk.inCloud, way: "הגדרות הגיבוי", key: "library.backupInCloud") { (open, toldCloud) = (true, true) } close: { toldCloud = true }
                 }
             }
             .sheet(isPresented: $open) {
@@ -119,7 +122,7 @@ struct CopyScreen: View {
         Form {
             Section {
                 if let place = desk.place {
-                    LabeledContent("התיקייה", value: place)
+                    LabeledContent("התיקייה", value: desk.isInCloud ? "מחברת סדר, ב־iCloud Drive" : place)
                     LabeledContent("הגיבוי האחרון", value: desk.last.map(Words.moment) ?? "עוד לא הסתיים")
                     if let failure = desk.failure {
                         Text(failure).foregroundStyle(Color.caution).accessibilityIdentifier("copies.failure")
@@ -140,6 +143,10 @@ struct CopyScreen: View {
                     Button("בחירת תיקייה אחרת") { pick(.keep) }
                     Button("להפסיק את הגיבוי", role: .destructive) { desk.stop() }
                 } else {
+                    if desk.hasCloud {
+                        Button("גיבוי ל־iCloud") { Task { await desk.keepInCloud() } }
+                            .accessibilityIdentifier("copies.keepInCloud")
+                    }
                     Button("בחירת תיקייה לגיבוי") { pick(.keep) }
                         .accessibilityIdentifier("copies.keep")
                     if let failure = desk.failure { Text(failure).foregroundStyle(Color.caution) }
@@ -147,7 +154,7 @@ struct CopyScreen: View {
             } header: {
                 Text("גיבוי אוטומטי")
             } footer: {
-                Text("כל מחברת שהשתנתה מועתקת לתיקייה כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. אפשר לבחור תיקייה באייפד, או ב־iCloud Drive. עננים אחרים לרוב לא נותנים לאפליקציה לבחור בהם תיקייה. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
+                Text("כל מחברת שהשתנתה מועתקת לגיבוי כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. כשהאייפד מחובר ל־iCloud, הגיבוי נשמר בחשבון ה־iCloud שלך, ותופס בו מקום. הוא נשאר שם גם אם האפליקציה נמחקת. אפשר לבחור תיקייה אחרת, באייפד או ב־iCloud Drive. עננים אחרים לרוב לא נותנים לאפליקציה לבחור בהם תיקייה. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
             }
             Section {
                 Button("עותק של כל המחברות") { pick(.copy) }
@@ -157,6 +164,11 @@ struct CopyScreen: View {
                 Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות.")
             }
             Section {
+                if desk.hasCloud {
+                    Button("החזרת מחברות מ־iCloud") { Task { await bringFromCloud() } }
+                        .disabled(working)
+                        .accessibilityIdentifier("copies.bringCloud")
+                }
                 Button("החזרת מחברות מעותק") { pick(.bring) }
                     .disabled(working)
                     .accessibilityIdentifier("copies.bring")
@@ -185,8 +197,10 @@ struct CopyScreen: View {
                     Text("\(progress.making ? "נוצרים הקבצים הנוספים" : "מועתקות מחברות"): \(progress.done) מתוך \(progress.of)")
                 }
             }
+            if working, desk.progress == nil { ProgressView("מחפשים את הגיבוי") }
             if let said { Text(said).accessibilityIdentifier("copies.said") }
         }
+        .task { await desk.lookForCloud() }
         .formStyle(.grouped)
         .navigationTitle("גיבוי ועותקים")
         .navigationBarTitleDisplayMode(.inline)
@@ -206,6 +220,19 @@ struct CopyScreen: View {
             if on { desk.extras.insert(extra) } else { desk.extras.remove(extra) }
             if on { Task { await desk.run() } }
         })
+    }
+
+    private func bringFromCloud() async {
+        (working, said) = (true, nil)
+        defer { working = false }
+        do {
+            let (root, copies) = try await desk.findInCloud()
+            found = Found(folder: root, copies: copies)
+        } catch CopyError.nothingFound {
+            said = "עוד אין גיבוי ב־iCloud. באייפד חדש הוא יכול להופיע רק אחרי כמה דקות."
+        } catch {
+            said = error.localizedDescription
+        }
     }
 
     private func pick(_ purpose: Purpose) {
@@ -377,6 +404,8 @@ extension CopyDesk {
         guard place != nil else { return "כבוי" }
         return failure == nil && cloud != .full ? last.map(Words.moment) ?? "פועל" : "לא הושלם"
     }
+
+    static let inCloud = "המחברות מגובות מעכשיו גם ב־iCloud שלך."
 
     static let cloudFull = "אין מספיק מקום ב־iCloud, ולכן הגיבוי נשאר רק באייפד. אפשר לפנות מקום ב־iCloud או לבחור תיקייה אחרת."
 

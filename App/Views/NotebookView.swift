@@ -252,7 +252,7 @@ struct NotebookView: View {
         let fresh = toolsShown && !typing && canvas.objects.mode == .ink && !canvas.writing.isOpen
             && FreshPage.isFresh(notebook, wrote: canvas.canUndo, in: store)
         return ZStack {
-            NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page,
+            NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page, sight: place.sight,
                            focused: focused || trayAway || reading || textOnly, onePage: !notebook.isBoard && (notebook.onePage ?? onePage), night: isNight(notebook), reading: reading,
                            bar: toolsShown ? dock : nil, bars: !focused, onFocusTap: { focused.toggle() },
                            onNight: { setNight(!isNight(notebook), notebook) },
@@ -261,7 +261,7 @@ struct NotebookView: View {
                                guard boxShown else { return false }
                                open.showOptions(in: tools)
                                return open.options != nil
-                           }) {
+                           }, onSight: place.onSight) {
                 currentPage = $0
                 jump.pageChanged(to: $0)
                 place.onPage($0)

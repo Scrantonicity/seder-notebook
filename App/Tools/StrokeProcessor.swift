@@ -148,7 +148,7 @@ nonisolated enum StrokeProcessor {
             furthest = max(furthest, min(moved, most))
         }
         guard furthest * scale >= unseen else { return nil }
-        let steadied = zip(path, points).map { point, location in moved(point, to: location) }
+        let steadied = zip(path, points).map { point, location in point.with(location: location, size: point.size) }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: steadied, creationDate: path.creationDate),
                         transform: stroke.transform, mask: nil, randomSeed: stroke.randomSeed)
     }
@@ -175,21 +175,11 @@ nonisolated enum StrokeProcessor {
             if i > 0 { gone += hypot(places[i].x - places[i - 1].x, places[i].y - places[i - 1].y) }
             let part = gone / whole
             let place = CGPoint(x: places[i].x + first.x + (last.x - first.x) * part, y: places[i].y + first.y + (last.y - first.y) * part)
-            return moved(points[i], to: place.applying(back))
+            return points[i].with(location: place.applying(back), size: points[i].size)
         }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: new, creationDate: stroke.path.creationDate), transform: stroke.transform)
     }
     #endif
-
-    /// The point somewhere else, with everything else it carries.
-    private static func moved(_ point: PKStrokePoint, to location: CGPoint) -> PKStrokePoint {
-        if #available(iOS 26, macOS 26, *) {
-            return PKStrokePoint(location: location, timeOffset: point.timeOffset, size: point.size, opacity: point.opacity, force: point.force,
-                                 azimuth: point.azimuth, altitude: point.altitude, secondaryScale: point.secondaryScale, threshold: point.threshold)
-        }
-        return PKStrokePoint(location: location, timeOffset: point.timeOffset, size: point.size, opacity: point.opacity, force: point.force,
-                             azimuth: point.azimuth, altitude: point.altitude, secondaryScale: point.secondaryScale)
-    }
 
     // MARK: Dashes and dots
 
@@ -243,7 +233,8 @@ nonisolated enum StrokeProcessor {
             let between = along[before + 1] - along[before]
             let part = between > 0 ? min(1, max(0, (place - along[before]) / between)) : 0
             let location = CGPoint(x: a.location.x + part * (b.location.x - a.location.x), y: a.location.y + part * (b.location.y - a.location.y))
-            return moved(part < 0.5 ? a : b, to: location)
+            let near = part < 0.5 ? a : b
+            return near.with(location: location, size: near.size)
         }
         return spans.map { span in
             var points = [point(at: span.from)]

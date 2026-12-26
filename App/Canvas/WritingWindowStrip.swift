@@ -39,6 +39,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The paper and the ink, which move together.
     private let content = UIView()
     private let rest = RestWatcher(target: nil, action: nil)
+    /// As on the page: the pen's line under the pencil, and the pen it is drawn with.
+    let line = PressureLine()
+    private var press: PenPress?
     /// The canvas of the page, which owns the ink.
     weak var page: NotebookCanvasView?
     /// The strip has another size.
@@ -95,6 +98,10 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         zone.isUserInteractionEnabled = false
         content.addSubview(underlay)
         content.addSubview(canvas)
+        content.addSubview(line)
+        rest.isStroking = { [weak self] in self?.down ?? false }
+        rest.onSteps = { [weak self] in self?.pressed() }
+        rest.onCancel = { [weak self] in self?.line.drop() }
         addSubview(content)
         addSubview(zone)
         isAccessibilityElement = false
@@ -173,6 +180,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         if canvas.contentSize != content { canvas.contentSize = content }
         canvas.contentOffset = CGPoint(x: frame.origin.x * frame.zoom, y: frame.origin.y * frame.zoom)
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: frame.zoom, fit: page.fit)
+        line.follow(canvas)
         let width = bounds.width * frame.zone
         zone.frame = CGRect(x: frame.leftward ? 0 : bounds.width - width, y: 0, width: width, height: bounds.height)
     }
@@ -221,17 +229,26 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         let drawing = page.paper.drawing
         count = drawing.strokes.count // before the drawing is set: the canvas tells of it at once
         canvas.drawing = drawing
+        line.settled()
     }
 
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
         pausing?.cancel()
         content.layer.removeAnimation(forKey: Self.slideKey)
         down = true
-        (erasing, erased) = (canvas.tool is PKEraserTool, false)
-        guard !erasing, let page else { return }
         rest.strokeBegan()
+        (erasing, erased) = (canvas.tool is PKEraserTool, false)
+        line.drop()
+        guard !erasing, let page else { return line.clear() }
+        press = page.penPress
         // The stroke before this one, when it is still to land, was drawn with the same pen.
         style = page.tools?.style
+        pressed()
+    }
+
+    private func pressed() {
+        guard down, rest.isPencil, let press else { return }
+        line.go(rest.steps, ahead: rest.ahead, with: press, on: canvas)
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
@@ -246,8 +263,11 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        if !rest.pencilDown { pressed() }
+        line.lift()
         down = false
         rested = restedAtLift()
+        if press != nil, rest.isPencil { page?.pencilWrote(rest.steps) }
         if erasing {
             takeErased()
             page?.liftedAfterErasing()
@@ -279,7 +299,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// One stroke, as its pen's choices make it: steadied, dashed, or a line or a figure when
     /// the pencil was held still at its end. That last is a second step, as on the page, so
     /// that one undo brings back the stroke as drawn.
-    private func put(_ stroke: PKStroke, on page: NotebookCanvasView) {
+    private func put(_ drawn: PKStroke, on page: NotebookCanvasView) {
+        let own = press.flatMap { rest.isPencil || $0.pen.isFine ? PenPressure.shaped(drawn, pen: $0.pen.width, thin: $0.thin) : nil }, stroke = own ?? drawn
+        if own != nil { stale = true }
         let clean = style.flatMap {
             StrokeProcessor.finish(stroke, style: $0, rested: rested, hold: page.tools?.hold, zoom: canvas.zoomScale, pages: page.layout.slots.map(\.frame))
         }
@@ -340,6 +362,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         guard !rest.pencilDown else { return settle() }
         due = false
         clear()
+        line.settled() // also of a stroke that never came
         guard reached else { return }
         reached = false
         onZone?()

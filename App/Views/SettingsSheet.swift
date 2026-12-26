@@ -137,9 +137,9 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about"].contains(Launch.sample) { behind = Launch.sample } }
             .navigationDestination(item: $behind) { screen in
-                if screen == "copies", let copies { CopyScreen(desk: copies) }
+                if screen == "copies" || screen == "copies-cloud", let copies { CopyScreen(desk: copies) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
                 if screen == "settings-writing" { page("כתיבה") { writing } }
                 if screen == "settings-typing" { TypingSettings() }
@@ -275,7 +275,7 @@ struct SettingsSheet: View {
             } label: { SettingRow(icon: "dot.circle", title: HoverWords.title, text: HoverWords.text) }
                 .accessibilityIdentifier("settings.hover")
             toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
-                ? "מרגישים כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
+                ? "מרגישים כשהעט מחליף כלי, כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
         } footer: {
             Text("בכל עט אחר, גם בעט פשוט: מניחים אצבע על הדף ובוחרים \"כלי הכתיבה\". הכלים נפתחים שם.")
         }

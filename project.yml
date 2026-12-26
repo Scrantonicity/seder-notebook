@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.7.1"
+    MARKETING_VERSION: "0.7.4"
     CURRENT_PROJECT_VERSION: 1 # CI sets the build number to the workflow run number
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -47,6 +47,13 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
         FaultsKey: $(FAULTS_KEY)
+        # The copy of the notebooks in the student's iCloud (App/CloudPlace.swift), seen in the Files app.
+        # The entitlement for it is in ci/SederNotebook.entitlements, and testflight.yml signs with it.
+        NSUbiquitousContainers:
+          iCloud.study.seder.notebook:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: מחברת סדר
+            NSUbiquitousContainerSupportedFolderLevels: Any
         # Offered for these files in the share sheet and in "open in". A copy is handed over.
         CFBundleDocumentTypes:
           - CFBundleTypeName: PDF

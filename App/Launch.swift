@@ -56,7 +56,7 @@ enum Launch {
     /// What keeps the notebooks: "history" opens the lecture's earlier versions, "copies" the copy
     /// of everything, "locked" the lecture behind its password, "storage" what takes room and
     /// "low-room" the library when little of it is left and "low-room-page" a page then, "backup" the
-    /// library while nothing is copied out of it, "backup-behind" while the copy has not kept up, "crashed" after the app
+    /// library while nothing is copied out of it, "backup-behind" while the copy has not kept up, "backup-cloud" once it began in iCloud by itself ("copies-cloud" is its screen), "crashed" after the app
     /// stopped in the middle, "report" the screen that tells of it, "about" what the app says of itself and of what it sends, "details" what is known of the lecture.
     /// "inner" shows a subject with subjects inside it, "subject-sheet" its colour and picture,
     /// "many" the library full, with the longest names it is given, and "none" with nothing in it,
@@ -65,7 +65,8 @@ enum Launch {
     /// "dates" the first screen with exams that are near and "syllabus" what was found in a syllabus,
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
     /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
-    /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet.
+    /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet,
+    /// "pressure" the pen's line under a light hand, a firm one, and one that grows firm.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
@@ -98,6 +99,13 @@ enum Launch {
         scratch.removePersistentDomain(forName: name)
         return scratch
     }()
+
+    /// The app's place in the student's iCloud. A test has none, and a picture of it has a folder instead.
+    static func cloudPlace() -> CloudPlace? {
+        if isOrdinary { return .ofDevice() }
+        guard sample == "backup-cloud" || sample == "copies-cloud" else { return nil }
+        return CloudPlace(mine: "iPad") { FileManager.default.temporaryDirectory.appending(path: "cloud", directoryHint: .isDirectory) }
+    }
 
     /// Where today's lessons come from: the iPad's own calendar for a student, and a made-up day
     /// for a test and for a picture, which never ask for a calendar.
@@ -442,6 +450,30 @@ enum Launch {
         store.save(PKDrawing(strokes: (0..<5).flatMap { scribble(from: CGPoint(x: 700, y: 218 + CGFloat($0) * 32), length: 150) }
                              + [stroke(arrow, PKInk(.pen, color: red), width: 2.6)] + lines(from: 794, count: 4)),
                    notebook: notebook.id, page: page)
+        return notebook.id
+    }
+
+    /// A page of the ball pen's three widths, each written by a light hand, by one that presses
+    /// more and more, and by a firm one.
+    static func seedPressure(_ store: NotebookStore) -> UUID {
+        let notebook = store.create(title: "הרצאה 5")
+        let hands: [(CGFloat) -> CGFloat] = [{ 0.48 + 0.04 * $0 }, { 0.5 + 1.5 * $0 }, { 1.96 + 0.04 * $0 }]
+        var ink: [PKStroke] = []
+        for (row, pen) in ToolKind.ballPen.widths.enumerated() {
+            for (column, force) in hands.enumerated() {
+                let x = 700 - CGFloat(column) * 220, y = 110 + CGFloat(row) * 160
+                let line = (0...40).map { CGPoint(x: x - CGFloat($0) * 4.5, y: y + 6 * sin(CGFloat($0) / 6)) }
+                for points in [line] + scribble(from: CGPoint(x: x, y: y + 64), length: 150, height: 26).map({ $0.path.map(\.location) }) {
+                    let marks = points.enumerated().map { i, place in
+                        PKStrokePoint(location: place, timeOffset: Double(i) / 60, size: CGSize(width: 3, height: 3), opacity: 1,
+                                      force: force(CGFloat(i) / CGFloat(points.count - 1)), azimuth: 0, altitude: 1)
+                    }
+                    let drawn = PKStroke(ink: PKInk(.pen, color: blue), path: PKStrokePath(controlPoints: marks, creationDate: .now))
+                    ink.append(PenPressure.shaped(drawn, pen: pen, thin: true) ?? drawn)
+                }
+            }
+        }
+        store.save(PKDrawing(strokes: ink), notebook: notebook.id, page: notebook.pages[0].id)
         return notebook.id
     }
 

@@ -351,7 +351,7 @@ struct LibraryView: View {
             case "locked":
                 Launch.seedLock(store, on: lecture)
                 path = [lecture]
-            case "lessons", "low-room", "backup", "backup-behind", "crashed", "calendar-offered", "dates": _ = Launch.seedSubjects(store)
+            case "lessons", "low-room", "backup", "backup-behind", "backup-cloud", "crashed", "calendar-offered", "dates": _ = Launch.seedSubjects(store)
             case "inner": if let subject = Launch.seedInnerSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "new-subject":
                 _ = Launch.seedSubjects(store)
@@ -371,7 +371,7 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about":
+            case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
@@ -391,6 +391,7 @@ struct LibraryView: View {
                 Launch.seedCovers(store)
                 atHome = false
             case "forms": path = [Launch.seedForms(store)]
+            case "pressure": path = [Launch.seedPressure(store)]
             case "fresh": path = [store.create(title: "הרצאה 5").id] // nothing is in it yet
             case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
             case "find", "find-none", "find-kinds", "find-heard", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]

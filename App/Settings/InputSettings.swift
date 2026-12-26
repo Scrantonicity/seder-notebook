@@ -7,6 +7,8 @@ enum InputSettings {
     static let fingerDraws = "input.fingerDraws"
     /// An Apple Pencil, or one like it, wrote here at least once.
     static let pencilSeen = "input.pencilSeen"
+    /// The pencil that wrote last tells how hard it is pressed.
+    static let pencilPresses = "input.pencilPresses"
     /// Going back and forth over what is written with a pen takes it off the page.
     static let scribbleErases = "input.scribbleErases"
     /// A pen that rests in a closed place fills it.

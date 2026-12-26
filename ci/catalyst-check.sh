@@ -49,9 +49,19 @@ import Testing
 SWIFT
   # A build that fails must not leave the last build's tests to run and pass in its place.
   rm -f "$OUT/tests"
+  # Four files at a time, and after the first build only what changed: each object has a place that stays.
+  mkdir -p "$OUT/objects"
+  { find App -name '*.swift' ! -name SederNotebookApp.swift; find Tests -name '*.swift'; echo "$OUT/Runner.swift"; } |
+    python3 -c 'import json, sys
+to = sys.argv[1] + "/objects/"
+files = {"": {"swift-dependencies": to + "all.swiftdeps"}}
+for path in sys.stdin.read().splitlines():
+    name = to + path.replace("/", "_")
+    files[path] = {"object": name + ".o", "swift-dependencies": name + ".swiftdeps"}
+json.dump(files, open(sys.argv[1] + "/files.json", "w"))' "$OUT"
   built=0
   # shellcheck disable=SC2046,SC2086
-  swiftc -Onone $FLAGS -F "$DEV/Frameworks" -L "$DEV/usr/lib" \
+  swiftc -Onone -incremental -enable-batch-mode -j 4 -output-file-map "$OUT/files.json" $FLAGS -F "$DEV/Frameworks" -L "$DEV/usr/lib" \
     -plugin-path /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing \
     -Xlinker -rpath -Xlinker "$DEV/Frameworks" -Xlinker -rpath -Xlinker "$DEV/usr/lib" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$OUT/Info.plist" \
