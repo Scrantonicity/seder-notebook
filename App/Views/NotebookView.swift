@@ -11,7 +11,7 @@ struct NotebookView: View {
     private let onFocus: (Bool) -> Void
     private let newNotebook: () -> Void
     private let openNotebook: (UUID, UUID?) -> Void
-    /// The page the student is on, as the canvas reports it. Nil until it first does.
+    /// The page the student is on, as the canvas reports it: a moment after it opened, and at each change.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
     @State private var export: ExportRequest?
@@ -264,9 +264,11 @@ struct NotebookView: View {
                                open.showOptions(in: tools)
                                return open.options != nil
                            }, onSight: place.onSight) {
+                // The window keeps the page the student went to. The one it opened on is not: a diary
+                // opens on today, also when the window comes back to it tomorrow.
+                if currentPage != nil { place.onPage($0) }
                 currentPage = $0
                 jump.pageChanged(to: $0)
-                place.onPage($0)
             }
             .id(notebook.id)
             .onAppear { canvas.objects.goTo = { follow($0) } }

@@ -48,6 +48,9 @@ struct NotebookCanvas: UIViewRepresentable {
         view.handle = handle
         view.tools = tools
         updateUIView(view, context: context)
+        // The canvas tells only of a change, and the page it opened on is one too for the screen
+        // around it. Not from here: the listener changes SwiftUI state.
+        if let page = view.currentPage { Task { onCurrentPageChange(page) } }
         return view
     }
 
