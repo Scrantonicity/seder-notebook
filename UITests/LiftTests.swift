@@ -56,10 +56,10 @@ final class LiftTests: XCTestCase {
         return ["-\(key)", "<" + bytes.map { String(format: "%02x", $0) }.joined() + ">"]
     }
 
-    @MainActor private func look(_ tool: String, _ style: [String: Any] = [:], plain: Bool = false, down: Bool = false) throws {
+    @MainActor private func look(_ tool: String, _ style: [String: Any] = [:], plain: Bool = false, zoomed: Bool = false, down: Bool = false) throws {
         continueAfterFailure = false
         let app = XCUIApplication(), bar = ["ballPen", "fountainPen", "calligraphy", "pencil", "highlighter"]
-        app.launchArguments = try ["-uiTestDir"] + kept("tools.bar", bar) + kept("tools.hold", ["on": false]) + kept("tools.styles", [tool: style]) + (plain ? ["-plainCanvas"] : [])
+        app.launchArguments = try ["-uiTestDir"] + kept("tools.bar", bar) + kept("tools.hold", ["on": false]) + kept("tools.styles", [tool: style]) + (plain ? ["-plainCanvas"] : []) + (zoomed ? ["-plainZoom"] : [])
         app.launch()
         if !plain { app.descendants(matching: .any)["library.new"].firstMatch.tap() }
         let canvas = app.descendants(matching: .any)["canvas"].firstMatch
@@ -79,7 +79,7 @@ final class LiftTests: XCTestCase {
         let looks = frames.compactMap { frame in Ink(frame.picture, in: part, down: down).map { (frame.at.timeIntervalSince(lifted), $0) } }
         let words = looks.map { String(format: "%.2f s: %d long, %.2f thick, %.0f dark", $0, $1.long, $1.thick, $1.dark) }
         if plain { print("TOLD", app.staticTexts["plain.told"].firstMatch.label) }
-        print("MEASURE lift, \(tool) \(style) plain \(plain) down \(down), scale \(scale):\n" + words.joined(separator: "\n"))
+        print("MEASURE lift, \(tool) \(style) plain \(plain) zoomed \(zoomed) down \(down), scale \(scale):\n" + words.joined(separator: "\n"))
         let note = XCTAttachment(string: words.joined(separator: "\n"))
         (note.name, note.lifetime) = ("\(tool) \(style)", .keepAlways)
         add(note)
@@ -125,6 +125,12 @@ final class LiftTests: XCTestCase {
         add(kept)
     }
     @MainActor func testPlain() throws { try look("highlighter", plain: true) }
+    @MainActor func testOursAcross1() throws { try look("highlighter") }
+    @MainActor func testOursAcross2() throws { try look("highlighter") }
+    @MainActor func testOursAcross3() throws { try look("highlighter") }
+    @MainActor func testPlainAcross2() throws { try look("highlighter", plain: true) }
+    @MainActor func testPlainZoomed1() throws { try look("highlighter", plain: true, zoomed: true) }
+    @MainActor func testPlainZoomed2() throws { try look("highlighter", plain: true, zoomed: true) }
     @MainActor func testPlainDown() throws { try look("highlighter", plain: true, down: true) }
     @MainActor func testOursDown() throws { try look("highlighter", down: true) }
 }
