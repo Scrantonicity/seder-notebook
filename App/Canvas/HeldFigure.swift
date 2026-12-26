@@ -20,7 +20,7 @@ final class HeldFigure {
     }
 
     private let canvas: PKCanvasView
-    /// The pen in hand. The canvas may draw with a finer one (`PenPressure.thin`).
+    /// The pen in hand. The canvas' own may be a wider one (`Nib`).
     lazy var pen: () -> Nib? = { [weak canvas] in (canvas?.tool as? PKInkingTool).map { Nib($0) } }
     private let feeler: Feeler
     private let preview = CAShapeLayer()
@@ -149,6 +149,6 @@ final class HeldFigure {
                                  force: step.force, azimuth: step.azimuth, altitude: step.altitude)
         }
         let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
-        return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width, thin: true) ?? stroke : stroke
+        return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width) ?? stroke : stroke
     }
 }

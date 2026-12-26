@@ -108,7 +108,7 @@ struct HeldFigureTests {
         view.held.go(to: CGPoint(x: last.x + 1, y: last.y))
         view.held.go(to: CGPoint(x: last.x + 100, y: last.y + 80))
         view.held.finish()
-        #expect(!view.held.isOn && view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(!view.held.isOn && view.pencilWrites)
         // It is a thing on the page and no ink, and it is chosen.
         let line = try #require(things.first)
         let ends = try #require(line.shape).ends(in: line.frame)
@@ -199,7 +199,7 @@ struct HeldFigureTests {
 
     @Test func writingIsLeftToTheCanvas() {
         #expect(!view.held.make(steps(Hand.path([CGPoint(x: 100, y: 100), CGPoint(x: 104, y: 108)])), pages: pages))
-        #expect(!view.held.isOn && view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(!view.held.isOn && view.pencilWrites)
         view.held.finish()
         #expect(strokes.isEmpty)
     }

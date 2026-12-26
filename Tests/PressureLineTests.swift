@@ -5,173 +5,8 @@ import Testing
 import UIKit
 @testable import SederNotebook
 
-/// The pencil, as it tells of itself.
-@MainActor
-private final class Pencil: UITouch {
-    var at = CGPoint.zero, press: CGFloat = 0.5, seconds: TimeInterval = 0, stage = UITouch.Phase.began
-    var isFinger = false, isGuess = false
-    override var type: UITouch.TouchType { isFinger ? .direct : .pencil }
-    override var phase: UITouch.Phase { stage }
-    override var force: CGFloat { press }
-    override var timestamp: TimeInterval { seconds }
-    override var altitudeAngle: CGFloat { 1 }
-    override var estimatedPropertiesExpectingUpdates: UITouch.Properties { isGuess ? .force : [] }
-    override var estimationUpdateIndex: NSNumber? { 7 }
-    override func azimuthAngle(in view: UIView?) -> CGFloat { 0 }
-    override func location(in view: UIView?) -> CGPoint { at }
-    override func preciseLocation(in view: UIView?) -> CGPoint {
-        let zoom = (view as? UIScrollView)?.zoomScale ?? 1
-        return CGPoint(x: at.x * zoom, y: at.y * zoom)
-    }
-}
-
-/// PencilKit's own steps, on a canvas it cannot be asked to draw on here: each is of a view inside
-/// the canvas, and does nothing once the app has set another drawing than the one it was made on.
-@MainActor
-private final class Landing: UIView, PKCanvasViewDelegate {
-    private final class Command: NSObject {
-        let (ink, sets): (PKDrawing, Int)
-        init(_ ink: PKDrawing, _ sets: Int) { (self.ink, self.sets) = (ink, sets) }
-    }
-
-    private unowned let canvas: PKCanvasView
-    private let owner: (any PKCanvasViewDelegate)?
-    private var sets = 0, mine = false
-
-    init(_ canvas: PKCanvasView) {
-        (self.canvas, owner) = (canvas, canvas.delegate)
-        super.init(frame: .zero)
-        canvas.addSubview(self)
-        canvas.delegate = self
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used from storyboards") }
-
-    func land(_ stroke: PKStroke) {
-        let steps = canvas.undoManager
-        steps?.asOneStep { steps?.registerUndo(withTarget: self, selector: #selector(goBack), object: Command(canvas.drawing, sets)) }
-        set(PKDrawing(strokes: canvas.drawing.strokes + [stroke]))
-    }
-
-    @objc private func goBack(to command: Command) {
-        guard command.sets == sets else { return }
-        canvas.undoManager?.registerUndo(withTarget: self, selector: #selector(goBack), object: Command(canvas.drawing, sets))
-        set(command.ink)
-    }
-
-    private func set(_ ink: PKDrawing) {
-        mine = true
-        canvas.drawing = ink
-        mine = false
-    }
-
-    func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { owner?.canvasViewDidBeginUsingTool?(canvasView) }
-    func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { owner?.canvasViewDidEndUsingTool?(canvasView) }
-    func scrollViewDidZoom(_ scrollView: UIScrollView) { owner?.scrollViewDidZoom?(scrollView) }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { owner?.scrollViewDidScroll?(scrollView) }
-    func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
-        if !mine { sets += 1 }
-        owner?.canvasViewDrawingDidChange?(canvasView)
-    }
-}
-
-/// The hand on one canvas: its touches, and what PencilKit makes of them.
-@MainActor
-private final class Writer {
-    let canvas: PKCanvasView
-    private let watcher: RestWatcher, landing: Landing
-    private(set) var touch = Pencil()
-    private var steps: [(place: CGPoint, force: CGFloat)] = []
-    private var begun = Date()
-
-    /// The pencil comes down for the next stroke before PencilKit has told that this one ended.
-    func upAndDownAgain(at: CGPoint, force: CGFloat) {
-        touch.stage = .ended
-        watcher.touchesEnded([touch], with: UIEvent())
-        touchDown(at, force: force)
-        move(to: CGPoint(x: at.x, y: at.y + 4), force: force + 0.1)
-    }
-
-    /// PencilKit tells that the stroke before ended, and that the one under the pencil began.
-    func pencilKitFollows() {
-        canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
-        canvas.delegate?.canvasViewDidBeginUsingTool?(canvas)
-        begun = Date()
-    }
-
-    init(_ canvas: PKCanvasView) {
-        self.canvas = canvas
-        watcher = canvas.gestureRecognizers!.compactMap { $0 as? RestWatcher }.first!
-        landing = Landing(canvas)
-    }
-
-    /// `early`: PencilKit tells of the stroke before the touch is seen.
-    func down(_ at: CGPoint, force: CGFloat, finger: Bool = false, early: Bool = false) {
-        if early { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
-        touchDown(at, force: force, finger: finger)
-        if !early { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
-        begun = Date()
-    }
-
-    private func touchDown(_ at: CGPoint, force: CGFloat, finger: Bool = false) {
-        touch = Pencil()
-        (touch.at, touch.press, touch.isFinger, touch.seconds) = (at, force, finger, ProcessInfo.processInfo.systemUptime)
-        steps = [(at, force)]
-        watcher.touchesBegan([touch], with: UIEvent())
-    }
-
-    func move(to at: CGPoint, force: CGFloat) {
-        (touch.at, touch.press, touch.stage) = (at, force, .moved)
-        touch.seconds += 0.01
-        steps.append((at, force))
-        watcher.touchesMoved([touch], with: UIEvent())
-    }
-
-    func tells(force: CGFloat) {
-        touch.press = force
-        watcher.touchesEstimatedPropertiesUpdated([touch])
-    }
-
-    func up() {
-        touch.stage = .ended
-        watcher.touchesEnded([touch], with: UIEvent())
-        canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
-    }
-
-    func cancel() {
-        touch.stage = .cancelled
-        watcher.touchesCancelled([touch], with: UIEvent())
-        canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
-    }
-
-    /// The stroke PencilKit makes of it, with the pen the canvas has.
-    var stroke: PKStroke {
-        let tool = canvas.tool as! PKInkingTool
-        let points = steps.enumerated().map { i, step in
-            PKStrokePoint(location: step.place, timeOffset: Double(i) * 0.01, size: CGSize(width: 2 + tool.width / 3, height: 2 + tool.width / 3), opacity: 1, force: step.force, azimuth: 0, altitude: 1)
-        }
-        return PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
-    }
-
-    /// It comes to the drawing.
-    func land(_ made: PKStroke? = nil) { landing.land(made ?? stroke) }
-
-    /// A line down the page, 30 steps long.
-    func write(at x: CGFloat, as press: Press = .rising, finger: Bool = false, then lift: (Writer) -> Void = { $0.up() }) {
-        down(CGPoint(x: x, y: 200), force: press.at(0), finger: finger)
-        for i in 1...30 { move(to: CGPoint(x: x + CGFloat(i % 3), y: 200 + CGFloat(i) * 4), force: press.at(CGFloat(i) / 30)) }
-        lift(self)
-    }
-
-    /// How hard the hand presses along the line, light to firm or the same all along.
-    enum Press {
-        case rising, level
-        func at(_ part: CGFloat) -> CGFloat { self == .rising ? 0.4 + 1.6 * part : 1 }
-    }
-}
-
 /// The pen's line under the force of the hand, on the canvas: seen while it is written, and in the
-/// drawing from the lift on, whatever comes in between.
+/// drawing in the frame of the lift, whatever comes in between.
 @MainActor
 struct PressureLineTests {
     let store = NotebookStore(directory: tempDirectory())
@@ -199,7 +34,6 @@ struct PressureLineTests {
 
     private var strokes: [PKStroke] { view.paper.drawing.strokes }
     private var pen: CGFloat { (tools.canvasTool as! PKInkingTool).width }
-    private var drawn: CGFloat { (view.paper.tool as! PKInkingTool).width }
     private func widths(_ stroke: PKStroke) -> [CGFloat] { stroke.path.map { PenPressure.width(ofSize: $0.size.width) } }
     /// The line is as wide as the hand pressed: much wider at its end than where it began.
     private func swells(_ stroke: PKStroke) -> Bool {
@@ -207,67 +41,68 @@ struct PressureLineTests {
         return all.last! > 2 * all[0] && all.min()! > 0.3
     }
     private func turn() async throws { try await Task.sleep(for: .milliseconds(50)) }
-    private func pause() async throws { try await until { view.owed.isEmpty } }
+    /// The tools as they are now, as the canvas has them.
+    private func followNow() { (view.tools, view.tools) = (nil, tools) }
+    private func isSaved(_ count: Int) -> Bool {
+        let kept = NotebookStore(directory: store.directory).drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes
+        return kept.count == count && kept.allSatisfy(swells)
+    }
 
     // MARK: What is seen, and what is kept
 
-    @Test func theLineIsThereUnderThePencilAndItsStrokeHasTheSameWidths() async throws {
+    @Test func theStrokeIsInTheDrawingInTheFrameOfTheLift() async throws {
         hand.write(at: 300) { hand in
-            #expect(!view.line.isEmpty && strokes.isEmpty)
+            #expect(!hand.isPencilKits && !view.line.isEmpty && strokes.isEmpty && view.ours)
             hand.up()
         }
-        #expect(!view.line.isEmpty) // until the drawing has it
-        hand.land()
-        // In the drawing at once, as PencilKit made it: seen, and wide enough to be.
-        #expect(strokes.count == 1 && widths(strokes[0]).allSatisfy { $0 > 0.3 })
-        try await pause()
-        #expect(swells(strokes[0]))
-        let stroke = strokes[0], marks = stroke.path.map { ($0.location, $0.timeOffset, $0.force) }
-        #expect(zip(widths(stroke), PenPressure.widths(marks, pen: pen)!).allSatisfy { abs($0 - $1) < 0.01 })
+        #expect(strokes.count == 1 && swells(strokes[0]) && !view.ours)
+        #expect(view.paper.undoManager!.canUndo)
+        #expect(!view.line.isEmpty) // until the canvas shows it
+        let stroke = strokes[0]
         try await until { view.line.isEmpty }
+        #expect(strokes.count == 1 && widths(strokes[0]) == widths(stroke) && strokes[0].path.creationDate == stroke.path.creationDate)
     }
 
-    @Test func pencilKitsLineIsFinerUnderOursOnceThePencilToldItsForce() async throws {
-        #expect(drawn == pen)
-        hand.write(at: 300)
-        hand.land()
-        try await pause()
-        #expect(drawn < pen && drawn >= PKInk.InkType.pen.validWidthRange.lowerBound)
-        // One whose force says nothing gets its own pen back, and its line is as wide as that pen's.
-        hand.write(at: 400, as: .level)
-        hand.land()
-        try await pause()
-        #expect(drawn == pen && widths(strokes[1]).allSatisfy { abs($0 - PenPressure.middle(pen)) < 0.01 })
-        try await until { view.line.isEmpty }
-        hand.write(at: 500, as: .level) { hand in
-            #expect(view.line.isEmpty)
+    /// A pencil whose force says nothing has the pen's own width all along, and from its next stroke on
+    /// PencilKit writes it; one that presses again is the app's again.
+    @Test func aPencilThatTellsNoForceWritesThroughPencilKit() async throws {
+        hand.write(at: 300, as: .level)
+        #expect(strokes.count == 1 && widths(strokes[0]).allSatisfy { abs($0 - PenPressure.middle(pen)) < 0.01 })
+        try await turn()
+        hand.write(at: 400, as: .level) { hand in
+            #expect(hand.isPencilKits && !view.ours)
             hand.up()
         }
+        #expect(strokes.count == 1)
+        let made = hand.stroke
+        hand.land(made)
+        #expect(strokes.count == 2 && widths(strokes[1]) == widths(made) && view.line.isEmpty)
+        hand.write(at: 500)
         hand.land()
-        let before = widths(strokes[2])
-        try await pause()
-        #expect(widths(strokes[2]) == before)
+        hand.write(at: 600)
+        #expect(!hand.isPencilKits && strokes.count == 4 && swells(strokes[3]))
     }
 
     /// A pen finer than PencilKit has writes as fine as it says, under a pencil that presses, one
     /// whose force says nothing, and a finger; and it is seen.
     @Test(arguments: [0.3, 0.5, 0.7] as [CGFloat]) func aPenFinerThanPencilKitsWritesAsFineAsItSays(_ fine: CGFloat) async throws {
+        defaults.set(true, forKey: InputSettings.fingerDraws)
         tools.setWidth(fine)
-        (view.tools, view.tools) = (nil, tools)
+        followNow()
+        try await turn()
         #expect(tools.style.width(of: .ballPen) == fine && view.pressurePen?.width == fine)
         hand.write(at: 300)
-        hand.land()
-        try await pause()
         let pressed = widths(strokes[0])
         #expect(pressed.last! > 1.5 * pressed[0] && pressed.min()! > 0)
-        hand.write(at: 400, as: .level)
+        for x in [400, 450] as [CGFloat] { hand.write(at: x, as: .level) }
+        hand.write(at: 500, as: .level, finger: true) { hand in
+            #expect(hand.isPencilKits)
+            hand.up()
+        }
         hand.land()
-        try await pause()
-        #expect(widths(strokes[1]).allSatisfy { abs($0 - PenPressure.middle(fine)) < 0.01 })
-        hand.write(at: 500, as: .level, finger: true)
-        hand.land()
-        try await pause()
-        #expect(widths(strokes[2]).allSatisfy { abs($0 - PenPressure.middle(fine)) < 0.01 })
+        #expect(strokes.count == 4 && strokes.dropFirst().allSatisfy { widths($0).allSatisfy { abs($0 - PenPressure.middle(fine)) < 0.01 } })
+        view.undo() // its own width is no step of its own
+        #expect(strokes.count == 3)
         // As fine when the notebook is opened again.
         let again = try PKDrawing(data: view.paper.drawing.dataRepresentation()).strokes
         #expect(again.map(widths) == strokes.map(widths))
@@ -283,66 +118,116 @@ struct PressureLineTests {
         #expect(watcher.steps.map(\.force) == [0.4, 1.7])
         hand.tells(force: 2) // told of once
         #expect(watcher.steps.map(\.force) == [0.4, 1.7])
+        hand.up()
+        // What was seen stays, whatever the pencil still tells.
+        let kept = strokes.map(widths)
+        hand.tells(force: 0.2)
+        #expect(kept.count == 1 && strokes.map(widths) == kept)
     }
 
     // MARK: No ink is lost
 
-    @Test func aStrokeThatWasTakenAwayLeavesNoLineAndTheNextIsWhole() async throws {
+    /// A call, or the palm: what was written until then stays, as it was drawn, and is saved.
+    @Test func aStrokeWhoseTouchIsTakenAwayStaysAsItWasWritten() async throws {
+        view.restedAtLift = { 2 } // no figure is made of it
         hand.write(at: 300) { $0.cancel() }
-        #expect(view.line.isEmpty && strokes.isEmpty)
+        #expect(strokes.count == 1 && swells(strokes[0]) && !view.ours && isSaved(1))
+        view.restedAtLift = { 0 }
         hand.write(at: 400)
-        hand.land()
-        try await pause()
-        #expect(strokes.count == 1 && swells(strokes[0]))
-        // PencilKit may keep such a stroke all the same: then it is a stroke like any other.
-        hand.write(at: 500) { $0.cancel() }
-        hand.land()
-        try await pause()
-        #expect(strokes.count == 2 && swells(strokes[1]))
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+        view.undo()
+        view.undo()
+        #expect(strokes.isEmpty)
+    }
+
+    /// Back and forth over the writing, and then a call: nothing is rubbed out.
+    @Test func aTouchThatIsTakenAwayRubsNothingOut() async throws {
+        defaults.set(true, forKey: InputSettings.scribbleErases)
+        hand.write(at: 300)
+        scribble()
+        hand.cancel()
+        try await turn()
+        #expect(strokes.count == 2)
+    }
+
+    @Test(arguments: [true, false]) func whoLeavesInTheMiddleOfAStrokeFindsItInTheNotebook(_ closes: Bool) async throws {
+        hand.write(at: 300) { _ in }
+        #expect(strokes.isEmpty)
+        if closes { view.close() } else { view.left() }
+        #expect(isSaved(1) && !view.ours)
+        guard !closes else { return }
+        hand.up() // told late, or never
+        #expect(strokes.count == 1)
+        hand.write(at: 400)
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
     }
 
     @Test func whoLeavesRightAfterTheLiftFindsTheWholeLine() throws {
         hand.write(at: 300)
-        hand.land()
         view.leave()
-        let page = notebook.pages[0].id
-        #expect(swells(try #require(NotebookStore(directory: store.directory).drawing(notebook: notebook.id, page: page).strokes.first)))
+        #expect(isSaved(1))
         // With the pencil still on the page nothing is set under it, and what was there is saved.
         hand.down(CGPoint(x: 500, y: 300), force: 0.5)
-        hand.move(to: CGPoint(x: 520, y: 340), force: 1.5)
+        for i in 1...20 { hand.move(to: CGPoint(x: 500, y: 300 + CGFloat(i) * 2), force: 0.5 + CGFloat(i) / 15) }
         view.leave()
-        #expect(strokes.count == 1)
+        #expect(strokes.count == 1 && isSaved(1) && view.ours)
         hand.up()
-        hand.land()
         view.leave()
-        #expect(NotebookStore(directory: store.directory).drawing(notebook: notebook.id, page: page).strokes.count == 2)
+        #expect(isSaved(2))
     }
 
-    @Test func theDrawingIsNotSetUnderTheNextStroke() async throws {
-        hand.write(at: 300)
-        hand.land()
-        let before = widths(strokes[0])
-        hand.down(CGPoint(x: 500, y: 300), force: 0.5)
-        hand.move(to: CGPoint(x: 510, y: 320), force: 1.9)
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(widths(strokes[0]) == before)
-        for i in 1...30 { hand.move(to: CGPoint(x: 510, y: 320 + CGFloat(i) * 3), force: 1.9) }
-        hand.up()
-        try await Task.sleep(for: .milliseconds(350))
-        #expect(widths(strokes[0]) == before) // it lifted, and has not landed
-        hand.land()
-        try await pause()
-        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+    /// The page neither moves nor glides under the pencil, and is as before when it lifts.
+    @Test func thePageLiesStillWhileThePencilWrites() throws {
+        let paper = view.paper, was = (paper.contentOffset, paper.zoomScale)
+        hand.write(at: 300) { hand in
+            #expect(!paper.panGestureRecognizer.isEnabled && !paper.drawingGestureRecognizer.isEnabled)
+            hand.up()
+        }
+        #expect(paper.panGestureRecognizer.isEnabled && paper.pinchGestureRecognizer?.isEnabled != false)
+        #expect(paper.contentOffset == was.0 && paper.zoomScale == was.1)
     }
 
-    @Test func aStrokeThatNeverLandedHoldsNothingBack() async throws {
+    /// Another tool, or the ruler, taken while the pencil writes: the stroke is whole, and the next is the tool's.
+    @Test func aToolTakenInTheMiddleOfAStrokeLosesNoInk() async throws {
+        hand.write(at: 300) { hand in
+            tools.tap(.highlighter)
+            followNow()
+            hand.move(to: CGPoint(x: 310, y: 330), force: 1.9)
+            hand.up()
+        }
+        #expect(strokes.count == 1 && swells(strokes[0]) && strokes[0].ink.inkType == .pen)
+        hand.write(at: 400) { hand in
+            #expect(hand.isPencilKits)
+            hand.up()
+        }
+    }
+
+    // MARK: What the pencil may have come for
+
+    private func strip(_ frame: CGRect) -> PageElement {
+        PageElement(frame: frame, kind: .tape(TapeBody(points: [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)], width: 24, colour: [1, 0.8, 0.2, 1])))
+    }
+
+    /// On a strip that covers the page a tap is the strip's to open, and a line is written over it.
+    @Test func onAStripATapLeavesNoDotAndALineIsWritten() throws {
+        let slot = view.layout.slots[0]
+        view.things.set([strip(CGRect(x: 290 - slot.origin.x, y: 190 - slot.origin.y, width: 120, height: 24))], on: slot.id)
+        hand.down(CGPoint(x: 300, y: 200), force: 0.4)
+        hand.move(to: CGPoint(x: 301, y: 200), force: 0.6)
+        #expect(!view.ours && !hand.isPencilKits)
+        hand.up()
+        #expect(strokes.isEmpty && view.line.isEmpty)
         hand.write(at: 300)
-        try await until { view.line.isEmpty }
-        #expect(strokes.isEmpty)
-        hand.write(at: 400)
-        hand.land()
-        try await pause()
-        #expect(strokes.count == 1 && swells(strokes[0]))
+        #expect(strokes.count == 1 && swells(strokes[0]) && abs(strokes[0].path[0].location.y - 200) < 0.01)
+    }
+
+    @Test func alongTheRulerPencilKitWrites() throws {
+        view.paper.isRulerActive = true
+        view.things.gate()
+        hand.write(at: 300) { hand in
+            #expect(hand.isPencilKits && !view.ours)
+            hand.up()
+        }
     }
 
     // MARK: Touches that come faster than PencilKit tells of them
@@ -352,80 +237,87 @@ struct PressureLineTests {
         for i in 1...90 { hand.move(to: CGPoint(x: x + CGFloat(i % 3), y: 200 + CGFloat(i) * 2), force: 0.4 + 1.6 * CGFloat(i) / 90) }
     }
 
-    @Test func thePencilIsDownAgainBeforePencilKitEndedTheStroke() async throws {
+    @Test func theNextStrokeBeginsAtOnce() async throws {
         hand.down(CGPoint(x: 300, y: 200), force: 0.4)
         long(at: 300)
-        let first = hand.stroke
         hand.upAndDownAgain(at: CGPoint(x: 500, y: 200), force: 0.4)
-        hand.pencilKitFollows()
-        hand.land(first)
+        #expect(strokes.count == 1 && view.ours)
+        let first = widths(strokes[0])
         long(at: 500)
         hand.up()
-        hand.land()
-        try await pause()
-        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells) && widths(strokes[0]) == first)
+        #expect(strokes[0].path.creationDate < strokes[1].path.creationDate)
         try await until { view.line.isEmpty }
     }
 
+    /// Where fingers write too, PencilKit may begin a stroke before the app knows it for a pencil's.
     @Test func pencilKitTellsOfAStrokeBeforeItsTouchIsSeen() async throws {
+        defaults.set(true, forKey: InputSettings.fingerDraws)
+        try await turn()
         for x in [300, 500] as [CGFloat] {
             hand.down(CGPoint(x: x, y: 200), force: 0.4, early: true)
-            #expect(view.line.isEmpty || x == 500)
+            #expect(view.ours && !hand.isPencilKits)
             long(at: x)
             #expect(!view.line.isEmpty)
             hand.up()
-            hand.land()
         }
-        try await pause()
         #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+        hand.write(at: 600, as: .level, finger: true) { hand in
+            #expect(hand.isPencilKits && view.line.isEmpty)
+            hand.up()
+        }
+        hand.land()
+        #expect(strokes.count == 3)
     }
 
     @Test func theWritingWindowIsWrittenInAsFast() async throws {
-        handle.writing.open(on: view)
-        let strip = handle.writing.strip
-        strip.frame = CGRect(x: 0, y: 0, width: 1180, height: handle.writing.height)
-        strip.layoutIfNeeded()
-        strip.restedAtLift = { 0 }
-        let hand = Writer(strip.canvas)
+        let (strip, hand) = window()
         func long(at x: CGFloat) {
             for i in 1...90 { hand.move(to: CGPoint(x: x + CGFloat(i % 3), y: 200 + CGFloat(i)), force: 0.4 + 1.6 * CGFloat(i) / 90) }
         }
         hand.down(CGPoint(x: 300, y: 200), force: 0.4)
         long(at: 300)
-        let first = hand.stroke
         hand.upAndDownAgain(at: CGPoint(x: 340, y: 200), force: 0.4)
-        hand.land(first)
-        hand.pencilKitFollows()
         long(at: 340)
         hand.up()
-        hand.land()
         #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+        // Left in the middle of a stroke it keeps that one too.
+        hand.write(at: 380) { _ in }
+        view.left()
+        #expect(strokes.count == 3 && strip.line.isEmpty == false)
+    }
+
+    private func window() -> (WritingWindowStrip, Writer) {
+        handle.writing.open(on: view)
+        let strip = handle.writing.strip
+        strip.frame = CGRect(x: 0, y: 0, width: 1180, height: handle.writing.height)
+        strip.layoutIfNeeded()
+        strip.restedAtLift = { 0 }
+        return (strip, Writer(strip.canvas))
     }
 
     // MARK: What it joins
 
-    @Test func undoAndRedoBringTheLineAsItWas() async throws {
-        hand.write(at: 300)
-        hand.land()
-        try await Task.sleep(for: .milliseconds(120))
-        view.undo() // before it has its widths
-        #expect(strokes.isEmpty && view.line.isEmpty)
-        view.redo()
-        try await pause()
-        #expect(strokes.count == 1 && swells(strokes[0]))
-        view.undo()
+    /// One step for a stroke, at any moment after the lift, and its line goes with it.
+    @Test func undoTakesTheStrokeAndItsLineAwayAndRedoBringsItAsItWas() async throws {
+        for wait in [0, 60, 200, 400] {
+            hand.write(at: 300)
+            let was = widths(strokes[0])
+            try await Task.sleep(for: .milliseconds(wait))
+            view.undo()
+            #expect(strokes.isEmpty && view.line.isEmpty && !view.paper.undoManager!.canUndo)
+            view.redo()
+            #expect(strokes.map(widths) == [was])
+            view.undo()
+        }
+        try await Task.sleep(for: .milliseconds(300))
         #expect(strokes.isEmpty)
-        view.redo()
-        #expect(strokes.count == 1 && swells(strokes[0]))
     }
 
     @Test func aSteadiedLineSwellsAndComesBackAsItWasSeen() async throws {
         tools.style.smoothing = .high
         try await turn()
         hand.write(at: 300)
-        hand.land()
-        #expect(swells(strokes[0]))
-        try await pause()
         #expect(strokes.count == 1 && swells(strokes[0]))
         // Held at its end it is a straight line, and one undo brings back the one that was drawn.
         view.restedAtLift = { 2 }
@@ -434,15 +326,6 @@ struct PressureLineTests {
         try await until { strokes.count == 1 }
         view.undo()
         #expect(strokes.count == 2 && swells(strokes[1]))
-    }
-
-    @Test func anotherToolFindsTheInkAsItStays() async throws {
-        hand.write(at: 300)
-        hand.land()
-        #expect(!swells(strokes[0]))
-        tools.tap(.eraser)
-        try await turn()
-        #expect(swells(strokes[0]) && view.owed.isEmpty)
     }
 
     @Test func theOtherHalfOfTheWindowHasTheSameLine() async throws {
@@ -458,12 +341,7 @@ struct PressureLineTests {
     }
 
     @Test func whatIsWrittenInTheWritingWindowSwellsToo() async throws {
-        handle.writing.open(on: view)
-        let strip = handle.writing.strip
-        strip.frame = CGRect(x: 0, y: 0, width: 1180, height: handle.writing.height)
-        strip.layoutIfNeeded()
-        strip.restedAtLift = { 0 }
-        let hand = Writer(strip.canvas)
+        let (strip, hand) = window()
         for x in [300, 340] as [CGFloat] {
             hand.write(at: x) { hand in
                 #expect(!strip.line.isEmpty)
@@ -472,7 +350,8 @@ struct PressureLineTests {
             hand.land()
         }
         #expect(strokes.count == 2 && strokes.allSatisfy(swells))
-        #expect(strip.canvas.drawing.strokes.count == 2 && strip.canvas.drawing.strokes.allSatisfy(swells))
+        try await until { strip.canvas.drawing.strokes.count == 2 }
+        #expect(strip.canvas.drawing.strokes.allSatisfy(swells))
         try await until { strip.line.isEmpty }
     }
 
@@ -505,41 +384,6 @@ struct PressureLineTests {
         #expect(widths(round).allSatisfy { abs($0 - 2 * width) < 0.01 })
     }
 
-    // MARK: What the student does to it before its widths came
-
-    /// The time the drawing gets the widths in, tried at many moments: what was taken back stays so.
-    @Test func undoAtAnyMomentTakesTheStrokeAndItsLineAway() async throws {
-        for wait in stride(from: 270, through: 480, by: 15) {
-            hand.write(at: 300)
-            hand.land()
-            try await Task.sleep(for: .milliseconds(wait))
-            view.undo()
-            #expect(strokes.isEmpty && view.line.isEmpty)
-            #expect(!view.paper.undoManager!.canUndo) // the widths were no step of their own
-        }
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(strokes.isEmpty)
-        view.redo()
-        try await pause()
-        #expect(strokes.count == 1 && swells(strokes[0]))
-    }
-
-    @Test func aStrokeThatWasTakenOrMovedMeanwhileStaysSo() async throws {
-        for x in [300, 400, 500] as [CGFloat] {
-            hand.write(at: x)
-            hand.land()
-        }
-        // As the lasso, or the notebook where it is open beside itself, does it.
-        var moved = strokes[2]
-        moved.transform = CGAffineTransform(translationX: 40, y: 0)
-        view.paper.change(InkChange(out: [(0, strokes[0]), (2, strokes[2])], put: [(1, moved)]), undoManager: view.paper.undoManager)
-        try await pause()
-        #expect(strokes.count == 2 && strokes.allSatisfy(swells) && strokes[1].transform.tx == 40)
-        view.undo()
-        try await pause()
-        #expect(strokes.count == 3 && swells(strokes[1]) && strokes[2].transform == .identity)
-    }
-
     @Test func theLassoMovesItWithItsWidths() async throws {
         hand.write(at: 300)
         hand.land()
@@ -564,21 +408,44 @@ struct PressureLineTests {
         defaults.set(true, forKey: InputSettings.scribbleErases)
         hand.write(at: 300)
         hand.land()
+        scribble()
+        hand.up()
+        #expect(strokes.isEmpty)
+        try await until { view.line.isEmpty }
+        hand.write(at: 500)
+        view.undo()
+        view.undo()
+        #expect(strokes.count == 1 && swells(strokes[0]))
+    }
+
+    /// Back and forth over the line at 300.
+    private func scribble() {
         hand.down(CGPoint(x: 260, y: 200), force: 0.4)
         for i in 1...24 {
             let (from, to) = (CGFloat(i % 2 == 0 ? 340 : 260), CGFloat(i % 2 == 0 ? 260 : 340))
             for step in 1...5 { hand.move(to: CGPoint(x: from + (to - from) * CGFloat(step) / 5, y: 195 + CGFloat(i) * 5), force: 1.5) }
         }
+    }
+
+    /// On a board of dots the ink goes onto them, in the frame of the lift too.
+    @Test func onADottedBoardTheInkGoesOntoTheDots() async throws {
+        defaults.set(true, forKey: InputSettings.inkToDots)
+        let board = store.createBoard(title: "לוח")
+        let other = NotebookCanvasView(store: store, notebookID: board.id, settings: defaults)
+        other.tools = tools
+        other.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        other.layoutIfNeeded()
+        other.restedAtLift = { 0 }
+        let hand = Writer(other.paper), at = other.paper.contentOffset, zoom = other.paper.zoomScale
+        func place(_ i: CGFloat) -> CGPoint { CGPoint(x: (at.x + 300) / zoom + i * 4, y: (at.y + 300) / zoom + 3) }
+        hand.down(place(0), force: 0.5)
+        for i in 1...40 { hand.move(to: place(CGFloat(i)), force: 0.5 + CGFloat(i) / 40) }
         hand.up()
-        hand.land()
-        try await until { strokes.isEmpty }
-        #expect(view.line.isEmpty)
-        hand.write(at: 500) // a stroke after it: what waited before that is waited for no more
-        hand.land()
-        try await pause()
-        view.undo()
-        view.undo()
-        #expect(strokes.count == 1 && swells(strokes[0]))
+        let ink = other.paper.drawing.strokes
+        #expect(ink.count == 1 && !hand.isPencilKits)
+        other.undo()
+        #expect(other.paper.drawing.strokes.isEmpty)
+        other.close()
     }
 
     // MARK: What else goes by the ink
@@ -599,38 +466,12 @@ struct PressureLineTests {
         try await until { !store.elements(notebook: notebook.id, page: page).isEmpty }
         hand.move(to: CGPoint(x: 360.3, y: 260), force: 1.2)
         hand.up()
-        try await pause()
         try await until { view.line.isEmpty }
         #expect(strokes.count == 1)
         let fill = try #require(store.elements(notebook: notebook.id, page: page).first)
         #expect(abs(fill.frame.width - 120) < 6 && abs(fill.frame.height - 120) < 6)
     }
 
-    /// The picture of a view or of ink, and how much of each row of it is not see-through, in points.
-    private struct Picture {
-        let pixels: [UInt8], wide: Int, scale: CGFloat
-        init(_ size: CGSize, scale: CGFloat = 4, _ draw: (CGContext) -> Void) {
-            let format = UIGraphicsImageRendererFormat()
-            (format.scale, format.opaque) = (scale, false)
-            let image = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }.cgImage!
-            var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)
-            CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            (self.pixels, wide, self.scale) = (pixels, image.width, scale)
-        }
-        /// The ink of the row at `y`: where its middle lies, how wide it is, and how light.
-        func row(_ y: CGFloat) -> (middle: CGFloat, width: CGFloat, light: CGFloat) {
-            let row = Int(y * scale) * wide * 4
-            var (sum, places, light) = (CGFloat(0), CGFloat(0), CGFloat(0))
-            for x in 0..<wide {
-                let there = CGFloat(pixels[row + x * 4 + 3]) / 255
-                sum += there
-                places += there * (CGFloat(x) + 0.5)
-                light += CGFloat(pixels[row + x * 4]) / 255
-            }
-            return sum > 0 ? (places / sum / scale, sum / scale, light / sum) : (0, 0, 0)
-        }
-    }
     /// The line that lies over the canvas, as the screen has it.
     private func shown() -> Picture { Picture(view.line.bounds.size, scale: 2) { view.line.layer.render(in: $0) } }
 
@@ -643,7 +484,6 @@ struct PressureLineTests {
         let live = shown().row(300 * zoom - offset.y)
         #expect(live.width > 1 && live.light > 0.8)
         hand.land()
-        try await pause()
         var ink: UIImage?
         UITraitCollection(userInterfaceStyle: .dark).performAsCurrent { ink = view.paper.drawing.image(from: CGRect(x: 250, y: 200, width: 100, height: 140), scale: 4) }
         let kept = Picture(CGSize(width: 100, height: 140)) { _ in ink!.draw(at: .zero) }.row(100)
@@ -662,7 +502,6 @@ struct PressureLineTests {
         #expect(abs(after.middle - (301 * paper.zoomScale - paper.contentOffset.x)) < 3)
         #expect(abs(after.width - 2 * before.width) < 0.8)
         hand.land()
-        try await pause()
         #expect(swells(strokes[0]))
     }
 
@@ -676,12 +515,8 @@ struct PressureLineTests {
             await InkMoments.marks(ink: view.paper.drawing, elements: [], pages: [.init(id: page.id, frame: page.frame)], book: book, map: book.map, first: nil).first
         }
         hand.write(at: 300)
-        hand.land()
-        let drawn = try #require(await mark())
-        try await pause()
         let kept = try #require(await mark())
-        #expect(swells(strokes[0]) && abs(kept.second - 20) < 2)
-        #expect(kept.second == drawn.second && kept.lasted == drawn.lasted && kept.path.boundingBoxOfPath == drawn.path.boundingBoxOfPath)
+        #expect(swells(strokes[0]) && abs(kept.second - 20) < 2 && abs(kept.lasted - 0.3) < 0.1)
     }
 
     @Test func theExportedPageHasTheWidths() throws {
@@ -707,24 +542,18 @@ struct PressureLineTests {
     }
 
     /// A word after a word with hardly a pause, while the page is scrolled between them.
-    @Test func whoWritesFastLeavesFewLinesWaitingAndAllOfThemSwell() async throws {
-        var most = 0
+    @Test func whoWritesFastFindsEveryStroke() async throws {
         for i in 0..<60 {
             hand.down(CGPoint(x: 200 + CGFloat(i % 20) * 20, y: 200 + CGFloat(i / 20) * 150), force: 0.4)
             for step in 1...12 {
                 hand.move(to: CGPoint(x: 200 + CGFloat(i % 20) * 20 + CGFloat(step % 3), y: 200 + CGFloat(i / 20) * 150 + CGFloat(step) * 8), force: 0.4 + CGFloat(step) / 8)
-                try await Task.sleep(for: .milliseconds(8))
             }
             hand.up()
-            hand.land()
-            most = max(most, view.owed.count)
+            #expect(strokes.count == i + 1)
             if i % 10 == 9 { view.paper.contentOffset.y += 7 }
-            try await Task.sleep(for: .milliseconds(60))
+            try await Task.sleep(for: .milliseconds(20))
         }
-        print("MEASURE strokes that waited for their widths in fast writing: \(most) of 60 at most")
-        try await pause()
-        #expect(strokes.count == 60 && strokes.allSatisfy(swells) && most < 30)
-        #expect(zip(strokes, strokes.dropFirst()).allSatisfy { $0.path.creationDate < $1.path.creationDate })
+        #expect(strokes.allSatisfy(swells) && zip(strokes, strokes.dropFirst()).allSatisfy { $0.path.creationDate < $1.path.creationDate })
         try await until { view.line.isEmpty }
     }
 
@@ -764,34 +593,38 @@ struct PressureLineTests {
         view.paper.drawing = PKDrawing(strokes: [old])
         hand.write(at: 300)
         hand.land()
-        try await pause()
         #expect(strokes.count == 2 && widths(strokes[0]) == widths(old) && swells(strokes[1]))
     }
 
     // MARK: Time
 
-    /// What the main thread does between the lift and the ink being in the drawing, and when the
-    /// strokes get their widths, in a long notebook.
+    /// What the main thread does for each step of the pencil and at its lift, in a long notebook; and the
+    /// page is where it was.
     @Test func aLongNotebookIsNoSlower() async throws {
-        let ink = PKDrawing(strokes: (0..<30_000).map { testInk(at: CGPoint(x: 60 + CGFloat($0 % 10) * 40, y: 60 + CGFloat($0 / 10) * 28)).strokes[0] })
-        view.paper.drawing = ink
+        view.paper.drawing = PKDrawing(strokes: (0..<30_000).map { testInk(at: CGPoint(x: 60 + CGFloat($0 % 10) * 40, y: 60 + CGFloat($0 / 10) * 28)).strokes[0] })
         view.flush()
-        let clock = ContinuousClock()
-        func lift(_ at: CGFloat, finger: Bool) -> Double {
-            hand.write(at: at, finger: finger) { _ in }
+        let clock = ContinuousClock(), was = (view.paper.contentOffset, view.paper.zoomScale)
+        func pencilKits(_ at: CGFloat) -> Double {
+            hand.write(at: at, finger: true) { _ in }
             let up = clock.measure { hand.up() }
-            let stroke = hand.stroke, whole = PKDrawing(strokes: strokes + [stroke])
+            let whole = PKDrawing(strokes: strokes + [hand.stroke])
             return (up + clock.measure { view.paper.drawing = whole }) / .milliseconds(1)
         }
-        let before = (0..<5).map { lift(300 + CGFloat($0), finger: true) }.sorted()[2]
-        let after = (0..<5).map { lift(400 + CGFloat($0), finger: false) }.sorted()[2]
-        let owed = view.owed, drawing = view.paper.drawing
-        #expect(owed.count == 5)
-        let made = clock.measure { _ = PenPressure.settle(owed, in: drawing) } / .milliseconds(1)
-        let new = try #require(PenPressure.settle(owed, in: drawing).drawing)
-        let set = clock.measure { view.paper.drawing = new } / .milliseconds(1)
-        print("MEASURE lift to ink with 30000 strokes: before \(before) ms, with the pressure line \(after) ms; the widths a moment later: made aside in \(made) ms, set in \(set) ms")
-        #expect(after < before + 8 * pace)
+        var steps: [Double] = []
+        func own(_ at: CGFloat) -> Double {
+            hand.down(CGPoint(x: at, y: 200), force: 0.4)
+            for i in 1...300 {
+                steps.append(clock.measure { hand.move(to: CGPoint(x: at + 20 * sin(CGFloat(i) / 9), y: 200 + CGFloat(i)), force: 0.4 + CGFloat(i % 60) / 40) } / .milliseconds(1))
+            }
+            return clock.measure { hand.up() } / .milliseconds(1)
+        }
+        let before = (0..<5).map { pencilKits(300 + CGFloat($0)) }.sorted()[2]
+        let after = (0..<5).map { own(400 + CGFloat($0)) }.sorted()
+        #expect(strokes.count == 30_010)
+        steps.sort()
+        print("MEASURE lift to ink with 30000 strokes: PencilKit's \(before) ms, the app's \(after[2]) ms, at most \(after[4]); a step of the pencil \(steps[steps.count / 2]) ms, one of a hundred over \(steps[steps.count * 99 / 100]), at most \(steps.last!)")
+        #expect(after[2] < before + 8 * pace && steps[steps.count * 99 / 100] < 4 * pace)
+        #expect(view.paper.contentOffset == was.0 && view.paper.zoomScale == was.1)
     }
 }
 #endif

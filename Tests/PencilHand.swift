@@ -192,4 +192,11 @@ struct Picture {
     }
 }
 
+extension NotebookCanvasView {
+    /// A pencil that comes down on the paper writes: PencilKit's stroke, or the app's.
+    var pencilWrites: Bool {
+        paper.drawingGestureRecognizer.isEnabled || things.appWrites() && things.pencilUse(at: CGPoint(x: -1e5, y: -1e5)) == .ink
+    }
+}
+
 #endif

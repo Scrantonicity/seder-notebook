@@ -336,7 +336,7 @@ struct PageDrawingTests {
         try await take(.shapes)
         #expect(!canvas.drawingGestureRecognizer.isEnabled)
         try await take(.ballPen)
-        #expect(canvas.drawingGestureRecognizer.isEnabled && canvas.drawingPolicy == policy && canvas.panGestureRecognizer.allowedTouchTypes == fingers)
+        #expect(view.pencilWrites && canvas.drawingPolicy == policy && canvas.panGestureRecognizer.allowedTouchTypes == fingers)
     }
 }
 

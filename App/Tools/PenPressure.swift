@@ -4,13 +4,15 @@ import PencilKit
 /// How wide the pen's line is under the force of the hand.
 ///
 /// PencilKit's own pen hardly answers it: from a light hand to a firm one its line grows by half.
-/// Here it grows two and a half times. The line stays PencilKit's ink, with other sizes at its
-/// points; each point keeps the force it was drawn with, so the sizes can be told from the stroke alone.
+/// Here it grows two and a half times. The app writes the stroke itself and gives it to PencilKit
+/// finished: PencilKit's ink, with sizes of ours at its points. What is seen under the pencil and what
+/// lands on the page are made of the same `spots`, so the line has one look from the first touch on.
 nonisolated enum PenPressure {
     // MARK: The curve
     // ponytail: set on one letter and on forces made by rule; tune these with a real Pencil.
 
-    /// Off: the pen's line is PencilKit's again. What is already written stays as it is.
+    /// Off: PencilKit writes the pen's strokes again, as those of every other tool. What is already
+    /// written stays as it is.
     static let isOn = true
     /// The force at which the line is as wide as PencilKit's.
     private static let even: CGFloat = 1.1
@@ -30,11 +32,6 @@ nonisolated enum PenPressure {
     static func size(ofWidth width: CGFloat) -> CGFloat { width / 2 + 2 }
     static func width(ofSize size: CGFloat) -> CGFloat { 2 * (size - 2) }
 
-    /// The pen the canvas draws with under the live line, never too fine to be seen. PencilKit's line
-    /// is wider where the hand is slow: with half the pen it stays under ours. Only the finest pens,
-    /// for which PencilKit has none that fine, look a little wider until they lift where a slow hand hardly presses.
-    static func thin(_ pen: CGFloat) -> CGFloat { min(pen, max(PKInk.InkType.pen.validWidthRange.lowerBound, 0.5 * pen)) }
-
     typealias Mark = (place: CGPoint, time: TimeInterval, force: CGFloat)
 
     /// The width at each mark of a stroke. Nil when its force never changes: a finger's, or a pencil's that tells none.
@@ -51,53 +48,53 @@ nonisolated enum PenPressure {
         }
     }
 
-    /// The stroke with the widths its force gives it. Nil when it is to stay as it is. `thin`: it
-    /// was drawn with the thinner pen, so one with no force in it gets the pen's own width.
-    static func shaped(_ stroke: PKStroke, pen: CGFloat, thin: Bool = false) -> PKStroke? {
+    /// The stroke with the widths its force gives it; one that no force was told of has its pen's all
+    /// along. Nil when that is how it is drawn already.
+    static func shaped(_ stroke: PKStroke, pen: CGFloat) -> PKStroke? {
         let path = stroke.path
-        guard !path.isEmpty, let widths = widths(path.map { ($0.location, $0.timeOffset, $0.force) }, pen: pen) ?? (thin ? path.map { _ in middle(pen) } : nil) else { return nil }
-        let sizes = widths.map(size(ofWidth:))
+        guard !path.isEmpty else { return nil }
+        let sizes = (widths(path.map { ($0.location, $0.timeOffset, $0.force) }, pen: pen) ?? path.map { _ in middle(pen) }).map(size(ofWidth:))
         guard zip(path, sizes).contains(where: { abs($0.size.width - $1) > 0.001 }) else { return nil }
         let points = zip(path, sizes).map { $0.with(location: $0.location, size: CGSize(width: $1, height: $1)) }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: path.creationDate), transform: stroke.transform,
                         mask: stroke.mask, randomSeed: stroke.randomSeed)
     }
 
-    // MARK: The strokes PencilKit put in the drawing
+    // MARK: The line
 
-    /// A stroke that lifted, and is to get the widths its force gives it: when it was begun and
-    /// lifted, and the pen it was drawn with. `thin` as in `shaped`.
-    struct Owed: Sendable {
-        var begun: Date
-        var lifted: Date
-        var pen: CGFloat
-        var thin: Bool
+    /// A place the line goes by, how wide it is there, and the mark of the hand that it comes from.
+    struct Spot: Equatable {
+        var place: CGPoint
+        var width: CGFloat
+        var mark: Int
     }
 
-    /// `drawing` with the widths of the strokes in `owed`, nil when nothing in it changes; and
-    /// those of `owed` that are still to come. One that began before another that is here is not:
-    /// it was given up, or taken back for good.
-    static func settle(_ owed: [Owed], in drawing: PKDrawing) -> (drawing: PKDrawing?, left: [Owed]) {
-        var strokes = drawing.strokes, changed = false, last = Date.distantPast
-        // What was just written lies at the end.
-        for i in strokes.indices.suffix(owed.count + 100) {
-            let date = strokes[i].path.creationDate
-            guard let one = owed.last(where: { $0.begun < date && date <= $0.lifted }) else { continue }
-            last = max(last, date)
-            guard let new = shaped(strokes[i], pen: one.pen, thin: one.thin) else { continue }
-            (strokes[i], changed) = (new, true)
+    /// How many steps back a change in the hand can still move the line: as far as smoothing reaches, and more.
+    static let settled = 32
+
+    /// What is drawn of `marks`, at a page shown `zoom` large. A mark that says nothing new, of a hand that
+    /// rests or hardly moves, is left out, so a line is as light to keep as PencilKit's. Those before the
+    /// last `settled` stay as they are when more marks come.
+    static func spots(_ marks: [Mark], pen: CGFloat, zoom: CGFloat, smoothing: Smoothing = .off) -> [Spot] {
+        let widths = widths(marks, pen: pen) ?? marks.map { _ in middle(pen) }
+        let near = min(0.5, 1 / zoom), alike = 0.25 / zoom
+        var spots: [Spot] = []
+        for (i, mark) in marks.enumerated() {
+            // The last one always counts: it is where the pencil is.
+            if let last = spots.last, i < marks.count - 1, abs(widths[i] - last.width) < alike, hypot(mark.place.x - last.place.x, mark.place.y - last.place.y) < near { continue }
+            spots.append(Spot(place: mark.place, width: widths[i], mark: i))
         }
-        return (changed ? PKDrawing(strokes: strokes) : nil, owed.filter { $0.begun >= last })
+        for (i, place) in StrokeProcessor.steadied(spots.map(\.place), level: smoothing, scale: zoom).enumerated() { spots[i].place = place }
+        return spots
     }
 
-    @concurrent static func settling(_ owed: [Owed], in drawing: PKDrawing) async -> (drawing: PKDrawing?, left: [Owed]) { settle(owed, in: drawing) }
-
-    // MARK: The live line
-
-    /// The outline of a line through `marks`, as wide as each of them says, and round between
-    /// them as PencilKit's is.
-    static func outline(_ marks: [(place: CGPoint, width: CGFloat)]) -> CGPath {
+    /// The outline of the line that `spots` draw, from one of them to another; of all of it when not
+    /// told. It goes the way PencilKit's does: a stroke's points are those of an even cubic spline, which
+    /// begins at the first and ends at the last, and its width goes evenly from one to the next.
+    static func outline(_ spots: [Spot], _ part: ClosedRange<Int>? = nil, zoom: CGFloat = 1) -> CGPath {
         let way = CGMutablePath()
+        guard let last = spots.indices.last else { return way }
+        let part = part ?? 0...last
         var before: (place: CGPoint, width: CGFloat)?
         func add(_ place: CGPoint, _ width: CGFloat) {
             defer { before = (place, width) }
@@ -113,17 +110,24 @@ nonisolated enum PenPressure {
                                    CGPoint(x: before.place.x - nx * before.width, y: before.place.y - ny * before.width)])
             way.closeSubpath()
         }
-        guard let first = marks.first else { return way }
-        add(first.place, first.width)
-        for i in marks.indices.dropLast() {
-            let (a, b) = (marks[i], marks[i + 1]), (p, q) = (marks[max(i - 1, 0)].place, marks[min(i + 2, marks.count - 1)].place)
-            let count = min(24, max(1, Int(hypot(b.place.x - a.place.x, b.place.y - a.place.y))))
+        /// Before the first and after the last the spline goes on as it came.
+        func at(_ i: Int) -> CGPoint {
+            func on(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: 2 * a.x - b.x, y: 2 * a.y - b.y) }
+            if i < 0 { return on(spots[0].place, spots[min(1, last)].place) }
+            return i > last ? on(spots[last].place, spots[max(0, last - 1)].place) : spots[i].place
+        }
+        func place(_ i: Int, _ t: CGFloat) -> CGPoint {
+            let (p, a, b, q) = (at(i - 1), at(i), at(i + 1), at(i + 2)), s = 1 - t
+            let (kp, ka, kb, kq) = (s * s * s / 6, (3 * t * t * t - 6 * t * t + 4) / 6, (3 * s * s * s - 6 * s * s + 4) / 6, t * t * t / 6)
+            return CGPoint(x: kp * p.x + ka * a.x + kb * b.x + kq * q.x, y: kp * p.y + ka * a.y + kb * b.y + kq * q.y)
+        }
+        add(place(part.lowerBound, 0), spots[part.lowerBound].width)
+        for i in part.dropLast() {
+            let (a, b) = (spots[i], spots[i + 1]), long = hypot(b.place.x - a.place.x, b.place.y - a.place.y) * zoom
+            let count = min(48, max(1, Int(long.rounded(.up))))
             for step in 1...count {
                 let t = CGFloat(step) / CGFloat(count)
-                func between(_ p: CGFloat, _ a: CGFloat, _ b: CGFloat, _ q: CGFloat) -> CGFloat {
-                    a + t / 2 * (b - p + t * (2 * p - 5 * a + 4 * b - q + t * (3 * (a - b) + q - p)))
-                }
-                add(CGPoint(x: between(p.x, a.place.x, b.place.x, q.x), y: between(p.y, a.place.y, b.place.y, q.y)), a.width + (b.width - a.width) * t)
+                add(place(i, t), a.width + (b.width - a.width) * t)
             }
         }
         return way
