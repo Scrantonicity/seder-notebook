@@ -817,8 +817,8 @@ struct PressureLineTests {
     }
 
     /// Ten seconds without a lift, at the pencil's own pace: its last steps come within a frame as its first do.
-    @Test(arguments: [Smoothing.off, .high], [LineStyle.solid, .dashed]) func aLongStrokeIsNoSlowerAtItsEnd(_ smoothing: Smoothing, line: LineStyle) {
-        (tools.style.smoothing, tools.style.line) = (smoothing, line)
+    @Test(arguments: [Smoothing.off, .high]) func aLongStrokeIsNoSlowerAtItsEnd(_ smoothing: Smoothing) {
+        tools.style.smoothing = smoothing
         followNow()
         let clock = ContinuousClock()
         hand.down(CGPoint(x: 200, y: 200), force: 0.4)
@@ -829,9 +829,22 @@ struct PressureLineTests {
             return took / .milliseconds(1)
         }
         let up = clock.measure { hand.up() } / .milliseconds(1), last = steps.suffix(240).sorted()
-        print("MEASURE a stroke of 2400 steps, \(line), smoothing \(smoothing): a step at its begin \(steps.prefix(240).sorted()[120]) ms, at its end \(last[120]) ms, one of a hundred over \(last[237]); the lift \(up) ms")
-        #expect(strokes.count == 1 || line != .solid)
+        print("MEASURE a stroke of 2400 steps, smoothing \(smoothing): a step at its begin \(steps.prefix(240).sorted()[120]) ms, at its end \(last[120]) ms, one of a hundred over \(last[237]); the lift \(up) ms")
+        #expect(strokes.count == 1)
         #expect(last[120] < 8 * pace)
+    }
+
+    /// The same of a line in dashes or dots, told of in parts: what lies still is not made again.
+    @Test(arguments: [LineStyle.dashed, .dotted]) func aLongLineOfDashesIsNoSlowerAtItsEnd(_ style: LineStyle) throws {
+        let pen = Nib(try #require(view.paper.tool as? PKInkingTool), width: 1, line: style), line = PressureLine(), clock = ContinuousClock()
+        let steps = (0...2400).map { i in
+            HeldFigure.Step(place: CGPoint(x: 200 + CGFloat(i) / 4, y: 260 + 40 * sin(CGFloat(i) / 12)), time: Double(i) / 240, force: 0.4 + CGFloat(i % 60) / 40, azimuth: 0, altitude: 1)
+        }
+        for i in stride(from: 40, to: 2360, by: 40) { line.go(Array(steps[...i]), with: pen, smoothing: .off, on: view.paper) }
+        let last = (2360...2400).map { i in clock.measure { line.go(Array(steps[...i]), with: pen, smoothing: .off, on: view.paper) } / .milliseconds(1) }.sorted()
+        let anew = clock.measure { PressureLine().go(steps, with: pen, smoothing: .off, on: view.paper) } / .milliseconds(1)
+        print("MEASURE a line of 2400 steps, \(style): a step at its end \(last[20]) ms, at most \(last[40]), all of it \(anew)")
+        #expect(last[20] < 0.8 * anew && last[20] < 8 * pace)
     }
 }
 #endif

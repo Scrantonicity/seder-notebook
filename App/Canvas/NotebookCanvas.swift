@@ -144,6 +144,8 @@ final class RestWatcher: UIGestureRecognizer {
         var rested: TimeInterval?
         /// PencilKit told of its stroke.
         var isTold = false
+        /// PencilKit was switched off under it, so it lets go of the stroke: nothing comes of it.
+        var isLetGo = false
         weak var touch: UITouch?
     }
 
@@ -158,12 +160,12 @@ final class RestWatcher: UIGestureRecognizer {
     var ahead: [HeldFigure.Step] { now.ahead }
     /// The touch of the stroke, or of the last one, is the pencil's.
     var isPencil: Bool { now.isPencil }
-    /// The touch of the stroke was seen, and lifted by itself.
-    private var isLifted: Bool { !now.steps.isEmpty && [nil, .ended].contains(now.touch?.phase) }
+    /// The touch of the stroke was seen, and lifted by itself, with PencilKit there to the end.
+    private var isLifted: Bool { !now.steps.isEmpty && !now.isLetGo && [nil, .ended].contains(now.touch?.phase) }
 
     /// The stroke that just ended: until when it may still come to the drawing. PencilKit puts it there once it has
     /// rendered it, however long that takes, so a line whose touch was seen to lift is waited for until it is there.
-    /// What may have been a tap is not, for ever. Nil when the touch is still on the screen, or was taken away.
+    /// What may have been a tap is not, for ever. Nil when the touch is still on the screen, or was taken away, or PencilKit from it.
     var landsBy: Date? {
         guard isLifted, let first = now.steps.first?.place else { return nil }
         let zoom = (view as? UIScrollView)?.zoomScale ?? 1
@@ -244,6 +246,11 @@ final class RestWatcher: UIGestureRecognizer {
                 $0.steps.append(step)
             }
         }
+        seePencilKit()
+    }
+
+    private func seePencilKit() {
+        if (view as? PKCanvasView)?.drawingGestureRecognizer.isEnabled == false { change { $0.isLetGo = true } }
     }
 
     /// The pencil tells its force a moment after its place.
@@ -282,6 +289,7 @@ final class RestWatcher: UIGestureRecognizer {
                 end.force = $0.steps.last?.force ?? end.force // a pencil that is gone tells of none
                 $0.ahead = [end]
             }
+            seePencilKit()
             onSteps()
         }
         lift(touches, event)
