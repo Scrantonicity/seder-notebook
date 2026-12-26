@@ -29,7 +29,8 @@ import Testing
     private func told() async { while let telling = desk.telling { await telling.value } }
     private func opened() async throws -> NotebookLink {
         _ = await desk.lookForAsks()
-        let place = try #require(await desk.open(try #require(desk.waiting.first)))
+        let waits = try #require(desk.waiting.first)
+        let place = try #require(await desk.open(waits))
         await told()
         return place
     }
@@ -99,7 +100,8 @@ import Testing
         let place = try await opened()
         let page = try page(place), notebook = try #require(iPad.store.notebook(place.notebook))
         #expect(notebook.title == "תרגיל 5, שאלה 2" && notebook.subject == iPad.subject(Campus.statistics)?.id)
-        #expect(notebook.pages.count == 1 && page.ask == (try PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items[0].id))
+        let asked = try PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items[0].id
+        #expect(notebook.pages.count == 1 && page.ask == asked)
         let words = try #require(iPad.store.elements(notebook: notebook.id, page: page.id).first)
         guard case .text(let body) = words.kind else { Issue.record("no words"); return }
         #expect(body.string == "חשבו רווח סמך ברמה של 95% לתוחלת." && words.locked)

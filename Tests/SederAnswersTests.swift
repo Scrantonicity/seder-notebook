@@ -25,7 +25,8 @@ import Testing
         }
         try await iPad.connect()
         _ = await iPad.desk.lookForAsks()
-        place = try #require(await iPad.desk.open(try #require(iPad.desk.waiting.first)))
+        let waits = try #require(iPad.desk.waiting.first)
+        place = try #require(await iPad.desk.open(waits))
         while let telling = iPad.desk.telling { await telling.value }
         write(1)
         iPad.campus.platform.forget()
@@ -100,7 +101,8 @@ import Testing
         let asks = try PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items
         iPad.campus.says.withLock { $0.asks = asks }
         _ = await desk.lookForAsks()
-        let new = try #require(await desk.open(try #require(desk.waiting.first))), page = try #require(new.page)
+        let waits = try #require(desk.waiting.first)
+        let new = try #require(await desk.open(waits)), page = try #require(new.page)
         #expect(new.notebook != place.notebook && !store.elements(notebook: new.notebook, page: page).isEmpty && state == nil)
         await press()
         #expect(!steps.contains { $0.hasPrefix("PUT") })
