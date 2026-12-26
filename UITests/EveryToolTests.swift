@@ -150,6 +150,23 @@ final class EveryToolTests: XCTestCase {
         }
     }
 
+    /// Nor after Apple's own lasso, which the canvas holds for the tools that are not its own, chose a line.
+    @MainActor func testAMenuBringsNoKeyboardAfterTheLasso() {
+        open(pages: 2)
+        for tool in ["pencil", "lasso", "shapes", "hand"] {
+            XCTAssertTrue(take(tool), tool)
+            draw(0.32)
+            draw(0.36, dx: 0.2)
+        }
+        let page = XCTAttachment(screenshot: app.screenshot())
+        page.name = "what is chosen when the menu opens"
+        page.lifetime = .keepAlways
+        add(page)
+        element("strip.pageMenu").tap()
+        XCTAssertTrue(app.buttons["העברה לסל"].firstMatch.waitForExistence(timeout: 10), "no menu")
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 4), "the keyboard came with the menu")
+    }
+
     /// And a text on the page still brings it: the page is typed on as soon as the tool is in hand.
     @MainActor func testTypingBringsTheKeyboard() {
         open(pages: 1)
