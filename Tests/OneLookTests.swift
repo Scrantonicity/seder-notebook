@@ -127,12 +127,12 @@ struct OneLookTests {
         let part = CGRect(origin: at, size: CGSize(width: size, height: size)).insetBy(dx: -6, dy: -6)
         var before: Picture?
         write(.firm, at: at, size: size) {
-            before = written(part, scale: 4)
+            before = written(part, scale: 12)
             hand.up()
         }
         if hand.isPencilKits { hand.land() }
         try await Task.sleep(for: .seconds(1)) // whatever is still to be made of it
-        let after = kept(part, scale: 4), apart = before!.apart(from: after)
+        let after = kept(part, scale: 12), apart = before!.apart(from: after)
         print("MEASURE look, \(line): edges \(apart) of the screen's points apart, ink before \(before!.ink), after \(after.ink)")
         #expect(paper.drawing.strokes.count > 5 && Set(paper.drawing.strokes.map(\.path.creationDate)).count == 1)
         #expect(apart <= 1 / 3, "\(apart) of the screen's points")
