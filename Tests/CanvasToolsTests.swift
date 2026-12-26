@@ -730,6 +730,9 @@ struct CanvasToolsTests {
         view.onePage = true
         view.reload()
         let watcher = try #require(canvas.gestureRecognizers?.compactMap { $0 as? RestWatcher }.first)
+        tools.tap(.pencil) // the app writes the ballpoint's line itself; this one is PencilKit's
+        try await turn()
+        #expect(canvas.drawingGestureRecognizer.isEnabled)
         view.canvasViewDidBeginUsingTool(canvas)
         #expect(!view.mayTurn)
         watcher.onLift()

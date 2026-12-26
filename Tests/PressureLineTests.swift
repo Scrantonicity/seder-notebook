@@ -202,6 +202,9 @@ struct PressureLineTests {
             hand.up()
         }
         #expect(strokes.count == 1 && swells(strokes[0]) && strokes[0].ink.inkType == .pen)
+        view.onePage = true
+        #expect(view.mayTurn) // and the page is free to turn
+        view.onePage = false
         hand.write(at: 400) { hand in
             #expect(hand.isPencilKits)
             hand.up()
