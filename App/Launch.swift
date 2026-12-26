@@ -269,7 +269,9 @@ enum Launch {
     private static func seedLecture(_ store: NotebookStore) -> UUID? {
         if let made = store.liveNotebooks.first(where: { $0.title == sampleTitle }) {
             // What the picture of a fill put on the second page is not in the pictures after it.
-            if !isUITest, made.livePages.count > 1 { store.save([PageElement](), notebook: made.id, page: made.livePages[1].id) }
+            if !isUITest, made.livePages.count > 1, case let page = made.livePages[1].id, !store.elements(notebook: made.id, page: page).isEmpty {
+                store.save([PageElement](), notebook: made.id, page: page)
+            }
             return made.id
         }
         guard store.notebooks.allSatisfy(\.isSample) else { return nil }
