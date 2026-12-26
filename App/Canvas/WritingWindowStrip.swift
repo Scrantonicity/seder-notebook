@@ -134,6 +134,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The pencil is on the strip: the canvas told so, or its touch was seen, which is a moment
     /// earlier. The strip does not move and its drawing is not set.
     var writing: Bool { down || rest.pencilDown }
+    /// A stroke of the app's own is under way.
+    var writes: Bool { press != nil }
 
     /// Opens on `page`, with its drawing, its pages and its tool.
     func begin(on page: NotebookCanvasView) {
@@ -247,7 +249,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// As on the page (`NotebookCanvasView.takePencil`): the app writes the pen's stroke, and at the lift it
     /// is in the page's drawing.
     private func takePencil() {
-        guard press == nil, let pen = page?.ownPen else { return }
+        liftOwn() // of a stroke whose lift was never told
+        guard let pen = page?.ownPen else { return }
         if down { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
         (press, cut) = (pen, false)
         gate()

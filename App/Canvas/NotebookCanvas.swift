@@ -500,6 +500,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// An empty page at the end is on its way.
     private var goingOn = false
     private var closed = false
+    /// The pages changed under a stroke of the app's own, and are laid out when it lifts.
+    private var waitsToReload = false
     /// The save that waits for a pause in the writing, when there is one.
     private(set) var saveTask: Task<Void, Never>?
     /// When that save's wait is over. Nil when no save waits.
@@ -703,6 +705,11 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let pages = held(was)
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
+            // Its steps lie where the pages are now: they move once it is in the drawing.
+            guard !ours, handle.map({ $0.writing.isOpen && $0.writing.strip.writes }) != true else {
+                live = was
+                return reloadAtLift()
+            }
             lasso.letGo() // the ink it has in the hand is back on the canvas
             things.putInkBack()
             eraser.stop()
@@ -769,6 +776,17 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         handle?.writing.pagesChanged(on: self)
         audience?.pagesChanged()
         goOn()
+    }
+
+    private func reloadAtLift() {
+        guard !waitsToReload else { return }
+        waitsToReload = true
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(50))
+            guard let self else { return }
+            waitsToReload = false
+            if !closed { reload() }
+        }
     }
 
     /// There is always another page below. When the end of the notebook comes within a screen
@@ -2053,7 +2071,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
 
     /// A pencil came down on the page: with a pen of the app's the stroke is the app's.
     private func takePencil(_ touch: UITouch) {
-        guard !ours else { return }
+        if ours { liftOwn() } // the lift of the one before was never told: its stroke stays
         guard ownPen != nil else { return things.gate() }
         switch things.pencilUse(at: touch.location(in: things)) {
         case .ink: writes()
@@ -2356,6 +2374,7 @@ extension NotebookCanvasView {
             eraser.stop()
         }
         things.isLent = on
+        heldGestures.removeAll { $0 === canvas.pinchGestureRecognizer } // no lift gives it back to the page
         if on { canvas.pinchGestureRecognizer?.isEnabled = false } else { applyPinch() }
         setNeedsLayout()
     }

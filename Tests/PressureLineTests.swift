@@ -202,6 +202,83 @@ struct PressureLineTests {
         }
     }
 
+    /// The lift of a stroke is never told, and the pencil is down again: both are there.
+    @Test func aPencilThatComesDownWithoutALiftLosesNoInk() throws {
+        hand.write(at: 300) { _ in }
+        hand.write(at: 400)
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells) && !view.ours)
+        #expect(abs(strokes[0].path[0].location.x - 300) < 1 && abs(strokes[1].path[0].location.x - 400) < 1)
+        let (_, hand) = window()
+        hand.write(at: 300) { _ in }
+        hand.write(at: 400)
+        #expect(strokes.count == 4 && strokes.allSatisfy(swells))
+    }
+
+    /// The hand lies down beside the pencil, and lifts while it writes.
+    @Test func aPalmChangesNothingInTheStroke() throws {
+        let watcher = view.paper.gestureRecognizers!.compactMap { $0 as? RestWatcher }.first!
+        hand.write(at: 300) { hand in
+            let palm = Pencil()
+            (palm.isFinger, palm.at) = (true, CGPoint(x: 600, y: 500))
+            watcher.touchesBegan([palm], with: UIEvent())
+            watcher.touchesMoved([palm], with: UIEvent())
+            #expect(view.ours && strokes.isEmpty)
+            hand.move(to: CGPoint(x: 300, y: 330), force: 2)
+            watcher.touchesCancelled([palm], with: UIEvent())
+            #expect(view.ours && strokes.isEmpty)
+            hand.move(to: CGPoint(x: 300, y: 340), force: 2)
+            hand.up()
+        }
+        #expect(strokes.count == 1 && swells(strokes[0]) && strokes[0].path.allSatisfy { $0.location.x < 310 })
+        #expect(abs(strokes[0].path.last!.location.y - 340) < 1)
+    }
+
+    /// Undo under the pencil waits for the lift, and takes that stroke: none is left on the screen alone.
+    @Test func undoInTheMiddleOfAStrokeTakesItOnceItLifts() async throws {
+        hand.write(at: 300)
+        hand.write(at: 400) { hand in
+            view.undo()
+            #expect(strokes.count == 1 && view.ours)
+            hand.up()
+        }
+        try await until { strokes.count == 1 }
+        #expect(abs(strokes[0].path[0].location.x - 300) < 1)
+        try await until { view.line.isEmpty }
+        view.redo()
+        #expect(strokes.count == 2 && strokes.allSatisfy(swells))
+    }
+
+    /// Another window puts a page before this one while the pencil writes: the stroke stays on its page, where it was.
+    @Test func pagesThatMoveUnderAStrokeWaitForItsLift() async throws {
+        let page = notebook.pages[0].id, other = try #require(store.addPage(to: notebook.id))
+        view.reload()
+        try #require(view.layout.ids.first == page)
+        let top = try #require(view.layout.origin(of: page))
+        hand.write(at: 300) { hand in
+            store.movePages([other], in: notebook.id, toLiveIndex: 0)
+            view.reload()
+            #expect(view.layout.ids.first == page && view.ours)
+            hand.up()
+        }
+        #expect(strokes.count == 1)
+        try await until { view.layout.ids.first == other }
+        view.leave()
+        let kept = store.drawing(notebook: notebook.id, page: page).strokes
+        #expect(kept.count == 1 && kept.allSatisfy(swells) && store.drawing(notebook: notebook.id, page: other).strokes.isEmpty)
+        let first = try #require(kept.first), at = first.path[0].location.applying(first.transform)
+        #expect(abs(at.x - 300 + top.x) < 1 && abs(at.y - 200 + top.y) < 1)
+        #expect(strokes.count == 1)
+    }
+
+    /// The writing window opens while the pencil writes: the pinch is the window's from then on.
+    @Test func theWindowThatOpensUnderAStrokeKeepsThePinch() throws {
+        hand.write(at: 300) { hand in
+            handle.writing.open(on: view)
+            hand.up()
+        }
+        #expect(strokes.count == 1 && !view.ours && view.paper.pinchGestureRecognizer?.isEnabled != true)
+    }
+
     // MARK: What the pencil may have come for
 
     private func strip(_ frame: CGRect) -> PageElement {
@@ -625,6 +702,20 @@ struct PressureLineTests {
         print("MEASURE lift to ink with 30000 strokes: PencilKit's \(before) ms, the app's \(after[2]) ms, at most \(after[4]); a step of the pencil \(steps[steps.count / 2]) ms, one of a hundred over \(steps[steps.count * 99 / 100]), at most \(steps.last!)")
         #expect(after[2] < before + 8 * pace && steps[steps.count * 99 / 100] < 4 * pace)
         #expect(view.paper.contentOffset == was.0 && view.paper.zoomScale == was.1)
+    }
+
+    /// Ten seconds without a lift, at the pencil's own pace: its last steps come within a frame as its first do.
+    @Test(arguments: [Smoothing.off, .high]) func aLongStrokeIsNoSlowerAtItsEnd(_ smoothing: Smoothing) {
+        tools.style.smoothing = smoothing
+        followNow()
+        let clock = ContinuousClock()
+        hand.down(CGPoint(x: 200, y: 200), force: 0.4)
+        let steps = (1...2400).map { i in
+            clock.measure { hand.move(to: CGPoint(x: 200 + CGFloat(i) / 4, y: 260 + 40 * sin(CGFloat(i) / 12)), force: 0.4 + CGFloat(i % 60) / 40) } / .milliseconds(1)
+        }
+        let up = clock.measure { hand.up() } / .milliseconds(1), last = steps.suffix(240).sorted()
+        print("MEASURE a stroke of 2400 steps, smoothing \(smoothing): a step at its begin \(steps.prefix(240).sorted()[120]) ms, at its end \(last[120]) ms, one of a hundred over \(last[237]); the lift \(up) ms")
+        #expect(strokes.count == 1 && last[120] < 8 * pace)
     }
 }
 #endif
