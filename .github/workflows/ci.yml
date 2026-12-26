@@ -76,12 +76,21 @@ jobs:
             -IDEBuildingContinueBuildingAfterErrors=YES OTHER_SWIFT_FLAGS='$(inherited) -continue-building-after-errors' \
             2>&1 | tee test.log | { grep -E 'error:|✘|Failing tests:|Test run with|BUILD FAILED|TEST (FAILED|SUCCEEDED)' || true; } &
           tests=$!
+          ci/watch-app.sh > usage.txt 2>&1 &
           # Still going after fifty minutes: what the app is doing, for a test that hangs.
           ( sleep 3000; sample "$(pgrep -n SederNotebook)" 5 -file stuck.txt >/dev/null 2>&1 ) &
           wait $tests
           # A suite whose name Xcode does not know is left out without a word.
           ran=$(grep -oE 'Test run with [0-9]+ tests' test.log | tail -1 | grep -oE '[0-9]+')
           [ -z "$count" ] || [ "$ran" = "$count" ] || { echo "::error::$ran tests ran, and $count are in this part."; exit 1; }
+
+      - name: What the system wrote when the app stopped
+        if: ${{ failure() }}
+        run: |
+          mkdir -p reports; cp ~/Library/Logs/DiagnosticReports/*.ips reports/ 2>/dev/null || true
+          at=$(grep -oE '^[0-9-]+ [0-9:]+.*XPCReplyCheck' test.log | head -1 | cut -c1-19)
+          [ -z "$at" ] || log show --utc --style compact --start "$(date -j -v-1M -f '%F %T' "$at" '+%F %T')+0000" --end "$(date -j -v+5S -f '%F %T' "$at" '+%F %T')+0000" \
+            --predicate 'process CONTAINS "MTLSim" OR senderImagePath CONTAINS "MTLSim" OR senderImagePath CONTAINS "IOSurface" OR (process == "kernel" AND eventMessage CONTAINS[c] "SederNotebook")' > reports/system.txt 2>&1 || true
 
       # The log above names the tests that failed and not what they found.
       - name: Say why a test failed
@@ -114,6 +123,8 @@ jobs:
           path: |
             test.log
             stuck.txt
+            usage.txt
+            reports/
           if-no-files-found: ignore
 
       - name: Screenshot the app
