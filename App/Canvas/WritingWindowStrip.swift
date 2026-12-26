@@ -110,7 +110,12 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         rest.onSteps = { [weak self] in self?.pressed() }
         rest.onPen = { [weak self] _ in self?.takePencil() }
         rest.onCancel = { [weak self] in self?.cut = true }
-        rest.onLift = { [weak self] in self?.liftOwn() }
+        rest.onLift = { [weak self] in
+            guard let self else { return }
+            liftOwn()
+            // As on the page: PencilKit may not tell that it let go of a stroke when the tool was taken from it.
+            if down, !canvas.drawingGestureRecognizer.isEnabled { canvasViewDidEndUsingTool(canvas) }
+        }
         addSubview(content)
         addSubview(zone)
         isAccessibilityElement = false

@@ -427,5 +427,21 @@ struct WritingWindowTests {
         hand.land()
         try await until { desk.page.count == 2 && desk.agree }
     }
+
+    /// The pencil alone writes from the middle of a finger's stroke on: PencilKit lets go of it, and says nothing.
+    /// The window is not held by it once the finger lifts.
+    @Test func aStrokeWhoseEndIsNotToldHoldsNothingUp() async throws {
+        let (desk, hand) = try finger()
+        hand.write(at: 300, finger: true) { hand in
+            defaults.set(false, forKey: InputSettings.fingerDraws)
+            desk.view.showTools()
+            #expect(!hand.canvas.drawingGestureRecognizer.isEnabled && desk.strip.writing)
+            hand.up(told: false)
+        }
+        #expect(!desk.strip.writing)
+        let y = try #require(desk.window.frame?.origin.y)
+        desk.window.newLine()
+        try await until { desk.window.frame?.origin.y != y }
+    }
 }
 #endif
