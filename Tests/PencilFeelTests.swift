@@ -125,7 +125,7 @@ struct PencilFeelTests {
 
     /// Something came down on the page, and has not moved.
     private func down() {
-        for case let watcher as RestWatcher in (view.gestureRecognizers ?? []) + (view.paper.gestureRecognizers ?? []) { watcher.onDown?() }
+        for case let watcher as RestWatcher in (view.gestureRecognizers ?? []) + (view.paper.gestureRecognizers ?? []) { watcher.onDown() }
     }
 
     private func openArc() throws {
