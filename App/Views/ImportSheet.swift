@@ -300,14 +300,14 @@ struct ImportSheet: View {
         switch target {
         case .one:
             let options = named(typed.isEmpty ? files[0].name : typed)
-            let made = try await take(files) { try store.importPDF(at: $0, options: options).notebookID }
+            let made = try await take(files) { try store.importPDF(at: $0, name: $1, options: options).notebookID }
             return ([made], made)
         case .each:
             var made: [UUID] = []
             for file in files {
                 do {
                     let options = named(file.name)
-                    made.append(try await take([file]) { try store.importPDF(at: $0, options: options).notebookID })
+                    made.append(try await take([file]) { try store.importPDF(at: $0, name: $1, options: options).notebookID })
                 } catch where !made.isEmpty && !(error is CancellationError) {
                     // What came in is there; the library says what did not.
                     store.lastError = "נכנסו \(made.count) מתוך \(files.count) קבצים. \(error.localizedDescription)"
@@ -318,9 +318,9 @@ struct ImportSheet: View {
         case .existing:
             guard let id = joinedNotebook?.id else { throw ImportError.unreadable }
             let options = named(joinedNotebook?.title ?? ""), page = page
-            try await take(files) { url in
+            try await take(files) { url, name in
                 let had = Set(store.notebook(id)?.pages.map(\.id) ?? [])
-                try store.importPDF(at: url, joining: id, after: page, options: options)
+                try store.importPDF(at: url, name: name, joining: id, after: page, options: options)
                 // It opens on the first page that came in.
                 if let first = store.notebook(id)?.livePages.first(where: { !had.contains($0.id) }) { store.setLastPage(first.id, in: id) }
             }
@@ -328,12 +328,13 @@ struct ImportSheet: View {
         }
     }
 
-    /// Hands `bring` one PDF with the wanted pages of `files`, and clears it away after.
-    private func take<Made>(_ files: [PickedFile], _ bring: (URL) throws -> Made) async throws -> Made {
+    /// Hands `bring` one PDF with the wanted pages of `files` and its name as a source, and clears it away after.
+    private func take<Made>(_ files: [PickedFile], _ bring: (URL, String) throws -> Made) async throws -> Made {
         let url = try await ImportPart.file(of: files.map { ImportPart(url: $0.pdf, password: $0.password, places: places) })
         defer { if !files.contains(where: { $0.pdf == url }) { try? FileManager.default.removeItem(at: url) } }
+        let name = try await NotebookStore.sourceName(of: url)
         try Task.checkCancellation()
-        return try bring(url)
+        return try bring(url, name)
     }
 }
 

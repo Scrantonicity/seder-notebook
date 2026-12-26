@@ -52,13 +52,16 @@ enum ReadingAloud {
         }
     }
 
-    private static let voice = AVSpeechSynthesizer()
+    /// Made when something is first read: making it takes long, and every notebook that closes asks it to stop.
+    private static var voice: AVSpeechSynthesizer?
     private static var timer: Task<Void, Never>?
 
-    static var isReading: Bool { voice.isSpeaking }
+    static var isReading: Bool { voice?.isSpeaking == true }
 
     static func read(_ words: String) {
         stop()
+        let voice = voice ?? AVSpeechSynthesizer()
+        self.voice = voice
         for line in said(words, pace()) { voice.speak(line) }
         guard let minutes = minutes() else { return }
         timer = Task {
@@ -71,6 +74,6 @@ enum ReadingAloud {
     static func stop() {
         timer?.cancel()
         timer = nil
-        if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }
+        if isReading { voice?.stopSpeaking(at: .immediate) }
     }
 }

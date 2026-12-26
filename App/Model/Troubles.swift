@@ -15,6 +15,8 @@ final class Troubles {
         case pageUnreadable, subjectsUnreadable, saveFailed, backupFailed
         /// The app stopped in the middle (`CrashWatch`).
         case crashed
+        /// The app stood still, and went on or was closed (`CrashWatch`).
+        case froze
     }
 
     nonisolated struct Line: Codable, Equatable {
@@ -31,12 +33,16 @@ final class Troubles {
 
         var text: String {
             let day = date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day().dateTimeSeparator(.space).time(includingFractionalSeconds: false))
+            // A line runs from the left: the Hebrew keeps to itself, and the numbers beside it to theirs.
+            let kind = kind == Kind.froze.rawValue ? "\u{2068}האפליקציה נתקעה\u{2069}" : kind
             return ([day, kind, detail, version].filter { !$0.isEmpty } + (times > 1 ? ["x\(times)"] : [])).joined(separator: " | ")
         }
     }
 
     static let shared = Troubles()
     static let most = 60
+    /// How many of them may be freezes, which can come many in a day: a crash is not pushed out by them.
+    static let mostFreezes = 20
 
     /// The oldest first.
     private(set) var lines: [Line] = []
@@ -63,6 +69,8 @@ final class Troubles {
         if let last = lines.last, (last.kind, last.detail, last.version) == (line.kind, line.detail, line.version), kind != .crashed {
             (lines[lines.count - 1].times, lines[lines.count - 1].date) = (last.times + 1, date)
         } else {
+            if kind == .froze, lines.count(where: { $0.kind == line.kind }) >= Self.mostFreezes,
+               let oldest = lines.firstIndex(where: { $0.kind == line.kind }) { lines.remove(at: oldest) }
             lines = Array((lines + [line]).suffix(Self.most))
         }
         write()

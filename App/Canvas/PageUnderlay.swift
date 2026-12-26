@@ -8,7 +8,9 @@ import UIKit
 ///
 /// A page is drawn once into a picture, off the main actor, and from then on scrolling only
 /// moves that picture. Pictures are kept per page and per zoom step and within a bound of
-/// memory (`BackgroundCache`). Until a page's picture is made, the page is drawn here as it is.
+/// memory (`BackgroundCache`). Until a page's picture is made, the page is drawn here as it is,
+/// but for its slide: a scanned page takes a quarter of a second to draw, on every scroll step,
+/// and the pen would wait for it. The paper is there at once and the slide comes with the picture.
 /// ponytail: a page whose picture would pass `BackgroundCache.largest` (zoomed far in) is drawn
 /// as it is on every scroll step; cut such a page into tiles if scrolling there drops frames.
 final class PageUnderlay: UIView {
@@ -331,8 +333,10 @@ final class PageUnderlay: UIView {
         ctx.scaleBy(x: zoomScale, y: zoomScale)
         drewPages = false
         for slot in visibleSlots where shown[slot.id] == nil {
-            guard let page = pages[slot.id] else { continue }
+            guard var page = pages[slot.id] else { continue }
             drewPages = true
+            let slideComes = page.background != nil && tasks[Key(page: slot.id, bucket: bucket)] != nil
+            if slideComes { page.paper = .blank } // no lines where the slide will be
             ctx.saveGState()
             ctx.translateBy(x: slot.frame.minX, y: slot.frame.minY)
             ctx.clip(to: CGRect(origin: .zero, size: page.size))
@@ -341,7 +345,7 @@ final class PageUnderlay: UIView {
                 ctx.setAlpha(Motion.waitingPage)
                 ctx.beginTransparencyLayer(auxiliaryInfo: nil)
             }
-            PageImage.drawBackground(page, source: page.background.flatMap { source($0.source) }, elements: still(page.id), media: media, in: ctx)
+            PageImage.drawBackground(page, source: slideComes ? nil : page.background.flatMap { source($0.source) }, elements: still(page.id), media: media, in: ctx)
             if isPale { ctx.endTransparencyLayer() }
             ctx.restoreGState()
             // A hairline, so a page stands out from the ground whatever its colour.

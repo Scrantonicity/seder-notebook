@@ -1592,6 +1592,20 @@ final class NotebookStore {
         return PKDrawing()
     }
 
+    /// The ink of many pages. Most pages of a long file were never written on: the folder is asked
+    /// once which were, and not once for each page.
+    func drawings(notebook: UUID, pages: [UUID]) -> [UUID: PKDrawing] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder(notebook).path(percentEncoded: false))).map(Set.init)
+        let waiting = Set(unsaved.map(\.page))
+        return Dictionary(pages.map { page in
+            guard let files, !waiting.contains(page), !files.contains("\(page.uuidString).\(PageFiles.Part.ink.rawValue)") else {
+                return (page, drawing(notebook: notebook, page: page))
+            }
+            readable.insert(PagePart(page: page, part: .ink)) // never written on
+            return (page, PKDrawing())
+        }) { first, _ in first }
+    }
+
     /// What every drawing PencilKit writes begins with.
     private static let drawingHead = Data([0x77, 0x72, 0x64])
 
