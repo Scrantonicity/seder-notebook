@@ -35,6 +35,8 @@ struct PencilArcView: View {
     @State private var isOpen = false
     /// The key the tip is over, when it does something.
     @State private var under: Int?
+    /// Where the pencil is when it came over that key.
+    @State private var tip: CGPoint?
 
     private static let place = "arc"
     private var slots: [ToolKind?] { tools.arc.shown(bar: tools.kinds) }
@@ -113,7 +115,7 @@ struct PencilArcView: View {
         .animation(Motion.move, value: shown.look)
         .animation(Motion.move, value: shown.picks)
         .animation(Motion.give, value: under)
-        .felt(.selection, under) { $1 != nil }
+        .felt(.selection, under, at: tip) { $1 != nil }
         .onAppear { withAnimation(Motion.open) { isOpen = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.palette")
@@ -124,8 +126,8 @@ struct PencilArcView: View {
     // MARK: The keys, by their order along the band
 
     private func follow(_ tip: CGPoint?) {
-        let key = shown.look == nil ? tip.flatMap { plan.key(at: $0) } : nil
-        under = key.flatMap { isLive($0) ? $0 : nil }
+        let key = (shown.look == nil ? tip.flatMap { plan.key(at: $0) } : nil).flatMap { isLive($0) ? $0 : nil }
+        if key != under { (self.tip, under) = (tip, key) }
     }
 
     /// The key has something to do now.

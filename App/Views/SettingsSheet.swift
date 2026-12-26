@@ -293,8 +293,8 @@ struct SettingsSheet: View {
                 ForEach(HoverChoice.allCases, id: \.self) { Text(HoverWords.name(of: $0)).tag($0) }
             } label: { SettingRow(icon: "dot.circle", title: HoverWords.title, text: HoverWords.text) }
                 .accessibilityIdentifier("settings.hover")
-            toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
-                ? "מרגישים כשהעט מחליף כלי, כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
+            toggle($feel, "feel", "waveform", "רטט בעט", "רק Apple Pencil Pro רוטט. האייפד עצמו לא רוטט, וגם לא עט אחר.")
+                .felt(.success, feel) { $1 }
         } footer: {
             Text("בכל עט אחר, גם בעט פשוט: מניחים אצבע על הדף ובוחרים \"כלי הכתיבה\". הכלים נפתחים שם.")
         }
