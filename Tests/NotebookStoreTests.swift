@@ -22,6 +22,28 @@ struct NotebookStoreTests {
         #expect(reopened.drawing(notebook: notebook.id, page: notebook.pages[0].id).strokes.isEmpty)
     }
 
+    /// The folder is asked once for all of them: written, never written, damaged, and written but not on disk yet.
+    @Test func theInkOfManyPagesReadsAsThatOfEach() throws {
+        let dir = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = NotebookStore(directory: dir)
+        let id = store.create(title: "Lecture").id
+        for _ in 1..<4 { store.addPage(to: id) }
+        let pages = store.notebook(id)!.livePages.map(\.id)
+        store.save(testInk(), notebook: id, page: pages[0])
+        try Data("not ink".utf8).write(to: store.pageURL(notebook: id, page: pages[2]))
+        // A folder where the file should go: this ink waits.
+        try FileManager.default.createDirectory(at: store.pageURL(notebook: id, page: pages[3]).appending(path: "in the way"), withIntermediateDirectories: true)
+        store.save(testInk(), notebook: id, page: pages[3])
+
+        let fresh = store.drawings(notebook: id, pages: pages)
+        #expect(pages.map { fresh[$0]?.strokes.count } == [1, 0, 0, 1])
+        #expect(pages.map { store.drawing(notebook: id, page: $0).strokes.count } == [1, 0, 0, 1])
+        #expect(store.lastError != nil) // the damaged one is told of
+        #expect(store.save(testInk(), notebook: id, page: pages[1]) || store.hasUnsaved(in: id))
+        #expect(store.drawings(notebook: UUID(), pages: [pages[1]])[pages[1]]?.strokes.isEmpty == true) // no such folder
+    }
+
     @Test func aPageIsInsertedAfterTheCurrentOne() throws {
         let store = NotebookStore(directory: dir)
         let notebook = store.create(title: "א")

@@ -734,10 +734,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                 (openAt, opened, fitScale) = (layout.ids.first, nil, 0)
                 setNeedsLayout()
             }
-            var added: [UUID: PKDrawing] = [:]
-            for id in layout.ids where old.frame(of: id) == nil {
-                added[id] = store.drawing(notebook: notebookID, page: id)
-            }
+            let had = Set(old.ids)
+            let added = store.drawings(notebook: notebookID, pages: layout.ids.filter { !had.contains($0) })
             // Where the student is, measured from the top of the page they are on.
             let zoom = canvas.zoomScale
             let top = canvas.contentOffset.y / zoom
