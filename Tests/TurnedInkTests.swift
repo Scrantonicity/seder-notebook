@@ -70,6 +70,7 @@ struct TurnedInkTests {
         _ = store.save(ink(copies), notebook: id, page: try #require(store.notebook(id)?.livePages.first?.id))
         let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.windowLevel = .alert
+        window.backgroundColor = .gray
         window.isHidden = false
         defer { window.isHidden = true }
         let handle = CanvasHandle(), showing = Showing()
