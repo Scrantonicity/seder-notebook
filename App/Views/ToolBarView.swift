@@ -487,15 +487,15 @@ struct LineMark: View {
         case .dotted: [0.1, thick + 3.6]
         }
         let pressed = line == .solid && !even
-        // Its ends as thin as the pen's are where the hand hardly presses.
-        let ends = pressed ? (width == nil ? 0.32 : 0.5) * thick : thick
+        // Its ends as thin as the pen's are where the hand hardly presses. A very thick line has no room in the key to grow thin.
+        let ends = pressed ? width == nil ? 0.32 * thick : min(thick, max(0.5 * thick, 1.6 * thick - 20)) : thick
         // A thick one is shorter, for its round ends to stay in the key.
         // And gentler: in a steep bend a line is not as thick as it is high, and a thick one runs into itself.
         let side = Size.control, inset = max(3, ends / 2 + 1), across = (side - 2 * inset) / 46, high = 0.4 * across
         let fit: CGAffineTransform = width == nil ? .identity : CGAffineTransform(translationX: inset - 3, y: side / 2 - 10)
             .translatedBy(x: 3, y: 10).scaledBy(x: across, y: high).translatedBy(x: -3, y: -10)
         // In its middle the wave falls 5 for each 6, so the band is that much higher than it is thick.
-        let band = (thick - ends) / 2 * (width == nil ? 1 : hypot(1, 0.4 * 5 / 6) / high)
+        let band = width == nil ? (thick - ends) / 2 : thick / 2 * hypot(1, 0.4 * 5 / 6) / high
         return ZStack {
             // Pressed in its middle: the same wave twice, a little apart, and what is between them.
             if pressed { wave(band).applying(fit).fill(Color.icon) }
