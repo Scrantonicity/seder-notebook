@@ -2116,8 +2116,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// Puts the stroke in the drawing, or what the pen's choices make of it. False when it is not what
     /// was seen under the pencil.
     private func land(_ drawn: PKStroke, rested: TimeInterval, asIs: Bool) -> Bool {
-        let at = canvas.drawing.strokes.count, pages = ledger.layout.slots.map(\.frame)
-        func put(_ stroke: PKStroke) { canvas.change(InkChange(out: [], put: [(at, stroke)]), undoManager: history(canvas)) }
+        let pages = ledger.layout.slots.map(\.frame)
+        func put(_ stroke: PKStroke) { canvas.change(InkChange(put: [(Int.max, stroke)]), undoManager: history(canvas)) } // on top of all
         if !asIs {
             if InputSettings.isOn(InputSettings.scribbleErases, in: settings), scribble(out: drawn, landed: false) { return false }
             var style = strokeStyle
