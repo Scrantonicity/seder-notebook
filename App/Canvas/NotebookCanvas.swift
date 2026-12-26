@@ -618,7 +618,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         underlay.elements = { [weak things] in things?.shown(on: $0) ?? [] }
         underlay.films.isHeld = { [weak self] in self.map { $0.ours || [.began, .changed].contains($0.canvas.drawingGestureRecognizer.state) } ?? false }
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
-        things.appWrites = { [weak self] in self.map { $0.ours || $0.canvas.drawingPolicy == .pencilOnly && $0.ownPen != nil } ?? false }
+        things.appWrites = { [weak self] in self.map { $0.ours || $0.canvas.drawingPolicy == .pencilOnly && $0.ownPen != nil && !$0.steps.isLineLanding } ?? false }
         things.isBusy = { [weak self] in self.map { $0.isBusy || $0.inHand != nil } ?? false }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
@@ -2178,6 +2178,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func writes() {
         waits = false
         guard !ours, let pen = ownPen else { return }
+        // A line of another tool is still on its way: the app's stroke would be put in the drawing before
+        // it, and that may lose it. PencilKit writes this one too, after that one.
+        if steps.isLineLanding, canvas.drawingGestureRecognizer.isEnabled { return }
         if penDown { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
         (ours, cut) = (true, false)
         things.gate()

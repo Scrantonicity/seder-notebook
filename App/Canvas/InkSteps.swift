@@ -13,6 +13,8 @@ struct ComingInk {
         let now = Date()
         return strokes.contains { now < $0.until }
     }
+    /// A line that lifted is still to come, however long it takes.
+    var isLineLanding: Bool { strokes.contains { $0.until == .distantFuture } }
 
     /// `lifted`: when the one before it did. That one was begun before then, and this one after.
     mutating func began(after lifted: Date) {
@@ -84,6 +86,9 @@ final class InkSteps: UndoManager {
     /// What the tool did is not in the drawing yet: a stroke that is still to land, or what another tool
     /// did, which is there a moment after the lift.
     private var isLanding: Bool { coming.isLanding || before != nil && -liftedAt.timeIntervalSinceNow < 0.1 }
+
+    /// A line that PencilKit wrote is not in the drawing yet.
+    var isLineLanding: Bool { coming.isLineLanding }
 
     /// A stroke is under the pencil, or on its way to the drawing: PencilKit loses it when the
     /// drawing is set now.

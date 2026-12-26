@@ -358,6 +358,26 @@ struct PressureLineTests {
         #expect(store.drawing(notebook: notebook.id, page: other).strokes.isEmpty)
     }
 
+    /// Nothing is put in the drawing before a line of PencilKit's that is still to come: that may lose it.
+    @Test(arguments: [false, true]) func aPenThatFollowsALineStillToLandGoesAfterIt(fingers: Bool) async throws {
+        if fingers { fingersWrite() }
+        tools.tap(.highlighter)
+        followNow()
+        hand.write(at: 300)
+        let marker = hand.stroke
+        tools.tap(.ballPen)
+        followNow()
+        hand.write(at: 400)
+        #expect(hand.isPencilKits && strokes.isEmpty)
+        let line = hand.stroke
+        hand.land(marker)
+        hand.land(line)
+        #expect(strokes.count == 2)
+        try await until { !view.things.isBusy() }
+        hand.write(at: 500)
+        #expect(!hand.isPencilKits && strokes.count == 3) // and the next is the app's again
+    }
+
     /// What may have been a tap may never land, and holds nothing up for long.
     @Test func aDotThatNeverLandsIsNotWaitedForForEver() async throws {
         fingersWrite()
