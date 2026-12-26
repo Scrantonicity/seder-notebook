@@ -87,8 +87,8 @@ final class PDFImportJob {
     }
 
     /// Opens a PDF whose pages can be shown. Throws for anything else: not a PDF, damaged,
-    /// locked with a password, or without pages.
-    static func open(_ url: URL) throws -> PDFDocument {
+    /// locked with a password, or without pages. On any thread.
+    nonisolated static func open(_ url: URL) throws -> PDFDocument {
         guard let document = PDFDocument(url: url), !document.isLocked, document.pageCount > 0 else {
             throw ImportError.unreadable
         }
