@@ -330,6 +330,9 @@ struct ToolStrip: View {
             keys
             ScrollView(way) { keys }.scrollIndicators(.hidden)
         }
+        // The page closes the panel once the hand is on it.
+        .onChange(of: open.panel, initial: true) { canvas.closePanel = $1 == nil ? nil : { open.panel = nil } }
+        .onDisappear { canvas.closePanel = nil }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.strip")
     }
@@ -341,7 +344,7 @@ struct ToolStrip: View {
             switch kind {
             case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser:
                 group {
-                    ColourKeys(tools: tools, first: style.quickColours(of: kind, most: colours), changes: opens(.colour), cell: cell)
+                    ColourKeys(tools: tools, canvas: canvas, first: style.quickColours(of: kind, most: colours), changes: opens(.colour), cell: cell)
                     Button { open.panel = .colours } label: { PlusMark(chosen: style.usesOtherColour(of: kind, most: colours), cell: cell) }
                         .buttonStyle(PressStyle(isKey: true))
                         .accessibilityLabel(ToolWords.otherColour)
@@ -462,6 +465,7 @@ private struct StripPanel: ViewModifier {
     func body(content: Content) -> some View {
         content.popover(isPresented: Binding(get: { open.panel == panel }, set: { if !$0, open.panel == panel { open.panel = nil } })) {
             ToolOptions(tools: tools, canvas: canvas, only: panel == .colours ? .colour : panel == .fill ? .fill : nil)
+                .background { PageUnder(canvas: canvas) }
                 .presentationCompactAdaptation(.popover)
                 .environment(\.layoutDirection, .rightToLeft)
         }
@@ -483,16 +487,16 @@ struct LineMark: View {
         case .dotted: [0.1, thick + 3.6]
         }
         let pressed = line == .solid && !even
-        return ZStack {
-            // Pressed in its middle: the same wave twice, a little apart, and what is between them.
-            if pressed { wave((thick - ends) / 2).applying(fit).fill(Color.icon) }
-            wave(0).applying(fit).stroke(Color.icon, style: StrokeStyle(lineWidth: ends, lineCap: .round, lineJoin: .round, dash: dash))
         // Its ends as thin as the pen's are where the hand hardly presses.
         let ends = pressed ? (width == nil ? 0.32 : 0.5) * thick : thick
         // A thick one is shorter, for its round ends to stay in the key.
         let side = Size.control, inset = max(3, ends / 2 + 1)
         let fit: CGAffineTransform = width == nil ? .identity : CGAffineTransform(translationX: inset - 3, y: side / 2 - 10)
             .translatedBy(x: 3, y: 0).scaledBy(x: (side - 2 * inset) / 46, y: 1).translatedBy(x: -3, y: 0)
+        return ZStack {
+            // Pressed in its middle: the same wave twice, a little apart, and what is between them.
+            if pressed { wave((thick - ends) / 2).applying(fit).fill(Color.icon) }
+            wave(0).applying(fit).stroke(Color.icon, style: StrokeStyle(lineWidth: ends, lineCap: .round, lineJoin: .round, dash: dash))
         }
             .frame(width: width == nil ? 52 : side, height: width == nil ? 20 : side)
             .environment(\.layoutDirection, .leftToRight)

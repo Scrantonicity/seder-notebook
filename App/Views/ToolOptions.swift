@@ -312,6 +312,8 @@ private struct SmoothMark: View {
 /// The row of colours of the tool in hand, a key each; the chosen one wears a ring.
 struct ColourKeys: View {
     let tools: ToolState
+    /// The page under the panel that a second tap opens: writing on it closes the panel.
+    var canvas: CanvasHandle?
     /// Only the first so many of the row; nil for all of it.
     var first: Int?
     /// Whether the pages of colours stand open from the chosen one: a second tap on it. Nil where
@@ -336,6 +338,7 @@ struct ColourKeys: View {
                 .buttonStyle(PressStyle(isKey: true))
                 .popover(isPresented: Binding(get: { chosen && changes?.wrappedValue == true }, set: { if !$0 { changes?.wrappedValue = false } })) {
                     ToolOptions(tools: tools, only: .colour)
+                        .background { PageUnder(canvas: canvas) }
                         .presentationCompactAdaptation(.popover)
                         .environment(\.layoutDirection, .rightToLeft)
                 }
@@ -351,6 +354,39 @@ struct ColourKeys: View {
                 .accessibilityLabel("\(ToolWords.colour) \(index + 1)")
                 .accessibilityAddTraits(chosen ? .isSelected : [])
                 .accessibilityIdentifier("tools.colour.\(index)")
+        }
+    }
+}
+
+/// In a panel over the page: the pencil that comes down on the page writes at once, and that closes
+/// the panel (`CanvasHandle.closePanel`). Without it the first touch is only the one that closes.
+struct PageUnder: UIViewControllerRepresentable {
+    let canvas: CanvasHandle?
+
+    func makeUIViewController(context: Context) -> Finder { Finder(canvas) }
+    func updateUIViewController(_ finder: Finder, context: Context) {}
+
+    final class Finder: UIViewController {
+        private weak var canvas: CanvasHandle?
+
+        init(_ canvas: CanvasHandle?) {
+            self.canvas = canvas
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            guard let page = canvas?.view else { return }
+            var top: UIViewController = self
+            while let parent = top.parent { top = parent }
+            top.popoverPresentationController?.passthroughViews = [page]
         }
     }
 }
