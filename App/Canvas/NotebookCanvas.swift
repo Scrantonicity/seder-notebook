@@ -1916,6 +1916,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         strokeSince = own == nil ? Date().addingTimeInterval(-Self.early) : Date()
         // It was begun before it lifted, and this one after.
         if owed { strokeSince = max(strokeSince, liftedAt) }
+        // Nor is a stroke that is in the drawing already this one, however shortly before it was made.
+        else if own == nil, Date().timeIntervalSince(liftedAt) < Self.early, let there = canvas.drawing.strokes.last {
+            strokeSince = max(strokeSince, there.path.creationDate)
+        }
         ruler.penBegan(at: rest.steps.first)
         if tools.tool == .highlighter, tools.style.followsText { wordMarks.watch { [weak self] in self?.rest.steps ?? [] } }
         watchForFill()

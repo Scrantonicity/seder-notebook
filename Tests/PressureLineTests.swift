@@ -212,7 +212,7 @@ struct PressureLineTests {
     }
 
     /// The pull from the edge that brings a screen in is no writing: the line it began goes, and what
-    /// was written before stays. A pencil that is down writes on.
+    /// was written before stays, also a moment before. A pencil that is down writes on.
     @Test func thePullFromTheEdgeLeavesNoLine() async throws {
         let stack = UIView()
         stack.addSubview(view)
