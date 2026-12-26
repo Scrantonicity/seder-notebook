@@ -22,6 +22,8 @@ nonisolated struct HandBacks: Codable, Equatable {
     }
     struct Question: Codable, Equatable {
         let course: UUID
+        /// The page made for it. The question's own words were its first save: with that one alone, nobody wrote on it.
+        var printed: UUID?
         /// When its pages last got there.
         var sent: Date?
         /// The pages the answer was of, and the revision of each.
@@ -89,7 +91,8 @@ extension SederDesk {
         if one.waiting != nil { return .waits(connection.state == .needsSignIn ? .signIn : handTrouble[ask]) }
         if let trouble = handTrouble[ask] { return .failed(trouble) }
         let pages = pages(for: ask)
-        guard let sent = one.sent else { return pages.isEmpty ? nil : .ready }
+        guard !pages.isEmpty else { return nil }
+        guard let sent = one.sent else { return .ready }
         return one.answered == Dictionary(pages.map { (Self.wire($0.page.id), $0.page.revision) }) { $1 } ? .sent(sent) : .changed(sent)
     }
 
@@ -97,17 +100,18 @@ extension SederDesk {
 
     /// The pages that answer the question. Not the empty ones: nobody wrote on them.
     private func pages(for ask: UUID) -> [(notebook: Notebook, at: Int, page: Page)] {
-        store.liveNotebooks.flatMap { notebook in
-            notebook.livePages.enumerated().filter { $1.ask == ask && $1.revision > 0 }.map { (notebook, $0, $1) }
+        let printed = handed.questions[ask]?.printed
+        return store.liveNotebooks.flatMap { notebook in
+            notebook.livePages.enumerated().filter { $1.ask == ask && $1.revision > ($1.id == printed ? 1 : 0) }.map { (notebook, $0, $1) }
         }
     }
 
     // MARK: Handing back
 
-    /// The question has its page here, and may be handed back from it.
-    func solves(_ ask: PenAsk) {
-        guard handed.questions[ask.id] == nil else { return }
-        hand { $0.questions[ask.id] = .init(course: ask.course) }
+    /// The question has its page here, and may be handed back from it. `printed`: the page, when it was made now.
+    func solves(_ ask: PenAsk, printed: UUID?) {
+        guard handed.questions[ask.id] == nil || printed != nil else { return }
+        hand { $0.questions[ask.id, default: .init(course: ask.course)].printed = printed }
     }
 
     /// The student pressed the key. What the canvas holds was given to the store before.

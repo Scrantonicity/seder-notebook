@@ -93,6 +93,21 @@ import Testing
         #expect(!files(under: iPad.library).contains { $0.contains("/sending/") })
     }
 
+    /// The question's own words are no answer to it.
+    @Test func aPageNobodyWroteOnHasNoKeyAndDoesNotLeave() async throws {
+        store.trashNotebook(place.notebook)
+        desk.wakeAsks()
+        let asks = try PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items
+        iPad.campus.says.withLock { $0.asks = asks }
+        _ = await desk.lookForAsks()
+        let new = try #require(await desk.open(try #require(desk.waiting.first))), page = try #require(new.page)
+        #expect(new.notebook != place.notebook && !store.elements(notebook: new.notebook, page: page).isEmpty && state == nil)
+        await press()
+        #expect(!steps.contains { $0.hasPrefix("PUT") })
+        store.save(Self.ink(1), notebook: new.notebook, page: page)
+        #expect(state == .ready)
+    }
+
     @Test func nothingLeavesByItself() async throws {
         write(3)
         iPad.wait(minutes: 5)
@@ -140,6 +155,30 @@ import Testing
         #expect(state == nil)
         await press()
         #expect(!steps.contains { $0.hasPrefix("PUT") })
+    }
+
+    /// "No" and an older platform that does not say are the same: no key, and also what was pressed before stays here.
+    @Test(arguments: [false, nil] as [Bool?]) func whileThePlatformTakesNoPagesThereIsNoKeyAndNothingLeaves(pages: Bool?) async throws {
+        func takes(_ pages: Bool?) async {
+            iPad.campus.says.withLock { $0.me = PenMe(account: $0.me.account, institution: $0.me.institution, courses: $0.me.courses, can: .init(material: true, asks: true, pages: pages)) }
+            await iPad.front(anyway: true)
+        }
+        await takes(pages)
+        #expect(desk.kept.me?.can.pages == pages && state == nil)
+        await press()
+        await takes(true)
+        refuse("PUT pages", .noNetwork)
+        await press()
+        #expect(state == .waits(.offline))
+        allow()
+        await takes(pages)
+        iPad.campus.platform.forget()
+        iPad.wait(minutes: 5)
+        desk.wakeAsks()
+        _ = await desk.lookForAsks()
+        await settled()
+        #expect(state == nil && says.pages.isEmpty && says.uploads.isEmpty && says.answers.isEmpty)
+        #expect(!steps.contains { $0.hasPrefix("PUT") || $0.hasSuffix("answer") } && strokes() == 1)
     }
 
     @Test func whoDisconnectedSendsNothingAfterConnectingAgain() async throws {

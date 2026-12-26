@@ -392,8 +392,8 @@ struct LibraryView: View {
                 if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) { show(page) }
             case "platform-hand", "platform-hand-first", "platform-hand-sending", "platform-hand-sent", "platform-hand-changed", "platform-hand-offline", "platform-hand-consent", "platform-hand-newer":
                 if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) {
+                    Launch.hand(seder, ask, page, store)
                     show(page)
-                    Launch.hand(seder, ask, store)
                 }
             case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
             case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":

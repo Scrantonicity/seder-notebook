@@ -29,14 +29,14 @@ extension SederDesk {
         let every = askEvery, since = now().timeIntervalSince(asksAsked)
         guard since < 0 || since >= every else { return max(1, every - since) }
         areAsksWanted = true
-        await talk()
+        await talk().value
         return every
     }
 
     /// First what the platform is yet to be told, then what it has: one call at a time, so that a
     /// list from before a question was opened never brings it back.
-    private func talk() async {
-        if let telling { return await telling.value }
+    @discardableResult private func talk() -> Task<Void, Never> {
+        if let telling { return telling }
         let task = Task {
             defer { telling = nil }
             do {
@@ -59,7 +59,7 @@ extension SederDesk {
             }
         }
         telling = task
-        await task.value
+        return task
     }
 
     /// The question an address of the platform leads to. Nil for any other address, and for a
@@ -68,7 +68,7 @@ extension SederDesk {
         guard let id = Self.ask(in: url), connection.state == .connected, kept.me?.can.asks == true else { return nil }
         if !asks.contains(where: { $0.id == id }) {
             areAsksWanted = true
-            await talk()
+            await talk().value
         }
         return asks.first { $0.id == id }
     }
@@ -101,10 +101,11 @@ extension SederDesk {
             }
         }
         // It may have been opened while its page was on the way.
-        guard let place = page(of: ask.id) ?? write(ask, on: pdf) else { return nil }
+        let had = page(of: ask.id)
+        guard let place = had ?? write(ask, on: pdf) else { return nil }
         opened.insert(ask.id)
-        solves(ask)
-        Task { await talk() }
+        solves(ask, printed: had == nil ? place.page : nil)
+        talk()
         return place
     }
 
