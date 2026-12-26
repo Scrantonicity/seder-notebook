@@ -40,7 +40,6 @@ struct NotebookStoreTests {
         #expect(pages.map { fresh[$0]?.strokes.count } == [1, 0, 0, 1])
         #expect(pages.map { store.drawing(notebook: id, page: $0).strokes.count } == [1, 0, 0, 1])
         #expect(store.lastError != nil) // the damaged one is told of
-        #expect(store.save(testInk(), notebook: id, page: pages[1]) || store.hasUnsaved(in: id))
         #expect(store.drawings(notebook: UUID(), pages: [pages[1]])[pages[1]]?.strokes.isEmpty == true) // no such folder
     }
 

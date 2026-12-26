@@ -119,8 +119,9 @@ struct LongWritingTests {
     }
 }
 
-/// What each part of a change leaves behind, with three thousand strokes on thirty pages: ten strokes
-/// go and come back, over and over, first on the canvas alone and then with more of the notebook each time.
+/// What forty changes leave behind, with three thousand strokes on thirty pages: ten strokes go and
+/// come back, over and over. With no canvas at all, on a canvas alone, and in the notebook; and
+/// where the strokes that change are on the screen, and where they are not.
 @Suite(.serialized) @MainActor
 struct ChangeCostTests {
     /// Megabytes that are in use, without those the system keeps for the next to ask.
@@ -130,23 +131,26 @@ struct ChangeCostTests {
         return Double(all.size_in_use) / 1_048_576
     }
 
-    private func leaves(_ name: String, on canvas: PKCanvasView, _ manager: UndoManager, then: () -> Void = {}) async {
-        let (before, inUse) = (footprint(), used())
-        for _ in 0..<40 {
+    @discardableResult
+    private func leaves(_ name: String, _ work: () async -> Void) async -> Double {
+        let before = used()
+        await work()
+        try? await Task.sleep(for: .seconds(1))
+        let left = used() - before
+        print("MEASURE forty changes, \(name): \(Int(left)) MB more")
+        return left
+    }
+
+    private func change(_ canvas: PKCanvasView, _ manager: UndoManager, pause: Duration = .milliseconds(2), then: () -> Void = {}) async {
+        for _ in 0..<20 {
             let strokes = canvas.drawing.strokes
             canvas.change(InkChange(out: (strokes.count - 10..<strokes.count).map { ($0, strokes[$0]) }), undoManager: manager)
             then()
             manager.undo()
             then()
-            try? await Task.sleep(for: .milliseconds(2))
+            try? await Task.sleep(for: pause)
         }
-        func now() -> String { "\(Int(footprint() - before)) (\(Int(used() - inUse)) in use)" }
-        let atOnce = now()
-        try? await Task.sleep(for: .seconds(2))
-        let soon = now()
         manager.removeAllActions()
-        try? await Task.sleep(for: .seconds(1))
-        print("MEASURE eighty changes, \(name): \(atOnce) MB more, \(soon) after 2 s, \(now()) with no steps to take back")
     }
 
     @Test func whatEachPartOfAChangeLeaves() async throws {
@@ -159,38 +163,52 @@ struct ChangeCostTests {
         defer { window.isHidden = true }
         let ink = PKDrawing(strokes: (0..<300).flatMap { LongWritingTests.words($0, top: CGFloat($0 / 10) * 1110) })
 
-        let bare = PKCanvasView(frame: window.bounds)
-        window.addSubview(bare)
-        bare.drawing = ink
-        await leaves("a canvas alone", on: bare, UndoManager())
-        bare.contentSize = CGSize(width: 800, height: 30 * 1110)
-        await leaves("a canvas alone that scrolls", on: bare, UndoManager())
-        bare.removeFromSuperview()
+        var drawn: PKDrawing? = ink
+        await leaves("with no canvas") {
+            for _ in 0..<20 {
+                let strokes = drawn!.strokes
+                drawn = PKDrawing(strokes: strokes.dropLast(10))
+                drawn = PKDrawing(strokes: drawn!.strokes + strokes.suffix(10))
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
+        await leaves("with no canvas, and the drawing let go") { drawn = nil }
+
+        var bare: PKCanvasView? = PKCanvasView(frame: window.bounds)
+        window.addSubview(bare!)
+        bare!.contentSize = CGSize(width: 800, height: 30 * 1110)
+        bare!.drawing = ink
+        await leaves("a canvas alone, off the screen") { await change(bare!, UndoManager()) }
+        bare!.contentOffset.y = 29 * 1110
+        await leaves("a canvas alone, on the screen") { await change(bare!, UndoManager()) }
+        await leaves("a canvas alone, on the screen, slower") { await change(bare!, UndoManager(), pause: .milliseconds(100)) }
+        await leaves("a canvas alone, given the first drawing again") { bare!.drawing = ink }
+        await leaves("a canvas alone, gone") {
+            bare!.removeFromSuperview()
+            bare = nil
+        }
 
         let store = NotebookStore(directory: dir), id = store.create(title: "Lecture").id
         for _ in 1..<30 { store.addPage(to: id) }
-        let view = NotebookCanvasView(store: store, notebookID: id)
-        view.frame = window.bounds
-        window.addSubview(view)
-        view.layoutIfNeeded()
-        view.canvas.drawing = ink
-        view.canvasViewDrawingDidChange(view.canvas)
-        view.flush()
-        let steps = try #require(view.undoManager), told = view.canvas.delegate
-        view.canvas.delegate = nil
-        await leaves("the notebook's canvas, untold", on: view.canvas, UndoManager())
-        await leaves("and its own steps", on: view.canvas, steps)
-        view.canvas.delegate = told
-        view.wait = { _ in try await Task.sleep(for: .seconds(3600)) }
-        await leaves("and told, with no save", on: view.canvas, steps) { view.canvasViewDrawingDidChange(view.canvas) }
-        await leaves("and written each time", on: view.canvas, steps) {
-            view.canvasViewDrawingDidChange(view.canvas)
-            view.flush()
+        var view: NotebookCanvasView? = NotebookCanvasView(store: store, notebookID: id)
+        view!.frame = window.bounds
+        window.addSubview(view!)
+        view!.layoutIfNeeded()
+        view!.canvas.drawing = ink
+        view!.canvasViewDrawingDidChange(view!.canvas)
+        view!.flush()
+        let steps = try #require(view!.undoManager)
+        func told() { view!.canvasViewDrawingDidChange(view!.canvas) }
+        await leaves("the notebook, off the screen") { await change(view!.canvas, steps, then: told) }
+        view!.scroll(to: store.notebook(id)!.livePages[29].id, animated: false)
+        await leaves("the notebook, on the screen") { await change(view!.canvas, steps, then: told) }
+        await leaves("the notebook, on the screen, slower") { await change(view!.canvas, steps, pause: .milliseconds(100), then: told) }
+        await leaves("the notebook, given the first drawing again") { view!.canvas.drawing = ink }
+        await leaves("the notebook, gone") {
+            view!.close()
+            view!.removeFromSuperview()
+            view = nil
         }
-        view.wait = { try await Task.sleep(for: $0) }
-        await leaves("and written in its own time", on: view.canvas, steps) { view.canvasViewDrawingDidChange(view.canvas) }
-        view.close()
-        view.removeFromSuperview()
     }
 }
 #endif
