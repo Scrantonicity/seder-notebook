@@ -68,9 +68,10 @@ nonisolated final class StackWatch: @unchecked Sendable {
     }
 
     /// The places seen most, each with how often: the app's own that led there, and where the system was.
+    /// Many times at one instruction that waits for nothing is a machine that gave the thread no time.
     func stop() -> [String] {
         let seen = lock.withLock { on = false; return self.seen }
-        var often: [String: Int] = [:]
+        var often: [String: [UInt]] = [:]
         for places in seen {
             var mine: [String] = [], system: [String] = []
             for place in places {
@@ -78,9 +79,9 @@ nonisolated final class StackWatch: @unchecked Sendable {
                 guard dladdr(UnsafeRawPointer(bitPattern: place), &info) != 0, let file = info.dli_fname, let name = info.dli_sname else { continue }
                 if String(cString: file).contains("SederNotebook") { mine.append(String(cString: name)) } else if mine.isEmpty { system.append(String(cString: name)) }
             }
-            often[(system.suffix(3).map { String($0.prefix(70)) } + mine.prefix(6)).joined(separator: " < "), default: 0] += 1
+            often[(system.suffix(3).map { String($0.prefix(70)) } + mine.prefix(6)).joined(separator: " < "), default: []].append(places.first ?? 0)
         }
-        return often.sorted { $0.value > $1.value }.prefix(6).map { "\($0.value) times \($0.key)" }
+        return often.sorted { $0.value.count > $1.value.count }.prefix(6).map { "\($0.value.count) times, at \(Set($0.value).count) instructions, \($0.key)" }
     }
 }
 
