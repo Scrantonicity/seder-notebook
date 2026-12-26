@@ -239,6 +239,14 @@ struct LargeFileTests {
 
         try parts(of: #require(store.notebook(id)), from: file, in: store)
 
+        // What the first notebook of a run costs, however long it is.
+        let short = store.create(title: "One page").id
+        try await step("open a notebook of one page") {
+            let view = try open(short, in: store, on: window)
+            try await drawn(view)
+            view.close()
+            view.removeFromSuperview()
+        }
         var view: NotebookCanvasView? = try await step("open") {
             let view = try open(id, in: store, on: window)
             try await drawn(view)
