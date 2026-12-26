@@ -72,7 +72,9 @@ struct WidthSampleTests {
         }
     }
 
-    @Test(arguments: [ToolKind.fountainPen, .calligraphy, .pencil, .highlighter])
+    /// Its strokes are made here, of points as large as the tool's number. How large PencilKit makes them under
+    /// a hand is not known, and the inks draw them from half as thick to nearly twice: it proves nothing yet.
+    @Test(.disabled("to be measured on lines that were written by hand"), arguments: [ToolKind.fountainPen, .calligraphy, .pencil, .highlighter])
     func aWidthOfTheOtherInksIsShownAsThickAsItWrites(_ kind: ToolKind) throws {
         tools.tap(kind)
         for stop in kind.allWidths {

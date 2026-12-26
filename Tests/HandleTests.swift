@@ -88,8 +88,14 @@ struct HandleTests {
         return live
     }
 
+    /// The undo manager holds one step open for each turn of the run loop: a hand's two moves are never in one.
+    private func closeStep() {
+        for _ in 0..<100 where manager.groupingLevel > 0 { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+    }
+
     @Test(arguments: Way.allCases) func aCornerSizesBothWaysAtOnce(_ way: Way) async throws {
         let made = try await make(way), zoom = things.zoom
+        closeStep()
         let sized = try #require(try pull(place(1, 1, of: made), by: CGPoint(x: 90 * zoom, y: 10 * zoom)))
         #expect(abs(sized.frame.width - made.frame.width - 90) < 0.5 && abs(sized.frame.height - made.frame.height - 10) < 0.5)
         #expect(abs(sized.frame.minX - made.frame.minX) < 0.5 && abs(sized.frame.minY - made.frame.minY) < 0.5)

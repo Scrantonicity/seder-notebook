@@ -490,12 +490,15 @@ struct LineMark: View {
         // Its ends as thin as the pen's are where the hand hardly presses.
         let ends = pressed ? (width == nil ? 0.32 : 0.5) * thick : thick
         // A thick one is shorter, for its round ends to stay in the key.
-        let side = Size.control, inset = max(3, ends / 2 + 1)
+        // And gentler: in a steep bend a line is not as thick as it is high, and a thick one runs into itself.
+        let side = Size.control, inset = max(3, ends / 2 + 1), across = (side - 2 * inset) / 46, high = 0.4 * across
         let fit: CGAffineTransform = width == nil ? .identity : CGAffineTransform(translationX: inset - 3, y: side / 2 - 10)
-            .translatedBy(x: 3, y: 0).scaledBy(x: (side - 2 * inset) / 46, y: 1).translatedBy(x: -3, y: 0)
+            .translatedBy(x: 3, y: 10).scaledBy(x: across, y: high).translatedBy(x: -3, y: -10)
+        // In its middle the wave falls 5 for each 6, so the band is that much higher than it is thick.
+        let band = (thick - ends) / 2 * (width == nil ? 1 : hypot(1, 0.4 * 5 / 6) / high)
         return ZStack {
             // Pressed in its middle: the same wave twice, a little apart, and what is between them.
-            if pressed { wave((thick - ends) / 2).applying(fit).fill(Color.icon) }
+            if pressed { wave(band).applying(fit).fill(Color.icon) }
             wave(0).applying(fit).stroke(Color.icon, style: StrokeStyle(lineWidth: ends, lineCap: .round, lineJoin: .round, dash: dash))
         }
             .frame(width: width == nil ? 52 : side, height: width == nil ? 20 : side)
