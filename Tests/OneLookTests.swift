@@ -126,7 +126,8 @@ struct OneLookTests {
         let paper = view.paper, at = CGPoint(x: 200, y: 200), size: CGFloat = 80
         let part = CGRect(origin: at, size: CGSize(width: size, height: size)).insetBy(dx: -6, dy: -6)
         var before: Picture?
-        write(.firm, at: at, size: size) {
+        // The slow hand's line is long enough for its first dots to be done with before it lifts.
+        write(presses ? .firm : .slow, at: at, size: size) {
             before = written(part, scale: 12)
             hand.up()
         }

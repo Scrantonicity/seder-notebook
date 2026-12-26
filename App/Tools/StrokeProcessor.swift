@@ -195,7 +195,8 @@ nonisolated enum StrokeProcessor {
     ///
     /// `steady`: how wide the pen is, for a line that is cut while it is being written. Its dashes go
     /// from its start, each where it is however the line goes on, and the last ends where the line does.
-    static func dashed(_ stroke: PKStroke, line: LineStyle, steady: CGFloat? = nil) -> [PKStroke]? {
+    /// `known`: how many of them, from the first on, are not asked for again.
+    static func dashed(_ stroke: PKStroke, line: LineStyle, steady: CGFloat? = nil, known: Int = 0) -> [PKStroke]? {
         let path = stroke.path
         guard line != .solid, stroke.mask == nil, !path.isEmpty else { return nil }
         let middle = path[path.count / 2].size
@@ -246,7 +247,7 @@ nonisolated enum StrokeProcessor {
             let near = part < 0.5 ? a : b
             return near.with(location: location, size: near.size)
         }
-        return spans.map { span in
+        return spans.dropFirst(known).map { span in
             var points = [point(at: span.from)]
             if span.to > span.from {
                 let first = before + 1

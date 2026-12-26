@@ -11,9 +11,9 @@ struct Nib {
 
     init(_ tool: PKInkingTool, width: CGFloat? = nil, line: LineStyle = .solid) { (self.tool, self.width, self.line) = (tool, width ?? tool.width, line) }
 
-    /// What the app writes of a stroke with this pen: the stroke, or its dashes or dots.
-    func cut(_ stroke: PKStroke) -> [PKStroke] {
-        StrokeProcessor.dashed(stroke, line: line, steady: PenPressure.size(ofWidth: PenPressure.middle(width))) ?? [stroke]
+    /// What the app writes of a stroke with this pen: the stroke, or its dashes or dots, without the first `known`.
+    func cut(_ stroke: PKStroke, known: Int = 0) -> [PKStroke] {
+        StrokeProcessor.dashed(stroke, line: line, steady: PenPressure.size(ofWidth: PenPressure.middle(width)), known: known) ?? [stroke]
     }
 
     var inkType: PKInkingTool.InkType { tool.inkType }
@@ -42,6 +42,7 @@ final class PressureLine: UIView {
         var tail: CAShapeLayer
         var sealed = 0
         /// What that spot was. A pencil that corrects its force further back has the line drawn anew.
+        /// Of a line in dashes or dots `sealed` counts them, and this is where the last of those ends.
         var seam: PenPressure.Spot?
     }
 
@@ -75,24 +76,41 @@ final class PressureLine: UIView {
     func go(_ steps: [HeldFigure.Step], ahead: [HeldFigure.Step] = [], with pen: Nib, smoothing: Smoothing, on canvas: PKCanvasView) {
         let colour = canvas.overrideUserInterfaceStyle == .dark ? PKInkingTool.convertColor(pen.color, from: .light, to: .dark) : pen.color
         guard pen.line == .solid else {
-            let whole = PenPressure.stroke(steps + ahead, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast)
-            return go(whole.map(pen.cut) ?? [], zoom: canvas.zoomScale, colour: colour)
+            guard let whole = PenPressure.stroke(steps + ahead, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast) else { return }
+            // A point of a stroke moves the line up to two points before it.
+            let quiet = whole.path.count - ahead.count - PenPressure.settled - 3
+            return go(whole, cutBy: pen, until: quiet > 0 ? whole.path[quiet].timeOffset : 0, zoom: canvas.zoomScale, colour: colour)
         }
         let spots = PenPressure.spots((steps + ahead).map { ($0.place, $0.time, $0.force) }, pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
         go(spots, zoom: canvas.zoomScale, colour: colour)
     }
 
-    /// The dashes or the dots of a line, as the strokes they will be.
-    // ponytail: all of them again at each step. Seal those that lie still, as the whole line's are, if long ones trail.
-    private func go(_ dashes: [PKStroke], zoom: CGFloat, colour: UIColor) {
-        guard !dashes.isEmpty else { return }
-        let way = CGMutablePath()
-        for dash in dashes {
-            way.addPath(PenPressure.outline(dash.path.map { .init(place: $0.location, width: PenPressure.width(ofSize: $0.size.width), mark: 0) }, zoom: zoom))
+    /// The dashes or the dots of a line, as the strokes they will be. Those that end before the time `until`
+    /// lie still.
+    private func go(_ whole: PKStroke, cutBy pen: Nib, until: TimeInterval, zoom: CGFloat, colour: UIColor) {
+        func spot(_ point: PKStrokePoint) -> PenPressure.Spot { .init(place: point.location, width: PenPressure.width(ofSize: point.size.width), mark: 0) }
+        func outline(_ dashes: ArraySlice<PKStroke>) -> CGPath {
+            let way = CGMutablePath()
+            for dash in dashes { way.addPath(PenPressure.outline(dash.path.map(spot), zoom: zoom)) }
+            return way
         }
         still {
-            let line = begun(colour)
-            line.tail.path = way
+            let known = live?.sealed ?? 0
+            var dashes = pen.cut(whole, known: max(0, known - 1))[...]
+            if known > 0, dashes.popFirst()?.path.last.map(spot) != live?.seam {
+                drop()
+                dashes = pen.cut(whole)[...]
+            }
+            var line = begun(colour)
+            let done = dashes.prefix { ($0.path.last?.timeOffset ?? .infinity) < until }
+            if done.count >= Self.seals {
+                line.tail.path = outline(done)
+                line.tail = shape(line.colour)
+                line.whole.addSublayer(line.tail)
+                (line.sealed, line.seam) = (line.sealed + done.count, done.last?.path.last.map(spot))
+                dashes = dashes.dropFirst(done.count)
+            }
+            line.tail.path = outline(dashes)
             live = line
         }
     }
