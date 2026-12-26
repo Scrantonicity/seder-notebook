@@ -386,7 +386,11 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "platform-home", "platform-half", "platform-quiet", "platform-ask", "platform-ask-half", "platform-ask-failed": break // the first screen
+            case "platform-home", "platform-half", "platform-quiet", "platform-ask", "platform-ask-half": break // the first screen
+            case "platform-ask-failed":
+                // Coming to the front forgets what failed before.
+                try? await Task.sleep(for: .seconds(2))
+                if let seder, let file = seder.waiting.first.flatMap(seder.file(of:)) { seder.failed[file] = .offline }
             case "platform-ask-page":
                 // As after a tap on the row.
                 if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) { show(page) }

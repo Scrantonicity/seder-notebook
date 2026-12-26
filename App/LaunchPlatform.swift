@@ -121,7 +121,6 @@ extension Launch {
         if sample?.hasPrefix("platform-ask") == true || isHanding {
             desk.asks = [("תרגיל 5, שאלה 2", "במדגם מקרי של 36 סטודנטים נמצא ממוצע של 74.5 שעות לימוד בסמסטר, וסטיית תקן ידועה של 12. חשבו רווח סמך ברמה של 95% לתוחלת שעות הלימוד."), ("תרגיל 5, שאלה 3", "")]
                 .map { PenAsk(id: UUID(), at: .now, course: statistics, title: $0.0, question: $0.1, material: .init(id: files[1].id, page: 1), state: .open) }
-            if sample == "platform-ask-failed" { desk.failed[files[1].id] = .offline }
         }
         return desk
     }
