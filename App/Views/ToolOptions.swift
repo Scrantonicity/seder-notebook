@@ -1,3 +1,4 @@
+import PencilKit
 import SwiftUI
 
 /// The choices of the tool in hand that its row has no room for, in the panel the last key of the row
