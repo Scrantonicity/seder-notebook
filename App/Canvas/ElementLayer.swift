@@ -498,11 +498,18 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         if mode != .text { asksBox = false } else if !asksBox { startOnPage() }
     }
 
-    /// With the objects in hand the pencil chooses and moves them, and nothing writes; nor does
-    /// it with a tool that leaves no ink. PencilKit writes only what the app does not (`appWrites`).
+    /// With the objects or the text in hand the pencil chooses, moves and types, and nothing writes; nor
+    /// does it with a tool that leaves no ink. PencilKit writes only what the app does not (`appWrites`),
+    /// and what it chooses ink with is off while nothing writes.
     func gate() {
-        canvas.drawingGestureRecognizer.isEnabled = !isLent && mode != .objects && toolWrites && !(mode == .ink && appWrites())
+        let writes = !isLent && mode == .ink && toolWrites
+        canvas.drawingGestureRecognizer.isEnabled = writes && !appWrites()
+        quiet.forEach { $0.isEnabled = true }
+        quiet = writes ? [] : canvas.ownGestures
+        quiet.forEach { $0.isEnabled = false }
     }
+
+    private var quiet: [UIGestureRecognizer] = []
 
     /// The app writes the pen's strokes itself.
     var appWrites: () -> Bool = { false }

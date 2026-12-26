@@ -98,7 +98,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer || other === canvas.drawingGestureRecognizer
+        other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer || other === canvas.drawingGestureRecognizer || canvas.isOwn(other)
     }
 
     @objc private func touched() {

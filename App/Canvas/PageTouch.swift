@@ -125,8 +125,8 @@ extension PKCanvasView {
         return view !== self && view.isDescendant(of: self)
     }
 
-    /// Those of them that are on. They are switched off while the app writes a stroke itself, or a
-    /// pencil that rests on ink, or dots it twice, would choose it.
+    /// Those of them that are on. They are switched off while the app writes a stroke itself, or a tool of
+    /// its own is in the hand: a pencil that rests on ink, or dots it twice, would choose it.
     var ownGestures: [UIGestureRecognizer] {
         func inside(_ view: UIView) -> [UIGestureRecognizer] { view.subviews.flatMap { ($0.gestureRecognizers ?? []) + inside($0) } }
         return inside(self).filter { $0.isEnabled && $0 !== drawingGestureRecognizer }

@@ -751,6 +751,25 @@ struct CanvasToolsTests {
         #expect(!canvas.drawingGestureRecognizer.isEnabled && tools.tool == tool)
     }
 
+    /// A pencil that rests on the page with a tool of the app's, or with the text, is neither a dot nor a choice
+    /// of PencilKit's: what it writes and chooses with is off, and as it was once a pen is in the hand.
+    @Test(arguments: [ToolKind.lasso, .shapes, .hand, nil]) func pencilKitDoesNothingWithAToolOfTheApps(_ tool: ToolKind?) async throws {
+        let (view, canvas, handle) = try open()
+        let press = UILongPressGestureRecognizer(), off = UITapGestureRecognizer(), inside = UIView()
+        off.isEnabled = false
+        [press, off].forEach(inside.addGestureRecognizer)
+        canvas.addSubview(inside)
+        for _ in 0..<2 {
+            tools.tap(.pencil)
+            handle.objects.mode = .ink
+            try await turn()
+            #expect(view.pencilWrites && press.isEnabled && !off.isEnabled)
+            if let tool { tools.tap(tool) } else { handle.objects.mode = .text }
+            try await turn()
+            #expect(!canvas.drawingGestureRecognizer.isEnabled && canvas.ownGestures.isEmpty)
+        }
+    }
+
     /// Another tool is taken while the pencil is on the page: PencilKit lets go of the stroke and
     /// may say nothing of it. Once the pencil lifts the page can be turned.
     @Test func aToolTakenInTheMiddleOfAStrokeLeavesThePageFree() async throws {
