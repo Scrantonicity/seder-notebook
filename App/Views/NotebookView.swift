@@ -5,6 +5,7 @@ struct NotebookView: View {
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(\.dismiss) private var dismiss
     @Environment(SoundDesk.self) private var sound: SoundDesk?
+    @Environment(SederDesk.self) private var seder: SederDesk?
     let notebookID: UUID
     private let place: NotebookPlace
     /// Told when only the page is left, and when the bars come back.
@@ -543,6 +544,7 @@ struct NotebookView: View {
     private func notices(_ notebook: Notebook, pages: [Page]) -> some View {
         VStack(spacing: Space.s2) {
             if !focused { SaveChip().fixedSize() }
+            if let seder { AskMark(desk: seder, canvas: canvas, isHidden: focused) }
             if let sound {
                 if sound.recorder.isOn { RecordingNow(desk: sound, notebookID: notebook.id, words: notebook.isBoard ? nil : $recordings.words).transition(.move(edge: .top).combined(with: .opacity).lettingGo) }
                 RecordingRows(desk: sound, notebookID: notebook.id, open: $recordings, hasWords: !notebook.isBoard)

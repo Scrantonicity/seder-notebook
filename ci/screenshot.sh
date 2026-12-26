@@ -341,3 +341,16 @@ xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 316-opening-large-start 7 platform-opening
 shoot 317-opening-large-courses 7 opening-courses
 xcrun simctl ui "$UDID" content_size large
+# A question from the platform, to solve by hand.
+shoot 330-ask 8 platform-ask
+shoot 331-ask-half 8 platform-ask-half
+shoot 332-ask-failed 8 platform-ask-failed
+shoot 333-ask-page 9 platform-ask-page
+shoot 334-ask-mark 9 platform-ask-mark
+xcrun simctl ui "$UDID" appearance dark
+shoot 335-ask-dark 8 platform-ask
+shoot 336-ask-page-dark 9 platform-ask-page
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-large
+shoot 337-ask-large-words 8 platform-ask-half
+xcrun simctl ui "$UDID" content_size large

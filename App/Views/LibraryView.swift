@@ -152,7 +152,7 @@ struct LibraryView: View {
                     if !wide { rail(isFlat: true) }
                 }
             }
-            .frame(maxWidth: Launch.sample == "home-half" ? 410 : Launch.sample == "platform-half" ? 590 : nil)
+            .frame(maxWidth: Launch.sample == "home-half" ? 410 : ["platform-half", "platform-ask-half"].contains(Launch.sample) ? 590 : nil)
             // The frame wears the dark of the course that is entered.
             .background {
                 (subject.map { Color($0.tones.ink) } ?? Color.frame)
@@ -285,6 +285,15 @@ struct LibraryView: View {
         .overlay(alignment: .bottom) { if path.isEmpty { UndoToast().padding(.bottom, Space.s6) } }
         .animation(Motion.calm, value: store.lastTrashed)
         .onOpenURL { arrive($0) }
+        // Questions chosen on the platform, while the library or a notebook is in front.
+        .task(id: phase) {
+            guard let seder, phase == .active else { return }
+            seder.wakeAsks()
+            while !Task.isCancelled {
+                let wait = await seder.lookForAsks()
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
         .focusedSceneValue(\.libraryKeys, isCovered ? nil : KeyAnswer(notebook: nil) { key in
             switch key {
             case .newNotebook: createAtOnce()
@@ -377,7 +386,10 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "platform-home", "platform-half", "platform-quiet": break // the first screen
+            case "platform-home", "platform-half", "platform-quiet", "platform-ask", "platform-ask-half", "platform-ask-failed": break // the first screen
+            case "platform-ask-page":
+                // As after a tap on the row.
+                if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) { show(page) }
             case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
             case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
@@ -568,6 +580,11 @@ struct LibraryView: View {
 
     /// A file from another app. It comes as a copy made for this one, and several come one by one.
     private func arrive(_ url: URL) {
+        if SederDesk.ask(in: url) != nil {
+            // Only a question that waits here, and never over something that is open on the screen.
+            Task { if let seder, let ask = await seder.ask(at: url), !isCovered, let page = await seder.open(ask) { show(page) } }
+            return
+        }
         guard !SoundImport.reads(url) else { return } // `RecordingArrival` asks where it goes
         arrived.append(url)
         if !scanning { showArrived() }
@@ -712,6 +729,7 @@ struct LibraryView: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if place == .notebooks { tabs.padding(.bottom, Space.s5) }
+                if place != .search { askRow }
                 if shown.isEmpty {
                     ScrollView {
                         over
@@ -767,6 +785,14 @@ struct LibraryView: View {
         }
     }
 
+    @ViewBuilder private var askRow: some View {
+        if let seder { AskRow(desk: seder) { show($0) } }
+    }
+
+    private func show(_ page: NotebookLink) {
+        unlocked([page.notebook]) { open.open(page.notebook, at: page.page) }
+    }
+
     // MARK: The first screen
 
     private func home(width: CGFloat) -> some View {
@@ -776,6 +802,7 @@ struct LibraryView: View {
             QuickWay(id: "import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true },
         ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
             if let seder { SederAgain(desk: seder) }
+            askRow
             if let lessons {
                 LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
                     unlocked: { notebook, act in unlocked([notebook], act) }

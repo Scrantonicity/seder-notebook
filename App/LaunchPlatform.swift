@@ -78,16 +78,21 @@ extension Launch {
         answers.files = [statistics: .init(files: files, asked: .now)]
         for course in courses.dropFirst() { answers.files[course.id] = .init(files: [], asked: .now) }
         // The slides of the next lesson were brought already.
-        if sample == "platform-opened", let deck = try? slides() {
+        if sample == "platform-opened" || sample == "platform-ask-page", let deck = try? slides() {
             let hash = String(repeating: "5", count: 64), kept = SederDesk.kept(in: folder)
             try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: deck, to: kept.appending(path: "\(hash).pdf"))
-            ties.hashes[files[0].id] = hash
+            for file in files.prefix(2) { ties.hashes[file.id] = hash }
         }
         try ConnectFile.write(ties, to: folder.appending(path: "ties.json"))
         try ConnectFile.write(answers, to: SederDesk.kept(in: folder).appending(path: "answers.json"))
         let desk = SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults)
         desk.bare[files[2].id] = .now
+        if sample?.hasPrefix("platform-ask") == true {
+            desk.asks = [("תרגיל 5, שאלה 2", "במדגם מקרי של 36 סטודנטים נמצא ממוצע של 74.5 שעות לימוד בסמסטר, וסטיית תקן ידועה של 12. חשבו רווח סמך ברמה של 95% לתוחלת שעות הלימוד."), ("תרגיל 5, שאלה 3", "")]
+                .map { PenAsk(id: UUID(), at: .now, course: statistics, title: $0.0, question: $0.1, material: .init(id: files[1].id, page: 1), state: .open) }
+            if sample == "platform-ask-failed" { desk.failed[files[1].id] = .offline }
+        }
         return desk
     }
 
