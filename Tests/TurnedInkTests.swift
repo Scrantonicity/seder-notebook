@@ -91,6 +91,9 @@ struct TurnedInkTests {
         if place != .page {
             let isOpen = try await wait(.seconds(60)) { first.isDone }
             #expect(isOpen)
+            view.isHidden = true // its ink is not the one that is waited for
+            let isAway = try await wait(.seconds(10)) { try points(window, part, updated: false).black == 0 }
+            #expect(isAway)
         }
         if place == .window {
             handle.writing.open(on: view)
