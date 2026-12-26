@@ -61,10 +61,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     private var count = 0
     /// The canvas told that a tool is on it.
     private var down = false
-    /// The pencil lifted, and the ink of that stroke is not in the drawing yet.
-    private var due = false
-    /// Its touch was seen to lift, so it lands, if late: until then nothing is put in its way.
-    private var landsBy = Date.distantPast
+    /// The strokes PencilKit writes here that the page does not have yet, and when the last one lifted.
+    private var coming = ComingInk()
+    private var liftedAt = Date.distantPast
     /// The page's drawing changed otherwise than by what was written here.
     private var stale = false
     /// The page's drawing is being changed by what was written here.
@@ -143,12 +142,12 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// earlier. The strip does not move and its drawing is not set.
     var writing: Bool { down || rest.pencilDown }
     /// A stroke is under way, or lifted and not in the drawing yet: its steps lie where the pages are now.
-    var isBusy: Bool { writing || due }
+    var isBusy: Bool { writing || coming.isLanding }
 
     /// Opens on `page`, with its drawing, its pages and its tool.
     func begin(on page: NotebookCanvasView) {
         self.page = page
-        (stale, reached, due, erasing, erased) = (true, false, false, false, false)
+        (stale, reached, coming, erasing, erased) = (true, false, ComingInk(), false, false)
         let behind = page.behind
         (underlay.source, underlay.sourceURL, underlay.elements, underlay.media, underlay.plays) = (behind.source, behind.sourceURL, behind.elements, behind.media, false)
         takeTool()
@@ -228,7 +227,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// Runs `step` when no stroke can be hurt by it: now, or once the stroke under way has
     /// lifted and is in the drawing.
     func whenClear(_ step: @escaping () -> Void) {
-        guard writing || due else { return step() }
+        guard isBusy else { return step() }
         after.append(step)
         if !down { settle() }
     }
@@ -244,7 +243,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The strip takes the page's drawing, when no stroke is under way or about to land.
     private func sync() {
         guard stale, let page else { return }
-        guard !writing, !due else {
+        guard !isBusy else {
             if !down { settle() } // no lift will be told of: look again after the pause
             return
         }
@@ -302,7 +301,10 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         (erasing, erased) = (canvas.tool is PKEraserTool, false)
         line.drop()
         guard !erasing, let page else { return line.clear() }
-        if press == nil { line.clear() }
+        if press == nil {
+            line.clear()
+            coming.began(after: liftedAt)
+        }
         fine = press == nil ? page.pressurePen.flatMap { $0.isFine ? $0 : nil } : nil
         begun = Date()
         // The stroke before this one, when it is still to land, was drawn with the same pen.
@@ -317,9 +319,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         if erasing {
-            erased = true
+            (erased, coming) = (true, ComingInk()) // all that is here goes to the page with it
             if !down { takeErased() }
-        } else if !down || due {
+        } else if !down || coming.isLanding {
             take()
             clear()
         }
@@ -334,29 +336,28 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         if erasing {
             takeErased()
             page?.liftedAfterErasing()
-        } else if !take() {
-            (due, landsBy) = (true, rest.isLifted ? Date().addingTimeInterval(InkSteps.longest) : .distantPast)
+        } else {
+            liftedAt = Date()
+            coming.lifted(landsBy: rest.landsBy, pencil: rest.isPencil)
+            take()
         }
         clear()
         settle()
     }
 
-    /// Puts what was written since the last time in the page's drawing. False when there was
-    /// nothing new.
-    @discardableResult
-    private func take() -> Bool {
-        guard let page else { return false }
+    /// Puts what was written since the last time in the page's drawing.
+    private func take() {
+        guard let page else { return }
         let strokes = canvas.drawing.strokes
         guard strokes.count > count else {
             if strokes.count < count { stale = true } // strokes went, and no eraser took them
-            return false
+            return
         }
         let new = strokes[count...]
         count = strokes.count
-        due = false
+        _ = coming.landed { new.last?.path.creationDate }
         for stroke in new { put(stroke, on: page) }
         if page.paper.drawing.strokes.count != count { stale = true }
-        return true
     }
 
     /// One stroke, as its pen's choices make it: steadied, dashed, or a line or a figure when
@@ -402,7 +403,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     /// Nothing is under way: the strip takes what the page has, and what waited happens.
     private func clear() {
-        guard !writing, !due else { return }
+        guard !isBusy else { return }
         sync()
         let steps = after
         after = []
@@ -422,8 +423,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     private func settled() {
         guard !down else { return }
-        guard !rest.pencilDown, !due || Date() > landsBy else { return settle() }
-        due = false
+        guard !isBusy else { return settle() }
         clear()
         guard reached else { return }
         reached = false

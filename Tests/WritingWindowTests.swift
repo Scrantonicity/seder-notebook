@@ -418,14 +418,30 @@ struct WritingWindowTests {
     /// The strip takes what the page has by setting its drawing, and PencilKit loses a stroke that is still to land there.
     @Test func aStrokeThatTakesLongToLandIsWaitedFor() async throws {
         let (desk, hand) = try finger()
-        let lifted = Date()
         hand.write(at: 300, finger: true)
         desk.view.paper.change(InkChange(put: [(0, desk.stroke(0.9, 0.7))]), undoManager: manager)
-        try await Task.sleep(for: .milliseconds(700))
-        guard Date().timeIntervalSince(lifted) < InkSteps.longest else { return } // the machine stood still
+        try await Task.sleep(for: .milliseconds(2500))
         #expect(desk.page.count == 1 && desk.shown.isEmpty)
         hand.land()
         try await until { desk.page.count == 2 && desk.agree }
+    }
+
+    /// The hand is ahead of PencilKit: the first stroke lands when the second has lifted. The page makes dashes of it,
+    /// which the strip takes, and not before the second is there too.
+    @Test func theSecondOfTwoLateStrokesIsWaitedForToo() async throws {
+        tools.style.line = .dashed
+        let (desk, hand) = try finger()
+        hand.write(at: 300, finger: true)
+        let first = hand.stroke
+        try await turn()
+        hand.write(at: 400, finger: true)
+        let second = hand.stroke
+        hand.land(first)
+        try await turn()
+        #expect(desk.shown.count == 1 && desk.strip.isBusy)
+        hand.land(second)
+        try await until { desk.agree }
+        #expect(Set(desk.page.map(\.path.creationDate)).count == 2)
     }
 
     /// The pencil alone writes from the middle of a finger's stroke on: PencilKit lets go of it, and says nothing.

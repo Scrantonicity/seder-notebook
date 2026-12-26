@@ -332,7 +332,7 @@ struct PressureLineTests {
     }
 
     /// PencilKit loses a stroke that is not in the drawing yet when the drawing is set: the pages wait for one
-    /// that is under the finger, and for one that lifted and takes long to land.
+    /// that is under the finger, and for one that lifted and takes long to land, however long.
     @Test(arguments: [false, true]) func pagesThatMoveWaitForAStrokeOfPencilKits(landsLate: Bool) async throws {
         let page = notebook.pages[0].id, other = try #require(store.addPage(to: notebook.id))
         fingersWrite()
@@ -341,25 +341,30 @@ struct PressureLineTests {
             store.movePages([other], in: notebook.id, toLiveIndex: 0)
             view.reload()
         }
-        var lifted = Date()
         hand.write(at: 300, finger: true) { hand in
             #expect(hand.isPencilKits)
             if !landsLate { move() }
-            lifted = Date()
             hand.up()
         }
         if landsLate {
-            try await Task.sleep(for: .milliseconds(700))
+            try await Task.sleep(for: .milliseconds(2500))
             move()
         }
-        // A machine that stood still for longer than any stroke takes says nothing.
-        guard Date().timeIntervalSince(lifted) < InkSteps.longest else { return }
-        #expect(view.layout.ids.first == page)
+        #expect(view.layout.ids.first == page && view.things.isBusy()) // the ink of a picture waits too
         hand.land()
         try await until { view.layout.ids.first == other }
         view.leave()
         #expect(store.drawing(notebook: notebook.id, page: page).strokes.count == 1)
         #expect(store.drawing(notebook: notebook.id, page: other).strokes.isEmpty)
+    }
+
+    /// What may have been a tap may never land, and holds nothing up for long.
+    @Test func aDotThatNeverLandsIsNotWaitedForForEver() async throws {
+        fingersWrite()
+        hand.down(CGPoint(x: 300, y: 200), force: 1, finger: true)
+        hand.up()
+        #expect(view.things.isBusy())
+        try await until { !view.things.isBusy() }
     }
 
     /// The writing window opens while the pencil writes: the pinch is the window's from then on.

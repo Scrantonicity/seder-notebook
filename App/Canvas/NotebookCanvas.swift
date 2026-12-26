@@ -159,7 +159,18 @@ final class RestWatcher: UIGestureRecognizer {
     /// The touch of the stroke, or of the last one, is the pencil's.
     var isPencil: Bool { now.isPencil }
     /// The touch of the stroke was seen, and lifted by itself.
-    var isLifted: Bool { !now.steps.isEmpty && [nil, .ended].contains(now.touch?.phase) }
+    private var isLifted: Bool { !now.steps.isEmpty && [nil, .ended].contains(now.touch?.phase) }
+
+    /// The stroke that just ended: until when it may still come to the drawing. PencilKit puts it there once it has
+    /// rendered it, however long that takes, so a line whose touch was seen to lift is waited for until it is there.
+    /// What may have been a tap is not, for ever. Nil when the touch is still on the screen, or was taken away.
+    var landsBy: Date? {
+        guard isLifted, let first = now.steps.first?.place else { return nil }
+        let zoom = (view as? UIScrollView)?.zoomScale ?? 1
+        return now.steps.contains { hypot($0.place.x - first.x, $0.place.y - first.y) * zoom > Self.tap } ? .distantFuture : Date().addingTimeInterval(2)
+    }
+    /// A touch that goes no further than this, in points of the screen, may be a tap.
+    private static let tap: CGFloat = 10
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -1911,7 +1922,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard !ours else { return }
         if penStroke, rest.isPencil, pressurePen != nil { pencilWrote(rest.steps) }
         penDown = false
-        steps.lifted(lands: rest.isLifted)
+        steps.lifted(landsBy: rest.landsBy)
         held.stopWatching()
         wordMarks.stopWatching()
         filling?.cancel()

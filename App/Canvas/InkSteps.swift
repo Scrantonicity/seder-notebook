@@ -2,6 +2,45 @@
 import PencilKit
 import UIKit
 
+/// The strokes of a pen that are not in the drawing yet, from the oldest: the one under the pencil, and
+/// those that lifted, which PencilKit may tell of only now or have given up. Setting the drawing while one
+/// is on its way loses it.
+struct ComingInk {
+    private var strokes: [(begun: Date, until: Date)] = []
+    var isEmpty: Bool { strokes.isEmpty }
+    /// One that lifted may still come.
+    var isLanding: Bool {
+        let now = Date()
+        return strokes.contains { now < $0.until }
+    }
+
+    /// `lifted`: when the one before it did. That one was begun before then, and this one after.
+    mutating func began(after lifted: Date) {
+        strokes.append((max(Date().addingTimeInterval(-NotebookCanvasView.early), lifted), .distantPast))
+    }
+
+    /// `landsBy`: as `RestWatcher` tells it. One whose touch was not seen to lift was mostly given up, as the stroke that
+    /// the first of two fingers that tap begins; only a stroke of the pencil may take longer.
+    mutating func lifted(landsBy: Date?, pencil: Bool) {
+        if !isEmpty { strokes[strokes.count - 1].until = landsBy ?? Date().addingTimeInterval(pencil ? 0.5 : 0.1) }
+    }
+
+    /// A stroke is in the drawing; `last` is when the last one there was made. Those begun before it that are
+    /// not there were given up. When the one that came was begun.
+    mutating func landed(_ last: () -> Date?) -> Date? {
+        guard !isEmpty else { return nil }
+        let at = (strokes.count > 1 ? last() : nil).flatMap { last in strokes.lastIndex { $0.begun < last } } ?? 0
+        defer { strokes.removeFirst(at + 1) }
+        return strokes[at].begun
+    }
+
+    /// None of them is waited for any longer; `before`: and those begun before then have come.
+    mutating func giveUp(before: Date = .distantPast) {
+        strokes.removeAll { $0.begun < before }
+        for i in strokes.indices { strokes[i].until = .distantPast }
+    }
+}
+
 /// What was done on one canvas and can be taken back. While the notebook is only read the steps
 /// wait: the keyboard and the system's gesture find nothing to take back either.
 ///
@@ -35,25 +74,16 @@ final class InkSteps: UndoManager {
     private final class Own { var back: (([PKStroke]) -> InkChange)? }
     /// The step whose ink is still to be told of, and the one that was the last thing to change the ink.
     private var open: Own?, newest: Own?
-    /// When the strokes of a pen that are not in the drawing yet began: the one under the pencil,
-    /// and those before it, which PencilKit may tell of only now or have given up.
-    private var coming: [Date] = []
+    private var coming = ComingInk()
     /// The ink before a pass of another tool.
     private var before: PKDrawing?
-    private var isDown = false, lands = false, liftedAt = Date.distantPast
+    private var isDown = false, liftedAt = Date.distantPast
     /// It is the pencil that is down, or was the last to lift, and no finger.
     var isPencil = false
 
-    /// What the tool did is not in the drawing yet. It is there a moment after the lift, and what
-    /// is not was given up, as the stroke that the first of two fingers that tap begins. Only a
-    /// stroke of the pencil may take longer, and one whose touch was seen to lift much longer: it lands.
-    private var isLanding: Bool {
-        guard before != nil || !coming.isEmpty else { return false }
-        return -liftedAt.timeIntervalSinceNow < (coming.isEmpty ? 0.1 : lands ? Self.longest : isPencil ? 0.5 : 0.1)
-    }
-
-    /// The first stroke after the app opens, and one in a long notebook, may take this long to land.
-    static let longest: TimeInterval = 2
+    /// What the tool did is not in the drawing yet: a stroke that is still to land, or what another tool
+    /// did, which is there a moment after the lift.
+    private var isLanding: Bool { coming.isLanding || before != nil && -liftedAt.timeIntervalSinceNow < 0.1 }
 
     /// A stroke is under the pencil, or on its way to the drawing: PencilKit loses it when the
     /// drawing is set now.
@@ -88,16 +118,21 @@ final class InkSteps: UndoManager {
     func began(pencil: Bool, byApp: Bool = false) {
         (isDown, isPencil) = (true, pencil)
         if byApp { return }
-        guard canvas?.tool is PKInkingTool else { return (coming, before) = ([], canvas?.drawing) }
-        // The one before it was begun before it lifted, and this one after.
-        coming.append(max(Date().addingTimeInterval(-NotebookCanvasView.early), liftedAt))
+        guard canvas?.tool is PKInkingTool else { return (coming, before) = (ComingInk(), canvas?.drawing) }
+        coming.began(after: liftedAt)
     }
 
-    /// `lands`: its touch was seen to lift. One that is still on the screen, or was taken away, may have been given up.
-    func lifted(lands: Bool = false) { (isDown, self.lands, liftedAt) = (false, lands, Date()) }
+    /// `landsBy`: as `RestWatcher` tells it.
+    func lifted(landsBy: Date? = nil) {
+        (isDown, liftedAt) = (false, Date())
+        coming.lifted(landsBy: landsBy, pencil: isPencil)
+    }
 
     /// PencilKit was told to let go of the stroke: it is not on its way.
-    func gaveUp() { (isDown, liftedAt) = (false, .distantPast) }
+    func gaveUp() {
+        (isDown, liftedAt) = (false, .distantPast)
+        coming.giveUp()
+    }
 
     /// The drawing changed. When PencilKit has just made a step, this is what the step did. A stroke
     /// is looked for only when it is taken back: reading the ink takes longer the more there is.
@@ -107,8 +142,8 @@ final class InkSteps: UndoManager {
         (open, newest) = (nil, own)
         if own != nil || !isDown { before = nil }
         guard let own, let canvas else {
-            // What is in the drawing is not on its way, also when it came without a step.
-            if !coming.isEmpty, let last = canvas?.drawing.strokes.last?.path.creationDate { coming.removeAll { $0 < last } }
+            // What is in the drawing is not on its way, also when it came without a step; and one that is, is lost by now.
+            if !coming.isEmpty { coming.giveUp(before: canvas?.drawing.strokes.last?.path.creationDate ?? .distantPast) }
             return
         }
         if let was {
@@ -120,12 +155,8 @@ final class InkSteps: UndoManager {
                 return
             }
         }
-        guard !coming.isEmpty else { return }
-        // Those that began before the one that came and are not here were given up.
-        let last = coming.count > 1 ? canvas.drawing.strokes.last?.path.creationDate : nil
-        let at = last.flatMap { last in coming.lastIndex { $0 < last } } ?? 0
-        let (begun, until) = (coming[at], Date())
-        coming.removeFirst(at + 1)
+        guard let begun = coming.landed({ canvas.drawing.strokes.last?.path.creationDate }) else { return }
+        let until = Date()
         own.back = { Self.drawn(after: begun, until: until, at: place, in: $0) }
     }
 
