@@ -16,12 +16,81 @@ nonisolated func footprint() -> Double {
     return told == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
 }
 
+/// Looks at the main thread from beside it, and writes down where it is each time it has not
+/// answered for a while.
+nonisolated final class StackWatch: @unchecked Sendable {
+    private let main: thread_t, stack: ClosedRange<UInt>, lock = NSLock()
+    private var beat = ContinuousClock.now, on = true, seen: [[UInt]] = []
+
+    /// On the main thread.
+    init() {
+        main = mach_thread_self()
+        let top = UInt(bitPattern: pthread_get_stackaddr_np(pthread_self()))
+        stack = (top - UInt(pthread_get_stacksize_np(pthread_self())))...(top - 16)
+        Thread { [self] in
+            while lock.withLock({ on }) {
+                usleep(8000)
+                if lock.withLock({ ContinuousClock.now - beat > .milliseconds(50) }) {
+                    let places = look()
+                    lock.withLock { seen.append(places) }
+                }
+            }
+        }.start()
+    }
+
+    func answered() { lock.withLock { beat = .now } }
+
+    /// While the thread is held nothing may ask for memory: it may hold the lock of that.
+    private func look() -> [UInt] {
+        withUnsafeTemporaryAllocation(of: UInt.self, capacity: 200) { places in
+            var count = 0
+            guard thread_suspend(main) == KERN_SUCCESS else { return [] }
+            #if arch(x86_64)
+            var state = x86_thread_state64_t()
+            var size = mach_msg_type_number_t(MemoryLayout<x86_thread_state64_t>.size / 4)
+            let told = withUnsafeMutablePointer(to: &state) { $0.withMemoryRebound(to: natural_t.self, capacity: Int(size)) { thread_get_state(main, x86_THREAD_STATE64, $0, &size) } }
+            var (at, frame) = (UInt(state.__rip), UInt(state.__rbp))
+            #else
+            var state = arm_thread_state64_t()
+            var size = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / 4)
+            let told = withUnsafeMutablePointer(to: &state) { $0.withMemoryRebound(to: natural_t.self, capacity: Int(size)) { thread_get_state(main, ARM_THREAD_STATE64, $0, &size) } }
+            var (at, frame) = (UInt(state.__pc), UInt(state.__fp))
+            #endif
+            while told == KERN_SUCCESS, count < 200 {
+                places[count] = at
+                count += 1
+                guard stack.contains(frame), frame % 8 == 0, let link = UnsafePointer<UInt>(bitPattern: frame), link[0] > frame else { break }
+                (at, frame) = (link[1], link[0])
+            }
+            thread_resume(main)
+            return Array(places[0..<count])
+        }
+    }
+
+    /// The places seen most, each with how often: the app's own that led there, and where the system was.
+    func stop() -> [String] {
+        let seen = lock.withLock { on = false; return self.seen }
+        var often: [String: Int] = [:]
+        for places in seen {
+            var mine: [String] = [], system: [String] = []
+            for place in places {
+                var info = Dl_info()
+                guard dladdr(UnsafeRawPointer(bitPattern: place), &info) != 0, let file = info.dli_fname, let name = info.dli_sname else { continue }
+                if String(cString: file).contains("SederNotebook") { mine.append(String(cString: name)) } else if mine.isEmpty { system.append(String(cString: name)) }
+            }
+            often[(system.suffix(3).map { String($0.prefix(70)) } + mine.prefix(6)).joined(separator: " < "), default: 0] += 1
+        }
+        return often.sorted { $0.value > $1.value }.prefix(6).map { "\($0.value) times \($0.key)" }
+    }
+}
+
 /// Asks for a turn on the main thread every few milliseconds, and keeps the longest it had to
 /// wait: for as long the screen stood still. What other tests do meanwhile counts too, so the
 /// number says something only of a run with one suite.
 @MainActor final class MainThreadWatch {
     private(set) var longest = 0.0
     private var task: Task<Void, Never>?
+    let stack = StackWatch()
 
     init() {
         // From here, and not from the task's first turn: work that begins at once would be missed.
@@ -32,6 +101,7 @@ nonisolated func footprint() -> Double {
                 let now = ContinuousClock.now
                 guard let self else { return }
                 longest = max(longest, (now - last) / .milliseconds(1) - 4)
+                stack.answered()
                 last = now
             }
         }
@@ -89,6 +159,7 @@ struct LargeFileTests {
         let made = try await work()
         let took = (ContinuousClock.now - start) / .milliseconds(1), longest = await watch.stop()
         held.all[name] = longest
+        for place in watch.stack.stop() { print("PLACE \(name): \(place)") }
         try? await Task.sleep(for: .milliseconds(500)) // what the step let go of is given back
         print("MEASURE large file, \(name): \(Int(took)) ms in all, the main thread held \(Int(longest)) ms at the longest, \(Int(footprint())) MB after")
         return made
@@ -153,8 +224,12 @@ struct LargeFileTests {
 
         let store = NotebookStore(directory: dir)
         let options = ImportOptions(title: "Book", margin: .none, blankAfterEach: false)
-        let job = try await step("import, the first page") { try await store.importPDF(at: file, name: NotebookStore.sourceName(of: file), options: options) }
-        await step("import, the rest") { await job.task?.value }
+        let job = try await step("import") {
+            let name = try await NotebookStore.sourceName(of: file)
+            let job = try timed("the first page") { try store.importPDF(at: file, name: name, options: options) }
+            await job.task?.value
+            return job
+        }
         let id = job.notebookID
         #expect(job.state == .finished(skipped: 0))
         let pages = try #require(store.notebook(id)).livePages
