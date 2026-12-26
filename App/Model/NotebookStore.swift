@@ -1708,9 +1708,10 @@ final class NotebookStore {
     /// One file of a page to disk. A file there that this build cannot read, or that holds more
     /// than it shows, is first moved aside; if it cannot be moved, nothing is written.
     private func write(_ item: Unsaved) -> Bool {
-        // A page the app put at the end is in the index before anything of it is on disk.
+        // A page the app put at the end is in the index before anything of it is on disk. A long index
+        // comes a moment after: until then the page is found by its file (`recoverUnlistedPages`).
         if notebook(item.notebook)?.pages.first(where: { $0.id == item.page })?.isWaiting == true {
-            mutate(item.notebook) { Self.keep(item.page, in: &$0) }
+            mutate(item.notebook, soon: isLong) { Self.keep(item.page, in: &$0) }
         }
         let url = files(notebook: item.notebook, page: item.page).url(item.part)
         let part = PagePart(page: item.page, part: item.part)
@@ -1732,11 +1733,12 @@ final class NotebookStore {
         }
         readable.insert(part)
         lastSaved = now()
-        // The first ink on a page, and its first text, are what says that there is any: at once.
+        // The first ink on a page, and its first text, are what says that there is any: at once, or off
+        // the main actor where the index is long and the pencil would wait for it.
         let before = notebook(item.notebook)?.pages.first { $0.id == item.page }
         let again = item.part == .ink ? before?.revision != 0 : before?.elementsRevision != nil
         if !again, firstWaits != nil { firstWaits = true }
-        mutate(item.notebook, soon: again || firstWaits != nil) { notebook in
+        mutate(item.notebook, soon: again || firstWaits != nil || isLong) { notebook in
             guard let i = notebook.pages.firstIndex(where: { $0.id == item.page }) else { return }
             notebook.pages[i].revision += 1
             notebook.pages[i].waiting = nil // something is on it: a page like any other
@@ -2010,7 +2012,7 @@ final class NotebookStore {
     private func persistIndexSoon() {
         indexChanges += 1
         guard indexSoon == nil else { return }
-        let isLong = notebooks.reduce(0) { $0 + $1.pages.count } > Self.manyPages
+        let isLong = isLong
         if !isLong { persistIndex() }
         indexSoon = Task { [weak self] in
             if isLong { await self?.persistIndexAside() }
@@ -2023,6 +2025,7 @@ final class NotebookStore {
 
     /// The most pages, of all the notebooks, whose index is put into bytes between two frames.
     private static let manyPages = 300
+    private var isLong: Bool { notebooks.reduce(0) { $0 + $1.pages.count } > Self.manyPages }
 
     private func persistIndexAside() async {
         let changes = indexChanges
