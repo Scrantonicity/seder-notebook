@@ -9,7 +9,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "0.8.0"
+    MARKETING_VERSION: "0.9.0"
     CURRENT_PROJECT_VERSION: 1 # CI sets the build number to the workflow run number
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -41,7 +41,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: מחברת סדר
+        CFBundleDisplayName: סדר נוטבוק
         CFBundleDevelopmentRegion: he
         CFBundleLocalizations: [he]
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -82,14 +82,14 @@ targets:
               - com.microsoft.excel.xls
               - public.rtf
               - net.daringfireball.markdown
-          - CFBundleTypeName: מחברת סדר
+          - CFBundleTypeName: סדר נוטבוק
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes: [study.seder.notebook.file]
         # A notebook as one file (App/Import/NotebookFile.swift).
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: study.seder.notebook.file
-            UTTypeDescription: מחברת סדר
+            UTTypeDescription: סדר נוטבוק
             UTTypeConformsTo: [public.data, public.content]
             UTTypeTagSpecification: { public.filename-extension: [sedernotebook] }
         UTImportedTypeDeclarations:

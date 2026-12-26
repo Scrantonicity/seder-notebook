@@ -161,7 +161,7 @@ final class Troubles {
     static func mail(_ report: String) -> URL? {
         var link = URLComponents()
         (link.scheme, link.path) = ("mailto", "collaborate@seder.study")
-        link.queryItems = [URLQueryItem(name: "subject", value: "מחברת סדר \(version)"), URLQueryItem(name: "body", value: report)]
+        link.queryItems = [URLQueryItem(name: "subject", value: "סדר נוטבוק \(version)"), URLQueryItem(name: "body", value: report)]
         return link.url
     }
 }
