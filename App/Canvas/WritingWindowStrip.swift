@@ -6,7 +6,7 @@ import UIKit
 /// The canvas of the strip. It keeps no steps of its own: PencilKit would register each stroke
 /// with the window's undo manager, and the stroke would be there twice, once for the strip and
 /// once for the page. The page's canvas registers the one step (`WritingWindowStrip.put`).
-final class WritingWindowCanvas: PKCanvasView {
+final class WritingWindowCanvas: InkCanvas {
     override var undoManager: UndoManager? { nil }
     /// The page's canvas stays the first responder: undo and Apple's tools reach the page through it.
     override var canBecomeFirstResponder: Bool { false }
@@ -291,7 +291,10 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         if press == nil { began() }
     }
 
-    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) { line.rendered() }
+    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+        line.rendered()
+        if !isBusy { canvas.rendered() }
+    }
 
     private func began() {
         pausing?.cancel()

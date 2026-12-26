@@ -325,9 +325,33 @@ final class RestWatcher: UIGestureRecognizer {
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 }
 
+/// A canvas whose ink always has the look the canvas has. PencilKit draws the ink in squares, and
+/// when the look turns before the last of them is drawn, one that was ready stays as it was: black
+/// on dark paper. Setting the drawing again does not help, so the look is set again.
+class InkCanvas: PKCanvasView {
+    private var turned = false
+
+    override var overrideUserInterfaceStyle: UIUserInterfaceStyle {
+        // The first look is given before there is ink.
+        didSet { if oldValue != .unspecified, oldValue != overrideUserInterfaceStyle { turned = true } }
+    }
+
+    /// All the ink is drawn, and no stroke is under way.
+    /// ponytail: PencilKit does not tell when it starts to draw, so after a turn with nothing
+    /// under way the next drawing is followed by one that was not needed.
+    func rendered() {
+        guard turned else { return }
+        let look = overrideUserInterfaceStyle
+        overrideUserInterfaceStyle = look == .dark ? .light : .dark
+        updateTraitsIfNeeded() // or the two would be one change, which is none
+        overrideUserInterfaceStyle = look
+        turned = false
+    }
+}
+
 /// The canvas of the pages. It holds the keys of the page without typing, and when a menu opens over a
 /// first responder that names no input view the system brings its keyboard up: over the menu, and long to load.
-final class PageCanvas: PKCanvasView {
+final class PageCanvas: InkCanvas {
     private let noKeyboard = UIView()
 
     /// For what is in it too, such as what PencilKit chose: the input view is looked for up the chain.
@@ -1894,7 +1918,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if !ours { began() }
     }
 
-    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) { line.rendered() }
+    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+        line.rendered()
+        if !isBusy { (canvasView as? InkCanvas)?.rendered() }
+    }
 
     /// A stroke is under way. `own`: the pen with which the app writes it; nil when PencilKit does.
     private func began(with own: Nib? = nil) {
