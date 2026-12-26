@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import PencilKit
 import Testing
 import UIKit
 @testable import SederNotebook
@@ -30,6 +31,28 @@ import UIKit
         look.hand.land()
         try await Task.sleep(for: .seconds(1))
         try save(look.kept(part, scale: 12), "after")
+    }
+
+    /// What it costs to put one stroke into a drawing of 30,000, by each way there is.
+    @Test func costs() {
+        let ink = (0..<30_000).map { testInk(at: CGPoint(x: 60 + CGFloat($0 % 10) * 40, y: 60 + CGFloat($0 / 10) * 28)).strokes[0] }
+        let one = testInk(at: CGPoint(x: 70, y: 70)).strokes[0]
+        let canvas = PKCanvasView(frame: CGRect(x: 0, y: 0, width: 1180, height: 750))
+        canvas.contentSize = CGSize(width: 1180, height: 90_000)
+        canvas.drawing = PKDrawing(strokes: ink)
+        func time(_ name: String, _ step: () -> Void) {
+            var all: [Double] = []
+            for _ in 0..<9 { all.append(ContinuousClock().measure(step) / .milliseconds(1)) }
+            all.sort()
+            print("MEASURE cost of \(name): \(all[4]) ms, at most \(all[8])")
+        }
+        time("counting the strokes") { _ = canvas.drawing.strokes.count }
+        time("the date of the last") { _ = canvas.drawing.strokes.last?.path.creationDate }
+        let strokes = canvas.drawing.strokes, whole = PKDrawing(strokes: strokes + [one])
+        time("a drawing made of all strokes") { _ = PKDrawing(strokes: strokes + [one]) }
+        time("setting a drawing that is made") { canvas.drawing = whole }
+        time("reading, making and setting") { canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + [one]) }
+        time("appending in place") { canvas.drawing.append(PKDrawing(strokes: [one])) }
     }
 }
 #endif
