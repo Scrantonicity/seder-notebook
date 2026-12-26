@@ -116,7 +116,7 @@ extension SederDesk {
 
     /// The student pressed the key. What the canvas holds was given to the store before.
     func handBack(_ ask: UUID) {
-        guard canHandBack, handed.questions[ask] != nil, !pressed.contains(ask), leaving != ask else { return }
+        guard let state = handState(ask), state != .sending else { return } // no key, no press
         if handed.told != true { hand { $0.told = true } }
         handTrouble[ask] = nil
         pressed.append(ask)
