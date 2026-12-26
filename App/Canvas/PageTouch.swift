@@ -1,3 +1,4 @@
+import PencilKit
 import UIKit
 
 /// The touch of a tool that does not write with ink: one pencil, or one finger. A second finger
@@ -15,7 +16,7 @@ final class PageTouch: UIGestureRecognizer {
     private var other: UITouch?
 
     /// A pencil moves from its first step; a finger only once it is no tap and no second finger comes.
-    private static let slack: (pencil: CGFloat, finger: CGFloat) = (3, 8)
+    static func slack(of touch: UITouch) -> CGFloat { touch.type == .pencil ? 3 : 8 }
 
     var isPencil: Bool { held?.type == .pencil }
     /// Where the touch came down that is under way.
@@ -58,8 +59,7 @@ final class PageTouch: UIGestureRecognizer {
         let new = (event.coalescedTouches(for: held) ?? [held]).map { $0.preciseLocation(in: view) }
         if state == .possible {
             places += new
-            let slack = held.type == .pencil ? Self.slack.pencil : Self.slack.finger
-            guard let at = new.last, hypot(at.x - start.x, at.y - start.y) > slack else { return }
+            guard let at = new.last, hypot(at.x - start.x, at.y - start.y) > Self.slack(of: held) else { return }
             isTap = false
             state = .began
         } else {
@@ -89,6 +89,40 @@ final class PageTouch: UIGestureRecognizer {
         super.reset()
         (held, other) = (nil, nil)
         places = []
+    }
+}
+
+/// The pan that moves and sizes what is chosen. It begins as soon as `PageTouch` does: the
+/// system's own waits until the touch is a good way from the corner it came down on.
+final class HoldPan: UIPanGestureRecognizer {
+    private weak var first: UITouch?
+    private var start = CGPoint.zero
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if first == nil, let touch = touches.first { (first, start) = (touch, touch.location(in: view)) }
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        guard state == .possible, let first, touches.contains(first) else { return }
+        let at = first.location(in: view)
+        if hypot(at.x - start.x, at.y - start.y) > PageTouch.slack(of: first) { state = .began }
+    }
+
+    override func reset() {
+        super.reset()
+        first = nil
+    }
+}
+
+extension PKCanvasView {
+    /// PencilKit's own recognisers lie in the views inside the canvas. While the app takes the touch
+    /// itself the canvas holds the lasso, and its recognisers take the pencil for a loop or a choice
+    /// of their own, also with `drawingGestureRecognizer` off: they are to wait for the app's.
+    func isOwn(_ gesture: UIGestureRecognizer) -> Bool {
+        guard let view = gesture.view else { return false }
+        return view !== self && view.isDescendant(of: self)
     }
 }
 

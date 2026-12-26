@@ -164,7 +164,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        gesture === touch && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
+        gesture === touch && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer || canvas.isOwn(other))
     }
 
     /// Only the bar takes a touch; any other goes on to the canvas.

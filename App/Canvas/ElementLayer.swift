@@ -193,7 +193,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var saving: Task<Void, Never>?
 
     private let tap = UITapGestureRecognizer()
-    private let pan = UIPanGestureRecognizer()
+    private let pan = HoldPan()
     /// The chosen figure is changed by its points, until something else is chosen.
     private(set) var pointing = false
     /// What the finger that just came down holds.
@@ -416,8 +416,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         chosen = Chosen(page: page, element: element)
         chosenAt = ProcessInfo.processInfo.systemUptime
-        // With a tool that writes a figure is first changed by its points, with any other by its box.
-        pointing = mode == .ink && toolWrites
+        // The corners and the sides of its box size it, with every tool; its points when asked for.
+        pointing = false
         arrange()
         tell()
         UIAccessibility.post(notification: .layoutChanged, argument: bar)
@@ -787,12 +787,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// What a finger at `point` of this view holds of the chosen element. The reach of a handle
     /// is a finger's, at every zoom.
-    private func grip(at point: CGPoint) -> ElementGeometry.Grip? {
+    private func grip(at point: CGPoint, reach: CGFloat = Thing.handleReach / 2) -> ElementGeometry.Grip? {
         guard let chosen, typing == nil, !chosen.element.locked else { return nil }
         let at = self.point(point, on: chosen.page)
         let grips = crop == nil ? handles(of: chosen.element) : ElementGeometry.corners + ElementGeometry.sides
         return ElementGeometry.grip(at: ElementGeometry.local(at, in: crop?.whole ?? chosen.element), of: crop?.part ?? chosen.element.frame,
-                                    among: grips, reach: Thing.handleReach / 2 / zoom, stem: Thing.turnStem / zoom)
+                                    among: grips, reach: reach / zoom, stem: Thing.turnStem / zoom)
     }
 
     /// The handles of the chosen element: of its box, or one for each of its points.
@@ -802,6 +802,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// Whether a touch at `point` of this view would move or size the chosen element.
     func holdsChosen(at point: CGPoint) -> Bool { grip(at: point) != nil }
+
+    /// Whether it would move it: a handle is for sizing alone.
+    func holdsBody(at point: CGPoint) -> Bool { grip(at: point) == .body }
 
     /// A finger came down at `point`: whether it holds the chosen element. The pencil also
     /// `draws` a box for a new text, with the text in hand; a finger there scrolls the page.
@@ -870,7 +873,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 let straight = chosen.element.angle != drag.element.angle && chosen.element.angle.truncatingRemainder(dividingBy: 45) == 0
                 onSnap(straight ? AnyHashable(chosen.element.angle) : nil, point)
             case .edge(let x, let y):
-                chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && x != 0 && y != 0)
+                let isFigure = drag.element.shape != nil
+                chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && !isFigure && x != 0 && y != 0)
+                if isFigure, x != 0, y != 0 {
+                    // A corner goes both ways; nearly as high as it is wide, the figure is exactly so.
+                    let size = chosen.element.frame.size, side = max(size.width, size.height), isEven = abs(size.width - size.height) < Space.s2 / zoom
+                    if isEven { chosen.element = ElementGeometry.resized(chosen.element, to: CGSize(width: side, height: side), holding: -x, -y) }
+                    onSnap(isEven ? "even" : nil, point)
+                }
                 if var text = drag.element.text {
                     var size = chosen.element.frame.size
                     if var table = text.table {
@@ -987,14 +997,19 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return (element(at: spot) ?? ownText(at: spot)) != nil
     }
 
-    /// A pencil that writes takes hold of a handle only, never of the thing itself, and not at
-    /// once: who writes on fast beside a figure just made writes, whatever handle lies there.
+    /// A pencil that writes takes hold of a handle only, never of the thing itself. Just after a
+    /// figure was made it holds what it touches and no more: who writes on fast beside it writes.
+    /// An end of a line is held a moment later, since the next stroke often starts at it.
     func pencilMayHold(at point: CGPoint) -> Bool {
-        guard ProcessInfo.processInfo.systemUptime - chosenAt >= Self.settled, let grip = grip(at: point) else { return false }
-        return grip != .body
+        let isNew = ProcessInfo.processInfo.systemUptime - chosenAt < Self.settled
+        return switch grip(at: point, reach: isNew ? Thing.handle : Thing.handleReach / 2) {
+        case nil, .body: false
+        case .end: !isNew
+        default: true
+        }
     }
 
-    /// How long a thing is chosen before the pencil that writes can take its handles.
+    /// How long a thing is new: the next stroke may be meant for the page beside it.
     static let settled: TimeInterval = 0.8
 
     /// A hand that rests on the page while its pencil writes, or has just written, chooses and
@@ -1015,6 +1030,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// could write, it writes only once it is no tap and no drag of an element.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         if other === canvas.drawingGestureRecognizer { return mode != .ink || canvas.drawingPolicy == .anyInput || opensTape || pencilHolds }
+        if canvas.isOwn(other) { return !toolWrites || pencilHolds }
         return gesture === pan && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
     }
 
