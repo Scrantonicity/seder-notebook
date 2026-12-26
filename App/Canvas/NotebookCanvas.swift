@@ -713,9 +713,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let pages = held(was)
         let layout = NotebookLayout(pages: pages)
         if layout != ledger.layout {
-            lasso.letGo() // the ink it has in the hand is back on the canvas
-            things.putInkBack()
-            eraser.stop()
             let old = ledger.layout
             // Another page came in the place of one. The ink of the page that went is with the
             // store, on disk or on its way, and the store gives it back from there.
@@ -724,6 +721,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             // so what was just drawn waits for its own save and the pen does not wait here.
             let grew = !turned && !old.slots.isEmpty && layout.slots.starts(with: old.slots) && ledger.fits(layout)
                 && layout.ids.dropFirst(old.slots.count).allSatisfy { store.drawing(notebook: notebookID, page: $0).strokes.isEmpty }
+            // The lasso keeps its loop and what it chose, too, as long as no ink is off the canvas in a hand.
+            if !grew || inHand != nil {
+                lasso.letGo() // the ink it has in the hand is back on the canvas
+                things.putInkBack()
+                eraser.stop()
+            }
             if grew { things.flush() } else { flush() }
             // Ink of this notebook is not on disk yet. Keep the canvas as it is; the save that
             // goes through changes the notebook, and that brings us back here.

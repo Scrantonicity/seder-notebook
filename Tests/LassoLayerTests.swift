@@ -147,6 +147,31 @@ struct LassoLayerTests {
         }
     }
 
+    @Test func aPageThatComesAtTheEndTakesNothingFromTheLasso() throws {
+        write((CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)))
+        // Half way around: the page that comes under the hand does not end the loop.
+        drag(CGPoint(x: 60, y: 60), CGPoint(x: 260, y: 60), CGPoint(x: 260, y: 160), lifts: false)
+        store.addPage(to: notebook)
+        view.reload()
+        lasso.end(at: [content(CGPoint(x: 60, y: 160))])
+        #expect(lasso.selection?.ink == [0])
+        // And what it chose stays chosen when the next one comes.
+        store.addPage(to: notebook)
+        view.reload()
+        #expect(lasso.selection?.ink == [0])
+        #expect(saved().count == 1)
+    }
+
+    @Test func aPageThatComesWhileInkIsInTheHandLosesNone() throws {
+        write((CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)))
+        around(CGRect(x: 60, y: 60, width: 200, height: 80))
+        drag(CGPoint(x: 150, y: 100), CGPoint(x: 150, y: 300), lifts: false)
+        store.addPage(to: notebook)
+        view.reload()
+        #expect(canvas.drawing.strokes.count == 1)
+        #expect(saved().count == 1)
+    }
+
     @Test func itNeverLeavesItsPage() throws {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 230), CGPoint(x: 160, y: 230)))
         around(CGRect(x: 80, y: 180, width: 100, height: 80))
