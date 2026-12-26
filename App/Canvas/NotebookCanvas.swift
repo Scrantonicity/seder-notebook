@@ -756,6 +756,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             // The lasso keeps its loop and what it chose, too, as long as no ink is off the canvas in a hand.
             if !grew || inHand != nil {
                 lasso.letGo() // the ink it has in the hand is back on the canvas
+                words.letGo() // they are of the page that lay there
                 things.putInkBack()
                 eraser.stop()
             }

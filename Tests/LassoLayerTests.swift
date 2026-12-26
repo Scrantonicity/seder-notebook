@@ -732,5 +732,20 @@ struct LassoLayerTests {
         manager.undo()
         #expect(saved().map(\.ink.inkType) == [.pen])
     }
+
+    /// The words that are chosen are of the page they lie on: once another lies there, nothing is chosen on it.
+    @Test(.enabled(if: isInTheApp), arguments: [false, true]) func chosenWordsGoWithTheirPage(_ onePage: Bool) async throws {
+        let page = try TextMarksTests.page(), first = try #require(view.layout.ids.first)
+        let next = try #require(store.addPage(to: notebook, after: first))
+        view.onePage = onePage
+        view.reload()
+        view.words.slide = { _ in (page, TextMarksTests.way) }
+        try #require(view.words.begin(at: CGPoint(x: 60, y: 110)))
+        view.reload() // nothing moved
+        #expect(view.words.isOn)
+        if onePage { view.show(next) } else { store.movePages([next], in: notebook, toLiveIndex: 0) }
+        view.reload()
+        #expect(view.layout.ids.first == next && !view.words.isOn && view.words.lines.isEmpty)
+    }
 }
 #endif
