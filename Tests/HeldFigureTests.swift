@@ -197,6 +197,21 @@ struct HeldFigureTests {
         #expect(CGRect(origin: .zero, size: pages[0].size).contains(made.frame.insetBy(dx: 4, dy: 4)))
     }
 
+    /// Its page is deleted in another view while the pencil still holds the figure: it is on that
+    /// page when it comes back, and not on the one that closed up into its place.
+    @Test func aFigureWhosePageGoesStaysWithItsPage() async throws {
+        let page = notebook.pages[0].id, other = try #require(store.addPage(to: notebook.id))
+        view.reload()
+        #expect(view.held.make(steps(Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 360)]), by: 2)), pages: pages))
+        store.trashPages([page], in: notebook.id)
+        view.reload()
+        view.held.finish()
+        try await until { view.layout.ids.first == other }
+        view.leave()
+        #expect(saved.count == 1 && view.things.elements(on: other).isEmpty && view.things.chosen == nil)
+        #expect(strokes.isEmpty && store.drawing(notebook: notebook.id, page: other).strokes.isEmpty)
+    }
+
     @Test func writingIsLeftToTheCanvas() {
         #expect(!view.held.make(steps(Hand.path([CGPoint(x: 100, y: 100), CGPoint(x: 104, y: 108)])), pages: pages))
         #expect(!view.held.isOn && view.pencilWrites)
