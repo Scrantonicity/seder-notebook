@@ -12,7 +12,7 @@ struct LongWritingTests {
     static let turns = 420, pages = 30, atOnce = 10
 
     /// Ten strokes of handwriting, forty points each, on a page's line.
-    private static func words(_ turn: Int, top: CGFloat) -> [PKStroke] {
+    fileprivate static func words(_ turn: Int, top: CGFloat) -> [PKStroke] {
         _ = testInk()
         return (0..<atOnce).map { i in
             let from = CGPoint(x: CGFloat(60 + 60 * i), y: top + CGFloat(60 + (turn % 25) * 38))
@@ -116,6 +116,68 @@ struct LongWritingTests {
         #expect(fresh.notebook(id)!.livePages.reduce(0) { $0 + fresh.drawing(notebook: id, page: $1.id).strokes.count } == strokes)
 
         await alone("the system's canvas again", in: window)
+    }
+
+/// What each thing that follows a change of the ink leaves behind, with three thousand strokes on thirty pages.
+@Suite(.serialized) @MainActor
+struct ChangeCostTests {
+    private func leaves(_ name: String, _ work: () async throws -> Void) async rethrows {
+        let before = footprint()
+        for _ in 0..<20 { try await work() }
+        let now = footprint()
+        try? await Task.sleep(for: .seconds(2))
+        let soon = footprint()
+        try? await Task.sleep(for: .seconds(10))
+        print("MEASURE twenty times \(name): \(Int(now - before)) MB more, \(Int(soon - before)) after 2 s, \(Int(footprint() - before)) after 12 s")
+    }
+
+    @concurrent private nonisolated func compareAside(_ ledger: InkLedger, _ ink: PKDrawing, pooled: Bool) async {
+        var ledger = ledger
+        if pooled { autoreleasepool { _ = ledger.changed(in: ink) } } else { _ = ledger.changed(in: ink) }
+    }
+    @concurrent private nonisolated func bytesAside(_ ink: PKDrawing, pooled: Bool) async {
+        if pooled { autoreleasepool { _ = ink.dataRepresentation() } } else { _ = ink.dataRepresentation() }
+    }
+
+    @Test func whatFollowsAChangeLeavesNothing() async throws {
+        let dir = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = NotebookStore(directory: dir), id = store.create(title: "Lecture").id
+        for _ in 1..<30 { store.addPage(to: id) }
+        let layout = NotebookLayout(pages: store.notebook(id)!.livePages)
+        let ink = PKDrawing(strokes: (0..<300).flatMap { LongWritingTests.words($0, top: CGFloat($0 / 10) * 1110) })
+        let ledger = InkLedger(StrokeSplitter.split(ink, layout: layout), layout: layout, canvas: ink)
+
+        await leaves("comparing on the main thread, in a pool") { autoreleasepool { var ledger = ledger; _ = ledger.changed(in: ink) } }
+        await leaves("comparing on the main thread") { var ledger = ledger; _ = ledger.changed(in: ink) }
+        await leaves("comparing aside, in a pool") { await compareAside(ledger, ink, pooled: true) }
+        await leaves("comparing aside") { await compareAside(ledger, ink, pooled: false) }
+        await leaves("comparing aside, as the canvas does") { _ = await ledger.found(in: ink) }
+        await leaves("bytes aside, in a pool") { await bytesAside(ink, pooled: true) }
+        await leaves("bytes aside") { await bytesAside(ink, pooled: false) }
+        await leaves("reading the strokes") { _ = ink.strokes.count }
+
+        let view = NotebookCanvasView(store: store, notebookID: id)
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        view.layoutIfNeeded()
+        view.canvas.drawing = ink
+        view.canvasViewDrawingDidChange(view.canvas)
+        view.flush()
+        await leaves("setting the drawing") { view.canvas.drawing = ink }
+        await leaves("telling the canvas, and no save") {
+            view.wait = { _ in try await Task.sleep(for: .seconds(3600)) }
+            view.canvasViewDrawingDidChange(view.canvas)
+        }
+        view.wait = { _ in }
+        await leaves("telling the canvas, with a save") {
+            view.canvasViewDrawingDidChange(view.canvas)
+            try? await until { store.saveState != .saving }
+        }
+        await leaves("writing it all now") {
+            view.canvasViewDrawingDidChange(view.canvas)
+            view.flush()
+        }
+        view.close()
     }
 }
 #endif

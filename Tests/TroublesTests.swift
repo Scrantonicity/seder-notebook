@@ -108,6 +108,7 @@ struct TroublesTests {
     @Test func anOlderFileIsStillRead() throws {
         let file = tempDirectory().appending(path: "troubles.json")
         let old = #"[{"date":788000000,"kind":"saveFailed","detail":"NSCocoaErrorDomain 640","version":"0.4.0 (128)","times":2},{"date":788000100,"kind":"crashed","detail":"signal 6","version":"0.4.0 (128)","times":1}]"#
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(old.utf8).write(to: file)
         let log = Troubles()
         log.keep(in: file)
