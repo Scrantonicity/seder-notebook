@@ -325,7 +325,7 @@ struct RulerLayerTests {
         let ruler = try #require(view.ruler.ruler), edge = ruler.half
         // It starts on the ruler and trembles; the line lies along the lower edge.
         pen((0..<60).map { ruler.place(CGFloat($0) * 3, off: -edge + 4 + CGFloat($0 % 3)) })
-        #expect(strokes.count == 1 && view.paper.drawingGestureRecognizer.isEnabled && !view.ruler.isDrawing)
+        #expect(strokes.count == 1 && view.pencilWrites && !view.ruler.isDrawing)
         let stroke = try #require(strokes.first)
         let width = (view.paper.tool as? PKInkingTool)?.width ?? 0
         for point in stroke.path { #expect(abs(ruler.read(point.location).off + edge + width / 2) < 0.6) }
@@ -347,7 +347,7 @@ struct RulerLayerTests {
         try await Task.sleep(for: .milliseconds(30))
         view.ruler.penLifted()
         #expect(strokes.map(\.ink.inkType) == [.pen] && !view.ruler.isDrawing)
-        #expect(view.paper.drawingGestureRecognizer.isEnabled == next.isCanvasTool)
+        #expect(view.pencilWrites == next.isCanvasTool)
     }
 
     /// The other hand puts it away before the pencil lifts: what was drawn along it is on the page.
@@ -357,7 +357,7 @@ struct RulerLayerTests {
         for end in 1...all.count { view.ruler.penWent(Array(all[..<end])) }
         view.toggleRuler()
         view.ruler.penLifted()
-        #expect(strokes.count == 1 && !view.ruler.follows && view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(strokes.count == 1 && !view.ruler.follows && view.pencilWrites)
     }
 
     /// Words written close to it, and a line far from it, are PencilKit's own.
@@ -366,7 +366,7 @@ struct RulerLayerTests {
         view.ruler.penBegan(at: HeldFigure.Step(place: ruler.place(0, off: -ruler.half - 10), time: 0))
         #expect(view.ruler.follows)
         view.ruler.penWent(steps([ruler.place(0, off: -ruler.half - 10), ruler.place(3, off: -ruler.half - 30)]))
-        #expect(!view.ruler.follows && view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(!view.ruler.follows && view.pencilWrites)
         view.ruler.penBegan(at: HeldFigure.Step(place: ruler.place(0, off: -ruler.half - 100), time: 0))
         #expect(!view.ruler.follows)
     }

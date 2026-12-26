@@ -149,17 +149,17 @@ struct ShownTests {
             return view.things.elements(on: page.id).count
         }
         #expect(texts(pasting: true) == 1)
-        #expect(view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(view.pencilWrites)
         #expect(steps.canUndo)
 
         view.isReading = true
-        #expect(!view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(!view.pencilWrites)
         #expect(!steps.canUndo)
         steps.undo()
         #expect(texts(pasting: true) == 1)
 
         view.isReading = false
-        #expect(view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(view.pencilWrites)
         #expect(steps.canUndo)
         #expect(texts(pasting: true) == 2)
     }

@@ -128,11 +128,21 @@ nonisolated enum StrokeProcessor {
         // The points of the screen to one of the path's own measure.
         let scale = hypot(stroke.transform.a, stroke.transform.b) * zoom
         guard level != .off, stroke.mask == nil, path.count >= 3, scale > 0, scale.isFinite else { return nil }
-        let drawn = path.map(\.location)
+        let drawn = path.map(\.location), points = steadied(drawn, level: level, scale: scale)
+        let furthest = zip(drawn, points).map { hypot($1.x - $0.x, $1.y - $0.y) }.max() ?? 0
+        guard furthest * scale >= unseen else { return nil }
+        let steadied = zip(path, points).map { point, location in point.with(location: location, size: point.size) }
+        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: steadied, creationDate: path.creationDate),
+                        transform: stroke.transform, mask: nil, randomSeed: stroke.randomSeed)
+    }
+
+    /// The places of a line, drawn towards each other: as `smoothed` does. The app's own pen does it while
+    /// it writes, and a place it moved lies still once a few more came after it.
+    static func steadied(_ drawn: [CGPoint], level: Smoothing, scale: CGFloat) -> [CGPoint] {
+        guard level != .off, drawn.count >= 3, scale > 0, scale.isFinite else { return drawn }
         var points = drawn
         // ponytail: averaged by the order of the points, not by the distance between them, so
-        // it steadies more where PencilKit left its points further apart. Weigh by distance if
-        // fast strokes come out too round.
+        // it steadies more where they lie further apart. Weigh by distance if fast strokes come out too round.
         for _ in 0..<passes(level) {
             let before = points
             for i in 1..<(points.count - 1) {
@@ -140,17 +150,11 @@ nonisolated enum StrokeProcessor {
             }
         }
         let most = limit(level) / scale
-        var furthest: CGFloat = 0
         for i in points.indices {
-            let (dx, dy) = (points[i].x - drawn[i].x, points[i].y - drawn[i].y)
-            let moved = hypot(dx, dy)
+            let (dx, dy) = (points[i].x - drawn[i].x, points[i].y - drawn[i].y), moved = hypot(dx, dy)
             if moved > most { points[i] = CGPoint(x: drawn[i].x + dx * most / moved, y: drawn[i].y + dy * most / moved) }
-            furthest = max(furthest, min(moved, most))
         }
-        guard furthest * scale >= unseen else { return nil }
-        let steadied = zip(path, points).map { point, location in point.with(location: location, size: point.size) }
-        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: steadied, creationDate: path.creationDate),
-                        transform: stroke.transform, mask: nil, randomSeed: stroke.randomSeed)
+        return points
     }
 
     // MARK: Onto the dots

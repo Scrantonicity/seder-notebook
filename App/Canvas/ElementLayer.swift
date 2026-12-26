@@ -497,9 +497,21 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     }
 
     /// With the objects in hand the pencil chooses and moves them, and nothing writes; nor does
-    /// it with a tool that leaves no ink.
+    /// it with a tool that leaves no ink. PencilKit writes only what the app does not (`appWrites`).
     func gate() {
-        canvas.drawingGestureRecognizer.isEnabled = !isLent && mode != .objects && toolWrites
+        canvas.drawingGestureRecognizer.isEnabled = !isLent && mode != .objects && toolWrites && !(mode == .ink && appWrites())
+    }
+
+    /// The app writes the pen's strokes itself.
+    var appWrites: () -> Bool = { false }
+
+    /// What a pencil that comes down with a tool that writes is for.
+    enum PencilUse { case ink, tape, handle, nothing }
+
+    func pencilUse(at point: CGPoint) -> PencilUse {
+        guard !isLent, mode == .ink, toolWrites else { return .nothing }
+        if windowIsOpen() { return .ink }
+        return covers(at: point) ? .tape : pencilMayHold(at: point) ? .handle : .ink
     }
 
     /// The next tap on the page puts a box for a text there.

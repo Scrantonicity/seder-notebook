@@ -69,14 +69,12 @@ nonisolated struct PenPressureTests {
         #expect(PenPressure.shaped(shaped, pen: 1.3) == nil)
     }
 
-    /// A finger, and a pencil that tells no pressure: the pen's own line, as it was.
-    @Test func aHandWithNoPressureKeepsThePensOwnLine() {
-        #expect(PenPressure.shaped(stroke(Array(repeating: 1, count: 30)), pen: 1.3) == nil)
-        #expect(PenPressure.shaped(stroke(Array(repeating: 0, count: 30)), pen: 1.3) == nil)
-        // Written with the thinner pen that lies under the live line, it gets the pen's own width.
+    /// A finger, and a pencil that tells no pressure: as wide as the pen all along, and only once.
+    @Test func aHandWithNoPressureHasThePensOwnWidth() {
         for force in [CGFloat(0), 1] {
-            let line = widths(PenPressure.shaped(stroke(Array(repeating: force, count: 30)), pen: 1.3, thin: true))
-            #expect(line.count == 30 && line.allSatisfy { abs($0 - PenPressure.middle(1.3)) < 0.001 })
+            let line = PenPressure.shaped(stroke(Array(repeating: force, count: 30)), pen: 1.3)
+            #expect(widths(line).count == 30 && widths(line).allSatisfy { abs($0 - PenPressure.middle(1.3)) < 0.001 })
+            #expect(line.flatMap { PenPressure.shaped($0, pen: 1.3) } == nil)
         }
     }
 
@@ -92,33 +90,34 @@ nonisolated struct PenPressureTests {
         }
     }
 
-    /// Only the strokes that were written since get their widths, once; one that never came is not
-    /// waited for when a later one is here, and one that may still come is.
-    @Test func whatIsOwedGoesToItsOwnStrokes() throws {
-        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        func at(_ second: Double) -> PKStroke {
-            let one = stroke(rising(from: 0.5, to: 2))
-            return PKStroke(ink: one.ink, path: PKStrokePath(controlPoints: Array(one.path), creationDate: start.addingTimeInterval(second)))
+    private func marks(_ count: Int, every step: CGFloat, force: (Int) -> CGFloat) -> [PenPressure.Mark] {
+        (0..<count).map { (CGPoint(x: 100 + step * CGFloat($0), y: 100 + 3 * sin(CGFloat($0) / 4)), Double($0) / 240, force($0)) }
+    }
+
+    /// A hand that rests or hardly moves adds nothing to the line but its end, which is where the pencil is.
+    @Test func aRestingHandLeavesFewPoints() throws {
+        let still = PenPressure.spots(marks(200, every: 0.001) { _ in 1 }.map { (CGPoint(x: $0.place.x, y: 100), $0.time, $0.force) }, pen: 1, zoom: 1)
+        #expect(still.count == 2 && still[1].mark == 199)
+        let line = PenPressure.spots(marks(200, every: 1) { 0.4 + CGFloat($0) / 100 }, pen: 1, zoom: 1)
+        #expect(line.count > 150 && line.last?.mark == 199 && zip(line, line.dropFirst()).allSatisfy { $0.mark < $1.mark })
+    }
+
+    /// What lies further back than the last steps stays where it is as the line goes on, also when it is steadied.
+    @Test(arguments: [Smoothing.off, .high]) func theBeginningOfTheLineStaysAsTheLineGoesOn(_ smoothing: Smoothing) {
+        let all = marks(300, every: 1) { 0.5 + CGFloat($0 % 40) / 40 }
+        var before = PenPressure.spots(Array(all.prefix(60)), pen: 1, zoom: 1, smoothing: smoothing)
+        for count in 61...300 {
+            let now = PenPressure.spots(Array(all.prefix(count)), pen: 1, zoom: 1, smoothing: smoothing)
+            #expect(now.prefix(before.count - PenPressure.settled) == before.prefix(before.count - PenPressure.settled))
+            before = now
         }
-        func owed(_ second: Double) -> PenPressure.Owed {
-            PenPressure.Owed(begun: start.addingTimeInterval(second - 0.1), lifted: start.addingTimeInterval(second + 0.5), pen: 2.7, thin: true)
-        }
-        // Lines at 0 and 3 are owed nothing, the one of 2 was given up, and the one of 5 is on its way.
-        let ink = PKDrawing(strokes: [at(0), at(1), at(3), at(4)])
-        let (new, left) = PenPressure.settle([owed(1), owed(2), owed(4), owed(5)], in: ink)
-        let strokes = try #require(new).strokes
-        #expect(strokes.map { widths($0) != widths(ink.strokes[0]) } == [false, true, false, true])
-        #expect(widths(strokes[1]) == widths(PenPressure.shaped(at(1), pen: 2.7)))
-        #expect(left.map(\.begun) == [owed(5).begun])
-        #expect(PenPressure.settle([owed(1), owed(4)], in: PKDrawing(strokes: strokes)).drawing == nil)
-        #expect(PenPressure.settle([owed(1)], in: PKDrawing()).left.count == 1)
     }
 
     /// The live line: a filled way as wide as asked, whole wherever it turns.
     @Test func theLiveLineIsAsWideAsTheInk() {
         let marks = (0...40).map { i in
             let angle = CGFloat(i) / 40 * 3 * .pi
-            return (place: CGPoint(x: 200 + 40 * cos(angle), y: 200 + 40 * sin(angle)), width: CGFloat(4))
+            return PenPressure.Spot(place: CGPoint(x: 200 + 40 * cos(angle), y: 200 + 40 * sin(angle)), width: 4, mark: i)
         }
         let way = PenPressure.outline(marks)
         for i in 0..<360 {
@@ -127,7 +126,7 @@ nonisolated struct PenPressureTests {
             #expect(way.contains(at(40)) && way.contains(at(38.6)) && way.contains(at(41.2)))
             #expect(!way.contains(at(42.4)) && !way.contains(at(37.2)))
         }
-        #expect(PenPressure.outline([(CGPoint(x: 5, y: 5), 3)]).contains(CGPoint(x: 6, y: 5)))
+        #expect(PenPressure.outline([.init(place: CGPoint(x: 5, y: 5), width: 3, mark: 0)]).contains(CGPoint(x: 6, y: 5)))
     }
 
     #if canImport(UIKit)

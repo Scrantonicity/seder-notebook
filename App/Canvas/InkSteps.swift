@@ -77,9 +77,11 @@ final class InkSteps: UndoManager {
         }
     }
 
-    /// The pencil came down with the canvas' tool, or a finger where fingers write.
-    func began(pencil: Bool) {
+    /// The pencil came down with the canvas' tool, or a finger where fingers write. `byApp`: its stroke is
+    /// the app's to write, and comes with a step of the app's.
+    func began(pencil: Bool, byApp: Bool = false) {
         (isDown, isPencil) = (true, pencil)
+        if byApp { return }
         guard canvas?.tool is PKInkingTool else { return (coming, before) = ([], canvas?.drawing) }
         // The one before it was begun before it lifted, and this one after.
         coming.append(max(Date().addingTimeInterval(-NotebookCanvasView.early), liftedAt))

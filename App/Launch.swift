@@ -482,7 +482,7 @@ enum Launch {
                                       force: force(CGFloat(i) / CGFloat(points.count - 1)), azimuth: 0, altitude: 1)
                     }
                     let drawn = PKStroke(ink: PKInk(.pen, color: blue), path: PKStrokePath(controlPoints: marks, creationDate: .now))
-                    ink.append(PenPressure.shaped(drawn, pen: pen, thin: true) ?? drawn)
+                    ink.append(PenPressure.shaped(drawn, pen: pen) ?? drawn)
                 }
             }
         }
