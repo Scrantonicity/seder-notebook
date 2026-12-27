@@ -268,7 +268,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     func liftOwn() {
         guard let page, let pen = press else { return }
-        let steps = rest.steps + (rest.pencilDown ? [] : rest.ahead), smoothing = style?.smoothing ?? .off, wasCut = cut
+        let steps = rest.written, smoothing = style?.smoothing ?? .off, wasCut = cut
         line.go(steps, with: pen, smoothing: smoothing, on: canvas)
         (press, down, cut) = (nil, false, false)
         heldGestures.forEach { $0.isEnabled = true }
@@ -317,7 +317,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     private func pressed() {
         guard down, let press else { return }
-        line.go(rest.steps, ahead: rest.ahead, with: press, smoothing: style?.smoothing ?? .off, on: canvas)
+        line.go(rest.written, ahead: rest.guess, with: press, smoothing: style?.smoothing ?? .off, on: canvas)
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

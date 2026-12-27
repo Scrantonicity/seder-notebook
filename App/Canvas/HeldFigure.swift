@@ -17,6 +17,8 @@ final class HeldFigure {
         var force: CGFloat = 1
         var azimuth: CGFloat = 0
         var altitude: CGFloat = .pi / 2
+        /// What the pen's line is made of.
+        var mark: PenPressure.Mark { (place, time, force) }
     }
 
     private let canvas: PKCanvasView

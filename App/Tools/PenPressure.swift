@@ -60,6 +60,63 @@ nonisolated enum PenPressure {
                         mask: stroke.mask, randomSeed: stroke.randomSeed)
     }
 
+    // MARK: The end of a line
+    // A pencil that goes off the glass is still seen for a few places, in which its force falls to nothing,
+    // and once more where it was found to be gone. That is the hand leaving, and no writing.
+    // ponytail: set on endings made by rule; tune these with a real Pencil.
+
+    /// The part of its force that the hand still has where the line ends, and how far back that force is looked for.
+    private static let letsGo: CGFloat = 0.4, lately: TimeInterval = 0.15
+    /// The way off the glass is no longer than this: in points of the screen, and in seconds. What is
+    /// longer is a swing of the hand, and is written.
+    private static let slide: CGFloat = 6, slip: TimeInterval = 0.035
+
+    /// How many of `marks` are writing: all but the way off the glass. `lifted`: the last of them is where the
+    /// pencil was found to be gone. What is left out while the pencil is down is drawn once it goes on.
+    static func written(_ marks: [Mark], lifted: Bool = false, zoom: CGFloat) -> Int {
+        func gap(_ i: Int) -> CGFloat { hypot(marks[i].place.x - marks[i - 1].place.x, marks[i].place.y - marks[i - 1].place.y) * zoom }
+        /// The way to the mark `i`, as far back as it matters.
+        func way(to i: Int) -> CGFloat {
+            var (way, i) = (CGFloat(0), i)
+            while i > 0, way < 4 * slide { (way, i) = (way + gap(i), i - 1) }
+            return way
+        }
+        var count = marks.count
+        // A touch too short to have told its way, or one so fast that it went far since it was last seen, is written to there.
+        if lifted, count > 4, gap(count - 1) <= max(slide, way(to: count - 2) / 4) { count -= 1 }
+        guard let last = marks[..<count].last else { return count }
+        let firm = marks[..<count].reversed().prefix { $0.time > last.time - lately }.map(\.force).max() ?? 0
+        guard let pressed = marks[..<count].lastIndex(where: { $0.force >= letsGo * firm }), pressed < count - 1 else { return count }
+        // A dot, a comma and the shortest letters are whole as they are.
+        let whole = way(to: count - 1), off = (pressed + 1..<count).reduce(0) { $0 + gap($1) }
+        return whole >= 2 * slide && off <= min(slide, whole / 4) && last.time - marks[pressed].time < slip ? pressed + 1 : count
+    }
+
+    /// The forces of `marks` when the pencil is gone at `end`. Those from `unknown` on were never told for
+    /// certain: a pencil that is gone presses nothing, and its force fell to that from the last one known.
+    static func eased(_ marks: [Mark], unknown: Int, end: TimeInterval) -> [CGFloat] {
+        guard unknown > 0, unknown < marks.count, end > marks[unknown - 1].time else { return marks.map(\.force) }
+        let known = marks[unknown - 1]
+        return marks.enumerated().map { $0 < unknown ? $1.force : min($1.force, known.force * CGFloat(max(0, end - $1.time) / (end - known.time))) }
+    }
+
+    /// How much of the way that is expected of the hand is drawn ahead of it, from none to all: less where it
+    /// slows down, turns or presses less, for there it will not go that way.
+    static func trust(_ marks: [Mark]) -> CGFloat {
+        guard let last = marks.last, let a = marks.lastIndex(where: { $0.time <= last.time - 0.008 }),
+              let b = marks[..<a].lastIndex(where: { $0.time <= marks[a].time - 0.016 }) else { return 1 }
+        func speed(_ from: Mark, _ to: Mark) -> CGVector {
+            CGVector(dx: (to.place.x - from.place.x) / (to.time - from.time), dy: (to.place.y - from.place.y) / (to.time - from.time))
+        }
+        let (now, before) = (speed(marks[a], last), speed(marks[b], marks[a])), was = hypot(before.dx, before.dy)
+        guard was > 0 else { return 1 }
+        // How fast it still goes the way it went: slowing and turning in one.
+        let goes = (now.dx * before.dx + now.dy * before.dy) / (was * was)
+        let firm = marks.reversed().prefix { $0.time > last.time - lately }.map(\.force).max() ?? 0
+        let presses = firm > 0 ? last.force / firm : 1
+        return max(0, min(1, goes)) * presses * presses
+    }
+
     // MARK: The line
 
     /// A place the line goes by, how wide it is there, and the mark of the hand that it comes from.
