@@ -113,7 +113,7 @@ struct PenEndTests {
 
     /// The pencil writes `samples` from `at` on, in frames of a 120th of a second.
     @discardableResult
-    func write(_ samples: [Ending.Sample], firm: Int, end: CGPoint, late: Int = 0, rate: Double, at: CGPoint) -> Left {
+    func write(_ samples: [Ending.Sample], firm: Int, end: CGPoint, late: Int = 0, rate: Double, at: CGPoint, gone: Double? = nil) -> Left {
         let zoom = zoom, begun = ProcessInfo.processInfo.systemUptime, half = PenPressure.width(force: 1, pen: pen) / 2
         func on(_ place: CGPoint) -> CGPoint { CGPoint(x: at.x + place.x / zoom, y: at.y + place.y / zoom) }
         func pencil(_ sample: Ending.Sample, _ i: Int) -> Pencil {
@@ -155,7 +155,7 @@ struct PenEndTests {
             if past > 0.5 { left.frames += 1 }
         }
         let before = lowest
-        hand.up(at: on(end), after: 1 / rate)
+        hand.up(at: on(end), after: gone ?? 1 / rate)
         guard let stroke = view.paper.drawing.strokes.last, let last = stroke.path.last else { return left }
         left.stroke = stroke
         let up: CGFloat = end.y < samples.last!.place.y ? -1 : 1
@@ -186,6 +186,26 @@ struct PenEndTests {
         #expect(left.added < 0.05, "\(left.added) was added by the lift")
         // A force that is not known yet is taken to fall evenly until the lift, which is right within two samples.
         #expect(left.tail <= most + (ending.late > 0 ? 2.5 : 0.1), "\(left.tail) past the letter, where the hand pressed for \(most)")
+    }
+
+    /// Where the pencil was found to be gone: a frame or two after its last place, to the side or back, the
+    /// way the hand goes next.
+    nonisolated struct Gone: Sendable, CustomTestStringConvertible {
+        var far: CGFloat, back: Bool, frames: Int, tall: CGFloat
+        var testDescription: String { "\(far) points \(back ? "back" : "aside"), \(frames) frames later, a letter of \(tall)" }
+        static let all = [5.0, 8, 12].flatMap { far in [false, true].flatMap { back in [1, 2].flatMap { frames in [30.0, 50].map { Gone(far: far, back: back, frames: frames, tall: $0) } } } }
+    }
+
+    /// The hand is on its way to the next letter when the pencil is found to be gone. No ink goes there with it.
+    @Test(arguments: Gone.all) func theWayToTheNextLetterIsNoInk(_ gone: Gone) throws {
+        let at = CGPoint(x: 200, y: 200), all = (0...24).map { i in
+            Ending.Sample(place: CGPoint(x: 0, y: gone.tall * CGFloat(i) / 24), time: Double(i) / 240, force: min(1, 0.4 + CGFloat(i) * 0.15))
+        }
+        let end = CGPoint(x: gone.back ? -gone.far * 0.6 : -gone.far, y: gone.tall - (gone.back ? gone.far * 0.8 : 0))
+        let stroke = try #require(write(all, firm: all.count, end: end, rate: 240, at: at, gone: Double(gone.frames) / 60).stroke)
+        let last = stroke.path.last!.location, apart = hypot((last.x - at.x) * zoom, (last.y - at.y) * zoom - gone.tall)
+        print("MEASURE gone, \(gone.testDescription): \(said(apart)) of ink past the last place")
+        #expect(apart < 0.1, "\(apart) of ink to where the pencil was gone")
     }
 
     /// The line is drawn ahead of the pencil only as far as the hand goes there.
