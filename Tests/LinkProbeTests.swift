@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import Testing
 import UIKit
+@testable import SederNotebook
 
 /// Which part of a `UIUpdateLink` a test may not have.
 @MainActor @Suite(.serialized)
