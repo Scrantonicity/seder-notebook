@@ -362,6 +362,7 @@ class InkCanvas: PKCanvasView {
     private var look = UIUserInterfaceStyle.unspecified
     /// Ink may be on its way to the screen.
     private var draws = true
+    private var wait: Task<Void, Never>?
 
     /// The ink does not have that look yet.
     var turned: Bool { super.overrideUserInterfaceStyle != look }
@@ -406,8 +407,9 @@ class InkCanvas: PKCanvasView {
 
     /// By then all is drawn, told or not.
     private func later(_ seconds: Double) {
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+        wait?.cancel()
+        wait = Task { [weak self] in
+            guard (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
             self?.rendered()
         }
     }
@@ -779,8 +781,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
         rest.onPen = { [weak self] in self?.takePencil($0) }
         rest.isStroking = { [weak self] in self?.penDown ?? false }
-        rest.onSteps = { [weak self] in self?.line.told() }
-        line.redraw = { [weak self] in self?.pressed() }
+        rest.onSteps = { [weak self] in self?.pressed() }
         rest.onCancel = { [weak self] in
             guard let self else { return }
             if ours { cut = true } else { dropLine() }
@@ -2287,7 +2288,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if penDown { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
         (ours, cut) = (true, false)
         rest.closes = penChoice == .now
-        line.keepUp(rest.closes)
         things.gate()
         // The page lies still under the pencil, also one that was still gliding.
         heldGestures = [canvas.panGestureRecognizer, canvas.pinchGestureRecognizer].compactMap { $0 }.filter(\.isEnabled) + canvas.ownGestures
@@ -2299,7 +2299,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The pencil lifted from a stroke of the app's own: it is in the drawing before this returns. One
     /// whose touch was taken away stays too, as it was written.
     private func liftOwn() {
-        line.keepUp(false)
         guard ours, let pen = press ?? pressurePen ?? (canvas.tool as? PKInkingTool).map({ Nib($0) }) else { return strokeOver() }
         let steps = rest.written, rested = restedAtLift(), wasCut = cut
         line.go(steps, with: pen, smoothing: strokeStyle.smoothing, on: canvas)
@@ -2367,7 +2366,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The stroke under the pencil has no line of ours: it was taken away, or is something else now.
     private func dropLine() {
         press = nil
-        line.keepUp(false)
         line.drop()
     }
 

@@ -5,7 +5,7 @@ import Foundation
 nonisolated enum PenChoice: String, CaseIterable, Sendable {
     /// The app's pen as it was: its line goes on to where the pencil was lost, and is drawn as far ahead as the system guesses.
     case before
-    /// The app's pen: `PenPressure`, "The end of a line", and `PressureLine`, "Frames".
+    /// The app's pen: `PenPressure`, "The end of a line".
     case now
     /// PencilKit's own.
     case system

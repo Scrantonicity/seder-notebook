@@ -262,32 +262,6 @@ struct PenEndTests {
         }
     }
 
-    // MARK: Frames
-
-    /// However often the pencil tells of itself in a frame, the line is drawn once in it; and without the
-    /// frames of a pencil that writes, at once.
-    @Test func theLineIsDrawnOnceInAFrame() {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), line = PressureLine()
-        window.addSubview(line)
-        window.isHidden = false
-        line.layoutIfNeeded()
-        var drawn = 0
-        line.redraw = { drawn += 1 }
-        line.told()
-        line.told()
-        #expect(drawn == 2)
-        guard #available(iOS 18, *) else { return }
-        line.keepUp(true)
-        for _ in 0..<5 { line.told() }
-        #expect(drawn == 2)
-        line.layoutIfNeeded()
-        #expect(drawn == 3)
-        line.told()
-        line.keepUp(false) // it lifted: the whole stroke is drawn by itself
-        line.layoutIfNeeded()
-        #expect(drawn == 3)
-    }
-
     // MARK: Which pen writes
 
     /// The three pens of a build on trial, one after the other on the same page.

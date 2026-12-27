@@ -34,13 +34,6 @@ final class PressureLine: UIView {
     /// How many times the canvas has told that it shows its drawing.
     private var renders = 0
 
-    /// Draws the line as it is known now.
-    var redraw: () -> Void = {}
-    /// The frames while a pencil writes: a `UIUpdateLink`. Nil before iPadOS 18.
-    private var frames: AnyObject?
-    /// There is more to draw in this frame.
-    private var waits = false
-
     private struct Live {
         let whole = CALayer()
         let colour: CGColor
@@ -77,46 +70,6 @@ final class PressureLine: UIView {
             sheet.position = CGPoint(x: -canvas.contentOffset.x, y: -canvas.contentOffset.y)
             sheet.transform = CATransform3DMakeScale(canvas.zoomScale, canvas.zoomScale, 1)
         }
-    }
-
-    // MARK: Frames
-
-    /// While a pencil writes, what it tells is asked for late in the frame and shown without waiting for another.
-    func keepUp(_ on: Bool) {
-        waits = false
-        #if !targetEnvironment(macCatalyst)
-        guard #available(iOS 18, *) else { return }
-        if on, frames == nil {
-            let link = UIUpdateLink(view: self)
-            link.wantsLowLatencyEventDispatch = true
-            link.wantsImmediatePresentation = true
-            link.requiresContinuousUpdates = true
-            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-            frames = link
-        }
-        (frames as? UIUpdateLink)?.isEnabled = on
-        #endif
-    }
-
-    /// There is more to know of the line. It is drawn once in a frame, however often it was told in it.
-    func told() {
-        guard keepsUp, window != nil else { return redraw() }
-        waits = true
-        setNeedsLayout()
-    }
-
-    private var keepsUp: Bool {
-        #if !targetEnvironment(macCatalyst)
-        if #available(iOS 18, *) { return (frames as? UIUpdateLink)?.isEnabled == true }
-        #endif
-        return false
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard waits else { return }
-        waits = false
-        redraw()
     }
 
     /// The line under the pencil is that of `steps`, all of it, and is expected to go on through `ahead`.

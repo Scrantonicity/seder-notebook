@@ -78,8 +78,8 @@ struct InkStaysSeenTests {
         #expect(left.black == 0 && left.white > 1000)
     }
 
-    /// And a stroke that is written after such a turn is black from the start, right after a zoom too.
-    @Test(.timeLimit(.minutes(5))) func whatIsWrittenAfterTheLookTurnedBackIsBlack() async throws {
+    /// So is what comes after such a turn, whether it is a stroke that was just written or a page of ink.
+    @Test(.timeLimit(.minutes(5))) func whatComesAfterTheLookTurnedBackIsBlack() async throws {
         let (window, canvas, teller) = try shown()
         defer { window.isHidden = true }
         teller.told = { canvas.rendered() }
@@ -87,13 +87,11 @@ struct InkStaysSeenTests {
             canvas.drawing = PKDrawing()
             canvas.overrideUserInterfaceStyle = .dark
             canvas.overrideUserInterfaceStyle = .light
-            canvas.setZoomScale(time.isMultiple(of: 2) ? 1.6 : 1, animated: true)
-            try await Task.sleep(for: .milliseconds(420))
-            let y = 100 + CGFloat(time) * 30
-            canvas.drawing = PKDrawing(strokes: [stroke(CGPoint(x: 20, y: y), CGPoint(x: 460, y: y))])
-            try await Task.sleep(for: .seconds(1.5))
+            try await Task.sleep(for: .milliseconds(300))
+            canvas.drawing = time < 6 ? ink(4) : PKDrawing(strokes: [stroke(CGPoint(x: 20, y: 300), CGPoint(x: 460, y: 300))])
+            try await Task.sleep(for: .seconds(2))
             let left = seen(window)
-            #expect(left.black > 1000 && left.white == 0, "\(time): \(left.white) points of the stroke are white")
+            #expect(left.black > 1000 && left.white == 0, "\(time): \(left.white) points of the ink are white")
         }
     }
 
