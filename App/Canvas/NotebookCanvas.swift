@@ -50,7 +50,7 @@ struct NotebookCanvas: UIViewRepresentable {
         updateUIView(view, context: context)
         // The canvas tells only of a change, and the page it opened on is one too for the screen
         // around it. Not from here: the listener changes SwiftUI state.
-        Task { if let page = view.currentPage { onCurrentPageChange(page) } }
+        if let page = view.currentPage { Task { onCurrentPageChange(page) } }
         return view
     }
 
@@ -1483,7 +1483,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeTop, safeAreaInsets.bottom))
         let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
         let inset = UIEdgeInsets(top: room.top + (title == nil ? 0 : PageName.height), left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
-        let top = -canvas.contentInset.top
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)
         let before = now?.seen.first { $0.size == bounds.size }?.sight, resized = grown != 0 || widened != 0
@@ -1535,9 +1534,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if !isBoard { canvas.minimumZoomScale = least }
         goOn()
         // At the top of the notebook the first page starts under the room kept for a bar docked over it.
-        // A page that was scrolled a little stays so: the line being typed may need just that to be over the keyboard.
-        let y = canvas.contentOffset.y, atTop = y == 0 || y <= max(top, -inset.top)
-        if atTop, y <= 0, y != -inset.top, !canvas.isTracking, !resized || before == nil {
+        if canvas.contentOffset.y <= 0, canvas.contentOffset.y != -inset.top, !canvas.isTracking, !resized || before == nil {
             canvas.contentOffset.y = -inset.top
         }
         // A layout is not the student: what it did to the place is not where they went.
