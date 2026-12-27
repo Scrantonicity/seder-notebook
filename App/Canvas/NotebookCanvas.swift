@@ -178,7 +178,7 @@ final class RestWatcher: UIGestureRecognizer {
     /// What the app's pen writes of the touch: up to where the pencil is; once it lifted, all of the stroke.
     var written: [HeldFigure.Step] {
         let all = steps + (pencilDown ? [] : ahead)
-        return closes ? Array(all.prefix(PenPressure.written(all.map(\.mark), lifted: !pencilDown && !ahead.isEmpty, zoom: zoom))) : all
+        return closes ? Array(all.prefix(PenPressure.written(all.map { $0.mark }, lifted: !pencilDown && !ahead.isEmpty, zoom: zoom))) : all
     }
 
     /// How the line under the pencil is drawn on from there, before the pencil has gone that way. Not at all
@@ -318,7 +318,7 @@ final class RestWatcher: UIGestureRecognizer {
             var end = step(touch)
             change {
                 if closes, let unknown = $0.unknown {
-                    for (i, force) in PenPressure.eased($0.steps.map(\.mark), unknown: unknown, end: end.time).enumerated() { $0.steps[i].force = force }
+                    for (i, force) in PenPressure.eased($0.steps.map { $0.mark }, unknown: unknown, end: end.time).enumerated() { $0.steps[i].force = force }
                 }
                 // A pencil that is gone presses nothing; one that never told its force says nothing now.
                 end.force = closes && $0.presses ? 0 : $0.steps.last?.force ?? end.force
@@ -362,6 +362,8 @@ class InkCanvas: PKCanvasView {
     private var look = UIUserInterfaceStyle.unspecified
     /// Ink may be on its way to the screen.
     private var draws = true
+    /// By then all is drawn, told or not.
+    private var due = Date.distantPast
     private var wait: Task<Void, Never>?
 
     /// The ink does not have that look yet.
@@ -380,13 +382,17 @@ class InkCanvas: PKCanvasView {
                 return NotificationCenter.default.addObserver(self, selector: #selector(turn), name: UIApplication.willEnterForegroundNotification, object: nil)
             }
             guard draws else { return turn() }
-            // A canvas with nothing to draw may never tell. ponytail: nor may one that was given the ink it had,
-            // so that is not waited for either. A page that takes longer to draw may keep a square of the old look.
-            later(drawing.strokes.isEmpty ? 0.1 : 4)
+            // A canvas with nothing to draw may never tell.
+            if drawing.strokes.isEmpty { due = min(due, Date(timeIntervalSinceNow: 0.1)) }
+            turnWhenDue()
         }
     }
 
-    override var drawing: PKDrawing { didSet { draws = true } }
+    override var drawing: PKDrawing {
+        // ponytail: one that was given the ink it had may never tell either, so it is not waited for for ever.
+        // A page that takes longer to draw may keep a square of the old look.
+        didSet { (draws, due) = (true, Date(timeIntervalSinceNow: 4)) }
+    }
 
     /// All the ink is drawn. True when it turns now.
     /// `writing`: a stroke is under way, so it does not turn yet.
@@ -401,16 +407,17 @@ class InkCanvas: PKCanvasView {
         guard turned else { return }
         super.overrideUserInterfaceStyle = look
         // Of ink that turned PencilKit does not tell when it is drawn.
-        draws = true
-        later(1)
+        (draws, due) = (true, Date(timeIntervalSinceNow: 1))
+        turnWhenDue()
     }
 
-    /// By then all is drawn, told or not.
-    private func later(_ seconds: Double) {
+    private func turnWhenDue() {
         wait?.cancel()
         wait = Task { [weak self] in
-            guard (try? await Task.sleep(for: .seconds(seconds))) != nil else { return }
-            self?.rendered()
+            while let left = self?.due.timeIntervalSinceNow, left > 0 { // ink that comes meanwhile is waited for too
+                guard (try? await Task.sleep(for: .seconds(left))) != nil else { return }
+            }
+            if !Task.isCancelled { self?.rendered() }
         }
     }
 }

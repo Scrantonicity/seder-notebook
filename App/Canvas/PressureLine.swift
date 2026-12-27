@@ -81,7 +81,7 @@ final class PressureLine: UIView {
             let quiet = whole.path.count - ahead.count - PenPressure.settled - 3
             return go(whole, cutBy: pen, until: quiet > 0 ? whole.path[quiet].timeOffset : 0, zoom: canvas.zoomScale, colour: colour)
         }
-        let spots = PenPressure.spots((steps + ahead).map(\.mark), pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
+        let spots = PenPressure.spots((steps + ahead).map { $0.mark }, pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
         go(spots, zoom: canvas.zoomScale, colour: colour)
     }
 
@@ -194,7 +194,7 @@ extension PenPressure {
     /// The finished stroke of `steps`, to put in a drawing: it draws what `PressureLine` shows of them.
     static func stroke(_ steps: [HeldFigure.Step], pen: Nib, zoom: CGFloat, smoothing: Smoothing, begun: Date) -> PKStroke? {
         guard let first = steps.first else { return nil }
-        var points = spots(steps.map(\.mark), pen: pen.width, zoom: zoom, smoothing: smoothing).map { spot in
+        var points = spots(steps.map { $0.mark }, pen: pen.width, zoom: zoom, smoothing: smoothing).map { spot in
             let step = steps[spot.mark], size = size(ofWidth: spot.width)
             return PKStrokePoint(location: spot.place, timeOffset: step.time - first.time, size: CGSize(width: size, height: size), opacity: 1, force: step.force,
                                  azimuth: step.azimuth, altitude: step.altitude)
