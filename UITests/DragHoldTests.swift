@@ -39,6 +39,9 @@ final class DragHoldTests: XCTestCase {
         XCTFail(told.joined(separator: " | "))
     }
 
+    @MainActor func testNoSweep() { times(0.8, 5, tried: "nosweep") }
+    @MainActor func testSmallMenu() { times(0.8, 5, tried: "smallmenu") }
+    @MainActor func testNoSweepSmallMenu() { times(0.8, 5, tried: "nosweep smallmenu") }
     @MainActor func testBase() { times(0.8) }
     @MainActor func testNoOpens() { times(0.8, tried: "noopens") }
     @MainActor func testNoShape() { times(0.8, tried: "noshape") }

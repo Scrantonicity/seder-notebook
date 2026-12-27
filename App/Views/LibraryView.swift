@@ -1098,7 +1098,7 @@ struct LibraryView: View {
             look(chosen == nil ? nil : isChosen)
         }
         .buttonStyle(PressStyle())
-        .background { if sweeps { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen) } }
+        .background { if sweeps, !Tried<EmptyView>.which.contains("nosweep") { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen) } }
         .modifier(Tried { view in
             switch Tried<EmptyView>.which {
             case "noopens": AnyView(view.contentShape([.dragPreview, .contextMenuPreview], RoundedRectangle(cornerRadius: Radius.surface, style: .continuous)))
@@ -1113,6 +1113,7 @@ struct LibraryView: View {
             if supportsWindows {
                 Button("פתיחה בחלון חדש", icon: "macwindow.badge.plus") { openWindow(value: WindowStart(notebook: notebook.id)) }
             }
+            if Tried<EmptyView>.which.contains("smallmenu") { Button("שינוי שם") {} } else {
             ForEach(Library.cardMenu(for: notebook, locked: store.locks.isOn(notebook.id)), id: \.self) { action in
                 switch action {
                 case .move:
@@ -1124,6 +1125,7 @@ struct LibraryView: View {
                 case .trash: Button(action.title, icon: action.icon, role: .destructive) { trash(notebook) }
                 default: Button(action.title, icon: action.icon) { act(action, on: notebook) }
                 }
+            }
             }
         }
         .onDrag {
