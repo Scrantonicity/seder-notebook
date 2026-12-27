@@ -11,9 +11,6 @@ nonisolated enum PenPressure {
     // MARK: The curve
     // ponytail: set on one letter and on forces made by rule; tune these with a real Pencil.
 
-    /// Off: PencilKit writes the pen's strokes again, as those of every other tool. What is already
-    /// written stays as it is.
-    static let isOn = true
     /// The force at which the line is as wide as PencilKit's.
     private static let even: CGFloat = 1.1
     /// What one more of force adds, in widths of the middle.

@@ -106,7 +106,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         content.addSubview(canvas)
         content.addSubview(line)
         rest.isStroking = { [weak self] in self?.down ?? false }
-        rest.onSteps = { [weak self] in self?.pressed() }
+        rest.onSteps = { [weak self] in self?.line.told() }
+        line.redraw = { [weak self] in self?.pressed(ahead: $0) }
         rest.onPen = { [weak self] _ in self?.takePencil() }
         rest.onCancel = { [weak self] in self?.cut = true }
         rest.onLift = { [weak self] in
@@ -257,9 +258,11 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// is in the page's drawing.
     private func takePencil() {
         liftOwn() // of a stroke whose lift was never told
-        guard let pen = page?.ownPen else { return }
+        guard let page, let pen = page.ownPen else { return }
         if down { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
         (press, cut) = (pen, false)
+        rest.closes = page.penChoice == .now
+        line.keepUp(rest.closes)
         gate()
         heldGestures = canvas.ownGestures
         heldGestures.forEach { $0.isEnabled = false }
@@ -267,6 +270,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     }
 
     func liftOwn() {
+        line.keepUp(false)
         guard let page, let pen = press else { return }
         let steps = rest.written, smoothing = style?.smoothing ?? .off, wasCut = cut
         line.go(steps, with: pen, smoothing: smoothing, on: canvas)
@@ -315,9 +319,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         pressed()
     }
 
-    private func pressed() {
+    private func pressed(ahead: Bool = true) {
         guard down, let press else { return }
-        line.go(rest.written, ahead: rest.guess, with: press, smoothing: style?.smoothing ?? .off, on: canvas)
+        line.go(rest.written, ahead: ahead ? rest.guess : [], with: press, smoothing: style?.smoothing ?? .off, on: canvas)
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

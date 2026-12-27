@@ -69,6 +69,7 @@ nonisolated struct Ending: Sendable, CustomTestStringConvertible {
 struct PenEndTests {
     let store = NotebookStore(directory: tempDirectory())
     let tools: ToolState
+    let defaults: UserDefaults
     let view: NotebookCanvasView
     let hand: Writer
     private var zoom: CGFloat { view.paper.zoomScale }
@@ -77,7 +78,7 @@ struct PenEndTests {
     init() throws {
         let notebook = store.create(title: "סטטיסטיקה א")
         let name = "end-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
+        defaults = try #require(UserDefaults(suiteName: name))
         defaults.removePersistentDomain(forName: name)
         defaults.set(false, forKey: InputSettings.fingerDraws)
         defaults.set(true, forKey: InputSettings.pencilPresses)
@@ -239,6 +240,69 @@ struct PenEndTests {
         case .fastTick: #expect(ink.y >= 40 - 0.01)
         default: #expect(short < 0.1)
         }
+    }
+
+    // MARK: Frames
+
+    /// However often the pencil tells of itself in a frame, the line is drawn once in it; and without the
+    /// frames of a pencil that writes, at once.
+    @Test func theLineIsDrawnOnceInAFrame() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), line = PressureLine()
+        window.addSubview(line)
+        window.isHidden = false
+        line.layoutIfNeeded()
+        var drawn = 0
+        line.redraw = { _ in drawn += 1 }
+        line.told()
+        line.told()
+        #expect(drawn == 2)
+        guard #available(iOS 18, *) else { return }
+        line.keepUp(true)
+        for _ in 0..<5 { line.told() }
+        #expect(drawn == 2)
+        line.layoutIfNeeded()
+        #expect(drawn == 3)
+        line.told()
+        line.keepUp(false) // it lifted: the whole stroke is drawn by itself
+        line.layoutIfNeeded()
+        #expect(drawn == 3)
+    }
+
+    /// A pencil that stops and tells no more takes the line back to where it is.
+    @Test func whatWasDrawnAheadGoesWhenThePencilStands() async throws {
+        guard #available(iOS 18, *) else { return }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), line = PressureLine(), canvas = PKCanvasView()
+        window.addSubview(line)
+        window.isHidden = false
+        var ahead: [Bool] = []
+        line.redraw = { ahead.append($0) }
+        line.keepUp(true)
+        let steps = (0..<3).map { HeldFigure.Step(place: CGPoint(x: 10 * $0, y: 0), time: Double($0) / 100, force: 1, azimuth: 0, altitude: 1) }
+        line.go(Array(steps.prefix(2)), ahead: [steps[2]], with: Nib(PKInkingTool(.pen, color: .black, width: 3)), smoothing: .off, on: canvas)
+        for _ in 0..<100 where ahead.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        line.keepUp(false)
+        #expect(ahead == [false])
+        withExtendedLifetime(window) {}
+    }
+
+    // MARK: Which pen writes
+
+    /// The three pens of a build on trial, one after the other on the same page.
+    @Test func eachPenIsTheOneThatWasChosen() throws {
+        let ending = Ending.all.first { $0.name == "speeds off" && $0.rate == 240 }!
+        defaults.set(PenChoice.before.rawValue, forKey: PenChoice.key)
+        #expect(write(ending).added > 5) // as it was: on to where the pencil was lost
+        defaults.set(PenChoice.now.rawValue, forKey: PenChoice.key)
+        #expect(write(ending, at: CGPoint(x: 260, y: 200)).added < 0.05)
+        #expect(view.paper.drawing.strokes.count == 2 && view.ownPen != nil)
+        defaults.set(PenChoice.system.rawValue, forKey: PenChoice.key)
+        NotebookCanvasView.whoWritesChanged()
+        #expect(view.ownPen == nil && view.paper.drawingGestureRecognizer.isEnabled)
+        write(ending, at: CGPoint(x: 320, y: 200))
+        #expect(hand.isPencilKits && view.paper.drawing.strokes.count == 2)
+        // A build that everyone has does not ask, whatever was chosen before.
+        #expect(PenChoice.chosen(in: defaults, isAsked: false) == .now)
     }
 
     // MARK: To look at

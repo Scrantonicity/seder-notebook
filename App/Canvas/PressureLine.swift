@@ -34,6 +34,15 @@ final class PressureLine: UIView {
     /// How many times the canvas has told that it shows its drawing.
     private var renders = 0
 
+    /// Draws the line as it is known now, or only as far as the pencil has been.
+    var redraw: (_ ahead: Bool) -> Void = { _ in }
+    /// The frames while a pencil writes: a `UIUpdateLink`. Nil before iPadOS 18.
+    private var frames: AnyObject?
+    /// There is more to draw in this frame.
+    private var waits = false
+    /// When the line was last drawn further than the pencil has been.
+    private var guessedAt: TimeInterval?
+
     private struct Live {
         let whole = CALayer()
         let colour: CGColor
@@ -72,8 +81,57 @@ final class PressureLine: UIView {
         }
     }
 
+    // MARK: Frames
+
+    /// While a pencil writes, what it tells is asked for late in the frame and shown without waiting for another.
+    func keepUp(_ on: Bool) {
+        waits = false
+        #if !targetEnvironment(macCatalyst)
+        guard #available(iOS 18, *) else { return }
+        if on, frames == nil {
+            let link = UIUpdateLink(view: self)
+            link.wantsLowLatencyEventDispatch = true
+            link.wantsImmediatePresentation = true
+            link.requiresContinuousUpdates = true
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+            link.addAction { [weak self] _, _ in self?.takeBack() }
+            frames = link
+        }
+        (frames as? UIUpdateLink)?.isEnabled = on
+        #endif
+    }
+
+    /// There is more to know of the line. It is drawn once in a frame, however often it was told in it.
+    func told() {
+        guard keepsUp, window != nil else { return redraw(true) }
+        waits = true
+        setNeedsLayout()
+    }
+
+    private var keepsUp: Bool {
+        #if !targetEnvironment(macCatalyst)
+        if #available(iOS 18, *) { return (frames as? UIUpdateLink)?.isEnabled == true }
+        #endif
+        return false
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard waits else { return }
+        waits = false
+        redraw(true)
+    }
+
+    /// A pencil that told nothing for three frames stands: it did not go where it was expected to.
+    private func takeBack() {
+        guard let at = guessedAt, CACurrentMediaTime() - at > 0.025 else { return }
+        guessedAt = nil
+        redraw(false)
+    }
+
     /// The line under the pencil is that of `steps`, all of it, and is expected to go on through `ahead`.
     func go(_ steps: [HeldFigure.Step], ahead: [HeldFigure.Step] = [], with pen: Nib, smoothing: Smoothing, on canvas: PKCanvasView) {
+        guessedAt = ahead.isEmpty ? nil : CACurrentMediaTime()
         let colour = canvas.overrideUserInterfaceStyle == .dark ? PKInkingTool.convertColor(pen.color, from: .light, to: .dark) : pen.color
         guard pen.line == .solid else {
             guard let whole = PenPressure.stroke(steps + ahead, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast) else { return }

@@ -33,6 +33,41 @@ nonisolated struct PenPressureTests {
         #expect(abs(PenPressure.width(force: 1.1, pen: pen) - own) < 0.03 * own)
     }
 
+    // MARK: The end of a line
+
+    /// A line of 30 points and then the way off the glass: 240 places a second, one point from each to the next.
+    private func marks(_ off: [CGFloat], every step: CGFloat = 1) -> [PenPressure.Mark] {
+        (Array(repeating: CGFloat(1), count: 31) + off).enumerated().map { i, force in
+            (CGPoint(x: 0, y: i <= 30 ? CGFloat(i) : 30 + CGFloat(i - 30) * step), Double(i) / 240, force)
+        }
+    }
+
+    @Test func theWayOffTheGlassIsNoWriting() {
+        #expect(PenPressure.written(marks([]), zoom: 1) == 31)
+        #expect(PenPressure.written(marks([0.7, 0.3, 0.1]), zoom: 1) == 32) // while the hand still presses it writes
+        #expect(PenPressure.written(marks([0.7, 0.3, 0.1, 0]), lifted: true, zoom: 1) == 32)
+        #expect(PenPressure.written(marks([1]), lifted: true, zoom: 1) == 31) // where it was found to be gone
+        // What is longer, in points or in time, is a swing of the hand.
+        #expect(PenPressure.written(marks([0.3, 0.2, 0.1], every: 4), zoom: 1) == 34)
+        #expect(PenPressure.written(marks(Array(repeating: 0.3, count: 9), every: 0.5), zoom: 1) == 40)
+        // A finger, or a pencil that tells no force, writes all of it.
+        #expect(PenPressure.written(marks([1, 1, 1]), zoom: 1) == 34)
+        #expect(PenPressure.written([], zoom: 1) == 0 && PenPressure.written(Array(marks([]).prefix(1)), lifted: true, zoom: 1) == 1)
+    }
+
+    @Test func aForceThatWasNeverToldFallsToNothingAtTheLift() {
+        let line = marks([1, 1, 1]), forces = PenPressure.eased(line, unknown: 31, end: line[33].time + 1.0 / 240)
+        #expect(forces.prefix(31).allSatisfy { $0 == 1 })
+        #expect(zip(forces[31...], [0.75, 0.5, 0.25]).allSatisfy { abs($0 - $1) < 0.001 })
+    }
+
+    @Test func theLineIsDrawnAheadOnlyAsFarAsTheHandGoesOn() {
+        #expect(PenPressure.trust(marks([])) > 0.99)
+        #expect(PenPressure.trust(marks([1, 1], every: 0.3)) < 0.5) // it slows
+        #expect(PenPressure.trust(marks([1, 1], every: -1)) < 0.05) // it turns
+        #expect(PenPressure.trust(marks([0.5])) < 0.3) // it eases
+    }
+
     @Test func theWidthOnlyGrowsWithTheForceAndStaysWithinBounds() {
         let all = stride(from: CGFloat(0), through: 6, by: 0.1).map { PenPressure.width(force: $0, pen: 1.3) }
         #expect(zip(all, all.dropFirst()).allSatisfy { $0 <= $1 })
