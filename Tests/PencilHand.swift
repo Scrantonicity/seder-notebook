@@ -14,13 +14,22 @@ final class Pencil: UITouch {
     override var timestamp: TimeInterval { seconds }
     override var altitudeAngle: CGFloat { 1 }
     override var estimatedPropertiesExpectingUpdates: UITouch.Properties { isGuess ? .force : [] }
-    override var estimationUpdateIndex: NSNumber? { 7 }
+    var index = 7
+    override var estimationUpdateIndex: NSNumber? { index as NSNumber }
     override func azimuthAngle(in view: UIView?) -> CGFloat { 0 }
     override func location(in view: UIView?) -> CGPoint { at }
     override func preciseLocation(in view: UIView?) -> CGPoint {
         let zoom = (view as? UIScrollView)?.zoomScale ?? 1
         return CGPoint(x: at.x * zoom, y: at.y * zoom)
     }
+}
+
+/// One frame of the pencil: every place it told since the last one, and where the system takes it to go next.
+@MainActor
+final class Frame: UIEvent {
+    var told: [Pencil] = [], guess: [Pencil] = []
+    override func coalescedTouches(for touch: UITouch) -> [UITouch]? { told }
+    override func predictedTouches(for touch: UITouch) -> [UITouch]? { guess }
 }
 
 /// PencilKit's own steps, on a canvas it cannot be asked to draw on here: each is of a view inside
@@ -100,17 +109,17 @@ final class Writer {
     }
 
     /// `early`: PencilKit tells of the stroke before the touch is seen.
-    func down(_ at: CGPoint, force: CGFloat, finger: Bool = false, early: Bool = false) {
+    func down(_ at: CGPoint, force: CGFloat, finger: Bool = false, early: Bool = false, at time: TimeInterval? = nil) {
         isPencilKits = canvas.drawingGestureRecognizer.isEnabled
         if early, isPencilKits { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
-        touchDown(at, force: force, finger: finger)
+        touchDown(at, force: force, finger: finger, time: time)
         if !early, isPencilKits { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
         begun = Date()
     }
 
-    private func touchDown(_ at: CGPoint, force: CGFloat, finger: Bool = false) {
+    private func touchDown(_ at: CGPoint, force: CGFloat, finger: Bool = false, time: TimeInterval? = nil) {
         touch = Pencil()
-        (touch.at, touch.press, touch.isFinger, touch.seconds) = (at, force, finger, ProcessInfo.processInfo.systemUptime)
+        (touch.at, touch.press, touch.isFinger, touch.seconds) = (at, force, finger, time ?? ProcessInfo.processInfo.systemUptime)
         steps = [(at, force)]
         watcher.touchesBegan([touch], with: UIEvent())
         isPencilKits = canvas.drawingGestureRecognizer.isEnabled
@@ -121,6 +130,28 @@ final class Writer {
         touch.seconds += 0.01
         steps.append((at, force))
         watcher.touchesMoved([touch], with: UIEvent())
+    }
+
+    /// What the pencil told in one frame, each place with its own time, and what is expected of it.
+    func go(_ told: [Pencil], guess: [Pencil] = []) {
+        guard let last = told.last else { return }
+        (touch.at, touch.press, touch.seconds, touch.stage) = (last.at, last.press, last.seconds, .moved)
+        steps += told.map { ($0.at, $0.press) }
+        let frame = Frame()
+        (frame.told, frame.guess) = (told, guess)
+        watcher.touchesMoved([touch], with: frame)
+    }
+
+    /// The force of some of what was told is known now.
+    func tells(_ told: [Pencil]) {
+        if !told.isEmpty { watcher.touchesEstimatedPropertiesUpdated(Set<UITouch>(told)) }
+    }
+
+    /// The pencil is found to be gone, elsewhere than where it was seen last.
+    func up(at: CGPoint, after time: TimeInterval) {
+        touch.at = at
+        touch.seconds += time
+        up()
     }
 
     /// Another finger comes down beside the one that writes.
