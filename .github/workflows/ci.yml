@@ -74,6 +74,14 @@ jobs:
       - name: Say why a test failed
         if: ${{ failure() }}
         run: |
+          python3 - <<'PY' || true
+          import glob, json, os
+          for f in sorted(glob.glob(os.path.expanduser('~/Library/Logs/DiagnosticReports/SederNotebook*.ips')))[:6]:
+              r = json.loads(open(f).read().split('\n', 1)[1])
+              t = r['threads'][r['faultingThread']]
+              print('CRASH', f, r.get('exception'), r.get('termination'), r.get('asi'))
+              for x in t['frames'][:22]: print('   ', r['usedImages'][x['imageIndex']].get('name'), x.get('symbol'), x.get('sourceFile'), x.get('sourceLine'))
+          PY
           {
             grep -E 'error:|Failing tests:|^[[:space:]]+[A-Za-z]+Tests\.' test.log | sort -u || true
             xcrun xcresulttool get test-results summary --path tests.xcresult |
