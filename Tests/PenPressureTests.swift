@@ -61,13 +61,6 @@ nonisolated struct PenPressureTests {
         #expect(zip(forces[31...], [0.75, 0.5, 0.25]).allSatisfy { abs($0 - $1) < 0.001 })
     }
 
-    @Test func theLineIsDrawnAheadOnlyAsFarAsTheHandGoesOn() {
-        #expect(PenPressure.trust(marks([])) > 0.99)
-        #expect(PenPressure.trust(marks([1, 1], every: 0.3)) < 0.5) // it slows
-        #expect(PenPressure.trust(marks([1, 1], every: -1)) < 0.05) // it turns
-        #expect(PenPressure.trust(marks([0.5])) < 0.3) // it eases
-    }
-
     @Test func theWidthOnlyGrowsWithTheForceAndStaysWithinBounds() {
         let all = stride(from: CGFloat(0), through: 6, by: 0.1).map { PenPressure.width(force: $0, pen: 1.3) }
         #expect(zip(all, all.dropFirst()).allSatisfy { $0 <= $1 })

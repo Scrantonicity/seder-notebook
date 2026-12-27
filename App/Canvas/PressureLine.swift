@@ -34,14 +34,12 @@ final class PressureLine: UIView {
     /// How many times the canvas has told that it shows its drawing.
     private var renders = 0
 
-    /// Draws the line as it is known now, or only as far as the pencil has been.
-    var redraw: (_ ahead: Bool) -> Void = { _ in }
+    /// Draws the line as it is known now.
+    var redraw: () -> Void = {}
     /// The frames while a pencil writes: a `UIUpdateLink`. Nil before iPadOS 18.
     private var frames: AnyObject?
     /// There is more to draw in this frame.
     private var waits = false
-    /// When the line was last drawn further than the pencil has been.
-    private var guessedAt: TimeInterval?
 
     private struct Live {
         let whole = CALayer()
@@ -94,7 +92,6 @@ final class PressureLine: UIView {
             link.wantsImmediatePresentation = true
             link.requiresContinuousUpdates = true
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-            link.addAction { [weak self] _, _ in self?.takeBack() }
             frames = link
         }
         (frames as? UIUpdateLink)?.isEnabled = on
@@ -103,7 +100,7 @@ final class PressureLine: UIView {
 
     /// There is more to know of the line. It is drawn once in a frame, however often it was told in it.
     func told() {
-        guard keepsUp, window != nil else { return redraw(true) }
+        guard keepsUp, window != nil else { return redraw() }
         waits = true
         setNeedsLayout()
     }
@@ -119,19 +116,11 @@ final class PressureLine: UIView {
         super.layoutSubviews()
         guard waits else { return }
         waits = false
-        redraw(true)
-    }
-
-    /// A pencil that told nothing for three frames stands: it did not go where it was expected to.
-    private func takeBack() {
-        guard let at = guessedAt, CACurrentMediaTime() - at > 0.025 else { return }
-        guessedAt = nil
-        redraw(false)
+        redraw()
     }
 
     /// The line under the pencil is that of `steps`, all of it, and is expected to go on through `ahead`.
     func go(_ steps: [HeldFigure.Step], ahead: [HeldFigure.Step] = [], with pen: Nib, smoothing: Smoothing, on canvas: PKCanvasView) {
-        guessedAt = ahead.isEmpty ? nil : CACurrentMediaTime()
         let colour = canvas.overrideUserInterfaceStyle == .dark ? PKInkingTool.convertColor(pen.color, from: .light, to: .dark) : pen.color
         guard pen.line == .solid else {
             guard let whole = PenPressure.stroke(steps + ahead, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast) else { return }
@@ -201,13 +190,13 @@ final class PressureLine: UIView {
 
     /// The stroke under the pencil is something else now, or was taken away.
     func drop() {
-        live?.whole.removeFromSuperlayer()
+        still { live?.whole.removeFromSuperlayer() }
         live = nil
     }
 
     /// What lifted is not in the drawing any more, or lies elsewhere.
     func clear() {
-        lifted.forEach { $0.removeFromSuperlayer() }
+        still { lifted.forEach { $0.removeFromSuperlayer() } }
         lifted = []
     }
 
@@ -227,7 +216,7 @@ final class PressureLine: UIView {
                 try? await Task.sleep(for: .milliseconds(150))
                 if self?.renders != seen { break }
             }
-            gone.removeFromSuperlayer()
+            self?.still { gone.removeFromSuperlayer() } // a layer that is taken out fades by itself
             self?.lifted.removeAll { $0 === gone }
         }
     }

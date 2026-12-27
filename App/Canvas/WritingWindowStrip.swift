@@ -107,7 +107,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         content.addSubview(line)
         rest.isStroking = { [weak self] in self?.down ?? false }
         rest.onSteps = { [weak self] in self?.line.told() }
-        line.redraw = { [weak self] in self?.pressed(ahead: $0) }
+        line.redraw = { [weak self] in self?.pressed() }
         rest.onPen = { [weak self] _ in self?.takePencil() }
         rest.onCancel = { [weak self] in self?.cut = true }
         rest.onLift = { [weak self] in
@@ -319,9 +319,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         pressed()
     }
 
-    private func pressed(ahead: Bool = true) {
+    private func pressed() {
         guard down, let press else { return }
-        line.go(rest.written, ahead: ahead ? rest.guess : [], with: press, smoothing: style?.smoothing ?? .off, on: canvas)
+        line.go(rest.written, ahead: rest.guess, with: press, smoothing: style?.smoothing ?? .off, on: canvas)
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

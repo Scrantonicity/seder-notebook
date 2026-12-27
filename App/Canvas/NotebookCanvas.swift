@@ -181,18 +181,9 @@ final class RestWatcher: UIGestureRecognizer {
         return closes ? Array(all.prefix(PenPressure.written(all.map(\.mark), lifted: !pencilDown && !ahead.isEmpty, zoom: zoom))) : all
     }
 
-    /// How the line under the pencil is drawn on from there, before the pencil has gone that way.
-    var guess: [HeldFigure.Step] {
-        let marks = steps.map(\.mark)
-        guard pencilDown, let last = steps.last, closes else { return pencilDown ? ahead : [] }
-        guard PenPressure.written(marks, zoom: zoom) == steps.count else { return [] }
-        let trust = PenPressure.trust(marks)
-        return trust < 0.05 ? [] : ahead.map { step in
-            var step = step
-            step.place = CGPoint(x: last.place.x + (step.place.x - last.place.x) * trust, y: last.place.y + (step.place.y - last.place.y) * trust)
-            return step
-        }
-    }
+    /// How the line under the pencil is drawn on from there, before the pencil has gone that way. Not at all
+    /// where the line is to end with the hand: at the end of a letter that is ink which is taken back.
+    var guess: [HeldFigure.Step] { pencilDown && !closes ? ahead : [] }
 
     private var zoom: CGFloat { (view as? UIScrollView)?.zoomScale ?? 1 }
 
@@ -753,7 +744,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         rest.onPen = { [weak self] in self?.takePencil($0) }
         rest.isStroking = { [weak self] in self?.penDown ?? false }
         rest.onSteps = { [weak self] in self?.line.told() }
-        line.redraw = { [weak self] in self?.pressed(ahead: $0) }
+        line.redraw = { [weak self] in self?.pressed() }
         rest.onCancel = { [weak self] in
             guard let self else { return }
             if ours { cut = true } else { dropLine() }
@@ -2331,10 +2322,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         }
     }
 
-    private func pressed(ahead: Bool = true) {
+    private func pressed() {
         guard penDown, ours, let press else { return }
         if held.isOn || filled || ruler.isDrawing { return dropLine() }
-        line.go(rest.written, ahead: ahead ? rest.guess : [], with: press, smoothing: strokeStyle.smoothing, on: canvas)
+        line.go(rest.written, ahead: rest.guess, with: press, smoothing: strokeStyle.smoothing, on: canvas)
     }
 
     /// The stroke under the pencil has no line of ours: it was taken away, or is something else now.

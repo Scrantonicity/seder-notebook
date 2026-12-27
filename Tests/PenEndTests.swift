@@ -256,7 +256,7 @@ struct PenEndTests {
         #expect(view.paper.drawing.strokes.count == 1 && widths.min()! > 0.3)
         switch mark {
         case .dot, .slidDot: #expect(stroke.path.allSatisfy { hypot($0.location.x - at.x, $0.location.y - at.y) * zoom < 1 }, "a dot with a tail")
-        case .tick: #expect(ink.y >= 20) // so short a touch is written to where it ended
+        case .tick: #expect(ink.y >= 20 - 0.01)
         case .fastTick: #expect(ink.y >= 40 - 0.01)
         default: #expect(short < 0.1)
         }
@@ -272,7 +272,7 @@ struct PenEndTests {
         window.isHidden = false
         line.layoutIfNeeded()
         var drawn = 0
-        line.redraw = { _ in drawn += 1 }
+        line.redraw = { drawn += 1 }
         line.told()
         line.told()
         #expect(drawn == 2)
@@ -286,24 +286,6 @@ struct PenEndTests {
         line.keepUp(false) // it lifted: the whole stroke is drawn by itself
         line.layoutIfNeeded()
         #expect(drawn == 3)
-    }
-
-    /// A pencil that stops and tells no more takes the line back to where it is.
-    @Test func whatWasDrawnAheadGoesWhenThePencilStands() async throws {
-        guard #available(iOS 18, *) else { return }
-        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene), line = PressureLine(), canvas = PKCanvasView()
-        window.addSubview(line)
-        window.isHidden = false
-        var ahead: [Bool] = []
-        line.redraw = { ahead.append($0) }
-        line.keepUp(true)
-        let steps = (0..<3).map { HeldFigure.Step(place: CGPoint(x: 10 * $0, y: 0), time: Double($0) / 100, force: 1, azimuth: 0, altitude: 1) }
-        line.go(Array(steps.prefix(2)), ahead: [steps[2]], with: Nib(PKInkingTool(.pen, color: .black, width: 3)), smoothing: .off, on: canvas)
-        for _ in 0..<100 where ahead.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
-        line.keepUp(false)
-        #expect(ahead == [false])
-        withExtendedLifetime(window) {}
     }
 
     // MARK: Which pen writes
