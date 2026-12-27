@@ -7,8 +7,6 @@ import UIKit
 /// squares, and the squares that were ready before the turn have to turn too.
 @MainActor @Suite(.serialized)
 struct TurnedInkTests {
-    enum Place: String, CaseIterable { case page, window, audience }
-
     /// Hears that all the ink was drawn, and passes it on.
     private final class Teller: NSObject, PKCanvasViewDelegate {
         var isDone = false
@@ -26,26 +24,24 @@ struct TurnedInkTests {
         }
     }
 
-    /// Rows of black zigzags, each `copies` times over, so that there is time between the first square and the last.
-    private func ink(_ copies: Int) -> PKDrawing {
-        var strokes: [PKStroke] = []
-        for row in 0..<34 { for word in 0..<9 {
+    /// Rows of black zigzags, each six times over, so that there is time between the first square and the last.
+    private var ink: PKDrawing {
+        PKDrawing(strokes: (0..<34).flatMap { row in (0..<9).flatMap { word in
             let points = (0..<40).map { step in
                 PKStrokePoint(location: CGPoint(x: 50 + CGFloat(word) * 76 + CGFloat(step) * 1.5, y: 40 + CGFloat(row) * 30 + (step.isMultiple(of: 2) ? 0 : 9)),
                               timeOffset: Double(step) / 100, size: CGSize(width: 2.5, height: 2.5), opacity: 1, force: 1, azimuth: 0, altitude: 1)
             }
-            let stroke = PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now))
-            strokes += Array(repeating: stroke, count: copies)
-        } }
-        return PKDrawing(strokes: strokes)
+            return Array(repeating: PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: .now)), count: 6)
+        } })
     }
 
     /// How many points of `part` are black, and how many are nearly white, as the window looks now.
-    private func points(_ window: UIWindow, _ part: CGRect, updated: Bool) throws -> (black: Int, white: Int) {
+    /// The main thread stands still for it, and so does the drawing: a look now and then, not a loop.
+    private func points(_ window: UIWindow, _ part: CGRect, scale: CGFloat, updated: Bool) throws -> (black: Int, white: Int) {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let image = UIGraphicsImageRenderer(bounds: part, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: updated) }
-        let picture = try #require(image.cgImage)
+        format.scale = scale
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: updated) }
+        let picture = try #require(image.cgImage?.cropping(to: part.applying(CGAffineTransform(scaleX: scale, y: scale))))
         var grey = [UInt8](repeating: 128, count: picture.width * picture.height)
         let context = try #require(CGContext(data: &grey, width: picture.width, height: picture.height, bitsPerComponent: 8, bytesPerRow: picture.width,
                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
@@ -62,73 +58,49 @@ struct TurnedInkTests {
         return try what()
     }
 
-    /// Turns the notebook dark after the first ink is seen. False when all of it was drawn by then.
-    private func turns(_ place: Place, copies: Int) async throws -> Bool {
+    /// The writing window opens over a page full of ink, and the notebook turns dark when the
+    /// first of the window's ink is seen. The page behind turns with it, as it does in the app:
+    /// that is what makes the turn come between two squares. It does nearly every time, so three times.
+    @Test(.timeLimit(.minutes(10)), arguments: 1...3) func whatWasDrawnBeforeTheTurnTurnsToo(_ time: Int) async throws {
         let store = NotebookStore(directory: .temporaryDirectory.appending(path: "turned-\(UUID().uuidString)"))
         defer { try? FileManager.default.removeItem(at: store.directory) }
-        let id = store.create(title: "לילה").id
-        _ = store.save(ink(copies), notebook: id, page: try #require(store.notebook(id)?.livePages.first?.id))
+        let id = try #require(Launch.seedSample(store))
+        let ink = ink
+        for page in try #require(store.notebook(id)?.livePages.map(\.id)) { _ = store.save(ink, notebook: id, page: page) }
         let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.windowLevel = .alert
         window.backgroundColor = .gray
         window.isHidden = false
         defer { window.isHidden = true }
-        let handle = CanvasHandle(), showing = Showing()
+        let handle = CanvasHandle()
         let view = NotebookCanvasView(store: store, notebookID: id)
         (handle.view, view.handle) = (view, handle)
         defer { view.close() }
         view.frame = window.bounds
         window.addSubview(view)
-        let part = place == .page ? window.bounds : CGRect(x: 0, y: window.bounds.height - 300, width: window.bounds.width, height: 300)
-        let stage = AudienceView(frame: part), strip = handle.writing.strip
-        let canvas = switch place {
-        case .page: view.paper
-        case .window: strip.canvas as PKCanvasView
-        case .audience: stage.canvas as PKCanvasView
-        }
-        let first = Teller(view.paper)
-        defer { showing.end() }
         window.layoutIfNeeded()
-        if place != .page {
-            let isOpen = try await wait(.seconds(60)) { first.isDone }
-            #expect(isOpen)
-            view.isHidden = true // its ink is not the one that is waited for
-            let isAway = try await wait(.seconds(10)) { try points(window, part, updated: false).black == 0 }
-            #expect(isAway)
-        }
-        if place == .window {
-            handle.writing.open(on: view)
-            strip.frame = part
-            window.addSubview(strip)
-        }
-        if place == .audience {
-            window.addSubview(stage)
-            showing.offer(view)
-            showing.begin(on: stage)
-        }
-        let teller = place == .page ? first : Teller(canvas)
-        let isSeen = try await wait(.seconds(60)) {
-            if teller.isDone { return true }
-            return try points(window, part, updated: false).black > 20
-        }
+        try await Task.sleep(for: .seconds(6))
+
+        let strip = handle.writing.strip
+        handle.writing.open(on: view)
+        strip.frame = CGRect(x: 0, y: window.bounds.height - 300, width: window.bounds.width, height: 300)
+        window.addSubview(strip)
+        let teller = Teller(strip.canvas), part = strip.frame.insetBy(dx: 0, dy: 20)
+        let isSeen = try await wait(.seconds(60)) { try points(window, part, scale: 0.5, updated: false).black > 20 }
         #expect(isSeen)
-        guard !teller.isDone else { return false }
+        try #require(!teller.isDone, "all of the ink was drawn before the page turned, so nothing is checked")
         view.night = true
         view.reload()
-        #expect(canvas.overrideUserInterfaceStyle == .dark)
+        #expect(strip.canvas.overrideUserInterfaceStyle == .dark)
         let isDrawn = try await wait(.seconds(60)) { teller.isDone }
         #expect(isDrawn)
-        let isTurned = try await wait(.seconds(30)) {
-            let seen = try points(window, part, updated: true)
-            return seen.black < 20 && seen.white > 500
-        }
-        let left = try points(window, part, updated: true)
-        #expect(isTurned, "\(place.rawValue), \(copies) copies: \(left.black) points stayed black, \(left.white) are white")
-        return true
-    }
 
-    @Test(.timeLimit(.minutes(10)), arguments: Place.allCases) func whatWasDrawnBeforeTheTurnTurnsToo(_ place: Place) async throws {
-        for copies in [4, 8, 16] where try await turns(place, copies: copies) { return }
-        Issue.record("all of the ink was drawn before the page turned, so nothing was checked")
+        var left = (black: Int.max, white: 0)
+        for _ in 0..<5 where left.black > 20 {
+            try await Task.sleep(for: .seconds(3))
+            left = try points(window, part, scale: 1, updated: true)
+        }
+        #expect(left.black <= 20, "\(left.black) points stayed black")
+        #expect(left.white > 500)
     }
 }

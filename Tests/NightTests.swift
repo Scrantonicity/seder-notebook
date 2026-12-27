@@ -35,6 +35,35 @@ struct NightTests {
         #expect(dark.shown(night: true) == dark)
     }
 
+    /// PencilKit can leave a square of ink in the colours it had before the turn, so the look is set
+    /// once more when all the ink is drawn (`TurnedInkTests` sees it). Never under a stroke.
+    @Test func theLookIsSetOnceMoreWhenNoStrokeIsUnderWay() async throws {
+        let store = NotebookStore(directory: .temporaryDirectory.appending(path: "night-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let view = NotebookCanvasView(store: store, notebookID: store.create(title: "לילה").id)
+        defer { view.close() }
+        let paper = try #require(view.paper as? InkCanvas)
+        #expect(!paper.turned)
+        view.night = true
+        view.reload()
+        #expect(paper.turned)
+        view.canvasViewDidBeginUsingTool(view.paper)
+        view.canvasViewDidFinishRendering(view.paper)
+        #expect(paper.turned)
+        view.canvasViewDidEndUsingTool(view.paper)
+        try await Task.sleep(for: .milliseconds(300)) // it is not on its way any more
+        view.canvasViewDidFinishRendering(view.paper)
+        #expect(!paper.turned)
+        #expect(view.paper.overrideUserInterfaceStyle == .dark)
+
+        let stage = AudienceView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        stage.canvas.overrideUserInterfaceStyle = .light
+        stage.canvas.overrideUserInterfaceStyle = .dark
+        stage.canvas.delegate?.canvasViewDidFinishRendering?(stage.canvas)
+        #expect(!stage.canvas.turned)
+        #expect(stage.canvas.overrideUserInterfaceStyle == .dark)
+    }
+
     /// The canvas shows the notebook at night, is written in, and is put away: what is on disk
     /// has the paper the student chose, and nothing of the night.
     @Test func whatIsOnDiskKeepsItsOwnColours() throws {

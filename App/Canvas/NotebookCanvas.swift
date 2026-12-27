@@ -329,7 +329,7 @@ final class RestWatcher: UIGestureRecognizer {
 /// when the look turns before the last of them is drawn, one that was ready stays as it was: black
 /// on dark paper. Setting the drawing again does not help, so the look is set again.
 class InkCanvas: PKCanvasView {
-    private var turned = false
+    private(set) var turned = false
 
     override var overrideUserInterfaceStyle: UIUserInterfaceStyle {
         // The first look is given before there is ink.
