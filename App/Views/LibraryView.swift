@@ -1099,10 +1099,14 @@ struct LibraryView: View {
         }
         .buttonStyle(PressStyle())
         .background { if sweeps { LibrarySweep.Mark(notebook: notebook.id, order: order, sweep: sweep, chosen: $chosen) } }
-        // Under the menu and the drag, so that the card alone grows into the screen.
-        .opens(notebook.id, in: cards)
-        .contentShape([.dragPreview, .contextMenuPreview],
-                      RoundedRectangle(cornerRadius: layout == .grid ? Radius.surface : Radius.row, style: .continuous))
+        .modifier(Tried { view in
+            switch Tried<EmptyView>.which {
+            case "noopens": AnyView(view.contentShape([.dragPreview, .contextMenuPreview], RoundedRectangle(cornerRadius: Radius.surface, style: .continuous)))
+            case "noshape": AnyView(view.opens(notebook.id, in: cards))
+            case "neither": AnyView(view)
+            default: AnyView(view.opens(notebook.id, in: cards).contentShape([.dragPreview, .contextMenuPreview], RoundedRectangle(cornerRadius: Radius.surface, style: .continuous)))
+            }
+        })
         // The menu inside and the drag around it, as on every row that has both: the other way
         // round, the menu keeps the press to itself and nothing can be dragged.
         .contextMenu {
@@ -1204,3 +1208,11 @@ struct LibraryView: View {
     /// Today's name, with a number when a notebook has it already.
     private var freeTitle: String { Library.freeTitle(NewNotebook.saved().title(), among: store.liveNotebooks.map(\.title)) }
 }
+
+/// A check, not to be merged.
+struct Tried<Unused>: ViewModifier {
+    static var which: String { ProcessInfo.processInfo.environment["SEDER_TRIED"] ?? "" }
+    let make: (Content) -> AnyView
+    func body(content: Content) -> some View { make(content) }
+}
+extension Tried where Unused == EmptyView { init(_ make: @escaping (Content) -> AnyView) { self.make = make } }
