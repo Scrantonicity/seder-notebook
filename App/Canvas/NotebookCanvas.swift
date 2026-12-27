@@ -354,26 +354,62 @@ final class RestWatcher: UIGestureRecognizer {
 }
 
 /// A canvas whose ink always has the look the canvas has. PencilKit draws the ink in squares, and
-/// when the look turns before the last of them is drawn, one that was ready stays as it was: black
-/// on dark paper. Setting the drawing again does not help, so the look is set again.
+/// one that is on its way when the look turns stays as it was, for good: black on dark paper, or white
+/// on light paper. Setting the drawing again does not help, and turning the look there and back is two
+/// such turns. So the look of the ink turns once, when all of it is drawn.
 class InkCanvas: PKCanvasView {
-    private(set) var turned = false
+    /// The look it was given.
+    private var look = UIUserInterfaceStyle.unspecified
+    /// Ink may be on its way to the screen.
+    private var draws = true
+
+    /// The ink does not have that look yet.
+    var turned: Bool { super.overrideUserInterfaceStyle != look }
 
     override var overrideUserInterfaceStyle: UIUserInterfaceStyle {
-        // The first look is given before there is ink.
-        didSet { if oldValue != .unspecified, oldValue != overrideUserInterfaceStyle { turned = true } }
+        get { look }
+        set {
+            guard newValue != look else { return }
+            look = newValue
+            // The first look is given before there is ink.
+            guard super.overrideUserInterfaceStyle != .unspecified else { return super.overrideUserInterfaceStyle = newValue }
+            // On its way to the background the app is turned dark and light, for pictures of it.
+            guard UIApplication.shared.applicationState != .background else {
+                NotificationCenter.default.removeObserver(self, name: UIApplication.willEnterForegroundNotification, object: nil)
+                return NotificationCenter.default.addObserver(self, selector: #selector(turn), name: UIApplication.willEnterForegroundNotification, object: nil)
+            }
+            guard draws else { return turn() }
+            // A canvas with nothing to draw may never tell. ponytail: nor may one that was given the ink it had,
+            // so that is not waited for either. A page that takes longer to draw may keep a square of the old look.
+            later(drawing.strokes.isEmpty ? 0.1 : 4)
+        }
     }
 
-    /// All the ink is drawn, and no stroke is under way.
-    /// ponytail: PencilKit does not tell when it starts to draw, so after a turn with nothing
-    /// under way the next drawing is followed by one that was not needed.
-    func rendered() {
+    override var drawing: PKDrawing { didSet { draws = true } }
+
+    /// All the ink is drawn. True when it turns now.
+    /// `writing`: a stroke is under way, so it does not turn yet.
+    @discardableResult func rendered(writing: Bool = false) -> Bool {
+        draws = false
+        guard turned, !writing else { return false }
+        turn()
+        return true
+    }
+
+    @objc private func turn() {
         guard turned else { return }
-        let look = overrideUserInterfaceStyle
-        overrideUserInterfaceStyle = look == .dark ? .light : .dark
-        updateTraitsIfNeeded() // or the two would be one change, which is none
-        overrideUserInterfaceStyle = look
-        turned = false
+        super.overrideUserInterfaceStyle = look
+        // Of ink that turned PencilKit does not tell when it is drawn.
+        draws = true
+        later(1)
+    }
+
+    /// By then all is drawn, told or not.
+    private func later(_ seconds: Double) {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            self?.rendered()
+        }
     }
 }
 
@@ -1951,8 +1987,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
-        line.rendered()
-        if !isBusy { (canvasView as? InkCanvas)?.rendered() }
+        // Ink that turns is on its way again: the line that just lifted lies over it a little longer.
+        if (canvasView as? InkCanvas)?.rendered(writing: isBusy) != true { line.rendered() }
     }
 
     /// A stroke is under way. `own`: the pen with which the app writes it; nil when PencilKit does.

@@ -296,8 +296,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     }
 
     func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
-        line.rendered()
-        if !isBusy { canvas.rendered() }
+        if !canvas.rendered(writing: isBusy) { line.rendered() }
     }
 
     private func began() {
