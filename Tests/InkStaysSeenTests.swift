@@ -40,12 +40,12 @@ struct InkStaysSeenTests {
         return (grey.count { $0 < 50 }, grey.count { $0 > 215 })
     }
 
-    private func shown() throws -> (UIWindow, PKCanvasView, Teller) {
+    private func shown() throws -> (UIWindow, InkCanvas, Teller) {
         let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
         window.windowLevel = .alert
         window.backgroundColor = .gray
         window.isHidden = false
-        let canvas = PKCanvasView(frame: window.bounds), teller = Teller()
+        let canvas = InkCanvas(frame: window.bounds), teller = Teller()
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.overrideUserInterfaceStyle = .light
@@ -57,75 +57,43 @@ struct InkStaysSeenTests {
         return (window, canvas, teller)
     }
 
-    /// The ways to have PencilKit draw all its ink again.
-    private var ways: [(String, (PKCanvasView) -> Void)] {
-        func trait(_ set: @escaping (PKCanvasView) -> Void, _ unset: @escaping (PKCanvasView) -> Void) -> (PKCanvasView) -> Void {
-            { canvas in
-                set(canvas)
-                canvas.updateTraitsIfNeeded()
-                unset(canvas)
-                canvas.updateTraitsIfNeeded()
-            }
-        }
-        return [
-            ("contrast", trait({ $0.traitOverrides.accessibilityContrast = .high }, { $0.traitOverrides.remove(UITraitAccessibilityContrast.self) })),
-            ("level", trait({ $0.traitOverrides.userInterfaceLevel = .elevated }, { $0.traitOverrides.remove(UITraitUserInterfaceLevel.self) })),
-            ("gamut", trait({ $0.traitOverrides.displayGamut = .P3 }, { $0.traitOverrides.remove(UITraitDisplayGamut.self) })),
-            ("scale", trait({ $0.traitOverrides.displayScale = 1 }, { $0.traitOverrides.remove(UITraitDisplayScale.self) })),
-            ("look", { canvas in
-                canvas.overrideUserInterfaceStyle = .dark
-                canvas.updateTraitsIfNeeded()
-                canvas.overrideUserInterfaceStyle = .light
-            }),
-        ]
-    }
-
-    /// What PencilKit does, in numbers: when it tells that it is done, and what a turn of the look leaves behind.
-    @Test(.timeLimit(.minutes(10))) func probe() async throws {
+    /// The look turns and turns back, as when the app goes to the background: all of the ink is black after it.
+    @Test(.timeLimit(.minutes(5))) func inkIsBlackAgainWhenTheLookTurnedBack() async throws {
         let (window, canvas, teller) = try shown()
         defer { window.isHidden = true }
+        teller.told = { canvas.rendered() }
         canvas.drawing = ink(4)
-        try await Task.sleep(for: .seconds(4))
-        print("PROBE begin: told \(teller.times), \(seen(window))")
-        for (name, way) in ways {
-            let before = teller.times
-            way(canvas)
-            try await Task.sleep(for: .seconds(2))
-            print("PROBE way \(name): told \(teller.times - before) times, \(seen(window))")
-        }
-        for wait in [0, 2, 5, 10, 20, 40, 80] {
+        try await until(seconds: 20) { teller.times > 0 }
+        for wait in [0, 2, 0, 5, 0] {
             canvas.overrideUserInterfaceStyle = .dark
             if wait > 0 { try await Task.sleep(for: .milliseconds(wait)) }
             canvas.overrideUserInterfaceStyle = .light
-            try await Task.sleep(for: .seconds(2))
-            var left = seen(window)
-            print("PROBE turn \(wait) ms: \(left)")
-            for (name, way) in ways where left.white > 20 {
-                way(canvas)
-                try await Task.sleep(for: .seconds(2))
-                left = seen(window)
-                print("PROBE turn \(wait) ms, then \(name): \(left)")
-            }
+            try await Task.sleep(for: .seconds(3))
+            let left = seen(window)
+            #expect(left.black > 1000 && left.white == 0, "\(wait) ms: \(left.white) points of the ink are white")
         }
-        // A stroke right after a zoom, over the edges of the squares; and then the look turns, as it does when all is drawn.
-        for turns in [false, true] {
-            for time in 0..<6 {
-                canvas.drawing = PKDrawing()
-                canvas.setZoomScale(time.isMultiple(of: 2) ? 1.6 : 1, animated: true)
-                try await Task.sleep(for: .milliseconds([350, 420, 500][time % 3]))
-                let began = CACurrentMediaTime(), y = 100 + CGFloat(time) * 40
-                let new = stroke(CGPoint(x: 20, y: y), CGPoint(x: 460, y: y))
-                var said: [String] = []
-                teller.told = {
-                    said.append("\(Int((CACurrentMediaTime() - began) * 1000)) ms \(self.seen(window, updated: false).black)")
-                    guard turns, said.count == 1 else { return }
-                    self.ways.last!.1(canvas)
-                }
-                canvas.drawing = PKDrawing(strokes: [new])
-                try await Task.sleep(for: .seconds(2))
-                teller.told = {}
-                print("PROBE stroke, \(turns ? "turned" : "as it is") \(time): \(said), at the end \(seen(window))")
-            }
+        canvas.overrideUserInterfaceStyle = .dark
+        try await Task.sleep(for: .seconds(3))
+        let left = seen(window)
+        #expect(left.black == 0 && left.white > 1000)
+    }
+
+    /// And a stroke that is written after such a turn is black from the start, right after a zoom too.
+    @Test(.timeLimit(.minutes(5))) func whatIsWrittenAfterTheLookTurnedBackIsBlack() async throws {
+        let (window, canvas, teller) = try shown()
+        defer { window.isHidden = true }
+        teller.told = { canvas.rendered() }
+        for time in 0..<10 {
+            canvas.drawing = PKDrawing()
+            canvas.overrideUserInterfaceStyle = .dark
+            canvas.overrideUserInterfaceStyle = .light
+            canvas.setZoomScale(time.isMultiple(of: 2) ? 1.6 : 1, animated: true)
+            try await Task.sleep(for: .milliseconds(420))
+            let y = 100 + CGFloat(time) * 30
+            canvas.drawing = PKDrawing(strokes: [stroke(CGPoint(x: 20, y: y), CGPoint(x: 460, y: y))])
+            try await Task.sleep(for: .seconds(1.5))
+            let left = seen(window)
+            #expect(left.black > 1000 && left.white == 0, "\(time): \(left.white) points of the stroke are white")
         }
     }
 
@@ -180,8 +148,8 @@ struct InkStaysSeenTests {
         }
     }
 
-    private func until(_ what: () -> Bool) async throws {
-        for _ in 0..<400 where !what() { try await Task.sleep(for: .milliseconds(5)) }
+    private func until(seconds: Int = 2, _ what: () -> Bool) async throws {
+        for _ in 0..<seconds * 200 where !what() { try await Task.sleep(for: .milliseconds(5)) }
         #expect(what())
     }
 }
