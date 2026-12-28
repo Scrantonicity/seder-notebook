@@ -58,6 +58,38 @@ final class TwoNotebooksTests: XCTestCase {
         wait(last, for: 4, "it did not come again in the other half")
     }
 
+    /// A notebook that went to the trash from the library is not among the tabs of the next one that opens.
+    @MainActor func testANotebookInTheTrashHasNoTab() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDir", "-view.tabs", "YES"]
+        app.launch()
+        let tabs = app.descendants(matching: .any).matching(identifier: "tabs.notebook")
+        for _ in 0..<3 {
+            XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10))
+            element("library.new", in: app).tap()
+            XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
+            draw(on: element("canvas", in: app), at: 0.3)
+            wait(element("canvas", in: app), for: 1, "the stroke")
+            if tabs.count < 3 { element("notebook.home", in: app).tap() }
+        }
+        XCTAssertEqual(tabs.count, 3)
+        element("notebook.home", in: app).tap()
+
+        let card = app.buttons["library.notebook"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        card.press(forDuration: 1.2)
+        let trash = app.buttons["העברה לסל"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 5), "the menu of the notebook did not open")
+        trash.tap()
+        let gone = expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: app.buttons.matching(identifier: "library.notebook"))
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed, "the notebook did not go")
+        card.tap()
+        XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(tabs.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(tabs.count, 2, "the notebook in the trash still has its tab")
+    }
+
     /// The app is closed behind the student's back while a notebook is open: it opens on it.
     @MainActor func testAWindowComesBackOnItsNotebook() {
         continueAfterFailure = false
