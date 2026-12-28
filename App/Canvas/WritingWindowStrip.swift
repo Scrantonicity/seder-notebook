@@ -260,7 +260,6 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         guard let page, let pen = page.ownPen else { return }
         if down { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
         (press, cut) = (pen, false)
-        rest.closes = page.penChoice == .now
         gate()
         heldGestures = canvas.ownGestures
         heldGestures.forEach { $0.isEnabled = false }
@@ -317,7 +316,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     private func pressed() {
         guard down, let press else { return }
-        line.go(rest.written, ahead: rest.guess, with: press, smoothing: style?.smoothing ?? .off, on: canvas)
+        line.go(rest.written, with: press, smoothing: style?.smoothing ?? .off, on: canvas)
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {

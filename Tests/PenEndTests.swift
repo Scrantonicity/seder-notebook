@@ -262,25 +262,6 @@ struct PenEndTests {
         }
     }
 
-    // MARK: Which pen writes
-
-    /// The three pens of a build on trial, one after the other on the same page.
-    @Test func eachPenIsTheOneThatWasChosen() throws {
-        let ending = Ending.all.first { $0.name == "speeds off" && $0.rate == 240 }!
-        defaults.set(PenChoice.before.rawValue, forKey: PenChoice.key)
-        #expect(write(ending).added > 5) // as it was: on to where the pencil was lost
-        defaults.set(PenChoice.now.rawValue, forKey: PenChoice.key)
-        #expect(write(ending, at: CGPoint(x: 260, y: 200)).added < 0.05)
-        #expect(view.paper.drawing.strokes.count == 2 && view.ownPen != nil)
-        defaults.set(PenChoice.system.rawValue, forKey: PenChoice.key)
-        NotebookCanvasView.whoWritesChanged()
-        #expect(view.ownPen == nil && view.paper.drawingGestureRecognizer.isEnabled)
-        write(ending, at: CGPoint(x: 320, y: 200))
-        #expect(hand.isPencilKits && view.paper.drawing.strokes.count == 2)
-        // A build that everyone has does not ask, whatever was chosen before.
-        #expect(PenChoice.chosen(in: defaults, isAsked: false) == .now)
-    }
-
     // MARK: To look at
 
     /// The ends of letters as the page draws them, large, in the log: `base64 -d` makes the picture. Red is

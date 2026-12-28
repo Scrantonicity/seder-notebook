@@ -72,16 +72,16 @@ final class PressureLine: UIView {
         }
     }
 
-    /// The line under the pencil is that of `steps`, all of it, and is expected to go on through `ahead`.
-    func go(_ steps: [HeldFigure.Step], ahead: [HeldFigure.Step] = [], with pen: Nib, smoothing: Smoothing, on canvas: PKCanvasView) {
+    /// The line under the pencil is that of `steps`, all of it.
+    func go(_ steps: [HeldFigure.Step], with pen: Nib, smoothing: Smoothing, on canvas: PKCanvasView) {
         let colour = canvas.overrideUserInterfaceStyle == .dark ? PKInkingTool.convertColor(pen.color, from: .light, to: .dark) : pen.color
         guard pen.line == .solid else {
-            guard let whole = PenPressure.stroke(steps + ahead, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast) else { return }
+            guard let whole = PenPressure.stroke(steps, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast) else { return }
             // A point of a stroke moves the line up to two points before it.
-            let quiet = whole.path.count - ahead.count - PenPressure.settled - 3
+            let quiet = whole.path.count - PenPressure.settled - 3
             return go(whole, cutBy: pen, until: quiet > 0 ? whole.path[quiet].timeOffset : 0, zoom: canvas.zoomScale, colour: colour)
         }
-        let spots = PenPressure.spots((steps + ahead).map { $0.mark }, pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
+        let spots = PenPressure.spots(steps.map { $0.mark }, pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
         go(spots, zoom: canvas.zoomScale, colour: colour)
     }
 

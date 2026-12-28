@@ -121,7 +121,7 @@ final class RestWatcher: UIGestureRecognizer {
     private var watch = RestWatch<ObjectIdentifier>()
     /// Told of each step of a touch. It is the canvas' touch: nothing here takes it.
     var onMove: (UITouch, UIEvent) -> Void = { _, _ in }
-    /// Told when there is more to know of the touch that writes: `steps`, or `ahead`.
+    /// Told when there is more to know of the touch that writes: `steps`, and where it lifted.
     var onSteps: () -> Void = {}
     /// Told when the touch that wrote was taken away, before `onLift`.
     var onCancel: () -> Void = {}
@@ -170,20 +170,14 @@ final class RestWatcher: UIGestureRecognizer {
 
     /// Where the touch of the stroke has been since it came down.
     var steps: [HeldFigure.Step] { now.steps }
-    /// Where it is expected to go from there; when it lifted, where it did.
+    /// Where it lifted, once it did.
     var ahead: [HeldFigure.Step] { now.ahead }
-    /// The pen's line ends where the hand lets go of it. Off: it goes on to where the touch ended.
-    var closes = true
 
     /// What the app's pen writes of the touch: up to where the pencil is; once it lifted, all of the stroke.
     var written: [HeldFigure.Step] {
         let all = steps + (pencilDown ? [] : ahead)
-        return closes ? Array(all.prefix(PenPressure.written(all.map { $0.mark }, lifted: !pencilDown && !ahead.isEmpty, zoom: zoom))) : all
+        return Array(all.prefix(PenPressure.written(all.map { $0.mark }, lifted: !pencilDown && !ahead.isEmpty, zoom: zoom)))
     }
-
-    /// How the line under the pencil is drawn on from there, before the pencil has gone that way. Not at all
-    /// where the line is to end with the hand: at the end of a letter that is ink which is taken back.
-    var guess: [HeldFigure.Step] { pencilDown && !closes ? ahead : [] }
 
     private var zoom: CGFloat { (view as? UIScrollView)?.zoomScale ?? 1 }
 
@@ -257,11 +251,8 @@ final class RestWatcher: UIGestureRecognizer {
         for touch in touches {
             watch.moved(ObjectIdentifier(touch), to: touch.location(in: nil), time: touch.timestamp)
             let writes = watch.isWriting(ObjectIdentifier(touch))
-            if writes {
-                add(event.coalescedTouches(for: touch) ?? [touch])
-                let ahead = (event.predictedTouches(for: touch) ?? []).map(step)
-                change { $0.ahead = ahead }
-            }
+            // Not where the system expects it next: at the end of a letter that is ink which is taken back.
+            if writes { add(event.coalescedTouches(for: touch) ?? [touch]) }
             onMove(touch, event)
             if writes { onSteps() }
         }
@@ -314,14 +305,14 @@ final class RestWatcher: UIGestureRecognizer {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         if let touch = touches.first(where: { watch.isWriting(ObjectIdentifier($0)) }) {
             // What it told since the last frame comes with its end.
-            if closes, let told = event.coalescedTouches(for: touch), told.count > 1 { add(told.dropLast()) }
+            if let told = event.coalescedTouches(for: touch), told.count > 1 { add(told.dropLast()) }
             var end = step(touch)
             change {
-                if closes, let unknown = $0.unknown {
+                if let unknown = $0.unknown {
                     for (i, force) in PenPressure.eased($0.steps.map { $0.mark }, unknown: unknown, end: end.time).enumerated() { $0.steps[i].force = force }
                 }
                 // A pencil that is gone presses nothing; one that never told its force says nothing now.
-                end.force = closes && $0.presses ? 0 : $0.steps.last?.force ?? end.force
+                end.force = $0.presses ? 0 : $0.steps.last?.force ?? end.force
                 $0.ahead = [end]
             }
             seePencilKit()
@@ -2261,12 +2252,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The pen in hand, when it is one whose line answers the hand's force: the ballpoint, whole, in dashes
     /// or in dots, that nothing is seen through.
     var pressurePen: Nib? {
-        guard penChoice != .system, !systemTools, !canvas.isRulerActive, let tools, tools.tool == .ballPen,
+        guard !systemTools, !canvas.isRulerActive, let tools, tools.tool == .ballPen,
               let pen = tools.canvasTool as? PKInkingTool, pen.inkType == .pen, pen.color.cgColor.alpha > 0.99 else { return nil }
         return Nib(pen, width: tools.style.width(of: .ballPen), line: tools.style.line)
     }
-
-    var penChoice: PenChoice { .chosen(in: settings) }
 
     /// The same, when a pencil's strokes with it are the app's to write. A pencil that has yet to show
     /// whether it tells its force is taken to; and nothing but the app writes a pen this fine, or dashes that lie under the pencil as they stay.
@@ -2294,7 +2283,6 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         if steps.isLineLanding, canvas.drawingGestureRecognizer.isEnabled { return }
         if penDown { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
         (ours, cut) = (true, false)
-        rest.closes = penChoice == .now
         things.gate()
         // The page lies still under the pencil, also one that was still gliding.
         heldGestures = [canvas.panGestureRecognizer, canvas.pinchGestureRecognizer].compactMap { $0 }.filter(\.isEnabled) + canvas.ownGestures
@@ -2367,7 +2355,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func pressed() {
         guard penDown, ours, let press else { return }
         if held.isOn || filled || ruler.isDrawing { return dropLine() }
-        line.go(rest.written, ahead: rest.guess, with: press, smoothing: strokeStyle.smoothing, on: canvas)
+        line.go(rest.written, with: press, smoothing: strokeStyle.smoothing, on: canvas)
     }
 
     /// The stroke under the pencil has no line of ours: it was taken away, or is something else now.
