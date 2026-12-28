@@ -57,7 +57,6 @@ struct SplitNotebooks: View {
         .modifier(WhileOpen())
         .background(EdgeSwipe { listed = true })
         .toolbar(.hidden, for: .navigationBar)
-        .onChange(of: store.liveNotebooks.map(\.id)) { _, live in open.keep(only: Set(live)) }
     }
 
     /// Both are always there, so that a canvas and what it can take back outlive every change of

@@ -92,6 +92,15 @@ struct OpenNotebooksTests {
         #expect(open == { var none = OpenNotebooks(); none.leave(); return none }())
     }
 
+    @Test func aNotebookThatIsDeletedFromTheLibraryIsForgotten() {
+        var open = two()
+        open.leave()
+        open.keep(only: [b])
+        #expect(open.tabs == [b] && open.sides.isEmpty, "nothing opens by itself")
+        open.back(to: b)
+        #expect(open.sides.map(\.notebook) == [b])
+    }
+
     @Test func manyTabsLoseTheOldestAndNeverOneOnScreen() {
         var open = two()
         for _ in 0..<12 { open.go(to: UUID()) }

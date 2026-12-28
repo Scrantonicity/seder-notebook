@@ -315,6 +315,7 @@ struct LibraryView: View {
             }
         }
         .onChange(of: open) { (kept, keptLast) = (open.kept, open.kept) }
+        .modifier(OnlyLiveTabs(open: $open))
         .task {
             putBack()
             Launch.importForTest(into: store)
@@ -1203,4 +1204,15 @@ struct LibraryView: View {
 
     /// Today's name, with a number when a notebook has it already.
     private var freeTitle: String { Library.freeTitle(NewNotebook.saved().title(), among: store.liveNotebooks.map(\.title)) }
+}
+
+/// A notebook that goes to the trash loses its tab, wherever it was deleted from: this stands over the
+/// library and the open notebooks alike. By itself, so that a change of a notebook does not draw the library again.
+private struct OnlyLiveTabs: ViewModifier {
+    @Environment(NotebookStore.self) private var store
+    @Binding var open: OpenNotebooks
+
+    func body(content: Content) -> some View {
+        content.onChange(of: store.liveNotebooks.map(\.id)) { _, live in open.keep(only: Set(live)) }
+    }
 }

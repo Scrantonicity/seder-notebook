@@ -154,7 +154,7 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
 
     /// Forgets the notebooks that are no longer there.
     mutating func keep(only live: Set<UUID>) {
-        for notebook in Set(tabs + sides.map(\.notebook)) where !live.contains(notebook) { closeTab(notebook) }
+        for notebook in Set(tabs + (sides + before).map(\.notebook)) where !live.contains(notebook) { closeTab(notebook) }
         if active >= sides.count { active = 0 }
         if sides.count > 2 { sides = Array(sides.prefix(2)) }
     }
