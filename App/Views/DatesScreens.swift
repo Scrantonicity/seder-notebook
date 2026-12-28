@@ -235,6 +235,8 @@ private enum DayBinding {
 /// On the first screen: the exams and hand-ins of the next three weeks, the nearest first.
 struct ComingDates: View {
     let desk: LessonDesk
+    /// Only of this course, on its own screen.
+    var course: UUID?
     let open: (UUID) -> Void
     let go: (LibraryPlace) -> Void
     @Environment(NotebookStore.self) private var store
@@ -243,7 +245,8 @@ struct ComingDates: View {
     @State private var changing: OwnDate?
 
     var body: some View {
-        let coming = DateAhead.all(desk.coming(), seder?.dates() ?? [])
+        let all = DateAhead.all(desk.coming(), seder?.dates() ?? [])
+        let coming = course.map { course in all.filter { $0.isOf(course, named: seder?.name(of: course) ?? "") } } ?? all
         if !coming.isEmpty {
             VStack(alignment: .leading, spacing: Space.s3) {
                 Text("מועדים קרובים").font(.appTitle(.heading)).foregroundStyle(Color.text).padding(.horizontal, LibraryView.margin)
@@ -261,12 +264,20 @@ struct ComingDates: View {
     }
 
     private func card(_ ahead: DateAhead) -> some View {
-        let date = ahead.date
+        let date = ahead.date, days = desk.days(to: date)
         return Button { choose(ahead) } label: {
             VStack(alignment: .leading, spacing: Space.s1) {
-                Text(Words.until(desk.days(to: date))).font(.app(.label, .medium)).foregroundStyle(Color.text)
+                HStack(spacing: Space.s3) {
+                    SignTile(icon: ahead.isExam ? "graduationcap" : "checklist")
+                    // Today's and tomorrow's day alone is filled.
+                    Text(Words.until(days)).font(.app(.label, .medium)).foregroundStyle(days < 2 ? Color.box : Color.text).lineLimit(1)
+                        .padding(.horizontal, days < 2 ? Space.s3 : 0)
+                        .padding(.vertical, Space.nudge)
+                        .background { if days < 2 { Capsule().fill(Color.text) } }
+                }
+                .padding(.bottom, Space.s1)
                 Text(date.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2).multilineTextAlignment(.leading)
-                if !date.course.isEmpty { Text(date.course).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1) }
+                if course == nil, !date.course.isEmpty { Text(date.course).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1) }
                 Text(Words.when(date)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1)
                 if case .course(let theirs) = ahead, let file = theirs.file, let seder { wayIn(file, of: theirs.course, seder) }
             }
@@ -277,8 +288,16 @@ struct ComingDates: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
+        .allowsHitTesting(leads(ahead))
         .accessibilityElement(children: .combine)
+        .accessibilityRemoveTraits(leads(ahead) ? [] : .isButton)
         .accessibilityIdentifier("library.date")
+    }
+
+    /// On the course's own screen, one of the platform's with no file has nowhere to go.
+    private func leads(_ ahead: DateAhead) -> Bool {
+        guard course != nil, case .course(let date) = ahead else { return true }
+        return date.file.map { seder?.bare[$0] == nil } ?? false
     }
 
     /// One kept by hand opens to be changed; one of the platform's opens its file to write on, or

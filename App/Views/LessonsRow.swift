@@ -22,15 +22,20 @@ struct LessonsRow: View {
     @State private var chosen: [String: PenFile] = [:]
 
     var body: some View {
-        if !desk.today.isEmpty {
+        if !desk.today.isEmpty || seder?.next != nil {
             // Drawn again each minute, for what is about to begin.
             TimelineView(.everyMinute) { time in
+                let over = desk.today.filter { $0.standing(at: time.date) == .over }, left = desk.today.filter { !over.contains($0) }
+                // With none left today, the first of the days ahead.
+                let ahead = left.isEmpty ? seder.flatMap { seder in seder.next.map(seder.card) } : nil
+                let first = left.first { $0.standing(at: time.date) == .now } ?? left.first { $0.standing(at: time.date) == .soon }
                 VStack(alignment: .leading, spacing: Space.s3) {
-                    Text("השיעורים של היום").font(.appTitle(.heading)).foregroundStyle(Color.text).padding(.horizontal, LibraryView.margin)
+                    Text(ahead == nil ? "השיעורים של היום" : over.isEmpty ? "השיעור הבא" : "השיעורים").font(.appTitle(.heading)).foregroundStyle(Color.text).padding(.horizontal, LibraryView.margin)
                         .accessibilityAddTraits(.isHeader)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: Space.s3) {
-                            ForEach(desk.today) { card($0, now: time.date) }
+                            if let ahead { card(ahead, now: time.date, day: Words.day(ahead.start, from: time.date)) }
+                            ForEach(left + over) { card($0, now: time.date, isFirst: $0 == first) }
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, LibraryView.margin)
@@ -43,27 +48,36 @@ struct LessonsRow: View {
         }
     }
 
-    private func card(_ lesson: Lesson, now: Date) -> some View {
+    /// `isFirst`: the one the student is in, or goes to next. It alone wears the yellow. `day`: of a lesson that is not today's.
+    private func card(_ lesson: Lesson, now: Date, isFirst: Bool = false, day: String? = nil) -> some View {
         let theirs = seder?.lesson(lesson)
         let notebook = theirs.flatMap { seder?.notebook(of: $0) } ?? (theirs == nil ? desk.notebook(of: lesson) : nil)
         let isOver = lesson.standing(at: now) == .over
-        // Not on a lesson that ended, nor on something to hand in.
-        let canRecord = !isOver && !lesson.isMoment
+        // Not on a lesson that ended or of another day, nor on something to hand in.
+        let canRecord = !isOver && !lesson.isMoment && day == nil
         let subject = notebook.flatMap { Library.subject(of: $0, in: store.subjects) } ?? theirs.flatMap { seder?.subject(of: $0.course) }
         let late = theirs.flatMap { seder?.late($0) }
         return Button { open(lesson, theirs) } label: {
             VStack(alignment: .leading, spacing: Space.s1) {
-                HStack(spacing: Space.s2) {
-                    if let subject { SubjectMark(subject: subject) }
-                    Text(Words.hours(lesson)).monospacedDigit().foregroundStyle(Color.text2)
-                    if let said = Words.standing(lesson, now: now) {
-                        Text(said).foregroundStyle(isOver ? Color.text3 : Color.text)
+                HStack(spacing: Space.s3) {
+                    if let subject { SubjectMark(subject: subject, size: Size.signLarge) } else { SignTile(icon: lesson.isMoment ? "checklist" : "calendar") }
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let said = day ?? Words.standing(lesson, now: now) {
+                            if isFirst {
+                                Text(said).marked(true, .label)
+                            } else {
+                                Text(said).font(.app(.label, isOver ? .regular : .medium)).foregroundStyle(isOver ? Color.text3 : Color.text)
+                            }
+                        }
+                        Text(Words.hours(lesson)).monospacedDigit().font(.app(.label)).foregroundStyle(Color.text2)
                     }
                 }
-                .font(.app(.label))
-                Text(lesson.title.isEmpty ? "ללא שם" : lesson.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(1)
+                .padding(.bottom, Space.s1)
+                Text(lesson.title.isEmpty ? "ללא שם" : lesson.title).font(.app(.body, .medium)).foregroundStyle(isOver ? Color.text2 : Color.text).lineLimit(1)
                 if let theirs { Text(Words.about(theirs)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(2) }
-                if let place = lesson.place, !place.isEmpty { Text(place).font(.app(.label)).foregroundStyle(Color.text3).lineLimit(1) }
+                if case let place = Words.place(lesson.place), !place.isEmpty {
+                    Label(place, icon: "mappin").font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1)
+                }
                 Group {
                     if let theirs, let seder {
                         wayIn(theirs, notebook, seder)
@@ -95,7 +109,7 @@ struct LessonsRow: View {
                         Button { open(file, of: lesson, seder) } label: {
                             Text(file.title)
                             Text(Words.kind(file.kind))
-                            Image(icon: "doc.text")
+                            Image(icon: file.kind.icon)
                         }
                     }
                 }
@@ -159,7 +173,7 @@ struct LessonsRow: View {
                 if seder.coming[file.id] != nil || seder.failed[file.id] != nil {
                     Label("פתיחה בלי הקובץ", icon: "plus")
                 } else {
-                    Label(file.title, icon: "doc.text").lineLimit(2)
+                    Label(file.title, icon: file.kind.icon).lineLimit(2)
                 }
             } else {
                 Label("מחברת חדשה", icon: "plus")
@@ -173,6 +187,18 @@ struct LessonsRow: View {
             .font(.app(.label, .medium)).foregroundStyle(Color.link)
             .frame(minHeight: Size.control, alignment: .leading)
             .contentShape(Rectangle())
+    }
+}
+
+/// A picture on a soft ground, as large as the mark of a subject: what a card is of, when no subject says it.
+struct SignTile: View {
+    let icon: String
+
+    var body: some View {
+        Image(icon: icon).font(.iconBar).foregroundStyle(Color.icon)
+            .frame(width: Size.signLarge, height: Size.signLarge)
+            .background(Color.field, in: RoundedRectangle(cornerRadius: Size.signLarge / 3.4, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 

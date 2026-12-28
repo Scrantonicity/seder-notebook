@@ -23,7 +23,7 @@ nonisolated struct Lesson: Identifiable, Hashable, Sendable {
     func standing(at now: Date) -> Standing {
         if now >= end { return .over }
         if now >= start { return .now }
-        return start.timeIntervalSince(now) <= 15 * 60 ? .soon : .later
+        return start.timeIntervalSince(now) <= 60 * 60 ? .soon : .later
     }
 
     /// Whether another source has this very lesson: from the same minute, and until the same
@@ -485,10 +485,20 @@ extension Words {
     /// "10 דקות לפני"
     static func before(_ minutes: Int) -> String { minutes == 0 ? "ללא" : minutes == 60 ? "שעה לפני" : "\(minutes) דקות לפני" }
 
+    /// "בעוד 20 דקות"
+    private static func soon(_ minutes: Int) -> String {
+        switch minutes {
+        case ...1: "בעוד דקה"
+        case 2: "בעוד שתי דקות"
+        case 60...: "בעוד שעה"
+        default: "בעוד \(minutes) דקות"
+        }
+    }
+
     static func standing(_ lesson: Lesson, now: Date) -> String? {
         switch lesson.standing(at: now) {
         case .later: nil
-        case .soon: "מתחיל בקרוב"
+        case .soon: soon(Int((lesson.start.timeIntervalSince(now) / 60).rounded(.up)))
         case .now: "עכשיו"
         case .over: "הסתיים"
         }

@@ -54,7 +54,12 @@ extension Launch {
             return .init(id: UUID(), course: course, kind: .lecture, title: title, topic: topic, starts: starts, ends: starts + 90 * 60, room: room, material: material)
         }
         let day = Day(of: .now)
-        let today = sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: []) : PenToday(now: .now, lessons: [
+        let today = sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: [])
+            : sample == "platform-evening" ? PenToday(now: .now, lessons: [
+                lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: -120, "מעבדה 204", [deck]),
+                lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 1440, "3", Array(files.prefix(2))),
+            ], due: [.init(key: "1", course: economics, title: "תרגיל 5: עקומות אדישות וקו התקציב", due: .now, day: nil, material: nil)], exams: [])
+            : PenToday(now: .now, lessons: [
             lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: sample == "platform-opened" ? 240 : -45, "מעבדה 204", [deck]),
             lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 30, "אולם 3", Array(files.prefix(2))),
             lesson(long, "תרגול", nil, in: 150, nil),

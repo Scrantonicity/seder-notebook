@@ -310,6 +310,7 @@ shoot 265-platform-files 8 platform-files
 shoot 268-platform-half 8 platform-half
 shoot 269-platform-bare 7 platform-bare
 shoot 270-platform-quiet 7 platform-quiet
+shoot 271-platform-evening 8 platform-evening
 xcrun simctl ui "$UDID" appearance dark
 shoot 266-platform-home-dark 8 platform-home
 xcrun simctl ui "$UDID" appearance light

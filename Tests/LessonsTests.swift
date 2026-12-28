@@ -72,7 +72,8 @@ import Testing
 
     @Test func whatIsAboutToBeginSaysSo() {
         let one = lesson("א", 0, 60)
-        #expect([-16, -15, 0, 59, 60].map { one.standing(at: noon.addingTimeInterval($0 * 60)) } == [.later, .soon, .now, .now, .over])
+        #expect([-61, -60, 0, 59, 60].map { one.standing(at: noon.addingTimeInterval($0 * 60)) } == [.later, .soon, .now, .now, .over])
+        #expect([-60, -19.5, -2, -0.5].map { Words.standing(one, now: noon.addingTimeInterval($0 * 60)) } == ["בעוד שעה", "בעוד 20 דקות", "בעוד שתי דקות", "בעוד דקה"])
     }
 
     // MARK: By hand, and reminders

@@ -103,7 +103,7 @@ private struct CourseFileRows: View {
                     Task { if let notebook = await desk.open(file.id, title: file.title, of: course) { open(notebook) } }
                 } label: {
                     HStack(spacing: Space.s4) {
-                        Image(icon: notebooks[file.id] == nil ? "doc.text" : "book.closed").font(.iconRow).foregroundStyle(Color.text2)
+                        Image(icon: file.kind.icon).font(.iconRow).foregroundStyle(Color.text2)
                             .frame(width: Size.iconColumn)
                         VStack(alignment: .leading, spacing: Space.s1) {
                             Text(file.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
@@ -113,7 +113,11 @@ private struct CourseFileRows: View {
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        if desk.coming[file.id] != nil { ProgressView().accessibilityLabel("הקובץ בדרך") }
+                        if desk.coming[file.id] != nil {
+                            ProgressView().accessibilityLabel("הקובץ בדרך")
+                        } else if notebooks[file.id] != nil {
+                            Image(icon: "book.closed").font(.iconRow).foregroundStyle(Color.text3).accessibilityLabel("יש לו מחברת")
+                        }
                     }
                     .padding(.vertical, Space.s2)
                     .frame(maxWidth: .infinity, minHeight: Size.line, alignment: .leading)
@@ -124,6 +128,22 @@ private struct CourseFileRows: View {
                 .accessibilityIdentifier("course.file")
                 Color.hair.frame(height: Size.hair)
             }
+        }
+    }
+}
+
+extension PenFileKind {
+    /// The sign beside its name. An exam and what is to be handed in have the signs of the dates ahead.
+    var icon: String {
+        switch self {
+        case .slides, .lecture: "presentation"
+        case .assignment, .handout: "checklist"
+        case .pastExam: "graduationcap"
+        case .summary: "note"
+        case .formulaSheet: "function"
+        case .syllabus: "list.bullet"
+        case .announcement: "info.circle"
+        case .document, .other: "doc.text"
         }
     }
 }

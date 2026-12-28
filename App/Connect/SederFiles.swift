@@ -129,6 +129,18 @@ enum DateAhead: Identifiable, Equatable {
         }
     }
 
+    /// An exam, by what the platform says or by what the student called it; anything else is to be handed in.
+    var isExam: Bool {
+        if case .course(let date) = self { return date.isExam }
+        return Words.isExam(date.title)
+    }
+
+    /// Whether it is of the course that is called so.
+    func isOf(_ course: UUID, named name: String) -> Bool {
+        if case .course(let date) = self { return date.course == course }
+        return !date.course.isEmpty && Library.areAlike(date.course, name)
+    }
+
     /// By day and hour. A date that is in both is there once, the platform's; the one kept by
     /// hand stays among the student's dates, with its reminder.
     static func all(_ own: [OwnDate], _ theirs: [CourseDate]) -> [DateAhead] {
@@ -140,8 +152,10 @@ enum DateAhead: Identifiable, Equatable {
 extension Words {
     /// "מבחן, מועד א׳"
     static func exam(_ label: String) -> String {
-        ["מבחן", "בוחן", "בחינה"].contains { label.contains($0) } ? label : ["מבחן", label].filter { !$0.isEmpty }.joined(separator: ", ")
+        isExam(label) ? label : ["מבחן", label].filter { !$0.isEmpty }.joined(separator: ", ")
     }
+
+    static func isExam(_ title: String) -> Bool { ["מבחן", "בוחן", "בחינה"].contains { title.contains($0) } }
 
     static func kind(_ kind: PenFileKind) -> String {
         switch kind {

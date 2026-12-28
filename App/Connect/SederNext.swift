@@ -44,15 +44,24 @@ extension Words {
 
     /// "סטטיסטיקה א, היום ב־12:15, חדר 204"
     static func meeting(_ lesson: PenToday.Lesson, course: String, now: Date) -> String {
-        let hour = SaveState.time(lesson.starts), days = Day(of: lesson.starts).number - Day(of: now).number
-        let when = lesson.starts <= now ? "עכשיו, מ־\(hour)"
-            : days == 0 ? "היום ב־\(hour)"
-            : days == 1 ? "מחר ב־\(hour)"
-            : "\(weekday(lesson.starts)) ב־\(hour)"
-        let room = (lesson.room ?? "").trimmingCharacters(in: .whitespaces)
-        // A room that is only a number says what it is.
-        let place = !room.isEmpty && room.allSatisfy(\.isNumber) ? "חדר \(room)" : room
-        return [course, when, place].filter { !$0.isEmpty }.joined(separator: ", ")
+        let hour = SaveState.time(lesson.starts)
+        let when = lesson.starts <= now ? "עכשיו, מ־\(hour)" : "\(day(lesson.starts, from: now)) ב־\(hour)"
+        return [course, when, place(lesson.room)].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// A room that is only a number says what it is.
+    static func place(_ room: String?) -> String {
+        let room = (room ?? "").trimmingCharacters(in: .whitespaces)
+        return !room.isEmpty && room.allSatisfy(\.isNumber) ? "חדר \(room)" : room
+    }
+
+    /// "היום", "מחר", "יום ראשון"
+    static func day(_ date: Date, from now: Date) -> String {
+        switch Day(of: date).number - Day(of: now).number {
+        case 0: "היום"
+        case 1: "מחר"
+        default: weekday(date)
+        }
     }
 
     private static func weekday(_ date: Date) -> String {

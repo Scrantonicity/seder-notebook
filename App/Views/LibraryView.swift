@@ -378,7 +378,7 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "platform-home", "platform-half", "platform-quiet": break // the first screen
+            case "platform-home", "platform-half", "platform-quiet", "platform-evening": break // the first screen
             case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
             case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
@@ -829,6 +829,7 @@ struct LibraryView: View {
             .padding(.horizontal, Self.margin)
             .padding(.top, Space.s2)
             .padding(.bottom, Space.s8)
+            ahead(of: subject)
             if !inner.isEmpty {
                 FolderGrid {
                     ForEach(inner) { one in
@@ -848,6 +849,13 @@ struct LibraryView: View {
                 .id(course.id)
                 .padding(.horizontal, Self.margin)
                 .padding(.vertical, Space.steps(9))
+        }
+    }
+
+    /// What is due and the exams of a subject that is a course, over its notebooks.
+    @ViewBuilder private func ahead(of subject: Subject) -> some View {
+        if let lessons, let course = seder?.course(of: subject.id) {
+            ComingDates(desk: lessons, course: course.id, open: { arrive($0, at: .subject(subject.id)) }, go: { go($0) })
         }
     }
 

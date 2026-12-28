@@ -89,6 +89,10 @@ import Testing
         #expect(dates().map(\.date.day) == ["2026-12-25", "2026-12-26", "2027-01-23"])
         #expect(dates().map(\.date.course) == ["מיקרו כלכלה", "סטטיסטיקה", "סטטיסטיקה"])
         #expect(dates().last?.date.minute == 540)
+        #expect(dates().map(\.isExam) == [true, false, true])
+        let own = [OwnDate(title: "בוחן", course: "סטטיסטיקה", day: "2026-12-29"), OwnDate(title: "עבודה", course: "אנגלית", day: "2026-12-30")].map(DateAhead.own)
+        #expect(own.map(\.isExam) == [true, false] && own.map { $0.isOf(Campus.statistics, named: "סטטיסטיקה") } == [true, false])
+        #expect(dates().map { $0.isOf(Campus.statistics, named: "סטטיסטיקה") } == [false, true, true])
         #expect(dates(within: 21).count == 2, "a far exam waits for its weeks")
     }
 
