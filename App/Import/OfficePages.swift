@@ -9,7 +9,9 @@ nonisolated enum OfficeFile: CaseIterable, Sendable {
     @MainActor static var patience = Duration.seconds(60)
 
     /// The most that is taken in: a file from outside is not trusted to be of a sane size.
-    static let (mostBytes, mostPages) = (300_000_000, 2_000)
+    static let mostBytes = 300_000_000
+    /// The tests set fewer, so as not to wait for 2,000 pages.
+    @MainActor static var mostPages = 2_000
 
     case document, slides, table, text
 
