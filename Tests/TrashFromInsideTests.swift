@@ -133,6 +133,8 @@ struct TrashFromInsideTests {
 
     @MainActor @Observable final class Opened {
         var open: OpenNotebooks
+        /// The library has not come over the notebooks yet.
+        var stands = true
         /// How many notebooks were open when the screen was drawn last.
         @ObservationIgnored var drawn = 0
         init(_ open: OpenNotebooks) { self.open = open }
@@ -142,7 +144,7 @@ struct TrashFromInsideTests {
         @Bindable var desk: Opened
         var body: some View {
             desk.drawn = desk.open.sides.count
-            return SplitNotebooks(open: $desk.open, finding: "", newNotebook: {})
+            return Group { if desk.stands { SplitNotebooks(open: $desk.open, finding: "", newNotebook: {}) } }
         }
     }
 
@@ -156,6 +158,28 @@ struct TrashFromInsideTests {
         NotebookView.trash(board, canvas: canvas(board).handle, sound: nil, in: store)
         store.dropEmptyBoard(board)
         store.undoTrash()
+        #expect(store.liveNotebooks.contains { $0.id == board })
+    }
+
+    /// The line in the library is tapped while the board's screen is still on its way out.
+    @Test func anEmptyBoardThatWasTakenBackOutlivesItsScreen() async throws {
+        _ = macTestHostHasBundleID
+        let board = store.createBoard(title: "לוח").id
+        let desk = Opened({ var open = OpenNotebooks(); open.open(board); return open }())
+        let screen = window(of: desk)
+        defer { screen.isHidden = true }
+        try await until { canvases(in: screen).count == 1 }
+
+        store.trashNotebook(board)
+        desk.open.keep(only: [])
+        try await until { desk.drawn == 0 }
+        screen.rootViewController?.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(canvases(in: screen).count == 1)
+        store.undoTrash()
+        desk.stands = false
+        try await until { canvases(in: screen).isEmpty }
+        try await Task.sleep(for: .milliseconds(200))
         #expect(store.liveNotebooks.contains { $0.id == board })
     }
 
