@@ -200,6 +200,29 @@ struct HeldFigureTests {
         view.held.finish()
     }
 
+    /// While it is held, and as a thing on the page, it is as thick as the ink it was drawn in under a middle hand,
+    /// however hard this one pressed.
+    @Test(arguments: [(ToolKind.ballPen, 5, false, 3.74), (.ballPen, 5, true, 10), (.fountainPen, 8, false, 8), (.pencil, 10, false, 3.95)] as [(kind: ToolKind, width: CGFloat, even: Bool, thick: CGFloat)])
+    func aFigureIsAsThickAsItsInk(_ ink: (kind: ToolKind, width: CGFloat, even: Bool, thick: CGFloat)) throws {
+        tools.tap(ink.kind)
+        tools.style.even = ink.even
+        tools.setWidth(ink.width)
+        (view.tools, view.tools) = (nil, tools)
+        view.canvasViewDidBeginUsingTool(view.paper) // a stroke has the style that its tool had when it began
+        let hand = steps(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 304)])).map { step in
+            var step = step
+            step.force = 2
+            return step
+        }
+        #expect(view.held.make(hand, pages: pages))
+        func all(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(all) }
+        let held = all(view.layer).compactMap { $0 as? CAShapeLayer }.filter { !$0.isHidden && $0.lineCap == .round && $0.fillColor == nil && $0.path != nil }.map { $0.lineWidth / view.paper.zoomScale }
+        #expect(held.contains { abs($0 - ink.thick) < 0.05 }, "\(held)")
+        view.held.finish()
+        let width = try #require(things.first?.shape).width
+        #expect(abs(width - ink.thick) < 0.05, "\(width) for \(ink.thick)")
+    }
+
     @Test func aFigureNeverLeavesItsPage() throws {
         let circle = Hand.ellipse(CGPoint(x: 200, y: 300), 60, 60)
         #expect(view.held.make(steps(circle), pages: pages))
