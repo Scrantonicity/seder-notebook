@@ -28,6 +28,8 @@ nonisolated enum ImportError: LocalizedError {
     case notTaken
     /// Past the `FolderFile.most` files of a folder.
     case tooMany
+    /// Said of a folder: there is no file in it, or in the folders in it.
+    case emptyFolder
     case noSpace
     /// Pages are still coming into the notebook that was to be joined.
     case busy
@@ -42,6 +44,7 @@ nonisolated enum ImportError: LocalizedError {
         case .tooSlow: "פתיחת הקובץ ארכה יותר מדי זמן. אפשר לשמור אותו כ-PDF באפליקציה שבה הוא נוצר, ולייבא את ה-PDF."
         case .notTaken: "קובץ מהסוג הזה לא נפתח כאן. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel."
         case .tooMany: "מתיקייה אחת נכנסים עד \(FolderFile.most) קבצים. אפשר להעביר את השאר לתיקייה אחרת ולייבא גם אותה."
+        case .emptyFolder: "לא נמצאו קבצים בתיקייה."
         case .noSpace: NotebookStore.noSpace
         case .busy: "עוד נכנסים עמודים למחברת הזאת. אפשר לייבא אליה שוב כשהם יגיעו כולם."
         case .notPrepared: "הקובץ לא מוכן לייבוא. כדאי לבדוק שיש מקום פנוי באייפד ולנסות שוב."

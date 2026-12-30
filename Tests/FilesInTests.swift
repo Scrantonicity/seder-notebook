@@ -3,6 +3,7 @@ import Foundation
 import PDFKit
 import PencilKit
 import Testing
+import UniformTypeIdentifiers
 @testable import SederNotebook
 #if canImport(UIKit)
 import UIKit
@@ -283,6 +284,31 @@ struct FilesInTests {
 
         let one = try await PickedFiles.open([locked("א.docx")], ours: false)
         #expect(one.files.isEmpty && one.refusal == ImportError.locked.localizedDescription)
+
+        // Beside a notebook that came in, the one that did not is named.
+        let summary = files.appending(path: "סיכום.md")
+        try Data("# סיכום\n\nשורה".utf8).write(to: summary)
+        let beside = try await PickedFiles.open([summary, locked("א.docx")], ours: false)
+        #expect(beside.hasNotebooks && beside.refusal == "\u{2068}א.docx\u{2069}: \(ImportError.locked.localizedDescription)")
+        _ = await beside.bring(into: NotebookStore(directory: dir))
+    }
+
+    @Test func aFolderWithNothingInItSaysSo() async throws {
+        let inner = files.appending(path: "ריקה/גם ריקה")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        let picked = await PickedFiles.open([inner.deletingLastPathComponent()], ours: false)
+        #expect(picked.files.isEmpty && picked.refusal == ImportError.emptyFolder.localizedDescription)
+    }
+
+    /// A copy that was refused is gone, and its reason stays when another file comes after it.
+    @Test func aFileThatComesAfterARefusedOneLeavesItsReason() async throws {
+        let refused = try locked("א.docx"), good = try pdf([300], name: "ב.pdf"), notebook = UUID()
+        let first = await PickedFiles.open([refused], ours: true)
+        let both = await PickedFiles.open([good], ours: true, from: notebook, after: first)
+        #expect(both.files.map(\.name) == ["ב"] && both.from == notebook)
+        #expect(both.reasons == ["\u{2068}א.docx\u{2069}: \(ImportError.locked.localizedDescription)"])
+        both.files.forEach { $0.release() }
+        for copy in [refused, good] { #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false))) }
     }
 
     @Test func aMixInAFolderBringsTheGoodFilesAndALineForEachReason() async throws {
@@ -303,12 +329,23 @@ struct FilesInTests {
         #expect(none.files.isEmpty && none.refusal == "5 קבצים לא נפתחו.\n4 קבצים: \(ImportError.locked.localizedDescription)\n\u{2068}5.zip\u{2069}: \(ImportError.notTaken.localizedDescription)")
     }
 
-    @Test func whatIsDroppedAndNotTakenIsNamed() async throws {
-        let film = NSItemProvider(item: Data([1]) as NSData, typeIdentifier: "public.mpeg-4")
-        film.suggestedName = "הרצאה 4"
+    /// A dropped file that did not arrive, because there was no room for it or for a reason not known.
+    @Test func whatIsDroppedAndDoesNotArriveSaysWhy() async throws {
+        let errors: [(String, any Error)] = [("הרצאה 4", POSIXError(.ENOSPC)), ("הרצאה 5", CocoaError(.fileReadUnknown))]
+        let failing = errors.map { name, error in
+            let provider = NSItemProvider()
+            provider.suggestedName = name
+            provider.registerFileRepresentation(for: .pdf) { @Sendable done in
+                done(nil, false, error)
+                return nil
+            }
+            return provider
+        }
         let page = try #require(NSItemProvider(contentsOf: try pdf([300], name: "א.pdf")))
-        let picked = await PickedFiles.dropped([film, page])
-        #expect(picked.files.count == 1 && picked.reasons == ["\u{2068}הרצאה 4\u{2069}: \(ImportError.notTaken.localizedDescription)"])
+        let picked = await PickedFiles.dropped(failing + [page])
+        #expect(picked.files.count == 1 && picked.reasons.count == 2, "\(picked.reasons)")
+        #expect(picked.reasons.first == "\u{2068}הרצאה 4\u{2069}: \(NotebookStore.noSpace)")
+        #expect(picked.reasons.last?.hasPrefix("\u{2068}הרצאה 5\u{2069}: הקובץ לא נפתח. ") == true)
         picked.files.forEach { $0.release() }
         #expect(await PickedFiles.dropped([]).refusal == nil)
     }

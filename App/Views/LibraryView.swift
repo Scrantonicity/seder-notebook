@@ -180,7 +180,13 @@ struct LibraryView: View {
                 }
             }
             .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
+                guard case .success(let urls) = result else { return }
+                Task {
+                    let files = await PickedFiles.open(urls, ours: false)
+                    // For the picker to be gone: a message asked for before that may not be shown.
+                    if files.refusal != nil { try? await Task.sleep(for: .milliseconds(700)) }
+                    show(files)
+                }
             }
             .sheet(item: $picked, onDismiss: goBack) { files in
                 ImportSheet(picked: files, target: Launch.sample == "import-into" || isForLesson(files) ? .existing : .one,
@@ -267,7 +273,7 @@ struct LibraryView: View {
                 SubjectSheet(newAfter: store.subjects, isNarrow: across == .compact) { saveSubject($0) }.presented(with: store, thumbnails)
             }
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
-                                                    set: { if !$0 { store.lastError = nil } })) {
+                                                    set: { if !$0 { store.lastError = nil; goBack() } })) {
                 Button("הבנתי", role: .cancel) {}
             } message: {
                 Text(store.lastError ?? "")
@@ -383,7 +389,11 @@ struct LibraryView: View {
             case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
-            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
+            case "import-refused-sent":
+                path = [lecture]
+                try? await Task.sleep(for: .seconds(2)) // the lecture is open by now
+                Launch.files(for: screen).forEach { arrive($0) }
+            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files", "import-refused":
                 // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
                 show(await PickedFiles.open(Launch.files(for: screen), ours: false))
@@ -556,7 +566,13 @@ struct LibraryView: View {
             left = nil // the notebook that came is the one that opens
             Task {
                 let made = await files.bring(into: store)
-                if !made.isEmpty { land(made.map(\.id), open: files.files.isEmpty && made.count == 1 ? made[0].id : nil) }
+                if !made.isEmpty {
+                    let alone = files.files.isEmpty && made.count == 1 ? made[0].id : nil
+                    // One that opened at once would cover the message.
+                    land(made.map(\.id), open: store.lastError == nil ? alone : nil)
+                    if path.isEmpty { left = alone }
+                    goBack()
+                }
                 for one in made { store.goInside(one.folders, notebook: one.id) }
             }
         }
@@ -579,16 +595,19 @@ struct LibraryView: View {
         if let open = path.first { (left, path) = (open, []) }
         (creating, fromTemplate, settingsOpen, pickingFile, export, picked) = (false, false, false, false, nil, nil)
         (newDiary, covering, movingIn, picksNext, opening) = (false, nil, false, false, nil)
-        arriving?.cancel()
+        guard arriving == nil else { return } // the ones on their way take this one along
         arriving = Task {
-            // For the files still to come, and for what was open to be gone.
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            let files = await PickedFiles.open(arrived, ours: true, from: left)
-            // Another came meanwhile: they are opened again with it.
-            guard !Task.isCancelled else { return }
-            (arrived, arriving) = ([], nil)
-            show(files)
+            var files: PickedFiles?
+            // Another may come while these are opened. Each is opened once: a copy that was refused is gone.
+            while !arrived.isEmpty {
+                // For the files still to come, and for what was open to be gone.
+                try? await Task.sleep(for: .milliseconds(700))
+                let urls = arrived
+                arrived = []
+                files = await PickedFiles.open(urls, ours: true, from: left, after: files)
+            }
+            arriving = nil
+            if let files { show(files) }
             goBack()
         }
     }
@@ -599,9 +618,10 @@ struct LibraryView: View {
         files.from.flatMap { id in store.liveNotebooks.first { $0.id == id } }.map { !$0.isBoard && $0.modified > .now - 2 * 3600 } ?? false
     }
 
-    /// Back to the notebook that was open, when the files that came did not lead to another.
+    /// Back to the notebook that was open, when the files that came did not lead to another, and
+    /// once the message about them, which it would cover, was read.
     private func goBack() {
-        if picked == nil, arriving == nil, let left {
+        if picked == nil, arriving == nil, store.lastError == nil, let left {
             if path.isEmpty, store.liveNotebooks.contains(where: { $0.id == left }) { open.back(to: left) }
             self.left = nil
         }

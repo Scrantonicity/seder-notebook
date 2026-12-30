@@ -170,9 +170,10 @@ struct PickedFiles: Identifiable {
         }
     }
 
-    /// What is said when none of the files opened. Nil when none was refused.
+    /// What is said when none of the files opened, or only notebooks did. Nil when none was refused.
     var refusal: String? {
-        refused.count > 1 ? (["\(refused.count) קבצים לא נפתחו."] + reasons).joined(separator: "\n") : refused.first?.why
+        // One that came alone needs no name, and beside others that came in it does.
+        refused.count > 1 ? (["\(refused.count) קבצים לא נפתחו."] + reasons).joined(separator: "\n") : hasNotebooks ? reasons.first : refused.first?.why
     }
 
     private mutating func refuse(_ name: String, _ error: any Error) {
@@ -181,12 +182,14 @@ struct PickedFiles: Identifiable {
     }
 
     /// Opens the files, and those in the folders. One that has nothing to show is left out, with the reason.
+    /// `before`: those that came just before these, which are shown together with them.
     /// ponytail: pictures are made into pages on the main actor, a moment for each, with a turn
     /// for the screen between them; move it off the main actor if many large photographs hold it.
-    static func open(_ urls: [URL], ours: Bool, from: UUID? = nil) async -> PickedFiles {
+    static func open(_ urls: [URL], ours: Bool, from: UUID? = nil, after before: PickedFiles? = nil) async -> PickedFiles {
         FilesOnTheWay.shared.count += 1
         defer { FilesOnTheWay.shared.count -= 1 }
-        var picked = PickedFiles(files: [], from: from)
+        var picked = before ?? PickedFiles(files: [])
+        picked.from = from
         for url in urls {
             guard FolderFile.isFolder(url) else {
                 await picked.take(url, ours: ours)
@@ -195,7 +198,7 @@ struct PickedFiles: Identifiable {
             let folder = OpenFolder(url, ours: ours)
             let found = await FolderFile.all(in: url, of: PickedFile.files)
             for left in found.left { picked.refuse(left.url.lastPathComponent, left.why) }
-            for file in found.files where !Task.isCancelled { await picked.take(file.url, ours: false, in: folder, file.folders) }
+            for file in found.files { await picked.take(file.url, ours: false, in: folder, file.folders) }
             // One that waits for its password holds up the rest, so it is not left among them.
             picked.files = picked.files.filter(\.isLocked) + picked.files.filter { !$0.isLocked }
         }
@@ -215,7 +218,7 @@ struct PickedFiles: Identifiable {
                 files.append(file)
             }
         } catch {
-            if ours, !(error is CancellationError) { try? FileManager.default.removeItem(at: url) }
+            if ours { try? FileManager.default.removeItem(at: url) }
             refuse(url.lastPathComponent, error)
         }
         await Task.yield()
@@ -244,14 +247,20 @@ struct PickedFiles: Identifiable {
         var urls: [URL] = [], left: [(name: String, why: ImportError)] = []
         for provider in providers {
             let name = provider.suggestedName ?? "קובץ בלי שם"
-            guard let type = PickedFile.types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else {
-                left.append((name, .notTaken))
-                continue
+            // Only what holds one of these types is handed over by `onDrop`.
+            guard let type = PickedFile.types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else { continue }
+            do {
+                urls.append(try await withCheckedThrowingContinuation { (waiting: CheckedContinuation<URL, any Error>) in
+                    _ = provider.loadFileRepresentation(for: type) { file, _, error in
+                        do {
+                            guard let file else { throw error ?? ImportError.unreadable }
+                            waiting.resume(returning: try copy(file))
+                        } catch { waiting.resume(throwing: error) }
+                    }
+                })
+            } catch {
+                left.append((name, NotebookStore.isOutOfSpace(error) ? .noSpace : .unreadable))
             }
-            let url: URL? = await withCheckedContinuation { waiting in
-                _ = provider.loadFileRepresentation(for: type) { file, _, _ in waiting.resume(returning: file.flatMap(copy)) }
-            }
-            if let url { urls.append(url) } else { left.append((name, .unreadable)) }
         }
         var picked = await open(urls, ours: true)
         for one in left { picked.refuse(one.name, one.why) }
@@ -259,7 +268,7 @@ struct PickedFiles: Identifiable {
     }
 
     /// In a folder of its own, so the file keeps its name.
-    private nonisolated static func copy(_ file: URL) -> URL? {
+    private nonisolated static func copy(_ file: URL) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "dropped-\(UUID().uuidString)")
         let copy = folder.appending(path: file.lastPathComponent)
         do {
@@ -268,7 +277,7 @@ struct PickedFiles: Identifiable {
             return copy
         } catch {
             try? FileManager.default.removeItem(at: folder)
-            return nil
+            throw error
         }
     }
 }

@@ -23,7 +23,8 @@ nonisolated struct FolderFile: Equatable, Sendable {
     }
 
     /// The files of `types` in `folder` and in the folders in it, by name, a folder's own files
-    /// before those further in. `left`: the other files there were, and why each stays out.
+    /// before those further in. `left`: the other files there were, and why each stays out; the
+    /// folder itself when there were none at all.
     @concurrent static func all(in folder: URL, of types: [UTType], most: Int = most) async -> (files: [FolderFile], left: [(url: URL, why: ImportError)]) {
         var files: [FolderFile] = [], left: [(url: URL, why: ImportError)] = []
         func look(in folder: URL, _ folders: [String]) {
@@ -45,6 +46,7 @@ nonisolated struct FolderFile: Equatable, Sendable {
             for url in further { look(in: url, folders + [name(url)]) }
         }
         look(in: folder, [name(folder)])
+        if files.isEmpty, left.isEmpty { left.append((folder, .emptyFolder)) }
         // One that is still in the cloud comes down when it is asked for.
         for file in files { NSFileCoordinator().coordinate(readingItemAt: file.url, options: .withoutChanges, error: nil) { _ in } }
         return (files, left)

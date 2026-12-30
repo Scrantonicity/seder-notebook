@@ -110,18 +110,29 @@ import WebKit
         OfficeFile.patience = .zero
         defer { OfficeFile.patience = .seconds(240) }
         await #expect(throws: ImportError.tooSlow) { try await PickedFile.open(Self.files.appending(path: "lecture.docx")) }
+        // One in the old form may be waiting for its password, which is what the student is told of.
+        await #expect(throws: ImportError.unreadable) { try await PickedFile.open(Self.files.appending(path: "old.doc")) }
         #expect(try made().subtracting(before).isEmpty)
     }
 
     /// Of a file with more pages than are taken, the first come in, and its row says so.
     @Test func aFileOfTooManyPagesSaysThatOnlyTheFirstCameIn() async throws {
-        let long = temporary.appending(path: "ארוך.rtf")
-        // A line as tall as half a page, so that not many are needed.
-        try Data(("{\\rtf1\\ansi\\fs700 " + String(repeating: "a\\par ", count: 2 * OfficeFile.mostPages + 200) + "}").utf8).write(to: long)
-        let file = try await PickedFile.open(long)
-        defer { file.release() }
-        #expect(file.document.pageCount == OfficeFile.mostPages)
-        #expect(file.details.contains(" · 2000 העמודים הראשונים · "), "\(file.details)")
+        let long = temporary.appending(path: "ארוך.rtf"), slides = Self.files.appending(path: "slides.pptx")
+        // Ordinary lines, far more than two pages hold however the system lays them out.
+        try Data(("{\\rtf1\\ansi " + String(repeating: "a\\par ", count: 1_000) + "}").utf8).write(to: long)
+        let whole = OfficeFile.mostPages
+        defer { OfficeFile.mostPages = whole }
+        for url in [long, slides] {
+            OfficeFile.mostPages = whole
+            let all = try await PickedFile.open(url)
+            #expect(all.document.pageCount > 2 && !all.details.contains("הראשונים"), "\(all.details)")
+            all.release()
+            OfficeFile.mostPages = 2
+            let cut = try await PickedFile.open(url)
+            #expect(cut.document.pageCount == 2 && cut.details.contains(" · 2 העמודים הראשונים · "), "\(cut.details)")
+            cut.release()
+        }
+        #expect(whole == 2_000)
     }
 }
 #endif

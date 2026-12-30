@@ -9,7 +9,9 @@ nonisolated enum OfficeFile: CaseIterable, Sendable {
     @MainActor static var patience = Duration.seconds(60)
 
     /// The most that is taken in: a file from outside is not trusted to be of a sane size.
-    static let (mostBytes, mostPages) = (300_000_000, 2_000)
+    static let mostBytes = 300_000_000
+    /// The tests set fewer, so as not to wait for 2,000 pages.
+    @MainActor static var mostPages = 2_000
 
     case document, slides, table, text
 
@@ -66,7 +68,8 @@ extension OfficeFile {
                 if isOld, try Self.isLocked(url) { throw ImportError.locked }
                 guard self != .text, head.starts(with: [0x50, 0x4B, 3, 4]) || (!isNew && isOld) else { throw ImportError.unreadable }
                 let reader = OfficeReader()
-                try await reader.open(url)
+                // An old file with a password waits for it for ever, so it is not said to be slow.
+                do { try await reader.open(url) } catch ImportError.tooSlow where isOld { throw ImportError.unreadable }
                 let slides = self == .slides ? await reader.slides() : []
                 if slides.isEmpty {
                     try Self.print(reader.web.viewPrintFormatter(), width: await reader.width(), to: made)
@@ -182,7 +185,8 @@ private final class OfficeReader: NSObject, WKNavigationDelegate {
             guard let page = PDFDocument(data: try await web.pdf(configuration: setup))?.page(at: 0) else { throw ImportError.unreadable }
             all.insert(page, at: all.pageCount)
         }
-        guard all.pageCount > 0, all.write(to: url) else { throw ImportError.unreadable }
+        guard all.pageCount > 0, let data = all.dataRepresentation() else { throw ImportError.unreadable }
+        try data.write(to: url) // says when there is no room, which PDFKit's own writing does not
     }
 
     private func ask(_ script: String) async -> Any? {
