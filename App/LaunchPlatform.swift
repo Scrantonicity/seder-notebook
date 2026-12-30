@@ -104,10 +104,10 @@ extension Launch {
             try? await Task.sleep(for: .seconds(2))
             desk.gone = [files[1].id]
             desk.failed = [files[0].id: .unreadable, files[3].id: .offline, files[4].id: .unreadable]
-            desk.reasons = [files[0].id: "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."]
+            desk.reasons = [files[0].id: Words.didNotOpen]
             if let date = today.due.first?.material {
                 desk.failed[date] = .unreadable
-                desk.reasons[date] = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
+                desk.reasons[date] = Words.didNotOpen
             }
         }
         return desk

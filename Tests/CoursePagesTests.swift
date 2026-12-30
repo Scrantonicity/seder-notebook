@@ -34,19 +34,22 @@ import Testing
         #expect(line.runs.contains { $0.look.bold == true } && !line.runs.contains { $0.look.italic == true })
     }
 
-    @Test(arguments: [("$$\n\\frac{a}{b}\n$$", "\\frac{a}{b}"), ("\\[ x = 1 \\]", "x = 1"), ("נוסחה \\(x^2\\) בשורה", "x^2"), ("$$x+y$$", "x+y")])
+    @Test(arguments: [("$$\n\\frac{a}{b}\n$$", "\\frac{a}{b}"), ("\\[ x = 1 \\]", "x = 1"), ("נוסחה \\(x^2\\) בשורה", "x^2"), ("$$x+y$$", "x+y"),
+                      ("$5$", "5"), ("x=$5$", "5"), ("10$^3$ מטר", "^3"), ("90$^\\circ$", "^\\circ"), ("\\(x\\)", "x")])
     func everyWayOfWritingOne(_ text: String, _ latex: String) throws {
         #expect(try formulas(in: text) == [latex])
     }
 
-    @Test(arguments: ["עולה $5 או $6", "בין $5-$6 לכוס", "5$ או 6$", "\\$x\\$", "`$x$`", "```\n$x$\n```", "~~~\n$x$\n~~~", "ראו \\[1\\]", "\\(ראו עמוד 3\\)", "$ x $", "$$ $$"])
+    @Test(arguments: ["עולה $5 או $6", "בין $5-$6 לכוס", "5$ או 6$", "\\$x\\$", "`$x$`", "```\n$x$\n```", "~~~\n$x$\n~~~", "ראו \\[1\\]", "\\(ראו עמוד 3\\)", "$ x $", "$$ $$",
+                      "5$-10$", "100$, 200$ ו-300$", "100$/200$", "A costs 5$,B costs 6$", "2$x$", "\\(א\\)"])
     func whatIsNoFormula(_ text: String) throws {
         #expect(try formulas(in: text).isEmpty)
     }
 
     /// Money and code stay as they were typed.
     @Test func whatIsNoFormulaIsNotChanged() throws {
-        #expect(try lines("עולה $5 או $6").first?.string == "עולה $5 או $6")
+        for text in ["עולה $5 או $6", "5$-10$", "100$, 200$ ו-300$", "2$x$,3$y$"] { #expect(try lines(text).first?.string == text) }
+        #expect(try lines("\\(א\\) ראשית").first?.string == "(א) ראשית")
         #expect(try lines("```\nlet $a = $b\n```").first?.string == "let $a = $b")
         let mixed = try #require(try lines("קוד `$x$` ואז $y$").first)
         #expect(mixed.string == "קוד $x$ ואז \u{FFFC}" && formulas(mixed) == ["y"])
@@ -205,8 +208,21 @@ import UIKit
         for (data, ending) in [(try #require(picture.pngData()), "png"), (try #require(picture.jpegData(compressionQuality: 0.8)), "jpg")] {
             let document = try await pages(of: data, as: ending, picture: ending)
             let size = try #require(document.page(at: 0)).bounds(for: .cropBox).size
-            #expect(document.pageCount == 1 && abs(size.width / size.height - 1600.0 / 900) < 0.01)
+            #expect(document.pageCount == 1 && abs(size.width - 1600) < 1 && abs(size.height - 900) < 1)
         }
+    }
+
+    /// Small as a file, and hundreds of megabytes once it is read whole.
+    @Test func aHugePictureIsMadeSmaller() async throws {
+        let (width, height) = (12_000, 3_000)
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray: 0.8, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let picture = try #require(context.makeImage().flatMap { UIImage(cgImage: $0).pngData() })
+        let document = try await pages(of: picture, as: "png", picture: "huge")
+        let size = try #require(document.page(at: 0)).bounds(for: .cropBox).size
+        #expect(document.pageCount == 1 && abs(size.width / size.height - 4) < 0.01)
+        #expect(size.width * size.height <= CoursePages.mostDots * 1.01 && size.width > 8000, "\(size)")
     }
 
     @Test func aBrokenFileThrowsAndLeavesNothing() async throws {

@@ -76,14 +76,17 @@ nonisolated enum CourseFormulas {
 
     /// Read from the start on, so whatever comes first holds what is in it: a block of code, a word
     /// of code, a sign that was escaped, and only then a formula, `$$…$$`, `$…$`, `\(…\)` or `\[…\]`.
-    /// A dollar with a space inside it, or a digit after it, is money.
+    /// A dollar with a space inside it, or a digit after it, is money, and so is one that opens right
+    /// after a digit: "5$-10$". Only a power, an index or a command says it is not: "10$^3$", "90$^\circ$".
+    /// "2$x$" can be read both ways, and stays whole as it was typed.
     /// ponytail: a formula in code that is only indented by four spaces is still a formula.
     private static let signs = try? NSRegularExpression(pattern: #"""
         ^[\ \t>]*(`{3,}(?!`)(?=[^`\n]*$)|~{3,})[^\n]*+(?:\n(?![\ \t>]*\1)[^\n]*+)*+(?:\n[\ \t>]*\1[^\n]*+)?
         |(?<!`)(`+)(?!`)[^\n]{1,2000}?(?<!`)\2(?!`)
         |\\[\\$]
         |\$\$([^`$]{1,2000})\$\$
-        |\$(?![\s$])([^`$\n]{1,500})(?<![\s\\])\$(?!\d)
+        |(?<=\d)\$[A-Za-z][^`$\s]*\$(?!\d)
+        |(?:(?<!\d)|(?=\$[\\^_]))\$(?![\s$])([^`$\n]{1,500})(?<![\s\\])\$(?!\d)
         |\\\(([^\n]{1,500}?)\\\)
         |\\\[([\s\S]{1,2000}?)\\\]
         """#, options: [.anchorsMatchLines, .allowCommentsAndWhitespace])
@@ -109,8 +112,8 @@ nonisolated enum CourseFormulas {
         switch way {
         case 3: return true
         case 4: return latex.contains("\\") || TextBody.startsRightToLeft(latex) != true // "5$ או 6$"
-        // In a plain text these are only escaped brackets: "\[1\]", "\(see page 3\)".
-        default: return latex.contains { "\\^_=".contains($0) } || latex.count == 1 && latex.first?.isLetter == true
+        // In a plain text these are only escaped brackets: "\[1\]", "\(א\)", "\(see page 3\)".
+        default: return latex.contains { "\\^_=".contains($0) } || latex.wholeMatch(of: #/[A-Za-z\u{370}-\u{3FF}]/#) != nil
         }
     }
 
@@ -134,6 +137,7 @@ nonisolated enum CourseFormulas {
 }
 
 #if canImport(UIKit)
+import ImageIO
 import UIKit
 
 nonisolated extension CoursePages {
@@ -159,9 +163,22 @@ nonisolated extension CoursePages {
         }
     }
 
+    /// The most dots a picture's page has: over a sheet of paper, 350 to the inch. A long narrow picture keeps its share.
+    static let mostDots = 4096.0 * 4096
+
+    /// One with more dots is made smaller as it is read. Whole it can be more than the iPad's memory, out of a small file.
+    private static func image(of data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let said = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (said[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue, let height = (said[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue else { return nil }
+        guard width * height > mostDots else { return UIImage(data: data) }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: Int(max(width, height) * (mostDots / (width * height)).squareRoot())]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }
+
     /// One page, as large as the picture, which goes in as it came: small writing in it stays sharp.
     private static func draw(picture data: Data, to url: URL) throws {
-        guard let image = UIImage(data: data), image.size.width >= 1, image.size.height >= 1 else { throw ImportError.unreadable }
+        guard let image = image(of: data), image.size.width >= 1, image.size.height >= 1 else { throw ImportError.unreadable }
         let page = CGRect(origin: .zero, size: image.size)
         try UIGraphicsPDFRenderer(bounds: page).writePDF(to: url) { context in
             context.beginPage()

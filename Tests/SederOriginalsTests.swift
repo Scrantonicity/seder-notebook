@@ -156,6 +156,7 @@ import Testing
         let general = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
         let said: [(any Error, String)] = [
             (Shut(), "הקובץ נעול בסיסמה."), (ImportError.unreadable, general), (Silent(), general),
+            (MarkdownFile.Failure.tooLong, "הקובץ ארוך מדי לאייפד. אפשר לפתוח אותו בסדר במחשב."),
             (CocoaError(.fileWriteOutOfSpace), NotebookStore.noSpace), (ImportError.noSpace, NotebookStore.noSpace),
         ]
         for (error, line) in said {
@@ -198,8 +199,10 @@ import Testing
     @Test func aFileThatWasDeletedIsNotSaidToHaveNoPages() async throws {
         let one = file("סיכום")
         try await iPad.connect()
+        await iPad.desk.askFiles(of: Campus.statistics)
         iPad.campus.says.withLock { $0.files = [:] }
         #expect(await open(one) == nil && iPad.desk.gone == [one.id] && iPad.desk.failed.isEmpty)
+        #expect(iPad.desk.files(of: Campus.statistics) == [one], "its row stays, to say why")
         // It came back.
         has(one)
         iPad.campus.says.withLock { $0.files[Campus.statistics] = [one] }
@@ -217,6 +220,25 @@ import Testing
         iPad.maker.meanwhile = { [iPad] in second = await iPad.desk.open(one.id, title: one.title, of: one.course) }
         let opened = await open(one)
         #expect(opened != nil && second == .some(nil) && iPad.maker.asked.count == 1 && iPad.store.notebooks.count == 1)
+    }
+
+    /// It came long ago, and the app comes to the front while its pages are being made.
+    @Test func anOriginalInUseIsNotCleanedAway() async throws {
+        let one = file("סיכום")
+        let hash = has(one)
+        try await iPad.connect()
+        let long = Date(timeIntervalSince1970: 0)
+        let other = try #require(iPad.desk.cache).folder.appending(path: "\(String(repeating: "0", count: 64)).pdf")
+        var isThere = false
+        iPad.maker.meanwhile = { [iPad] in
+            guard let original = iPad.desk.cache?.original(hash) else { return }
+            try? Data().write(to: other)
+            for file in [original, other] { try? FileManager.default.setAttributes([.modificationDate: long], ofItemAtPath: file.path(percentEncoded: false)) }
+            await iPad.front(anyway: true)
+            isThere = iPad.desk.cache?.original(hash) != nil
+        }
+        #expect(await open(one) != nil && isThere)
+        #expect(isGone(other), "the others were cleaned")
     }
 
     @Test func signingOutInTheMiddleMakesNoNotebook() async throws {

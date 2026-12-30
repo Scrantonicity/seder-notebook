@@ -126,7 +126,7 @@ struct LessonsRow: View {
         .accessibilityIdentifier("library.lesson")
         .overlay(alignment: .bottomLeading) {
             if let late, let notebook, let seder {
-                Button { unlocked(notebook.id) { Task { await seder.add(late, to: notebook.id) } } } label: { adding(late) }
+                Button { unlocked(notebook.id) { Task { await seder.add(late, to: notebook.id); Words.sayTrouble(of: late.id, seder) } } } label: { adding(late) }
                     .buttonStyle(PressStyle())
                     .disabled(seder.coming[late.id] != nil)
                     .padding(Space.s4)
@@ -211,7 +211,7 @@ extension Words {
     /// the next tap asks for it again, where on a lesson it opens a page without it.
     static func trouble(of file: UUID, _ desk: SederDesk, triesAgain: Bool = false) -> String? {
         if desk.gone.contains(file) { return "הקובץ כבר לא באתר הקורס." }
-        if desk.bare[file] != nil { return "לא נפתח כאן. אפשר לפתוח אותו בסדר במחשב." }
+        if desk.bare[file] != nil { return Words.didNotOpen }
         if let reason = desk.reasons[file] { return reason }
         return switch desk.failed[file] {
         case nil: nil

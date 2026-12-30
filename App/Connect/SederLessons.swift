@@ -181,7 +181,6 @@ extension SederDesk {
         } catch PenError.notFound {
             bare[file] = now()
             gone.insert(file)
-            drop(file)
         } catch is CancellationError {} catch { fail(file, error) }
         return nil
     }
@@ -190,9 +189,13 @@ extension SederDesk {
     private func fail(_ file: UUID, _ error: any Error) {
         failed[file] = error as? PenError ?? .unreadable
         guard !(error is PenError) else { return }
-        let general = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
-        reasons[file] = if NotebookStore.isOutOfSpace(error) { NotebookStore.noSpace }
-            else if case ImportError.unreadable = error { general } else { (error as? any LocalizedError)?.errorDescription ?? general }
+        reasons[file] = switch error {
+        case _ where NotebookStore.isOutOfSpace(error): NotebookStore.noSpace
+        case ImportError.unreadable: Words.didNotOpen
+        // Its own line is for a file of the student's, who can part it.
+        case MarkdownFile.Failure.tooLong: "הקובץ ארוך מדי לאייפד. אפשר לפתוח אותו בסדר במחשב."
+        default: (error as? any LocalizedError)?.errorDescription ?? Words.didNotOpen
+        }
     }
 
     /// The pages of a file that came as it is, made once: they take its place. Not while the pen is
@@ -271,11 +274,16 @@ extension SederDesk {
                 }
             }
         }
+        // Also what the student is waiting for: its pages may be being made of it now.
+        wanted.formUnion(coming.keys.compactMap { ties.hashes[$0] })
         cache?.clean(keeping: wanted, before: now().addingTimeInterval(-86_400))
     }
 }
 
 extension Words {
+    /// A file with nothing to open here, or that gave no pages.
+    static let didNotOpen = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
+
     /// "הרצאה 6, רווחי סמך לתוחלת"
     static func about(_ lesson: PenToday.Lesson) -> String {
         [lesson.title, lesson.topic ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
