@@ -70,15 +70,23 @@ struct CourseSiteTests {
 /// The whole way against a site on this machine that gives a key only as the first page after a
 /// sign-in, as the strictest sites do.
 @Suite(.serialized) struct CourseSiteVisitTests {
+    /// A visit that went as far as `done`. On a machine whose simulator only just started, with
+    /// hundreds of processes waiting for their turn, the page of a first visit stood still for
+    /// minutes. So what the screen offers then is done here too: the site is opened again.
     private func visit(_ way: FakeSite.Way, until done: (CourseSiteVisit) -> Bool) async throws -> (CourseSiteVisit, FakeSite) {
-        let fake = try await FakeSite(way)
-        let visit = CourseSiteVisit(CourseSite(base: fake.base))
-        visit.start()
-        // The first page of all waits for the system's web processes, which took half a minute to
-        // start on a loaded test machine and were not yet answering half a minute later.
-        let end = Date.now.addingTimeInterval(240)
-        while !done(visit), .now < end { try await Task.sleep(for: .milliseconds(50)) }
-        return (visit, fake)
+        for time in 1... {
+            let fake = try await FakeSite(way)
+            let visit = CourseSiteVisit(CourseSite(base: fake.base))
+            visit.start()
+            let began = Date.now
+            while !done(visit), Date.now.timeIntervalSince(began) < (visit.hasOpened || time == 4 ? 240 : 60) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            if done(visit) || visit.hasOpened || time == 4 { return (visit, fake) }
+            visit.end()
+            fake.stop()
+        }
+        fatalError("the fourth visit is returned")
     }
 
     /// Several times over: a page that is shown too early now and then is a student without a key.
@@ -108,6 +116,7 @@ struct CourseSiteTests {
         defer { fake.stop() }
         #expect(visit.key == .none, "\(visit.moments.map(\.what)) \(fake.asked)")
         #expect(visit.isSignedIn)
+        #expect(visit.hasOpened)
         let file = await withCheckedContinuation { (done: CheckedContinuation<URL, Never>) in
             var waiting: CheckedContinuation<URL, Never>? = done
             visit.arrived = { waiting?.resume(returning: $0); waiting = nil }
