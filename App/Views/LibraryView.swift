@@ -180,7 +180,13 @@ struct LibraryView: View {
                 }
             }
             .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
+                guard case .success(let urls) = result else { return }
+                Task {
+                    let files = await PickedFiles.open(urls, ours: false)
+                    // For the picker to be gone: a message asked for before that may not be shown.
+                    if files.refusal != nil { try? await Task.sleep(for: .milliseconds(700)) }
+                    show(files)
+                }
             }
             .sheet(item: $picked, onDismiss: goBack) { files in
                 ImportSheet(picked: files, target: Launch.sample == "import-into" || isForLesson(files) ? .existing : .one,
@@ -267,7 +273,7 @@ struct LibraryView: View {
                 SubjectSheet(newAfter: store.subjects, isNarrow: across == .compact) { saveSubject($0) }.presented(with: store, thumbnails)
             }
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
-                                                    set: { if !$0 { store.lastError = nil } })) {
+                                                    set: { if !$0 { store.lastError = nil; goBack() } })) {
                 Button("הבנתי", role: .cancel) {}
             } message: {
                 Text(store.lastError ?? "")
@@ -556,7 +562,13 @@ struct LibraryView: View {
             left = nil // the notebook that came is the one that opens
             Task {
                 let made = await files.bring(into: store)
-                if !made.isEmpty { land(made.map(\.id), open: files.files.isEmpty && made.count == 1 ? made[0].id : nil) }
+                if !made.isEmpty {
+                    let alone = files.files.isEmpty && made.count == 1 ? made[0].id : nil
+                    // One that opened at once would cover the message.
+                    land(made.map(\.id), open: store.lastError == nil ? alone : nil)
+                    if path.isEmpty { left = alone }
+                    goBack()
+                }
                 for one in made { store.goInside(one.folders, notebook: one.id) }
             }
         }
@@ -599,9 +611,10 @@ struct LibraryView: View {
         files.from.flatMap { id in store.liveNotebooks.first { $0.id == id } }.map { !$0.isBoard && $0.modified > .now - 2 * 3600 } ?? false
     }
 
-    /// Back to the notebook that was open, when the files that came did not lead to another.
+    /// Back to the notebook that was open, when the files that came did not lead to another, and
+    /// once the message about them, which it would cover, was read.
     private func goBack() {
-        if picked == nil, arriving == nil, let left {
+        if picked == nil, arriving == nil, store.lastError == nil, let left {
             if path.isEmpty, store.liveNotebooks.contains(where: { $0.id == left }) { open.back(to: left) }
             self.left = nil
         }
