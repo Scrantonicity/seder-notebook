@@ -64,7 +64,7 @@ extension SederDesk {
         let pdf = await fetch(file.id)
         guard tied(lesson) == nil else { return nil } // it was opened without the file meanwhile
         guard let pdf else {
-            // One that has no PDF is passed over: the lesson's next file, or a blank page.
+            // One with nothing to open is passed over: the lesson's next file, or a blank page.
             return bare[file.id] != nil ? await open(lesson, blank: style) : nil
         }
         // The same file can have come under another id, or by the student's own import.
@@ -128,8 +128,8 @@ extension SederDesk {
 
     // MARK: A file to write on
 
-    /// The notebook of a file, made now when it has none. Nil when it did not come (`failed`) or
-    /// has no PDF (`bare`).
+    /// The notebook of a file, made now when it has none. Nil when it did not come or did not open
+    /// (`failed`), or has nothing to open (`bare`).
     func open(_ file: UUID, title: String, of course: UUID?) async -> UUID? {
         if let notebook = notebook(with: file, of: course) { return notebook.id }
         guard coming[file] == nil, let pdf = await fetch(file) else { return nil }
@@ -144,7 +144,7 @@ extension SederDesk {
         guard coming[file.id] == nil, let pdf = await fetch(file.id), let hash = ties.hashes[file.id],
               let before = store.notebook(notebook), !Self.has(before, hash) else { return }
         let job: PDFImportJob
-        do { job = try store.importPDF(at: pdf, joining: notebook, options: options("")) } catch { return store.lastError = error.localizedDescription }
+        do { job = try store.importPDF(at: pdf, name: pdf.lastPathComponent, joining: notebook, options: options("")) } catch { return store.lastError = error.localizedDescription }
         await job.task?.value
         let known = Set(before.pages.map(\.id))
         let new = store.notebook(notebook)?.pages.filter { !known.contains($0.id) && $0.background?.source == "\(hash).pdf" } ?? []
@@ -154,8 +154,9 @@ extension SederDesk {
     }
 
     private func write(on pdf: URL, of file: UUID, title: String) -> UUID? {
-        do { return try store.importPDF(at: pdf, options: options(title)).notebookID } catch {
-            failed[file] = .unreadable
+        // By the name it has in the cache: of pages made here, the hash of what they were made of.
+        do { return try store.importPDF(at: pdf, name: pdf.lastPathComponent, options: options(title)).notebookID } catch {
+            fail(file, error)
             return nil
         }
     }
@@ -169,33 +170,70 @@ extension SederDesk {
 
     /// The file's PDF, for a student who waits for it: what happens to it is on screen.
     private func fetch(_ file: UUID) async -> URL? {
-        (failed[file], bare[file]) = (nil, nil)
+        (failed[file], reasons[file], bare[file]) = (nil, nil, nil)
+        gone.remove(file)
         if let hash = ties.hashes[file], let here = cache?.file(hash) { return here }
         coming[file] = now()
         defer { coming[file] = nil }
-        do { return try await bring(file, quietly: false) } catch PenError.notFound {
+        do {
+            guard let here = try await bring(file, quietly: false) else { return nil }
+            return here.pathExtension == "pdf" ? here : try await pages(of: here)
+        } catch PenError.notFound {
             bare[file] = now()
+            gone.insert(file)
             drop(file)
-        } catch {
-            if !(error is CancellationError) { failed[file] = error as? PenError ?? .unreadable }
-        }
+        } catch is CancellationError {} catch { fail(file, error) }
         return nil
     }
 
-    /// Nil when the platform has no PDF of it.
+    /// What is said of a file that came and did not open is its own reason, when it has one.
+    private func fail(_ file: UUID, _ error: any Error) {
+        failed[file] = error as? PenError ?? .unreadable
+        guard !(error is PenError) else { return }
+        let general = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
+        reasons[file] = if NotebookStore.isOutOfSpace(error) { NotebookStore.noSpace }
+            else if case ImportError.unreadable = error { general } else { (error as? any LocalizedError)?.errorDescription ?? general }
+    }
+
+    /// The pages of a file that came as it is, made once: they take its place. Not while the pen is
+    /// at work: the system's reader of documents needs the main thread for a moment at a time.
+    /// ponytail: one who writes with no pause at all is waited for a minute, no longer.
+    private func pages(of original: URL) async throws -> URL {
+        guard let cache else { throw PenError.signedOut }
+        let hash = original.deletingPathExtension().lastPathComponent
+        for _ in 0..<60 where store.saveState == .saving { try await Task.sleep(for: .seconds(1)) }
+        do {
+            let made = try await makePages(original)
+            defer { try? FileManager.default.removeItem(at: made) }
+            _ = try PDFImportJob.open(made)
+            guard self.cache?.folder == cache.folder else { throw CancellationError() } // signed out meanwhile
+            unmade.remove(hash)
+            return try cache.keep(made, for: hash)
+        } catch {
+            guard self.cache?.folder == cache.folder else { throw CancellationError() }
+            if let here = cache.file(hash) { return here } // the same file under another id was first
+            if !(error is CancellationError) { unmade.insert(hash) }
+            throw error
+        }
+    }
+
+    /// The file's PDF, or its original when it has none; nil when there is nothing to open. Ahead of
+    /// time an original only waits here: its pages are made when the student asks for them.
     /// ponytail: a file the student taps while it is being brought ahead is downloaded twice; the
     /// first to end is kept.
     private func bring(_ file: UUID, quietly: Bool) async throws -> URL? {
         guard let cache else { throw PenError.signedOut }
-        if let hash = ties.hashes[file], let here = cache.file(hash) { return here }
+        if let hash = ties.hashes[file], let here = cache.file(hash) ?? (quietly || !unmade.contains(hash) ? cache.original(hash) : nil) { return here }
         let material = try await connection.ask(quietly: quietly) { try await $0.material(file) }
-        guard material.url != nil, let hash = material.sha256?.lowercased() else {
+        gone.remove(file)
+        guard let hash = material.source?.hash else {
             bare[file] = now()
             return nil
         }
-        let pdf = try await connection.ask(quietly: quietly) { try await cache.file(for: material, from: $0) }
+        bare[file] = nil
+        let here = try await connection.ask(quietly: quietly) { try await cache.file(for: material, from: $0) }
         if ties.hashes[file] != hash { tie { $0.hashes[file] = hash } }
-        return pdf
+        return here
     }
 
     /// The files of today's and tomorrow's lessons, before anyone asks: a tap then opens them at
