@@ -792,11 +792,15 @@ struct LibraryView: View {
     // MARK: The first screen
 
     private func home(width: CGFloat) -> some View {
-        LibraryHome(width: width, quick: [
-            QuickWay(id: "board", title: Words.newBoard, icon: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) },
-            QuickWay(id: "record", title: "הקלטה", icon: "mic", isOff: sound?.recorder.isOn ?? true) { recordAtOnce() },
-            QuickWay(id: "import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true },
-        ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
+        // An empty library brings files by its card, and its first notebook is made here.
+        let isEmpty = store.liveNotebooks.isEmpty
+        let begin = [
+            QuickWay(id: "home.board", title: Words.newBoard, icon: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) },
+            QuickWay(id: "home.record", title: "הקלטה", icon: "mic", isOff: sound?.recorder.isOn ?? true) { recordAtOnce() },
+        ]
+        let quick: [QuickWay] = isEmpty ? [QuickWay(id: "library.new", title: "מחברת חדשה", icon: "plus", act: createAtOnce)] + begin
+            : begin + [QuickWay(id: "home.import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true }]
+        return LibraryHome(width: width, quick: quick, naming: $naming, acts: subjectActs, open: { go($0) }, bring: { pickingFile = true }) {
             if let seder { SederAgain(desk: seder) }
             if let lessons {
                 LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
@@ -961,7 +965,7 @@ struct LibraryView: View {
             if let copies { CopyRing(desk: copies) }
             more(shown)
             // A tap makes a notebook and opens it. The choices are under a long press.
-            // An empty library has the same key in the middle of its first screen, and only there.
+            // An empty library has the same key among the quick ways of its first screen, and only there.
             if !(place == .home && store.liveNotebooks.isEmpty) {
                 Menu { otherKinds } label: {
                     KeyWords(title: "מחברת", icon: "plus").labelStyle(.titleAndIcon).modifier(KeyLook(filled: true))
