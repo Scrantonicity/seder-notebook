@@ -954,9 +954,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         if !keeps { chosen?.element = drag.before ?? drag.element }
         if !landInk() {
-            // A line of a table that moved, or a table made wider: its ink goes with the cells.
+            // A line of a table that moved, or a table made wider: its ink goes with the cells. Not when nothing is kept: the
+            // ink was not taken along, and what is dropped is no longer where the finger found it.
             let now = chosen
-            if let now, withCells(drag.element, to: now.element, on: now.page, and: { [self] in keepChosen() }) {} else { keepChosen() }
+            if keeps, let now, withCells(drag.element, to: now.element, on: now.page, and: { [self] in keepChosen() }) {} else { keepChosen() }
         }
         settleDown()
     }
