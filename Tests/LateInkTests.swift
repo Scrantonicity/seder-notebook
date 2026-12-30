@@ -165,6 +165,23 @@ struct LateInkTests {
         #expect(kept(page).count == 2)
     }
 
+    /// Were PencilKit to put a stroke in the drawing before it tells that the hand lifted, it is there once, and what
+    /// comes from the other half does not wait for it.
+    @Test func aStrokeThatLandsBeforeItsLiftIsThereOnceAndHoldsNothingUp() throws {
+        let finger = take(.highlighter), half = Self.open(store, notebook, defaults, tools), there = Writer(half.paper)
+        defer { half.close() }
+        hand.write(at: 300, finger: finger) { hand in
+            hand.land()
+            hand.up()
+        }
+        there.write(at: 500, finger: finger)
+        there.land()
+        half.leave()
+        #expect(view.paper.drawing.strokes.count == 2)
+        view.leave()
+        #expect(kept(page).count == 2)
+    }
+
     // MARK: Leaving
 
     /// The stroke lifted and is not in the drawing. It is in the files at once, because the app may be
