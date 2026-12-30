@@ -178,7 +178,7 @@ struct CopyScreen: View {
                     .disabled(working || store.liveNotebooks.isEmpty)
                     .accessibilityIdentifier("copies.copy")
             } footer: {
-                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות.")
+                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות. היא חוזרת לאפליקציה הזאת בשלמותה. קבצים לכל אפליקציה אחרת שומרים בהגדרות, ב„\(TakeOutScreen.title)”.")
             }
             Section {
                 if desk.hasCloud {

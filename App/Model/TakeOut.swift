@@ -279,6 +279,13 @@ extension TakeOut {
     }
 }
 
+nonisolated extension Words {
+    /// "נושא אחד", "5 נושאים"
+    static func subjects(_ count: Int) -> String { count == 0 ? "אין נושאים" : count == 1 ? "נושא אחד" : "\(count) נושאים" }
+    /// "הקלטה אחת", "6 הקלטות"
+    static func recordings(_ count: Int) -> String { count == 0 ? "אין הקלטות" : count == 1 ? "הקלטה אחת" : "\(count) הקלטות" }
+}
+
 nonisolated extension TakeOut.Outcome {
     var title: String {
         switch end {
