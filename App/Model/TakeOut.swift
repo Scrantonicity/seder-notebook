@@ -126,7 +126,7 @@ final class TakeOut {
     @ObservationIgnored var sound: ([RecordingBook.Clip], [UUID: URL], URL) async throws -> Bool = { _, _, _ in throw CocoaError(.fileReadCorruptFile) }
 
     /// Puts a file that was made at its path in the folder.
-    @ObservationIgnored var add: (URL, [String], URL) async throws -> Void = { try await Copier.shared.add($0, at: $1, in: $2) }
+    @ObservationIgnored var add: (URL, [String], URL) async throws -> Void
     /// Gives the store what an open notebook has not saved yet. Called before each notebook is made.
     @ObservationIgnored var settle: () -> Void = {}
 
@@ -138,6 +138,7 @@ final class TakeOut {
 
     init(store: NotebookStore, defaults: UserDefaults) {
         (self.store, self.defaults) = (store, defaults)
+        add = { try await Copier.shared.add($0, at: $1, in: $2) }
         // Written down after each notebook, and taken away at the end: there is one only when the app was closed on it.
         outcome = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Outcome.self, from: $0) }
     }
