@@ -240,11 +240,7 @@ struct WidthSlider: View {
     /// And on the paper, under a hand that presses neither lightly nor firmly.
     static func drawn(_ style: ToolStyle, of kind: ToolKind) -> CGFloat {
         let width = style.width(of: kind)
-        return switch style.ink(for: kind) {
-        case .pen: PenPressure.middle(width)
-        case .monoline: 2 * width
-        default: width
-        }
+        return style.ink(for: kind).map { Nib(PKInkingTool($0, width: width), width: width).drawn } ?? width
     }
 }
 
