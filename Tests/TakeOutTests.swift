@@ -59,7 +59,7 @@ struct TakeOutTests {
     /// Every file under the folder that was picked, the hidden ones too, by its path in it.
     private func files() -> [String] {
         let all = FileManager.default.enumerator(atPath: place.path(percentEncoded: false))?.allObjects as? [String] ?? []
-        return all.filter { !place.appending(path: $0).hasDirectoryPath && !isFolder($0) }.map(\.precomposedStringWithCanonicalMapping).sorted()
+        return all.filter { !isFolder($0) }.map(\.precomposedStringWithCanonicalMapping).sorted()
     }
 
     private func isFolder(_ path: String) -> Bool {
@@ -201,9 +201,9 @@ struct TakeOutTests {
 
     @Test func aRecordingThatDoesNotReadIsNamedAndTheOthersGoOut() async throws {
         try record(["טובה", "שבורה", "חלקית"], in: notebook("הרצאה 1"))
-        try Data("no list".utf8).write(to: { let it = store.audioFolder(notebook("הרצאה 2"))
-            try FileManager.default.createDirectory(at: it, withIntermediateDirectories: true)
-            return it.appending(path: "recordings.json") }())
+        let other = notebook("הרצאה 2")
+        try record([], in: other)
+        try Data("no list".utf8).write(to: store.audioFolder(other).appending(path: "recordings.json"))
         let out = takeOut()
         var turn = 0
         out.sound = { _, _, to in

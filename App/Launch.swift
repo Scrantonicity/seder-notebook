@@ -710,6 +710,7 @@ extension Launch {
         if !store.liveNotebooks.contains(where: { $0.title == titles[0] }) {
             let made = titles.map { store.create(title: $0) }
             store.setSubject(store.subjects.first { $0.parent != nil }?.id, notebooks: [made[0].id])
+            try? FileManager.default.createDirectory(at: store.folder(made[0].id), withIntermediateDirectories: true)
             try? Data("not ink".utf8).write(to: store.files(notebook: made[0].id, page: made[0].pages[0].id).url(.ink))
             seedLock(store, on: made[1].id)
             var book = RecordingBook()

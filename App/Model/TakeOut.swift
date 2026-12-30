@@ -182,7 +182,7 @@ final class TakeOut {
                 }
                 let before = progress?.pages ?? 0
                 do {
-                    let made = try await pdf(notebook) { [weak self] page in Task { @MainActor in self?.drew(before + page) } }
+                    let made = try await pdf(notebook) { page in Task { @MainActor in self.drew(before + page) } }
                     if let made {
                         defer { try? FileManager.default.removeItem(at: made.file.deletingLastPathComponent()) }
                         try await put { try await self.copier.add(made.file, at: item.folders + ["\(item.name).pdf"], in: root) }

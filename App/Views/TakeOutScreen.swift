@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// Everything the student has, as files that open anywhere: what the folder will hold, the choice of
