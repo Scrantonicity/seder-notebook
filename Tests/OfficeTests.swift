@@ -96,8 +96,32 @@ import WebKit
         }
         let picked = await PickedFiles.open(copies, ours: true)
         #expect(picked.files.isEmpty && picked.unread == broken.count, "\(picked.files.map { ($0.name, $0.document.string ?? "") })")
+        #expect(picked.reasons.count == 1 && picked.reasons[0].hasPrefix("4 קבצים: הקובץ לא נפתח. "), "\(picked.reasons)")
         for copy in copies { #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false))) }
         #expect(try made().subtracting(before).isEmpty)
+    }
+
+    /// One that takes too long says so, and an old file under a new ending is not said to be locked.
+    @Test func aSlowFileAndAnOldOneUnderANewEndingSayWhatTheyAre() async throws {
+        let before = try made()
+        let renamed = temporary.appending(path: "ישן.docx")
+        try FileManager.default.copyItem(at: Self.files.appending(path: "old.doc"), to: renamed)
+        await #expect(throws: ImportError.unreadable) { try await PickedFile.open(renamed) }
+        OfficeFile.patience = .zero
+        defer { OfficeFile.patience = .seconds(240) }
+        await #expect(throws: ImportError.tooSlow) { try await PickedFile.open(Self.files.appending(path: "lecture.docx")) }
+        #expect(try made().subtracting(before).isEmpty)
+    }
+
+    /// Of a file with more pages than are taken, the first come in, and its row says so.
+    @Test func aFileOfTooManyPagesSaysThatOnlyTheFirstCameIn() async throws {
+        let long = temporary.appending(path: "ארוך.rtf")
+        // A line as tall as half a page, so that not many are needed.
+        try Data(("{\\rtf1\\ansi\\fs700 " + String(repeating: "a\\par ", count: 2 * OfficeFile.mostPages + 200) + "}").utf8).write(to: long)
+        let file = try await PickedFile.open(long)
+        defer { file.release() }
+        #expect(file.document.pageCount == OfficeFile.mostPages)
+        #expect(file.details.contains(" · 2000 העמודים הראשונים · "), "\(file.details)")
     }
 }
 #endif

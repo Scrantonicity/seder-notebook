@@ -235,10 +235,82 @@ struct FilesInTests {
         let picked = await PickedFiles.open([try pdf([300], name: "א.pdf"), garbage, copy], ours: true, from: notebook)
         #expect(picked.files.map(\.name) == ["א", "ב"])
         #expect(picked.unread == 1 && picked.from == notebook)
+        #expect(picked.reasons.count == 1 && picked.reasons[0].hasPrefix("\u{2068}garbage.pdf\u{2069}: הקובץ לא נפתח. "))
         // Copies that another app handed over do not stay behind.
         picked.files.forEach { $0.release() }
         #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false)))
         #expect(!FileManager.default.fileExists(atPath: garbage.path(percentEncoded: false)))
+    }
+
+    /// An office file that is closed with a password, as far as it is looked at: the header of the
+    /// old form, and in its list of streams the one that holds the closed file.
+    private func locked(_ name: String) throws -> URL {
+        let url = files.appending(path: name)
+        var data = Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) + Data(count: 504)
+        for stream in ["Root Entry", "EncryptionInfo", "EncryptedPackage"] {
+            let name = Data(stream.utf16.flatMap { [UInt8($0), 0] })
+            data += name + Data(count: 128 - name.count)
+        }
+        try data.write(to: url)
+        return url
+    }
+
+    /// A file of this size that takes no room on the disk.
+    private func empty(_ name: String, bytes: UInt64) throws -> URL {
+        let url = files.appending(path: name)
+        try Data().write(to: url)
+        let file = try FileHandle(forWritingTo: url)
+        try file.truncate(atOffset: bytes)
+        try file.close()
+        return url
+    }
+
+    private func why(_ url: URL) async -> ImportError? {
+        do {
+            try await PickedFile.open(url).release()
+            return nil
+        } catch { return error as? ImportError }
+    }
+
+    @Test func aFileThatStaysOutSaysWhy() async throws {
+        #expect(try await why(locked("מבחן 2025 final.docx")) == .locked)
+        #expect(try await why(locked("ישן.doc")) == .locked) // a new file under an old ending
+        #expect(try await why(empty("ספר.pptx", bytes: UInt64(OfficeFile.mostBytes) + 1)) == .tooLarge)
+        #expect(try await why(empty("בגבול.pptx", bytes: UInt64(OfficeFile.mostBytes))) == .unreadable) // not too large, and nothing in it
+        #expect(try await why(empty("ריק.docx", bytes: 0)) == .unreadable)
+        #expect(try await why(empty("ריק.pdf", bytes: 0)) == .unreadable)
+        #expect(try await why(empty("הרצאה.mp4", bytes: 10)) == .notTaken)
+
+        let one = try await PickedFiles.open([locked("א.docx")], ours: false)
+        #expect(one.files.isEmpty && one.refusal == ImportError.locked.localizedDescription)
+    }
+
+    @Test func aMixInAFolderBringsTheGoodFilesAndALineForEachReason() async throws {
+        for name in ["א.pdf", "ב.pdf", "ג.pdf"] { _ = try pdf([300], name: name) }
+        for name in ["מבחן 2024 final.docx", "נוסחאות.xlsx"] { _ = try locked(name) }
+        _ = try empty("ספר הקורס.pptx", bytes: UInt64(OfficeFile.mostBytes) + 1)
+        _ = try empty("Lecture 3.mp4", bytes: 10)
+        let picked = await PickedFiles.open([files], ours: false)
+        #expect(picked.files.map(\.name) == ["א", "ב", "ג"])
+        #expect(picked.unread == 4 && picked.reasons.count == 3)
+        #expect(picked.reasons.contains("\u{2068}מבחן 2024 final.docx\u{2069}, \u{2068}נוסחאות.xlsx\u{2069}: \(ImportError.locked.localizedDescription)"), "\(picked.reasons)")
+        #expect(picked.reasons.contains("\u{2068}ספר הקורס.pptx\u{2069}: \(ImportError.tooLarge.localizedDescription)"))
+        #expect(picked.reasons.contains("\u{2068}Lecture 3.mp4\u{2069}: \(ImportError.notTaken.localizedDescription)"))
+        picked.files.forEach { $0.release() }
+
+        // More than three of a reason are counted, and with no good file the message says it all.
+        let none = try await PickedFiles.open([locked("1.docx"), locked("2.docx"), locked("3.docx"), locked("4.docx"), empty("5.zip", bytes: 10)], ours: false)
+        #expect(none.files.isEmpty && none.refusal == "5 קבצים לא נפתחו.\n4 קבצים: \(ImportError.locked.localizedDescription)\n\u{2068}5.zip\u{2069}: \(ImportError.notTaken.localizedDescription)")
+    }
+
+    @Test func whatIsDroppedAndNotTakenIsNamed() async throws {
+        let film = NSItemProvider(item: Data([1]) as NSData, typeIdentifier: "public.mpeg-4")
+        film.suggestedName = "הרצאה 4"
+        let page = try #require(NSItemProvider(contentsOf: try pdf([300], name: "א.pdf")))
+        let picked = await PickedFiles.dropped([film, page])
+        #expect(picked.files.count == 1 && picked.reasons == ["\u{2068}הרצאה 4\u{2069}: \(ImportError.notTaken.localizedDescription)"])
+        picked.files.forEach { $0.release() }
+        #expect(await PickedFiles.dropped([]).refusal == nil)
     }
     #endif
 }

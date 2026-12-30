@@ -17,10 +17,15 @@ nonisolated struct FolderFile: Equatable, Sendable {
         return about.isDirectory == true && about.isPackage != true
     }
 
+    /// By its ending.
+    static func isOf(_ types: [UTType], _ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension).map { type in types.contains(where: type.conforms(to:)) } ?? false
+    }
+
     /// The files of `types` in `folder` and in the folders in it, by name, a folder's own files
-    /// before those further in. `left`: how many other files there were.
-    @concurrent static func all(in folder: URL, of types: [UTType], most: Int = most) async -> (files: [FolderFile], left: Int) {
-        var files: [FolderFile] = [], left = 0
+    /// before those further in. `left`: the other files there were, and why each stays out.
+    @concurrent static func all(in folder: URL, of types: [UTType], most: Int = most) async -> (files: [FolderFile], left: [(url: URL, why: ImportError)]) {
+        var files: [FolderFile] = [], left: [(url: URL, why: ImportError)] = []
         func look(in folder: URL, _ folders: [String]) {
             let inside = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey])) ?? []
             var further: [URL] = []
@@ -29,10 +34,12 @@ nonisolated struct FolderFile: Equatable, Sendable {
                 if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
                 if isFolder(url) {
                     further.append(url)
-                } else if files.count < most, let type = UTType(filenameExtension: url.pathExtension), types.contains(where: type.conforms(to:)) {
+                } else if !isOf(types, url) {
+                    left.append((url, .notTaken))
+                } else if files.count < most {
                     files.append(FolderFile(url: url, folders: folders))
                 } else {
-                    left += 1
+                    left.append((url, .tooMany))
                 }
             }
             for url in further { look(in: url, folders + [name(url)]) }

@@ -41,7 +41,7 @@ struct PickedFile: Identifiable {
     fileprivate(set) var folders: [String] = []
     fileprivate var folder: OpenFolder?
 
-    /// Throws `ImportError.unreadable` for a file with nothing to show. One that is locked with
+    /// Throws an `ImportError` for a file with nothing to show. One that is locked with
     /// a password is taken, and waits for `unlock`. An office file comes with the `pages` made of it.
     init(_ url: URL, ours: Bool = false, pages: URL? = nil) throws {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -58,7 +58,7 @@ struct PickedFile: Identifiable {
             if scoped { url.stopAccessingSecurityScopedResource() }
             if ours { try? FileManager.default.removeItem(at: url) }
             if let pages { try? FileManager.default.removeItem(at: pages) }
-            throw ImportError.unreadable
+            throw NotebookStore.isOutOfSpace(error) ? ImportError.noSpace : FolderFile.isOf(Self.files, url) ? .unreadable : .notTaken
         }
         (self.url, self.scoped, self.ours) = (url, scoped, ours)
         office = pages == nil ? nil : OfficeFile(url)
@@ -122,7 +122,8 @@ struct PickedFile: Identifiable {
         let place = folders.dropFirst().last.map { "\($0) · " } ?? ""
         if isPicture { return "\(place)תמונה · \(size)" }
         if isLocked { return "\(place)קובץ PDF · נפתח עם סיסמה · \(size)" }
-        return "\(place)\(office?.words ?? "קובץ PDF")\u{200F} · \(document.pageCount == 1 ? "עמוד אחד" : "\(document.pageCount) עמודים") · \(size)"
+        let isCut = office != nil && document.pageCount == OfficeFile.mostPages // what is past them was left out
+        return "\(place)\(office?.words ?? "קובץ PDF")\u{200F} · \(document.pageCount == 1 ? "עמוד אחד" : isCut ? "\(document.pageCount) העמודים הראשונים" : "\(document.pageCount) עמודים") · \(size)"
     }
 }
 
@@ -148,18 +149,38 @@ private nonisolated final class OpenFolder: Sendable {
 struct PickedFiles: Identifiable {
     let id = UUID()
     var files: [PickedFile]
-    /// Files that came with them and could not be opened.
-    var unread = 0
+    /// Files that came with them and stay out, each with the reason in the words the student reads.
+    private var refused: [(name: String, why: String)] = []
     /// The notebook that was open when they came, if one was.
     var from: UUID?
     /// Notebooks that came as files, laid out in folders of ours, with the student's folders they
     /// lay in, and the copies made for the app.
     private var notebooks: [(copy: CopyFound, folders: [String])] = []
     private var copies: [URL] = []
-    /// Why the last file that comes in as a notebook could not be opened.
-    private(set) var refusal: String?
 
-    /// Opens the files, and those in the folders. One that has nothing to show is counted and left out.
+    var unread: Int { refused.count }
+
+    /// A line for each reason that occurred: the names, or how many when they are more than three,
+    /// and what can be done.
+    var reasons: [String] {
+        var said: Set<String> = []
+        return refused.map(\.why).filter { said.insert($0).inserted }.map { why in
+            let names = refused.filter { $0.why == why }.map { "\u{2068}\($0.name)\u{2069}" }
+            return "\(names.count > 3 ? "\(names.count) קבצים" : names.joined(separator: ", ")): \(why)"
+        }
+    }
+
+    /// What is said when none of the files opened. Nil when none was refused.
+    var refusal: String? {
+        refused.count > 1 ? (["\(refused.count) קבצים לא נפתחו."] + reasons).joined(separator: "\n") : refused.first?.why
+    }
+
+    private mutating func refuse(_ name: String, _ error: any Error) {
+        let advice = (error as? any LocalizedError)?.recoverySuggestion.map { ". \($0)" } ?? ""
+        refused.append((name, NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription + advice))
+    }
+
+    /// Opens the files, and those in the folders. One that has nothing to show is left out, with the reason.
     /// ponytail: pictures are made into pages on the main actor, a moment for each, with a turn
     /// for the screen between them; move it off the main actor if many large photographs hold it.
     static func open(_ urls: [URL], ours: Bool, from: UUID? = nil) async -> PickedFiles {
@@ -173,7 +194,7 @@ struct PickedFiles: Identifiable {
             }
             let folder = OpenFolder(url, ours: ours)
             let found = await FolderFile.all(in: url, of: PickedFile.files)
-            picked.unread += found.left
+            for left in found.left { picked.refuse(left.url.lastPathComponent, left.why) }
             for file in found.files where !Task.isCancelled { await picked.take(file.url, ours: false, in: folder, file.folders) }
             // One that waits for its password holds up the rest, so it is not left among them.
             picked.files = picked.files.filter(\.isLocked) + picked.files.filter { !$0.isLocked }
@@ -182,22 +203,20 @@ struct PickedFiles: Identifiable {
     }
 
     private mutating func take(_ url: URL, ours: Bool, in folder: OpenFolder? = nil, _ folders: [String] = []) async {
-        if NotebookFile.reads(url) || MarkdownFile.reads(url) {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            do {
+        do {
+            if NotebookFile.reads(url) || MarkdownFile.reads(url) {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 notebooks.append((try await NotebookFile.reads(url) ? NotebookFile.open(url) : MarkdownFile.open(url), folders))
                 if ours { copies.append(url) }
-            } catch {
-                if ours, !(error is CancellationError) { try? FileManager.default.removeItem(at: url) }
-                unread += 1
-                refusal = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription
+            } else {
+                var file = try await PickedFile.open(url, ours: ours)
+                (file.folder, file.folders) = (folder, folders)
+                files.append(file)
             }
-        } else if var file = try? await PickedFile.open(url, ours: ours) {
-            (file.folder, file.folders) = (folder, folders)
-            files.append(file)
-        } else {
-            unread += 1
+        } catch {
+            if ours, !(error is CancellationError) { try? FileManager.default.removeItem(at: url) }
+            refuse(url.lastPathComponent, error)
         }
         await Task.yield()
     }
@@ -219,18 +238,24 @@ struct PickedFiles: Identifiable {
         return made
     }
 
-    /// Copies of what was dropped on the app, in the order it lay there. The system takes its own
-    /// files back as soon as it has handed them over.
-    static func dropped(_ providers: [NSItemProvider]) async -> [URL] {
-        var urls: [URL] = []
+    /// Opens what was dropped on the app, in the order it lay there, from copies: the system takes
+    /// its own files back as soon as it has handed them over. One it did not hand over stays out too.
+    static func dropped(_ providers: [NSItemProvider]) async -> PickedFiles {
+        var urls: [URL] = [], left: [(name: String, why: ImportError)] = []
         for provider in providers {
-            guard let type = PickedFile.types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else { continue }
+            let name = provider.suggestedName ?? "קובץ בלי שם"
+            guard let type = PickedFile.types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else {
+                left.append((name, .notTaken))
+                continue
+            }
             let url: URL? = await withCheckedContinuation { waiting in
                 _ = provider.loadFileRepresentation(for: type) { file, _, _ in waiting.resume(returning: file.flatMap(copy)) }
             }
-            if let url { urls.append(url) }
+            if let url { urls.append(url) } else { left.append((name, .unreadable)) }
         }
-        return urls
+        var picked = await open(urls, ours: true)
+        for one in left { picked.refuse(one.name, one.why) }
+        return picked
     }
 
     /// In a folder of its own, so the file keeps its name.

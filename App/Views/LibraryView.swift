@@ -386,7 +386,7 @@ struct LibraryView: View {
             case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
                 // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
-                picked = await PickedFiles.open(Launch.files(for: screen), ours: false)
+                show(await PickedFiles.open(Launch.files(for: screen), ours: false))
             case "export":
                 try? await Task.sleep(for: .seconds(1))
                 export = ExportRequest(notebooks: [lecture])
@@ -550,7 +550,7 @@ struct LibraryView: View {
         (picksNext, pickingFile) = (false, true)
     }
 
-    /// Shows what can be done with the files, or says that none of them can be read.
+    /// Shows what can be done with the files, or says why none of them came in.
     private func show(_ files: PickedFiles) {
         if files.hasNotebooks {
             left = nil // the notebook that came is the one that opens
@@ -561,7 +561,7 @@ struct LibraryView: View {
             }
         }
         if files.files.isEmpty {
-            if files.unread > 0 { store.lastError = files.refusal ?? (files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel." : "הקבצים לא נפתחו. אפשר לייבא PDF, תמונות וקובצי Word, PowerPoint ו-Excel.") }
+            if let refusal = files.refusal { store.lastError = refusal }
         } else {
             picked = files
         }
@@ -654,10 +654,7 @@ struct LibraryView: View {
             }
         }
         .onDrop(of: PickedFile.types, isTargeted: $landing) { providers in
-            Task {
-                let urls = await PickedFiles.dropped(providers)
-                if !urls.isEmpty { show(await PickedFiles.open(urls, ours: true)) }
-            }
+            Task { show(await PickedFiles.dropped(providers)) }
             return true
         }
     }
