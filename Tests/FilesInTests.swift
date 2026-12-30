@@ -331,7 +331,8 @@ struct FilesInTests {
 
     /// A dropped file that did not arrive, because there was no room for it or for a reason not known.
     @Test func whatIsDroppedAndDoesNotArriveSaysWhy() async throws {
-        let failing = [("הרצאה 4", POSIXError(.ENOSPC) as any Error), ("הרצאה 5", CocoaError(.fileReadUnknown))].map { name, error in
+        let errors: [(String, any Error)] = [("הרצאה 4", POSIXError(.ENOSPC)), ("הרצאה 5", CocoaError(.fileReadUnknown))]
+        let failing = errors.map { name, error in
             let provider = NSItemProvider()
             provider.suggestedName = name
             provider.registerFileRepresentation(for: .pdf) { @Sendable done in
