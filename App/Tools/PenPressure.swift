@@ -45,7 +45,7 @@ nonisolated enum PenPressure {
     typealias Mark = (place: CGPoint, time: TimeInterval, force: CGFloat)
 
     /// The width at each mark of a stroke. Nil when its force never changes: a finger's, or a pencil's that tells none.
-    static func widths(_ marks: [Mark], pen: CGFloat) -> [CGFloat]? {
+    static func widths(_ marks: [Mark], pen: CGFloat, by curve: Curve = .chosen()) -> [CGFloat]? {
         guard let first = marks.first, marks.contains(where: { abs($0.force - first.force) > 0.005 }) else { return nil }
         let own = middle(pen)
         // The dot of a letter is a touch: too short to press, and no finer than the pen.
@@ -54,7 +54,7 @@ nonisolated enum PenPressure {
         return marks.map { mark in
             force += (mark.force - force) * (1 - exp(-max(0, mark.time - time) / follow))
             time = mark.time
-            return max(width(force: force, pen: pen), isDot ? own : 0)
+            return max(width(force: force, pen: pen, by: curve), isDot ? own : 0)
         }
     }
 

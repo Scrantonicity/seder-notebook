@@ -66,6 +66,24 @@ nonisolated struct PenPressureTests {
         #expect(part(2)[0] == part(2)[1] && part(2)[1] < part(2)[2])
     }
 
+    /// The curve chosen in the settings of a trial build writes the next line, and is still chosen the next time. A build that
+    /// everyone has, and a choice that this build does not know, write with the new one.
+    @Test func theChosenCurveWrites() throws {
+        let name = "pen-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(PenPressure.Curve.chosen(in: defaults, isAsked: true) == .new)
+        for curve in PenPressure.Curve.allCases {
+            defaults.set(curve.rawValue, forKey: PenPressure.Curve.key)
+            #expect(PenPressure.Curve.chosen(in: try #require(UserDefaults(suiteName: name)), isAsked: true) == curve)
+            #expect(PenPressure.Curve.chosen(in: defaults, isAsked: false) == .new)
+            let hand: [PenPressure.Mark] = (0..<60).map { (CGPoint(x: 2 * CGFloat($0), y: 0), Double($0) / 60, $0 < 30 ? 0.55 : 2) }
+            let line = try #require(PenPressure.widths(hand, pen: 1, by: curve))
+            #expect(abs(line[29] - PenPressure.width(force: 0.55, pen: 1, by: curve)) < 0.01 && abs(line[59] - PenPressure.width(force: 2, pen: 1, by: curve)) < 0.01)
+        }
+        defaults.set("before", forKey: PenPressure.Curve.key)
+        #expect(PenPressure.Curve.chosen(in: defaults, isAsked: true) == .new)
+    }
+
     // MARK: The end of a line
 
     /// A line of 30 points and then the way off the glass: 240 places a second, one point from each to the next.
