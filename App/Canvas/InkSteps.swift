@@ -197,10 +197,24 @@ final class InkSteps: UndoManager {
         defer { isSwapping = false }
         guard canUndo, isSwapping || isClear(or: { $0.undo() }) else { return }
         if !isSwapping { onUndo() }
-        super.undo()
+        repeat {
+            isSpent = false
+            super.undo()
+        } while isSpent && canUndo
     }
     /// At once when only a copy is still to go in the drawing: that is a new step, and leaves nothing to put back.
     override func redo() { if canRedo, !isDown && coming.isOverdue || isClear(or: { $0.redo() }) { super.redo() } }
+
+    /// The step that was just taken back had nothing left to take. One press takes the step before it, too.
+    private var isSpent = false
+    /// For the step that put `copy` in the drawing. When PencilKit brings the stroke all the same it has a newer step,
+    /// which takes the copy.
+    // ponytail: when no step is before this one the button is still on, for one press that does nothing.
+    func mayBeSpent(_ copy: StrokeCopy) {
+        registerUndo(withTarget: self) { steps in
+            steps.isSpent = steps.canvas.map { !$0.drawing.strokes.contains { abs($0.path.creationDate.timeIntervalSince(copy.begun)) < 0.001 } } ?? false
+        }
+    }
 
     /// Told before a step is taken back, and not when another only takes its place.
     var onUndo: () -> Void = {}

@@ -1574,7 +1574,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func keep(_ last: StrokeCopy? = nil) {
         for copy in steps.coming.take(and: last) {
             penStroke = false // it is as it was seen, and is not finished
-            canvas.change(InkChange(put: copy.strokes.map { (Int.max, $0) }), undoManager: history(canvas))
+            let steps = history(canvas)
+            canvas.change(InkChange(put: copy.strokes.map { (Int.max, $0) }), undoManager: steps) { (steps as? InkSteps)?.mayBeSpent(copy) }
         }
     }
 
