@@ -179,22 +179,22 @@ final class FakeSite {
     private func answer(_ line: String, _ body: String, signedIn: Bool) -> Data {
         let what = String(line.split(separator: " ")[1])
         asked.append(line)
-        func page(_ status: String = "200 OK", _ kind: String = "text/html; charset=utf-8", _ content: Data, _ more: String = "") -> Data {
+        func page(_ content: Data, _ kind: String = "text/html; charset=utf-8", _ status: String = "200 OK", more: String = "") -> Data {
             Data("HTTP/1.1 \(status)\r\nContent-Type: \(kind)\r\nContent-Length: \(content.count)\r\nConnection: close\r\n\(more)\r\n".utf8) + content
         }
-        func on(to path: String, _ more: String = "") -> Data { page("303 See Other", Data(), "Location: \(path)\r\n\(more)") }
-        func json(_ text: String) -> Data { page("200 OK", "application/json", Data(text.utf8)) }
+        func on(to path: String, _ more: String = "") -> Data { page(Data(), "text/html", "303 See Other", more: "Location: \(path)\r\n\(more)") }
+        func json(_ text: String) -> Data { page(Data(text.utf8), "application/json") }
         let pdf = Data("%PDF-1.4 small".utf8)
 
         if what.hasPrefix("/site/login/index.php") {
             if line.hasPrefix("POST") { return on(to: "/site/login/index.php?testsession=1", "Set-Cookie: in=1; Path=/site\r\n") }
             if signedIn { return on(to: way == .landing ? "/site/my/" : "/site/course/view.php?id=1") }
             // Sends itself, as a hand would.
-            return page("200 OK", "text/html", Data("<form id=f method=post action='/site/login/index.php'><input name=u value=x></form><script>f.submit()</script>".utf8))
+            return page(Data("<form id=f method=post action='/site/login/index.php'><input name=u value=x></form><script>f.submit()</script>".utf8))
         }
         if what.hasPrefix("/site/admin/tool/mobile/launch.php") {
             guard signedIn, !shown, let pass = URLComponents(string: what)?.queryItems?.first(where: { $0.name == "passport" })?.value else {
-                return page("404 Not Found", Data("<p>not enabled</p>".utf8))
+                return page(Data("<p>not enabled</p>".utf8), "text/html", "404 Not Found")
             }
             return on(to: Self.answer(base: base, pass: pass))
         }
@@ -207,9 +207,9 @@ final class FakeSite {
                 {"type":"file","filename":"b.pdf","fileurl":"https://elsewhere.example/b.pdf"}]},{"name":"a label"}]}]
                 """)
         }
-        if what.hasPrefix("/site/webservice/pluginfile.php/") { return body.contains("token=\(Self.key)") ? page("200 OK", "application/pdf", pdf) : page("403 Forbidden", Data()) }
-        if what.hasPrefix("/site/pluginfile.php/") { return signedIn ? page("200 OK", "application/pdf", pdf) : page("403 Forbidden", Data()) }
+        if what.hasPrefix("/site/webservice/pluginfile.php/") { return body.contains("token=\(Self.key)") ? page(pdf, "application/pdf") : page(Data(), "text/html", "403 Forbidden") }
+        if what.hasPrefix("/site/pluginfile.php/") { return signedIn ? page(pdf, "application/pdf") : page(Data(), "text/html", "403 Forbidden") }
         shown = true
-        return page("200 OK", "text/html", Data("<p>first page</p>".utf8))
+        return page(Data("<p>first page</p>".utf8))
     }
 }

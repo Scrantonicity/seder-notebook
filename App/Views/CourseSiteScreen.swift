@@ -29,7 +29,7 @@ struct CourseSiteScreen: View {
             } trailing: { EmptyView() }
             if let visit { shown(visit) } else { address }
         }
-        .background(Color.page)
+        .background(Color.ground)
         .interactiveDismissDisabled()
     }
 
