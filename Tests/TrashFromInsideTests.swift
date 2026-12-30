@@ -107,11 +107,7 @@ struct TrashFromInsideTests {
     @Test func thePagesAreSeenUntilTheLibraryComes() async throws {
         _ = macTestHostHasBundleID
         let desk = Opened({ var open = OpenNotebooks(); open.open(notebook); return open }())
-        let host = UIHostingController(rootView: Shown(desk: desk).presented(with: store, Thumbnails(store: store)))
-        let screen = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map(UIWindow.init(windowScene:)) ?? UIWindow()
-        screen.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
-        screen.rootViewController = host
-        screen.isHidden = false
+        let screen = window(of: desk)
         defer { screen.isHidden = true }
         try await until { canvases(in: screen).count == 1 }
         // In both halves: what the window has open does reach the screen.
@@ -121,10 +117,18 @@ struct TrashFromInsideTests {
         store.trashNotebook(notebook)
         desk.open.keep(only: [])
         try await until { desk.drawn == 0 }
-        host.view.layoutIfNeeded()
+        screen.rootViewController?.view.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(200))
         #expect(desk.open.shown.isEmpty)
         #expect(canvases(in: screen).count == 2)
+    }
+
+    private func window(of desk: Opened) -> UIWindow {
+        let screen = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map(UIWindow.init(windowScene:)) ?? UIWindow()
+        screen.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        screen.rootViewController = UIHostingController(rootView: Shown(desk: desk).presented(with: store, Thumbnails(store: store)))
+        screen.isHidden = false
+        return screen
     }
 
     @MainActor @Observable final class Opened {
@@ -153,6 +157,24 @@ struct TrashFromInsideTests {
         store.dropEmptyBoard(board)
         store.undoTrash()
         #expect(store.liveNotebooks.contains { $0.id == board })
+    }
+
+    /// An empty board in both halves: closing one does not take it from under the other.
+    @Test func anEmptyBoardStaysWhileTheOtherHalfShowsIt() async throws {
+        _ = macTestHostHasBundleID
+        let board = store.createBoard(title: "לוח").id
+        let desk = Opened({ var open = OpenNotebooks(); open.open(board); open.open(board, on: .left); return open }())
+        let screen = window(of: desk)
+        defer { screen.isHidden = true }
+        try await until { canvases(in: screen).count == 2 }
+
+        desk.open.close(try #require(desk.open.here).id)
+        try await until { canvases(in: screen).count == 1 }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(store.notebook(board) != nil)
+        // Left there too, with nothing on it, it goes as before.
+        desk.open.open(notebook)
+        try await until { store.notebook(board) == nil }
     }
 }
 #endif
