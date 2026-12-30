@@ -162,7 +162,8 @@ final class TwoNotebooksTests: XCTestCase {
 
         func toTheTrash() {
             element("notebook.more", in: app).tap()
-            let rest = app.buttons["עוד"].firstMatch
+            // The key that opens the menu has the same name as the line in it.
+            let rest = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "עוד", "notebook.more")).firstMatch
             XCTAssertTrue(rest.waitForExistence(timeout: 5))
             rest.tap()
             let trash = app.buttons["העברה לסל"].firstMatch
