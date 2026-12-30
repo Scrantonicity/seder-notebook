@@ -293,6 +293,13 @@ struct FilesInTests {
         _ = await beside.bring(into: NotebookStore(directory: dir))
     }
 
+    @Test func aFolderWithNothingInItSaysSo() async throws {
+        let inner = files.appending(path: "ריקה/גם ריקה")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        let picked = await PickedFiles.open([inner.deletingLastPathComponent()], ours: false)
+        #expect(picked.files.isEmpty && picked.refusal == ImportError.emptyFolder.localizedDescription)
+    }
+
     /// A copy that was refused is gone, and its reason stays when another file comes after it.
     @Test func aFileThatComesAfterARefusedOneLeavesItsReason() async throws {
         let refused = try locked("א.docx"), good = try pdf([300], name: "ב.pdf"), notebook = UUID()
