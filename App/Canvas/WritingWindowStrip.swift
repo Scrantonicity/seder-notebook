@@ -354,13 +354,15 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// Puts what was written since the last time in the page's drawing.
     private func take() {
         guard let page else { return }
-        let strokes = canvas.drawing.strokes
-        guard strokes.count > count else {
-            if strokes.count < count { stale = true } // strokes went, and no eraser took them
+        var strokes = canvas.drawing.strokes
+        let there = strokes.count
+        guard there > count else {
+            if there < count { stale = true } // strokes went, and no eraser took them
             return
         }
-        let new = strokes[count...].filter { coming.cameAfterAll($0.path.creationDate) == nil } // else the page has its copy
-        count = strokes.count
+        while let late = coming.cameAfterAll(in: strokes) { strokes.remove(at: late.at) } // the page has its copy
+        let new = Array(strokes.dropFirst(count))
+        count = there
         if !new.isEmpty { _ = coming.landed { new } }
         for stroke in new { put(stroke, on: page) }
         if page.paper.drawing.strokes.count != count { stale = true }

@@ -248,6 +248,52 @@ struct LateInkTests {
         #expect(kept(page).count == 2)
     }
 
+    /// The same line drawn twice, as short as a dash or down the page, is two: PencilKit brings both of them late, or the first
+    /// one never and the second one in time.
+    @Test(arguments: [8, 120] as [CGFloat], [true, false]) func aLineOverTheSameLineIsTwo(long: CGFloat, late: Bool) async throws {
+        let finger = take(.highlighter)
+        func draw() -> PKStroke {
+            hand.down(dot, force: 1, finger: finger)
+            for i in 1...8 { hand.move(to: CGPoint(x: dot.x, y: dot.y + long * CGFloat(i) / 8), force: 1) }
+            hand.up()
+            return hand.stroke
+        }
+        let first = draw()
+        if !late { view.left() }
+        let second = draw()
+        if late {
+            view.left()
+            hand.land(first, anyway: true, under: true)
+            hand.land(second, anyway: true, under: true)
+        } else {
+            hand.land(second)
+        }
+        #expect(strokes.count == 2)
+        view.leave()
+        #expect(kept(page).count == 2)
+        view.undo()
+        try await until { strokes.count == 1 }
+    }
+
+    /// The other half of the screen brings a stroke that was written there at the same time, elsewhere or the very same way.
+    @Test(arguments: [300, 500] as [CGFloat], [false, true]) func aStrokeOfTheOtherHalfStaysBesideTheCopy(x: CGFloat, under: Bool) async throws {
+        let finger = take(.highlighter), half = Self.open(store, notebook, defaults, tools), there = Writer(half.paper)
+        defer { half.close() }
+        hand.write(at: 300, finger: finger) { hand in
+            there.write(at: x, finger: finger)
+            there.land()
+            hand.up()
+        }
+        view.left()
+        half.leave()
+        try await until { strokes.count == 2 }
+        hand.land(anyway: true, under: under)
+        #expect(strokes.count == 2)
+        #expect(strokes.contains { abs(start($0).x - x) < 5 } && strokes.contains { abs(start($0).x - 300) < 5 })
+        view.leave()
+        #expect(kept(page).count == 2)
+    }
+
     /// The hand wrote on after the copy was made of what there was: all of the line stays.
     @Test func aLineThatWentOnAfterItsCopyIsAllThere() async throws {
         hand.write(at: 300, finger: take(.highlighter)) { hand in
