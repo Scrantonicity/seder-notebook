@@ -82,8 +82,8 @@ enum Launch {
     /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
     /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
     /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
-    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
-    /// and "switcher".
+    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs",
+    /// "switcher", "beside" and "beside-half".
     /// The ruler turned on the page, "ruler-on", and measuring an angle, "ruler-angle"; measuring to
     /// scale, "ruler-measure" and "ruler-measure-half"; the arc around the pencil's tip, "ruler-arc";
     /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
