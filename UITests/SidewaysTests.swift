@@ -8,7 +8,7 @@ final class SidewaysTests: XCTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         for screen in ["library", "list", "notebook", "strip", "manager", "tools-top", "tools-ballPen", "tools-half", "settings", "export", "import",
                        "things", "things-picture", "things-text", "find", "contents", "one-page", "paper", "new",
-                       "sound-player", "sound-list", "sound-words", "window", "window-half"] {
+                       "sound-player", "sound-list", "sound-words", "window", "window-half", "platform-failed", "platform-failed-home"] {
             let app = XCUIApplication()
             app.launchEnvironment["SEDER_SAMPLE"] = screen
             app.launch()

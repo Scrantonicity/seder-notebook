@@ -48,6 +48,8 @@
 # with its slider of widths, and with the pages of colours open.
 # Pictures 300 to 319 are of the first opening: its screens with and without a platform, the courses of a
 # school, long names and fourteen notebooks; also in the dark, a third of an iPad wide and with very large words.
+# Pictures 341 to 349 are of a course's file that has no PDF: what each file that did not open says, in the
+# course, on the first screen and beside a date, and a notebook on the pages that were made of one.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -341,4 +343,17 @@ xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 316-opening-large-start 7 platform-opening
 shoot 317-opening-large-courses 7 opening-courses
+xcrun simctl ui "$UDID" content_size large
+shoot 341-file-failed 12 platform-failed
+shoot 342-file-failed-home 12 platform-failed-home
+shoot 343-file-failed-half 12 platform-failed-half
+shoot 344-file-failed-date 12 platform-failed-date
+shoot 345-file-made 14 platform-made
+xcrun simctl ui "$UDID" appearance dark
+shoot 346-file-failed-dark 12 platform-failed
+shoot 347-file-failed-home-dark 12 platform-failed-home
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 348-file-failed-large-words 12 platform-failed
+shoot 349-file-failed-home-large-words 12 platform-failed-home
 xcrun simctl ui "$UDID" content_size large
