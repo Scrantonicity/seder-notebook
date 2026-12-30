@@ -44,7 +44,8 @@ final class Landing: UIView, PKCanvasViewDelegate {
     private unowned let canvas: PKCanvasView
     /// The view around the canvas, which holds the canvas and so this one.
     private weak var owner: (any PKCanvasViewDelegate)?
-    private var sets = 0, mine = false
+    private(set) var sets = 0
+    private var mine = false
 
     init(_ canvas: PKCanvasView) {
         (self.canvas, owner) = (canvas, canvas.delegate)
@@ -187,6 +188,9 @@ final class Writer {
         }
         return PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
     }
+
+    /// How many times the app has set the drawing.
+    var timesSet: Int { landing.sets }
 
     /// It comes to the drawing; nothing does when PencilKit had no part in it.
     func land(_ made: PKStroke? = nil) { if isPencilKits { landing.land(made ?? stroke) } }
