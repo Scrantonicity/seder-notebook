@@ -74,9 +74,13 @@ struct SideBySideLooks {
 
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        window.layoutIfNeeded()
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { window.layer.render(in: $0.cgContext) }
         leave(image, as: "beside-\(look.rawValue)")
-        #expect(image.size == size(look))
+        // One flat colour is no picture of a screen: a hundredth of it at least is something else.
+        let pixels = try Pixels(image), corner = pixels.bytes.prefix(4)
+        let places = Array(stride(from: 0, to: pixels.bytes.count, by: 4 * 97)) // some of them will do
+        #expect(places.count(where: { pixels.bytes[$0..<$0 + 4] != corner }) > places.count / 100)
     }
 }
 #endif
