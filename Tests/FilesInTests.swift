@@ -261,6 +261,8 @@ struct FilesInTests {
         // Also after the app was closed, and in a copy of the notebook when the first one is gone.
         let later = NotebookStore(directory: dir)
         #expect(later.notebook(first.made[0])?.originals?.count == 1)
+        let made = try #require(later.notebook(first.made[0]))
+        #expect(made.under(UUID(), pages: [:]).originals == made.originals) // as it comes back from a copy
         #expect(later.duplicateNotebook(first.made[0]) != nil)
         later.trashNotebook(first.made[0])
         let again = await bring([coming(try pdf([501], name: "דפים 2.pdf"), from: document), coming(locked, isLocked: true)], to: later)

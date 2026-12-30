@@ -412,7 +412,7 @@ nonisolated extension Notebook {
     func under(_ id: UUID, pages ids: [UUID: UUID]) -> Notebook {
         Notebook(id: id, title: title, created: created, modified: modified, pages: pages.map { $0.under(ids[$0.id] ?? $0.id) },
                  deletedAt: deletedAt, isSample: isSample, lastPage: lastPage.flatMap { ids[$0] }, pinned: pinned, subject: subject,
-                 onePage: onePage, night: night, readOnly: readOnly, textOnly: textOnly, scale: scale)
+                 onePage: onePage, night: night, readOnly: readOnly, textOnly: textOnly, scale: scale, originals: originals)
     }
 }
 
