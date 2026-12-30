@@ -49,6 +49,42 @@ struct Nib {
 
     /// Finer than PencilKit can write: each stroke has to get its width from the app, a finger's too.
     var isFine: Bool { inkType == .pen && width < PKInk.InkType.pen.validWidthRange.lowerBound }
+
+    // MARK: The pen that wrote a line
+
+    /// Up to this size nothing is seen of a point.
+    private var unseen: CGFloat { [.pen, .monoline, .fountainPen].contains(inkType) ? 2 : 0 }
+
+    /// The points of `line`, what is seen of the size of each, all together: as they are, and as this pen
+    /// has them under the hand that wrote it.
+    private func sums(_ line: [PKStroke]) -> (now: CGFloat, own: CGFloat) {
+        let now = line.reduce(0) { sum, piece in sum + InkPick.scale(of: piece.transform) * piece.path.reduce(0) { $0 + max(0, $1.size.width - unseen) } }
+        let points = line.flatMap { Array($0.path) }
+        guard inkType == .pen else { return (now, CGFloat(points.count) * (pointSize - unseen)) }
+        let widths = PenPressure.widths(points.map { ($0.location, $0.timeOffset, $0.force) }, pen: width) ?? points.map { _ in PenPressure.middle(width) }
+        return (now, widths.reduce(0) { $0 + PenPressure.size(ofWidth: $1) - unseen })
+    }
+
+    private static func like(_ stroke: PKStroke, width: CGFloat) -> Nib { Nib(PKInkingTool(stroke.ink.inkType, color: stroke.ink.color, width: width), width: width) }
+
+    /// Which of its tool's widths wrote a line, given by all its pieces: the one whose points are nearest to
+    /// what it has. The size of a point is not the pen's width, and in no two inks is it the same part of it.
+    static func width(of line: [PKStroke]) -> CGFloat {
+        guard let first = line.first else { return 0 }
+        let nearest = ToolKind(inkType: first.ink.inkType.rawValue).allWidths.map { width in
+            let sums = like(first, width: width).sums(line)
+            return (width, off: abs(sums.now - sums.own))
+        }.min { $0.off < $1.off }
+        return nearest?.0 ?? 0
+    }
+
+    /// The line as a pen of this width writes it: where the hand pressed more or less it stays so.
+    static func wide(_ line: [PKStroke], _ width: CGFloat) -> [PKStroke] {
+        guard let first = line.first else { return line }
+        let nib = like(first, width: width), sums = nib.sums(line)
+        guard sums.now > 0, sums.own > 0 else { return line }
+        return line.map { InkRestyle.wide($0, by: sums.own / sums.now, over: nib.unseen) }
+    }
 }
 
 /// The pen's line while the app writes it (`PenPressure`): what is seen from the first touch until the

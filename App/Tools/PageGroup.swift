@@ -102,15 +102,10 @@ nonisolated enum InkRestyle {
         return stroke
     }
 
-    /// `width` wide in the middle of it; where the hand pressed more or less it stays so.
-    static func wide(_ stroke: PKStroke, _ width: CGFloat) -> PKStroke {
-        let now = InkPick.width(of: stroke)
-        guard now > 0, width > 0 else { return stroke }
-        let by = width / now
-        let points = stroke.path.map {
-            PKStrokePoint(location: $0.location, timeOffset: $0.timeOffset, size: CGSize(width: $0.size.width * by, height: $0.size.height * by), opacity: $0.opacity,
-                          force: $0.force, azimuth: $0.azimuth, altitude: $0.altitude, secondaryScale: $0.secondaryScale)
-        }
+    /// `by` times as thick at each of its points. Of a point that is as large as `unseen` nothing is seen.
+    static func wide(_ stroke: PKStroke, by: CGFloat, over unseen: CGFloat) -> PKStroke {
+        func size(_ now: CGFloat) -> CGFloat { now > unseen ? unseen + (now - unseen) * by : now }
+        let points = stroke.path.map { $0.with(location: $0.location, size: CGSize(width: size($0.size.width), height: size($0.size.height))) }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: stroke.path.creationDate), transform: stroke.transform,
                         mask: stroke.mask, randomSeed: stroke.randomSeed)
     }
