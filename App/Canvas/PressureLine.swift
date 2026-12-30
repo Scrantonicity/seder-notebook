@@ -12,8 +12,9 @@ struct Nib {
     init(_ tool: PKInkingTool, width: CGFloat? = nil, line: LineStyle = .solid) { (self.tool, self.width, self.line) = (tool, width ?? tool.width, line) }
 
     /// What the app writes of a stroke with this pen: the stroke, or its dashes or dots, without the first `known`.
+    /// The ballpoint's are cut while it writes. A line of another ink is cut once it is whole (`StrokeProcessor.finish`).
     func cut(_ stroke: PKStroke, known: Int = 0) -> [PKStroke] {
-        StrokeProcessor.dashed(stroke, line: line, steady: PenPressure.size(ofWidth: PenPressure.middle(width)), known: known) ?? [stroke]
+        StrokeProcessor.dashed(stroke, line: line, steady: inkType == .pen ? PenPressure.size(ofWidth: PenPressure.middle(width)) : nil, known: known) ?? [stroke]
     }
 
     var inkType: PKInkingTool.InkType { tool.inkType }
