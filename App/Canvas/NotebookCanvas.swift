@@ -149,6 +149,8 @@ final class RestWatcher: UIGestureRecognizer {
         var isTold = false
         /// PencilKit was switched off under it, so it lets go of the stroke: nothing comes of it.
         var isLetGo = false
+        /// PencilKit's own gesture came to its end with it.
+        var isDrawn = false
         /// Another finger came down beside this one: the two may scroll the page, and then nothing comes of the stroke.
         var isJoined = false
         weak var touch: UITouch?
@@ -193,6 +195,25 @@ final class RestWatcher: UIGestureRecognizer {
         guard isLifted, let first = now.steps.first?.place else { return nil }
         return !now.isJoined && now.steps.contains { hypot($0.place.x - first.x, $0.place.y - first.y) * zoom > Self.tap } ? .distantFuture : Date().addingTimeInterval(2)
     }
+    /// The stroke as the app saw it, with the pen it was written with, for when PencilKit does not bring its own. Not of
+    /// a finger that another one joined, nor once PencilKit was switched off under it: there it lets go of what is no writing.
+    func seen(by pen: Nib, begun: Date) -> StrokeCopy? {
+        now.steps.isEmpty || now.isLetGo || now.isJoined ? nil : StrokeCopy(steps: now.steps + now.ahead, pen: pen, begun: begun)
+    }
+
+    /// PencilKit's gesture ended with a stroke, which it tells before the canvas tells that the tool did. One that failed tells
+    /// nothing: the touch was a tap on a picture or a link, and no ink comes of it.
+    func drew() { now.isDrawn = true }
+    var isDrawn: Bool { now.isDrawn }
+
+    @objc private func pencilKitDrew(_ gesture: UIGestureRecognizer) { if gesture.state == .ended { drew() } }
+
+    /// Watches this canvas.
+    func follow(_ canvas: PKCanvasView) {
+        canvas.addGestureRecognizer(self)
+        canvas.drawingGestureRecognizer.addTarget(self, action: #selector(pencilKitDrew))
+    }
+
     /// A touch that goes no further than this, in points of the screen, may be a tap.
     private static let tap: CGFloat = 10
 
@@ -753,7 +774,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         pencil.delegate = self
         addInteraction(pencil)
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
-        canvas.addGestureRecognizer(rest)
+        rest.follow(canvas)
         // The system may say nothing to a hover that ends in a touch until the pencil lifts.
         rest.onDown = { [weak self] in
             guard let self else { return }
@@ -826,7 +847,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         addSubview(zoomPill)
         NotificationCenter.default.addObserver(self, selector: #selector(leave),
                                                name: UIApplication.willResignActiveNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(left),
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneLeft),
                                                name: UIScene.didEnterBackgroundNotification, object: nil)
         _ = links
         // Opens on the page the student left, and a diary on today.
@@ -1312,8 +1333,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         comparing = false
         saveDue = nil
         unsavedSince = nil
-        let changes = dirty ? ledger.changed(in: inHand ?? canvas.drawing) : []
-        dirty = false
+        // The app may be ended before the strokes that are on their way are in the drawing: the file has them as the
+        // app saw them, until the drawing does.
+        let coming = later ? [] : unlanded.flatMap(\.strokes)
+        var ink: PKDrawing { inHand ?? canvas.drawing }
+        let changes = !coming.isEmpty ? ledger.changed(in: ink.appending(PKDrawing(strokes: coming))) : dirty ? ledger.changed(in: ink) : []
+        dirty = !coming.isEmpty
         give(changes, later: later)
     }
 
@@ -1485,21 +1510,65 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // Not from inside a layout pass, or while SwiftUI takes the view away.
         let sight = fitScale == 0 ? openOn : opened == nil ? standing?.sight : nil
         Task { [onSight] in onSight?(sight) }
+        steps.coming.forgetTaken()
+        steps.coming.isLeaving = underHand != nil
+        strip?.leave()
         flush()
     }
 
     /// The app is out of sight, and the pencil's lift may never be told, nor the end of a squeeze:
     /// the stroke under it ends here, and the tool that was lent goes back.
-    @objc func left() {
-        endStroke()
+    func left() {
+        endStroke(taken: true)
         leave()
     }
 
-    private func endStroke() {
+    /// Another window may go while this one is written in.
+    @objc private func sceneLeft(_ note: Notification) {
+        if let scene = note.object as? UIScene, let mine = window?.windowScene, scene !== mine { leave() } else { left() }
+    }
+
+    /// `taken`: a stroke stays also when the system took its touch as the app was leaving.
+    private func endStroke(taken: Bool = false) {
         cut = true // it is no figure, and rubs nothing out
         rest.onLift()
-        if let writing = handle?.writing, writing.isOpen { writing.strip.liftOwn() }
+        keep(underHand, taken: taken) // before the pen it was written with goes back
+        strip?.liftOwn()
+        strip?.keep(taken: taken)
         pencilSqueezed(.cancelled, asks: .nothing)
+    }
+
+    /// The writing window's, while it is open on this notebook.
+    private var strip: WritingWindowStrip? { handle.flatMap { $0.writing.isOpen ? $0.writing.strip : nil } }
+
+    // MARK: Ink that PencilKit has yet to put in the drawing, or never will (`ComingInk`)
+
+    /// The stroke under the hand as the app saw it, when it is PencilKit's to write.
+    private var underHand: StrokeCopy? {
+        guard !ours, !held.isOn, !wordMarks.isOn, !filled, let begun = steps.coming.under, let tool = canvas.tool as? PKInkingTool else { return nil }
+        return rest.seen(by: pressurePen ?? Nib(tool, line: systemTools ? .solid : strokeStyle.line), begun: begun)
+    }
+
+    /// What the drawing does not have yet, for the file.
+    private var unlanded: [StrokeCopy] {
+        var all = steps.coming.copies
+        if steps.coming.isLeaving, let underHand { all.append(underHand) }
+        return all + (strip?.unlanded ?? [])
+    }
+
+    /// Puts the app's copies of the strokes that are not in the drawing there, each a step of its own, and `last` after
+    /// them. PencilKit loses its own by that.
+    private func keep(_ last: StrokeCopy? = nil, taken: Bool = false) {
+        for copy in steps.coming.take(and: last, taken: taken) {
+            penStroke = false // it is as it was seen, and is not finished
+            canvas.change(InkChange(put: copy.strokes.map { (Int.max, $0) }), undoManager: history(canvas))
+        }
+    }
+
+    /// A stroke that lifted is in the drawing a moment later. When it is not, and nothing waits for it any longer, its copy goes there.
+    private func keepLate() {
+        guard steps.coming.waits else { return }
+        if steps.coming.isOverdue, !writing, inHand == nil { keep() } else { later { $0.keepLate() } }
     }
 
     /// The notebook is closed for good. What was drawn in it can no longer be taken back.
@@ -1519,6 +1588,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         super.didMoveToWindow()
         guard window != nil else {
             toolPicker?.setVisible(false, forFirstResponder: canvas)
+            if let underHand { keep(underHand) } // what is under the hand is lost with the window; what lifted still lands
             return
         }
         Showing.shared.offer(self)
@@ -2034,7 +2104,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard !ours else { return }
         if penStroke, rest.isPencil, pressurePen != nil { pencilWrote(rest.steps) }
         penDown = false
-        steps.lifted(landsBy: rest.landsBy)
+        let landsBy = rest.landsBy, stays = landsBy == nil ? steps.coming.isLeaving && canvas.drawingGestureRecognizer.isEnabled : rest.isDrawn
+        steps.lifted(landsBy: landsBy, copy: stays ? underHand : nil)
         held.stopWatching()
         wordMarks.stopWatching()
         filling?.cancel()
@@ -2045,6 +2116,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         backToPen()
         (lifted, liftedAt) = (true, Date())
         finishStroke()
+        keepLate()
     }
 
     /// After erasing, the pen comes back to hand when the student set it so.
@@ -2231,6 +2303,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     /// The stroke that is not PencilKit's to finish lifted: whatever writes next may.
     private func strokeOver() {
         penStroke = false
+        keep() // the drawing may be set now, and those before this one are lost by that
         steps.gaveUp()
         if penDown {
             penDown = false

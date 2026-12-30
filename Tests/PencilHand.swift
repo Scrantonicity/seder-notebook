@@ -171,7 +171,9 @@ final class Writer {
     func up(told: Bool = true) {
         touch.stage = .ended
         watcher.touchesEnded([touch], with: UIEvent())
-        if told, isPencilKits { canvas.delegate?.canvasViewDidEndUsingTool?(canvas) }
+        guard told, isPencilKits else { return }
+        watcher.drew() // its gesture ends first
+        canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
     }
 
     func cancel() {
