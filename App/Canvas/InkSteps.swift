@@ -102,12 +102,13 @@ struct ComingInk {
     }
 
     /// PencilKit put a stroke in the drawing, the last one of `ink`: when that one was begun. Those before it were given up,
-    /// and of them only the ones the app has a copy of are still to go there.
+    /// and of them only the ones the app has a copy of are still to go there. None when it was begun before all of these.
     mutating func landed(in ink: () -> [PKStroke]) -> Date? {
         guard !isEmpty else { return nil }
+        let there = strokes.count > 1 || hasKept ? ink() : [], date = there.last?.path.creationDate ?? .distantPast
+        // One whose copy is there may come so changed that the copy does not know it. It is none of these, which still come.
+        guard let at = strokes.lastIndex(where: { $0.begun < date }) ?? (hasKept ? strokes.lastIndex { $0.isIn(there) } : 0) else { return nil }
         kept = []
-        let there = strokes.count > 1 ? ink() : [], date = there.last?.path.creationDate ?? .distantPast
-        let at = strokes.lastIndex { $0.begun < date } ?? 0
         let begun = strokes[at].begun
         if under == begun { under = nil }
         strokes = strokes[..<at].filter { $0.copy?.isIn(there) == false } + strokes[(at + 1)...]
