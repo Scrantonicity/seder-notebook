@@ -4,26 +4,39 @@ import PencilKit
 /// How wide the pen's line is under the force of the hand.
 ///
 /// PencilKit's own pen hardly answers it: from a light hand to a firm one its line grows by half.
-/// Here it grows two and a half times. The app writes the stroke itself and gives it to PencilKit
+/// Here it grows more than two and a half times. The app writes the stroke itself and gives it to PencilKit
 /// finished: PencilKit's ink, with sizes of ours at its points. What is seen under the pencil and what
 /// lands on the page are made of the same `spots`, so the line has one look from the first touch on.
 nonisolated enum PenPressure {
     // MARK: The curve
-    // ponytail: set on one letter and on forces made by rule; tune these with a real Pencil.
+    // ponytail: set on filmed handwriting, whose forces were worked out from the widths; tune with a real Pencil.
 
-    /// The force at which the line is as wide as PencilKit's.
-    private static let even: CGFloat = 1.1
-    /// What one more of force adds, in widths of the middle.
-    private static let growth: CGFloat = 0.625
-    /// The least of the middle's width a line has, and the force above which it grows no more.
-    private static let least: CGFloat = 0.5, firmest: CGFloat = 3
+    enum Curve: String, CaseIterable, Sendable {
+        /// A straight line, as it was.
+        case last
+        /// The same from the middle up. A lighter hand comes down to its thin at once: within a letter it is
+        /// never far from the middle, and a straight line hardly shows that.
+        case new
+        /// Thinner under a hand that hardly touches, and thicker under a firm one.
+        case strong
+
+        /// How many times the middle's width the line is under this force. At 1.1 it is as wide as PencilKit's.
+        func part(_ force: CGFloat) -> CGFloat {
+            if self == .strong { return min(2.2, max(0.45, 1 + 0.95 * (force - 1.1))) }
+            guard self == .new, force < 1.1 else { return max(0.5, 1 + 0.625 * (min(force, 3) - 1.1)) }
+            if force > 0.7 { return 0.6 + (force - 0.7) }
+            if force > 0.5 { return 0.58 + (force - 0.5) * 0.1 }
+            return 0.5 + max(0, force - 0.3) * 0.4
+        }
+    }
+
     /// How long the line takes to follow the hand, in seconds: a tremble makes no beads.
     private static let follow: TimeInterval = 0.03
 
     /// How wide PencilKit draws a line with a pen of this width, in the middle of what a hand presses.
     static func middle(_ pen: CGFloat) -> CGFloat { 0.24 + 0.7 * pen }
 
-    static func width(force: CGFloat, pen: CGFloat) -> CGFloat { middle(pen) * max(least, 1 + growth * (min(force, firmest) - even)) }
+    static func width(force: CGFloat, pen: CGFloat, by curve: Curve = .new) -> CGFloat { middle(pen) * curve.part(force) }
 
     /// The size of a point that PencilKit draws `width` wide in the pen's inks. One of 2 or less is not seen.
     static func size(ofWidth width: CGFloat) -> CGFloat { width / 2 + 2 }

@@ -51,6 +51,21 @@ nonisolated struct PenPressureTests {
         }
     }
 
+    /// Whichever curve is chosen: no step on the way, never thinner under more force, PencilKit's width in the middle, and always seen.
+    @Test(arguments: PenPressure.Curve.allCases) func everyCurveIsWhole(_ curve: PenPressure.Curve) {
+        let all = stride(from: CGFloat(0), through: 6, by: 0.01).map { PenPressure.width(force: $0, pen: 1, by: curve) }, middle = PenPressure.middle(1)
+        #expect(zip(all, all.dropFirst()).allSatisfy { $0 <= $1 && $1 - $0 < 0.011 * middle })
+        #expect(all[0] >= 0.45 * middle && all[600] <= 2.2 * middle)
+        #expect(abs(PenPressure.width(force: 1.1, pen: 1, by: curve) - middle) < 0.0001)
+    }
+
+    /// The stronger one has a thinner thin and a thicker thick than the new one, and the new one a thinner thin than the last.
+    @Test func eachCurveIsStrongerThanTheOneBefore() {
+        func part(_ force: CGFloat) -> [CGFloat] { PenPressure.Curve.allCases.map { PenPressure.width(force: force, pen: 1, by: $0) } }
+        #expect(part(0.7)[0] > part(0.7)[1] && part(0.55)[1] > part(0.55)[2])
+        #expect(part(2)[0] == part(2)[1] && part(2)[1] < part(2)[2])
+    }
+
     // MARK: The end of a line
 
     /// A line of 30 points and then the way off the glass: 240 places a second, one point from each to the next.
