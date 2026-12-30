@@ -245,6 +245,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         underlay.onPicture = { [weak self] in self?.settle($0) }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        for name in [Notification.Name.NSUndoManagerWillUndoChange, .NSUndoManagerWillRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(willStep), name: name, object: nil)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
@@ -921,6 +924,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         arrange()
         showGuides(lines, on: chosen.page)
+    }
+
+    /// A step back is made on the whole of the ink: a thing that is in the hand with some of it is let go of first.
+    @objc private func willStep(_ note: Notification) {
+        if riding != nil, drag != nil, note.object as AnyObject? === history() { drop(keeps: false) }
     }
 
     /// The finger lifted, or (`keeps` false) something took the touch from it.

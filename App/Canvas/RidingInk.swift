@@ -1,17 +1,20 @@
 import PencilKit
 import UIKit
 
-/// What was written on a picture, on a note or in a table goes where it goes.
+/// What was written on a picture, on a note or in a table goes where it goes, and what was marked in a text goes with it.
 nonisolated extension PageElement {
     /// A picture that was sent back leaves the ink where it is, until it is brought forward again.
-    var carriesInk: Bool { picture.map { $0.alone != true } ?? (text?.note != nil || text?.table != nil) }
+    var carriesInk: Bool { picture.map { $0.alone != true } ?? (text != nil) }
 
-    /// The strokes most of which lie on it, by their places. `page` is where its page begins in the canvas.
+    /// The strokes that go with it, most of which lie on it, by their places. `page` is where its page begins in the canvas.
     func carried(of strokes: [PKStroke], page: CGPoint) -> [Int] {
         guard carriesInk else { return [] }
+        // Only its highlights go with a text that is no note and no table: what is written beside short
+        // lines is in its box as well, and is not about it.
+        let marksAlone = text.map { $0.note == nil && $0.table == nil } ?? false
         let centre = ElementGeometry.centre(of: frame), here = frame.offsetBy(dx: page.x, dy: page.y)
         return strokes.indices.filter { at in
-            guard InkPick.near(strokes[at], here) else { return false }
+            guard !marksAlone || strokes[at].ink.inkType == .marker, InkPick.near(strokes[at], here) else { return false }
             var box = strokes[at].renderBounds.offsetBy(dx: -page.x, dy: -page.y)
             guard box.width > 0, box.height > 0 else { return false }
             let away = ElementGeometry.turned(CGPoint(x: box.midX - centre.x, y: box.midY - centre.y), by: -angle)
