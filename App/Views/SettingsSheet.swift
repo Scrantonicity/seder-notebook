@@ -44,6 +44,7 @@ struct SettingsSheet: View {
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
     @AppStorage(PenPressure.Curve.key) private var penCurve = PenPressure.Curve.new
+    @AppStorage(QuickInk.key) private var quickInk = ""
     @State private var arranging = ["order", "ruler-order"].contains(Launch.sample)
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
@@ -242,6 +243,10 @@ struct SettingsSheet: View {
                     ForEach(PenPressure.Curve.allCases, id: \.self) { Text(PenChoiceWords.name(of: $0)).tag($0) }
                 } label: { SettingRow(icon: "pencil.tip", title: PenChoiceWords.title, text: PenChoiceWords.text) }
                     .accessibilityIdentifier("settings.penChoice")
+                if QuickInk.isAsked {
+                    toggle(Binding(get: { quickInk == QuickInk.on }, set: { quickInk = $0 ? QuickInk.on : "" }), "quickInk", "hare",
+                           QuickInkWords.title, QuickInkWords.text(quickInk, steps: QuickInk.steps))
+                }
             }
         }
         if !systemTools {
