@@ -70,11 +70,16 @@ extension NotebookStore {
     /// in the innermost.
     func goInside(_ folders: [String], notebook id: UUID) {
         guard !folders.isEmpty else { return }
-        var place = notebook(id)?.subject
+        setSubject(place(of: folders, in: notebook(id)?.subject), notebooks: [id])
+    }
+
+    /// The innermost of those subjects, beginning from `subject`. One that is not there is made.
+    func place(of folders: [String], in subject: UUID?) -> UUID? {
+        var place = subject
         for name in folders where chain(to: place).count < Library.levels {
             place = (subjects.first { $0.parent == place && $0.name == name }
                 ?? createSubject(name: name, colour: Library.nextColour(after: subjects), in: place)).id
         }
-        setSubject(place, notebooks: [id])
+        return place
     }
 }

@@ -188,6 +188,126 @@ struct FilesInTests {
         #expect(pages.prefix(4).map(\.id) == before.map(\.id))
     }
 
+    // MARK: Many files, each a notebook
+
+    private func coming(_ url: URL, from original: URL? = nil, password: String? = nil, isLocked: Bool = false, in folders: [String] = ["סטטיסטיקה"]) -> ComingFile {
+        ComingFile(url: original ?? url, pdf: url, password: password, isLocked: isLocked, name: url.deletingPathExtension().lastPathComponent, folders: folders)
+    }
+
+    private func bring(_ files: [ComingFile], to store: NotebookStore, under subject: UUID? = nil, out: [ImportNote] = [], began: (Int) -> Void = { _ in }) async -> ImportEnd {
+        await store.importEach(files, options: options(), under: subject, out: out, began: began)
+    }
+
+    @Test func aFolderThatComesAgainBringsOnlyWhatIsNew() async throws {
+        let store = NotebookStore(directory: dir)
+        let one = try pdf([300, 310], name: "א.pdf"), two = try pdf([500], name: "ב.pdf")
+        let first = await bring([coming(one), coming(two)], to: store)
+        #expect(first.made.count == 2 && first.subjects.count == 1 && first.here == 0 && first.out.isEmpty && !first.isStopped)
+
+        let again = await bring([coming(one), coming(two)], to: store)
+        #expect(again == ImportEnd(here: 2))
+
+        // Known by what is in it: the name can be another, and a new file of a known name comes in.
+        let renamed = files.appending(path: "שם אחר.pdf"), other = files.appending(path: "אחרת")
+        try FileManager.default.copyItem(at: one, to: renamed)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let new = try pdf([700], name: "אחרת/א.pdf")
+        let third = await bring([coming(renamed), coming(two), coming(new)], to: store)
+        #expect(third.made.count == 1 && third.here == 2 && third.subjects == first.subjects)
+        #expect(store.liveNotebooks.count == 3 && store.subjects.count == 1)
+    }
+
+    @Test func theSameFileTwiceInAFolderComesInOnce() async throws {
+        let store = NotebookStore(directory: dir)
+        let one = try pdf([300], name: "א.pdf"), copy = files.appending(path: "א עותק.pdf")
+        try FileManager.default.copyItem(at: one, to: copy)
+        let end = await bring([coming(one), coming(copy)], to: store)
+        #expect(end.made.count == 1 && end.here == 1)
+    }
+
+    @Test func whatIsInTheTrashOrMissesAPageComesInAgain() async throws {
+        let store = NotebookStore(directory: dir)
+        let one = try pdf([300], name: "א.pdf"), two = try pdf([400, 410], name: "ב.pdf")
+        let made = await bring([coming(one), coming(two)], to: store).made
+        store.trashNotebook(made[0])
+        store.trashPages([try #require(store.notebook(made[1])?.livePages.first?.id)], in: made[1])
+        let end = await bring([coming(one), coming(two)], to: store)
+        #expect(end.made.count == 2 && end.here == 0)
+    }
+
+    @Test func oneFileNeverStopsTheOthers() async throws {
+        let store = NotebookStore(directory: dir)
+        let garbage = files.appending(path: "פגום.pdf")
+        try Data("not a PDF".utf8).write(to: garbage)
+        let locked = try pdf([300], name: "נעול.pdf", password: "1234")
+        let end = await bring([coming(try pdf([300], name: "א.pdf")), coming(garbage, in: ["לבד"]), coming(locked, isLocked: true, in: ["לבד"]), coming(try pdf([310], name: "ב.pdf"))],
+                              to: store, out: [ImportNote("סרט.mp4", ImportError.notTaken)])
+        #expect(end.made.count == 2 && !end.isStopped)
+        #expect(end.out.map(\.name) == ["סרט.mp4", "פגום.pdf", "נעול.pdf"])
+        #expect(end.out.last == ImportNote("נעול.pdf", ImportError.locked))
+        #expect(store.liveNotebooks.map(\.title).sorted() == ["א", "ב"])
+        #expect(store.subjects.map(\.name) == ["סטטיסטיקה"]) // none is left for files that stayed out
+        #expect(store.lastError == nil) // it is said once
+    }
+
+    /// A document and a file with a password come in as pages made from them, never the same twice.
+    @Test func whatWasMadeFromAFileIsKnownByTheFile() async throws {
+        let store = NotebookStore(directory: dir)
+        let document = files.appending(path: "סיכום.docx")
+        try Data("a document".utf8).write(to: document)
+        let locked = try pdf([300], name: "נעול.pdf", password: "1234")
+        let first = await bring([coming(try pdf([500], name: "דפים 1.pdf"), from: document), coming(locked, password: "1234")], to: store)
+        #expect(first.made.count == 2)
+        // Also after the app was closed, and in a copy of the notebook when the first one is gone.
+        let later = NotebookStore(directory: dir)
+        #expect(later.notebook(first.made[0])?.originals?.count == 1)
+        #expect(later.duplicateNotebook(first.made[0]) != nil)
+        later.trashNotebook(first.made[0])
+        let again = await bring([coming(try pdf([501], name: "דפים 2.pdf"), from: document), coming(locked, isLocked: true)], to: later)
+        #expect(again == ImportEnd(here: 2))
+    }
+
+    @Test func aNotebookIsInItsPlaceFromItsFirstMoment() async throws {
+        let store = NotebookStore(directory: dir)
+        let term = store.createSubject(name: "סמסטר א"), there = store.createSubject(name: "Micro 101 מיקרו", in: term.id)
+        var seen: [[String]] = []
+        // As each file begins, what is written on the disk is what an app that was closed here finds.
+        let end = await bring([coming(try pdf([300], name: "א.pdf"), in: ["Micro 101 מיקרו"]), coming(try pdf([310], name: "ב.pdf"), in: ["Micro 101 מיקרו", "תרגולים"]),
+                               coming(try pdf([320], name: "ג.pdf"), in: [])], to: store, under: term.id) { _ in
+            let disk = NotebookStore(directory: dir)
+            seen = disk.liveNotebooks.map { disk.chain(to: $0.subject).map(\.name) }
+        }
+        #expect(seen == [["סמסטר א", "Micro 101 מיקרו"], ["סמסטר א", "Micro 101 מיקרו", "תרגולים"]])
+        #expect(store.notebook(end.made[0])?.subject == there.id && store.notebook(end.made[2])?.subject == term.id)
+        #expect(end.subjects.count == 2)
+    }
+
+    @Test func closingInTheMiddleKeepsWhatCameIn() async throws {
+        let store = NotebookStore(directory: dir)
+        let each = [coming(try pdf([300, 310, 320], name: "א.pdf")), coming(try pdf([400], name: "ב.pdf")), coming(try pdf([500], name: "ג.pdf"))]
+        let end = await Task { await bring(each, to: store) { if $0 == 2 { withUnsafeCurrentTask { $0?.cancel() } } } }.value
+        #expect(end.isStopped && end.made.count == 1)
+        #expect(end.out == [ImportNote("ב.pdf", ImportError.stopped), ImportNote("ג.pdf", ImportError.stopped)])
+        #expect(store.notebook(end.made[0])?.livePages.count == 3 && store.notebook(end.made[0])?.subject != nil)
+        // The rest comes in by bringing the folder again.
+        let again = await bring(each, to: store)
+        #expect(again.made.count == 2 && again.here == 1)
+    }
+
+    @Test func aListFromBeforeReadsAndNothingIsAddedToIt() throws {
+        let notebook = NotebookStore(directory: dir).create(title: "סטטיסטיקה א")
+        let data = try JSONEncoder().encode(notebook)
+        #expect(!String(decoding: data, as: UTF8.self).contains("originals"))
+        #expect(try JSONDecoder().decode(Notebook.self, from: data).originals == nil)
+    }
+
+    @Test func theEndIsSaidByHowMany() {
+        #expect([1, 2, 44].map(Words.cameIn) == ["מחברת אחת נכנסה", "שתי מחברות נכנסו", "44 מחברות נכנסו"])
+        #expect([1, 2, 5].map(Words.inSubjects) == ["בנושא אחד, לפי התיקייה.", "בשני נושאים, לפי התיקיות.", "ב־5 נושאים, לפי התיקיות."])
+        #expect([1, 3].map { "\(Words.wereHere($0)). \(Words.notAgain($0))" } == ["מחברת אחת כבר הייתה כאן. לא נכנסה פעם שנייה.", "3 כבר היו כאן. לא נכנסו פעם שנייה."])
+        #expect([1, 2].map(Words.stayedOut) == ["קובץ אחד לא נכנס", "2 לא נכנסו"])
+    }
+
     #if canImport(UIKit)
     // MARK: What the sheet is given
 

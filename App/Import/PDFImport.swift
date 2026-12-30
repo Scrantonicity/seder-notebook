@@ -35,6 +35,8 @@ nonisolated enum ImportError: LocalizedError {
     case busy
     /// The chosen pages could not be written as one file.
     case notPrepared
+    /// The student closed the import before this file's turn.
+    case stopped
 
     var errorDescription: String? {
         switch self {
@@ -48,6 +50,7 @@ nonisolated enum ImportError: LocalizedError {
         case .noSpace: NotebookStore.noSpace
         case .busy: "עוד נכנסים עמודים למחברת הזאת. אפשר לייבא אליה שוב כשהם יגיעו כולם."
         case .notPrepared: "הקובץ לא מוכן לייבוא. כדאי לבדוק שיש מקום פנוי באייפד ולנסות שוב."
+        case .stopped: "הייבוא הופסק לפני הקובץ הזה."
         }
     }
 
@@ -276,9 +279,11 @@ extension NotebookStore {
     /// read (not a PDF, damaged, locked with a password, no pages) or cannot be copied, and then
     /// nothing was created. Otherwise the notebook is there with its first slide, and the job
     /// tells how the rest is coming along.
-    /// `name`: what `sourceName` says of the file, when it was asked before.
+    /// `name`: what `sourceName` says of the file, when it was asked before; `original`: what it says of
+    /// the file the student picked, when this one was made from it.
+    /// The notebook is in its place from its first moment: in `subject`, or in one for each of `folders` there.
     @discardableResult
-    func importPDF(at url: URL, name: String? = nil, options: ImportOptions) throws -> PDFImportJob {
+    func importPDF(at url: URL, name: String? = nil, options: ImportOptions, under subject: UUID? = nil, folders: [String] = [], original: String? = nil) throws -> PDFImportJob {
         _ = try PDFImportJob.open(url)
         let id = UUID()
         let marker: PDFImportJob.Marker
@@ -292,7 +297,9 @@ extension NotebookStore {
             try? FileManager.default.removeItem(at: folder(id)) // of a notebook that never was
             throw Self.isOutOfSpace(error) ? ImportError.noSpace : ImportError.unreadable
         }
-        createEmpty(id: id, title: options.title, isSample: options.isSample)
+        // Asked only now: a file that did not come in leaves no empty subject behind.
+        createEmpty(id: id, title: options.title, isSample: options.isSample, subject: place(of: folders, in: subject),
+                    originals: original.flatMap { $0 == marker.source ? nil : [marker.source: $0] })
         // Registered before it starts: a job that has nothing left to say takes itself out.
         return start(PDFImportJob(store: self, notebookID: id, marker: marker, document: document))
     }
