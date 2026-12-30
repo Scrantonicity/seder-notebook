@@ -76,8 +76,8 @@ nonisolated struct TakeOutPlan: Sendable {
 @Observable
 final class TakeOut {
     nonisolated struct Progress: Equatable, Sendable {
-        /// Notebooks that are done, and all of them.
-        var done = 0
+        /// Notebooks that are there, and all that are to be.
+        var saved = 0
         var of: Int
         /// The same in pages, the one that is being made included.
         var pages = 0
@@ -124,6 +124,11 @@ final class TakeOut {
     /// Writes a recording to a file, from the files of its sounds. False when a part of it did not read
     /// and is silent there; it throws when none of it reads.
     @ObservationIgnored var sound: ([RecordingBook.Clip], [UUID: URL], URL) async throws -> Bool = { _, _, _ in throw CocoaError(.fileReadCorruptFile) }
+
+    /// Puts a file that was made at its path in the folder.
+    @ObservationIgnored var add: (URL, [String], URL) async throws -> Void = { try await Copier.shared.add($0, at: $1, in: $2) }
+    /// Gives the store what an open notebook has not saved yet. Called before each notebook is made.
+    @ObservationIgnored var settle: () -> Void = {}
 
     @ObservationIgnored private let store: NotebookStore
     @ObservationIgnored private let defaults: UserDefaults
@@ -178,18 +183,27 @@ final class TakeOut {
             for item in plan.items {
                 try Task.checkCancellation()
                 write(down: result)
+                // Pages that still come into it are waited for. A stop ends the wait too.
+                while case .running = store.imports[item.notebook]?.state { try await Task.sleep(for: .milliseconds(200)) }
+                settle()
                 // One that was thrown away since it began is not wanted there.
                 guard let notebook = store.notebook(item.notebook), notebook.deletedAt == nil else {
                     result.of -= 1
+                    progress?.of -= 1
                     continue
                 }
+                // Its import was cut or failed in the middle: what it needs to go on is still there.
+                let isPartial = PDFImportJob.Marker(at: store.importMarker(notebook.id)) != nil
                 let before = progress?.pages ?? 0
                 do {
                     let made = try await pdf(notebook) { page in Task { @MainActor in self.drew(before + page) } }
                     if let made {
                         defer { try? FileManager.default.removeItem(at: made.file.deletingLastPathComponent()) }
-                        try await put { try await self.copier.add(made.file, at: item.folders + ["\(item.name).pdf"], in: root) }
+                        try await put { try await self.add(made.file, item.folders + ["\(item.name).pdf"], root) }
                         if !made.unread.isEmpty { result.notes.append(Self.unread(made.unread, in: notebook.title)) }
+                        if isPartial {
+                            result.notes.append("חלק מהעמודים של „\(notebook.title)” עוד לא נכנסו לאפליקציה, והם חסרים בקובץ.")
+                        }
                     } else { empty.append(notebook.title) }
                     try await takeSound(of: notebook, item, &plan, to: root, &result)
                     if made != nil { result.saved += 1 }
@@ -198,7 +212,7 @@ final class TakeOut {
                     result.notes.append("המחברת „\(notebook.title)” לא נשמרה.")
                     Troubles.shared.note(.backupFailed, error)
                 }
-                progress?.done += 1
+                progress?.saved = result.saved
                 progress?.pages = before + notebook.pageCount
             }
         } catch {
@@ -231,14 +245,16 @@ final class TakeOut {
         defer { try? FileManager.default.removeItem(at: own) }
         for (recording, name) in zip(book.recordings, plan.names(of: book.recordings.map(\.title), of: item)) {
             let made = own.appending(path: "\(recording.id.uuidString).m4a")
+            var isMade = false
             do {
                 try Task.checkCancellation()
                 let isWhole = try await sound(recording.clips, sounds, made)
+                isMade = true
                 try Task.checkCancellation()
-                try await put { try await self.copier.add(made, at: item.folders + ["\(name).m4a"], in: root) }
+                try await put { try await self.add(made, item.folders + ["\(name).m4a"], root) }
                 if !isWhole { result.notes.append("„\(recording.title)” של „\(notebook.title)” נשמרה עם שקט במקום חלק שלא נקרא.") }
             } catch where !Task.isCancelled && !(error is Halt) && !NotebookStore.isOutOfSpace(error) {
-                result.notes.append("„\(recording.title)” של „\(notebook.title)” לא נקראה ולא נשמרה.")
+                result.notes.append("„\(recording.title)” של „\(notebook.title)” \(isMade ? "לא נשמרה" : "לא נקראה ולא נשמרה").")
             } catch {
                 // The PDF may be there by now, and without this it would look like all of the notebook.
                 result.notes.append("לא כל ההקלטות של „\(notebook.title)” נשמרו.")
@@ -248,12 +264,22 @@ final class TakeOut {
         }
     }
 
-    /// What goes wrong at the folder and will go wrong for every notebook after ends it.
+    /// What goes wrong at the folder and will go wrong for every notebook after ends it: it is gone, it
+    /// is full, or nothing may be written there. Any other failure is of the one file.
     private func put<T: Sendable>(_ work: () async throws -> T) async throws -> T {
         do { return try await work() } catch {
             if case CopyError.noFolder = error { throw Halt(end: .noFolder) }
-            throw Halt(end: NotebookStore.isOutOfSpace(error) ? .noRoomThere : .refused)
+            if NotebookStore.isOutOfSpace(error) { throw Halt(end: .noRoomThere) }
+            if Self.isClosed(error) { throw Halt(end: .refused) }
+            throw error
         }
+    }
+
+    /// Whether the error says that nothing may be written in that place.
+    private static func isClosed(_ error: any Error) -> Bool {
+        let error = error as NSError, under = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        return error.domain == NSCocoaErrorDomain && [NSFileWriteNoPermissionError, NSFileWriteVolumeReadOnlyError].contains(error.code)
+            || [error, under].contains { $0?.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM), Int(EROFS)].contains($0?.code ?? 0) }
     }
 
     private func drew(_ pages: Int) {
@@ -271,6 +297,12 @@ final class TakeOut {
 // MARK: What is said
 
 extension TakeOut {
+    /// How it stands, beside its row in the settings.
+    var brief: String? {
+        if let progress { return "\(progress.saved) מתוך \(progress.of)" }
+        return outcome.map { $0.end != .whole ? "לא הושלם" : $0.left.isEmpty ? "נשמר" : "לא הכול נשמר" }
+    }
+
     fileprivate static func unread(_ pages: [Int], in title: String) -> String {
         pages.count == 1 ? "עמוד \(pages[0]) של „\(title)” לא נקרא במלואו, ובקובץ חסר מה שלא נקרא."
             : "עמודים \(pages.map(String.init).joined(separator: ", ")) של „\(title)” לא נקראו במלואם, ובקובץ חסר מה שלא נקרא."

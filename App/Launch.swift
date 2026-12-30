@@ -727,7 +727,7 @@ extension Launch {
             // It stays in the middle for as long as the picture takes.
             let make = copies.takeOut.pdf
             copies.takeOut.pdf = { [unowned out = copies.takeOut] notebook, wrote in
-                if (out.progress?.done ?? 0) == 3 { try await Task.sleep(for: .seconds(600)) }
+                if (out.progress?.saved ?? 0) == 3 { try await Task.sleep(for: .seconds(600)) }
                 return try await make(notebook, wrote)
             }
         }

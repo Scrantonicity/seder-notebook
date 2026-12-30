@@ -51,7 +51,7 @@ struct TakeOutScreen: View {
                         .accessibilityIdentifier("takeOut.pick")
                 }
             } footer: {
-                Text("בקבצים האלה הכתב הוא חלק מהדף. עותק שחוזר לאפליקציה הזאת בשלמותו עושים ב„גיבוי”.")
+                Text("בקבצים האלה הכתב הוא חלק מהדף. עותק שחוזר לאפליקציה הזאת בשלמותו עושים ב„גיבוי”. מה שבסל המחזור נשאר בחוץ.")
             }
             if locked > 0 {
                 Section {
@@ -104,7 +104,7 @@ struct TakeOutScreen: View {
     }
 
     @ViewBuilder private func going(_ progress: TakeOut.Progress) -> some View {
-        let words = "נשמרו \(progress.done) מתוך \(Words.notebooks(progress.of))"
+        let words = "נשמרו \(progress.saved) מתוך \(Words.notebooks(progress.of))"
         VStack(alignment: .leading, spacing: Space.s2) {
             ProgressView(value: progress.share) { Text(words).monospacedDigit() }
                 .accessibilityElement()
@@ -159,13 +159,5 @@ struct TakeOutScreen: View {
 
     @concurrent private nonisolated static func recordings(in folders: [URL]) async -> Int {
         folders.reduce(0) { $0 + (RecordingBook.sent(from: $1)?.recordings.count ?? 0) }
-    }
-}
-
-extension TakeOut {
-    /// How it stands, beside its row in the settings.
-    var brief: String? {
-        if let progress { return "\(progress.done) מתוך \(progress.of)" }
-        return outcome.map { $0.end == .whole ? "נשמר" : "לא הושלם" }
     }
 }

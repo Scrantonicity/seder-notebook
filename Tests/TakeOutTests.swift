@@ -229,6 +229,116 @@ struct TakeOutTests {
         #expect(end.end == .noRoomHere && end.saved == 1 && files().count == 1)
     }
 
+    @Test func noRoomInTheFolderEndsItAndIsSaid() async throws {
+        for i in 1...3 { notebook("הרצאה \(i)") }
+        let out = takeOut(), add = out.add
+        var asked: [String] = []
+        out.add = { made, path, root in
+            asked.append(path[0])
+            if asked.count == 2 { throw CocoaError(.fileWriteOutOfSpace) }
+            try await add(made, path, root)
+        }
+        let end = try await run(out)
+        #expect(end == .init(end: .noRoomThere, folder: TakeOut.folderName(), saved: 1, of: 3))
+        #expect(asked == ["הרצאה 1.pdf", "הרצאה 2.pdf"])
+        #expect(files() == ["\(TakeOut.folderName())/הרצאה 1.pdf"])
+        #expect(out.brief == "לא הושלם")
+    }
+
+    @Test func aFolderThatMayNotBeWrittenInEndsIt() async throws {
+        for i in 1...3 { notebook("הרצאה \(i)") }
+        let root = place.appending(path: TakeOut.folderName()).path(percentEncoded: false), fm = FileManager.default
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root) }
+        let out = takeOut()
+        out.pdf = { notebook, _ in
+            if notebook.title == "הרצאה 2" { try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: root) }
+            return .init(file: try Self.file(notebook.title))
+        }
+        let end = try await run(out)
+        #expect(end == .init(end: .refused, folder: TakeOut.folderName(), saved: 1, of: 3))
+        #expect(files() == ["\(TakeOut.folderName())/הרצאה 1.pdf"])
+    }
+
+    @Test func aPlaceThatMayNotBeWrittenInGetsNothing() async throws {
+        notebook("הרצאה 1")
+        let path = place.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+        let end = try await run(takeOut())
+        #expect(end == .init(end: .refused, of: 1))
+    }
+
+    @Test func oneFileThatIsRefusedIsNamedAndTheRestGoOut() async throws {
+        for i in 1...3 { notebook("הרצאה \(i)") }
+        try record(["חלק א", "חלק ב"], in: try #require(store.liveNotebooks.first { $0.title == "הרצאה 3" }).id)
+        let out = takeOut(), add = out.add
+        var briefs: [String?] = []
+        out.add = { made, path, root in
+            briefs.append(out.brief)
+            if ["הרצאה 2.pdf", "הרצאה 3 - חלק א.m4a"].contains(path[0]) { throw CocoaError(.fileWriteFileExists) }
+            try await add(made, path, root)
+        }
+        let end = try await run(out)
+        #expect(end.end == .whole && end.saved == 2 && end.of == 3)
+        #expect(end.notes == ["המחברת „הרצאה 2” לא נשמרה.", "„חלק א” של „הרצאה 3” לא נשמרה."])
+        #expect(files() == ["הרצאה 1.pdf", "הרצאה 3 - חלק ב.m4a", "הרצאה 3.pdf"].map { "\(TakeOut.folderName())/\($0)" }.sorted())
+        // One that failed is not counted with those that are there, not on the way and not at the end.
+        #expect(briefs.prefix(3) == ["0 מתוך 3", "1 מתוך 3", "1 מתוך 3"])
+        #expect(out.brief == "לא הכול נשמר")
+    }
+
+    @Test func theSettingsSaySavedOnlyWhenNothingStayedOut() async throws {
+        notebook("הרצאה 1")
+        let out = takeOut()
+        #expect(out.brief == nil)
+        _ = try await run(out)
+        #expect(out.brief == "נשמר")
+        _ = try await run(out, locked: 1)
+        #expect(out.brief == "לא הכול נשמר")
+    }
+
+    // MARK: What is still on its way
+
+    @Test func pagesThatStillComeInAreWaitedFor() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).pdf")
+        try testPDF(40).write(to: file)
+        let id = try store.importPDF(at: file, options: ImportOptions(title: "מצגת", margin: .side, blankAfterEach: false)).notebookID
+        #expect(store.notebook(id).map { $0.pageCount < 40 } == true)
+        let out = takeOut()
+        var pages: [Int] = []
+        out.pdf = { notebook, _ in
+            pages.append(notebook.pageCount)
+            return .init(file: try Self.file(notebook.title))
+        }
+        let end = try await run(out)
+        #expect(pages == [40])
+        #expect(end.saved == 1 && end.notes == [])
+    }
+
+    @Test func pagesThatDidNotComeInAreSaidToBeMissing() async throws {
+        let cut = notebook("מצגת")
+        notebook("הרצאה 1")
+        try FileManager.default.createDirectory(at: store.folder(cut), withIntermediateDirectories: true)
+        try PDFImportJob.Marker(source: "a.pdf", options: ImportOptions(title: "מצגת", margin: .side, blankAfterEach: false), nextIndex: 2, before: nil).write(to: store.importMarker(cut))
+        let out = takeOut(), end = try await run(out)
+        #expect(end.saved == 2 && end.notes == ["חלק מהעמודים של „מצגת” עוד לא נכנסו לאפליקציה, והם חסרים בקובץ."])
+        #expect(out.brief == "לא הכול נשמר")
+    }
+
+    /// An open notebook gives what it has not saved yet before its file is made.
+    @Test func theLastStrokesAreThereBeforeEachIsMade() async throws {
+        for i in 1...2 { notebook("הרצאה \(i)") }
+        let out = takeOut()
+        var turns: [String] = []
+        out.settle = { turns.append("settle") }
+        out.pdf = { notebook, _ in
+            turns.append(notebook.title)
+            return .init(file: try Self.file(notebook.title))
+        }
+        _ = try await run(out)
+        #expect(turns == ["settle", "הרצאה 1", "settle", "הרצאה 2"])
+    }
+
     @Test func aFolderThatWentIsNotMadeAgain() async throws {
         for i in 1...3 { notebook("הרצאה \(i)") }
         let out = takeOut(), root = place.appending(path: TakeOut.folderName())

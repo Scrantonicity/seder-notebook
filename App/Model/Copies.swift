@@ -531,6 +531,7 @@ final class CopyDesk {
         let inside = folder.startAccessingSecurityScopedResource()
         defer { if inside { folder.stopAccessingSecurityScopedResource() } }
         let name = "עותק של המחברות \(Date.now.formatted(.iso8601.year().month().day()))"
+        takeOut.settle()
         try await copy(going, to: folder.appending(path: name, directoryHint: .isDirectory))
         return name
     }
@@ -653,6 +654,7 @@ final class CopyDesk {
         do {
             repeat {
                 again = false
+                takeOut.settle()
                 let changed = going.filter { keeps($0.subject) }.filter { copied[$0.id]?.record != $0 || copied[$0.id]?.sound != sound($0.id) }
                 try await copy(changed, to: target) { copied[$0.id] = ($0, sound($0.id)) }
             } while again

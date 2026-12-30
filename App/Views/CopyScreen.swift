@@ -407,6 +407,7 @@ struct KeepsCopy: ViewModifier {
                 }
                 desk.takeOut.pdf = { try await Self.pdf(of: $0, in: store, wrote: $1) }
                 desk.takeOut.sound = { try await SoundExport.writeWhole($0, files: $1, to: $2) }
+                desk.takeOut.settle = { NotebookCanvasView.flushAll() } // a page is read from its file
                 await desk.run()
             }
             .onChange(of: phase) {
