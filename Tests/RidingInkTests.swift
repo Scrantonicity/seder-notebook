@@ -4,7 +4,7 @@ import Testing
 import UIKit
 @testable import SederNotebook
 
-/// Ink that lies on a picture or on a note goes with it, on the real canvas.
+/// Ink that lies on a picture or on a note goes with it, and a highlight with its text, on the real canvas.
 @MainActor
 struct RidingInkTests {
     let store = NotebookStore(directory: tempDirectory())
@@ -175,6 +175,94 @@ struct RidingInkTests {
         #expect(try saved().sorted { $0.x < $1.x } == after)
         manager.undo()
         #expect(try lines().sorted { $0.x < $1.x } == before)
+    }
+
+    // MARK: A plain text box
+
+    /// A marker's line and the pen's on a text box, and a marker's far under it, which was there first.
+    private func highlighted() async throws -> PageElement {
+        let origin = try #require(view.layout.frame(of: page)?.origin)
+        canvas.drawing = PKDrawing(strokes: [InkEraseTests.line(600, from: 120, to: 220, width: 13, ink: InkEraseTests.marker, at: 1000),
+                                             InkEraseTests.line(150, from: 120, to: 220, width: 13, ink: InkEraseTests.marker, at: 2000),
+                                             InkEraseTests.line(120, from: 120, to: 220, at: 3000)])
+            .transformed(using: CGAffineTransform(translationX: origin.x, y: origin.y))
+        let element = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 100), kind: .text(TextBody(string: "ממוצע")))
+        things.put([element], on: page)
+        try await turn()
+        return element
+    }
+
+    private func isNear(_ a: CGPoint, _ b: CGPoint, _ slack: CGFloat = 1) -> Bool { abs(a.x - b.x) <= slack && abs(a.y - b.y) <= slack }
+
+    @Test func aHighlightGoesWithItsTextAndHandwritingStays() async throws {
+        let element = try await highlighted(), before = try lines()
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+        #expect(canvas.drawing.strokes.count == 2)
+        #expect(try saved() == before) // what is on disk while it is in the hand
+        things.drop()
+        let by = try way(element), after = try lines()
+        #expect(by.x > 100 && by.y > 140)
+        try #require(after.count == 3)
+        #expect(after[0] == before[0] && after[2] == before[2])
+        #expect(isNear(after[1], CGPoint(x: before[1].x + by.x, y: before[1].y + by.y)))
+        #expect(try saved() == after)
+        try await turn()
+        manager.undo()
+        #expect(try lines() == before && way(element) == .zero)
+        manager.redo()
+        #expect(try lines() == after && way(element) == by)
+    }
+
+    @Test func aHighlightIsBackWhenTheMoveIsGivenUp() async throws {
+        let element = try await highlighted(), before = try lines()
+        for lets in [false, true] {
+            try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+            #expect(canvas.drawing.strokes.count == 2)
+            if lets { things.letGo() } else { things.drop(keeps: false) }
+            #expect(try things.riding == nil && lines() == before && saved() == before && way(element) == .zero)
+        }
+    }
+
+    @Test func aHighlightTurnsWithItsTextAndStaysWhenTheBoxIsMadeWider() async throws {
+        let element = try await highlighted(), before = try lines()
+        try drag(CGPoint(x: 300, y: 150), by: CGPoint(x: 60, y: 0))
+        #expect(try lines() == before)
+        #expect(store.elements(notebook: notebook, page: page)[0].frame.width > 240)
+        manager.undo()
+        try await turn()
+        // The handle under the box, a quarter of a turn around its middle, (200, 150).
+        let stem = 50 + Thing.turnStem / things.zoom
+        try drag(CGPoint(x: 200, y: 150 + stem), by: CGPoint(x: -stem, y: -stem))
+        let after = try lines()
+        try #require(after.count == 3)
+        #expect(store.elements(notebook: notebook, page: page)[0].angle == 90)
+        #expect(isNear(after[1], CGPoint(x: 200, y: 120), 3) && after[0] == before[0] && after[2] == before[2])
+        manager.undo()
+        #expect(try lines() == before && way(element) == .zero)
+    }
+
+    /// A step is taken back while the thing and its ink are in the hand. It finds all of the ink on the page.
+    @Test(arguments: [true, false]) func aStepBackInTheMiddleOfAMoveLosesNoInk(note: Bool) async throws {
+        var element = try await highlighted()
+        if note, var text = element.text {
+            text.note = .yellow
+            element.kind = .text(text)
+            things.set([element], on: page)
+            things.choose(element, on: page)
+        }
+        let before = try lines(), other = InkEraseTests.line(700, from: 120, to: 220, at: 4000)
+        canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + [other])
+        let all = try lines()
+        manager.removeAllActions()
+        canvas.change(InkChange.recut([0: []], of: canvas.drawing.strokes), undoManager: manager) // the first one is erased
+        #expect(try lines().count == before.count)
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+        #expect(things.riding != nil)
+        manager.undo()
+        things.drop()
+        #expect(try lines() == all && saved() == all && way(element) == .zero && things.riding == nil)
+        manager.redo()
+        #expect(try lines() == Array(all.dropFirst()) && !manager.canRedo)
     }
 
     @Test func onlyWhatLiesOnItIsTaken() {
