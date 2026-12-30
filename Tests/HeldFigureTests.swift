@@ -262,7 +262,7 @@ struct MadeInkTests {
     }
 
     /// How thick the middle of it is in a picture, and how dark, from 0 to 1.
-    private func seen(_ stroke: PKStroke, down: Bool = false) throws -> (thick: CGFloat, dark: CGFloat) {
+    static func seen(_ stroke: PKStroke, down: Bool = false) throws -> (thick: CGFloat, dark: CGFloat) {
         let part = down ? CGRect(x: 60, y: 80, width: 80, height: 80) : CGRect(x: 80, y: 60, width: 80, height: 80), scale: CGFloat = 4
         let image = try #require(PKDrawing(strokes: [stroke]).image(from: part, scale: scale).cgImage), (w, h) = (image.width, image.height)
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
@@ -296,7 +296,7 @@ struct MadeInkTests {
     /// And its line is as thick, whichever way it goes.
     @Test(arguments: MadeInkTests.lines, [false, true])
     func itIsAsThickAsPencilKits(_ ink: (kind: ToolKind, width: CGFloat, thick: CGFloat), down: Bool) throws {
-        let (thick, dark) = try seen(copy(ink.kind, ink.width, down: down), down: down)
+        let (thick, dark) = try Self.seen(copy(ink.kind, ink.width, down: down), down: down)
         print("MEASURE copy, \(ink.kind) \(ink.width) \(down ? "down" : "across"): \(thick) thick, \(dark) dark")
         #expect(abs(thick - ink.thick) < max(0.3, 0.08 * ink.thick), "\(ink.kind) \(ink.width): \(thick) for \(ink.thick)")
     }
@@ -308,7 +308,7 @@ struct MadeInkTests {
     /// PencilKit shows nothing of a pen's point that is not larger than 2: a lost line that is kept must be seen.
     @Test(arguments: MadeInkTests.thinnest, [false, true])
     func theThinnestIsSeen(_ ink: (kind: ToolKind, width: CGFloat), down: Bool) throws {
-        let (thick, dark) = try seen(copy(ink.kind, ink.width, down: down), down: down)
+        let (thick, dark) = try Self.seen(copy(ink.kind, ink.width, down: down), down: down)
         print("MEASURE thinnest, \(ink.kind) \(ink.width) \(down ? "down" : "across"): \(thick) thick, \(dark) dark")
         #expect(thick > 0.3 && dark > 0.1, "\(ink.kind) \(ink.width): \(thick) thick, \(dark) dark")
     }
