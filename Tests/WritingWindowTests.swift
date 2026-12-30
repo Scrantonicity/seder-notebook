@@ -444,6 +444,29 @@ struct WritingWindowTests {
         #expect(Set(desk.page.map(\.path.creationDate)).count == 2)
     }
 
+    /// The notebook closes, or the app leaves, before the stroke is in the strip's drawing: it is on the page, once.
+    @Test(arguments: [false, true], [false, true]) func aStrokeStaysWhenTheNotebookOrTheAppGoesBeforeItLands(closes: Bool, lifted: Bool) async throws {
+        let (desk, hand) = try finger(), page = desk.view.layout.ids[0]
+        func kept() -> Int { NotebookStore(directory: store.directory).drawing(notebook: notebook, page: page).strokes.count }
+        hand.write(at: 300, finger: true) { if lifted { $0.up() } }
+        desk.view.leave()
+        #expect(kept() == 1)
+        if closes { desk.view.close() } else { desk.view.left() }
+        #expect(desk.page.count == 1 && kept() == 1)
+        if lifted { hand.land() } else { hand.cancel() }
+        try await until { closes || desk.agree }
+        desk.view.leave()
+        #expect(desk.page.count == 1 && kept() == 1)
+    }
+
+    /// A dot that takes longer than a tap is waited for is on the page all the same.
+    @Test func aDotOfTheWindowThatNeverLandsIsOnThePage() async throws {
+        let (desk, hand) = try finger()
+        hand.down(CGPoint(x: 300, y: 200), force: 1, finger: true)
+        hand.up()
+        try await until { desk.page.count == 1 && desk.agree }
+    }
+
     /// The pencil alone writes from the middle of a finger's stroke on: PencilKit lets go of it, and says nothing.
     /// The window is not held by it once the finger lifts.
     @Test func aStrokeWhoseEndIsNotToldHoldsNothingUp() async throws {

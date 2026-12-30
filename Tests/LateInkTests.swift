@@ -157,7 +157,7 @@ struct LateInkTests {
         there.write(at: 500, finger: true)
         there.land()
         half.leave()
-        try await until { view.paper.drawing.strokes.count == 1 }
+        try await until { view.paper.drawing.strokes.contains { $0.path.count > 1 } } // the line of the other half
         if !drops || hand.timesSet == set { hand.land(late) }
         view.leave()
         #expect(kept(page).count == 2)
@@ -229,6 +229,8 @@ struct LateInkTests {
     }
 
     /// The pages change after the notebook closed and before the stroke lands.
+    /// A guard: a canvas that is closed and still alive saves what lands on it by itself, also with nothing done for
+    /// late ink. It is for the copy the app keeps instead, which has to go to the page the stroke was written on.
     @Test(arguments: ["added", "moved", "deleted"]) func itStaysOnItsPageWhenThePagesChange(_ how: String) async throws {
         hand.write(at: 300, finger: take(.highlighter))
         view.close()
@@ -257,6 +259,82 @@ struct LateInkTests {
         #expect(kept(page).count == 1)
     }
 
+    // MARK: Ink that never lands
+
+    /// The hand is still down when the app, the notebook or the screen goes: the touch is taken away, and PencilKit
+    /// never puts the stroke in the drawing. What the app saw of it is all there is.
+    @Test(arguments: LateInkTests.kinds, Out.allCases) func aStrokeCutByLeavingStays(_ kind: ToolKind, _ out: Out) async throws {
+        let finger = take(kind)
+        hand.write(at: 300, finger: finger) { _ in }
+        leave(out)
+        #expect(kept(page).count == 1)
+        hand.cancel() // after the app is told that it leaves, and before it is out of sight
+        if out == .leaves { view.left() }
+        #expect(kept(page).count == 1)
+        try await settle(out)
+        #expect(kept(page).count == 1 && kept(other).isEmpty)
+    }
+
+    /// It lifted, and the app is out of sight or the notebook closed before it was in the drawing.
+    @Test(arguments: Out.allCases) func aStrokeThatLiftedAndNeverLandsStays(_ out: Out) async throws {
+        hand.write(at: 300, finger: take(.highlighter))
+        leave(out)
+        if out == .leaves { view.left() }
+        try await settle(out)
+        #expect(kept(page).count == 1 && kept(other).isEmpty)
+    }
+
+    /// The app comes back to the same canvas: the stroke is there to see, the next word does not write the page
+    /// without it, and the steps back take the one that was written last first.
+    @Test(arguments: [false, true]) func whoComesBackFindsItAndWritesOn(lifted: Bool) async throws {
+        let finger = take(.highlighter)
+        hand.write(at: 300, finger: finger) { if lifted { $0.up() } }
+        view.leave()
+        if !lifted { hand.cancel() }
+        view.left()
+        #expect(view.paper.drawing.strokes.count == 1 && kept(page).count == 1)
+        hand.write(at: 500, finger: finger)
+        hand.land()
+        view.leave()
+        #expect(kept(page).count == 2)
+        view.undo()
+        try await until { view.paper.drawing.strokes.count == 1 }
+        let there = try #require(view.paper.drawing.strokes.first.map(start))
+        #expect(abs(there.x - 300) < 5)
+        view.undo()
+        try await until { view.paper.drawing.strokes.isEmpty }
+        view.leave()
+        #expect(kept(page).isEmpty)
+    }
+
+    /// The canvas goes from the screen under the hand, and the notebook closes only after that.
+    @Test func aStrokeStaysWhenItsCanvasGoesFromTheScreen() throws {
+        let window = UIWindow(frame: view.frame)
+        window.addSubview(view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        hand.write(at: 300, finger: take(.highlighter)) { _ in }
+        view.removeFromSuperview()
+        hand.cancel()
+        view.close()
+        #expect(kept(page).count == 1)
+    }
+
+    /// The app's own pen puts its line in the drawing while a dot of another pen is still to land there.
+    @Test func aDotStaysWhenTheNextPenWritesAtOnce() async throws {
+        _ = tap(at: dot, finger: take(.highlighter))
+        tools.tap(.ballPen)
+        (view.tools, view.tools) = (nil, tools)
+        hand.write(at: 500)
+        #expect(!hand.isPencilKits)
+        view.leave()
+        #expect(kept(page).count == 2)
+        view.undo()
+        try await until { view.paper.drawing.strokes.count == 1 }
+        let there = try #require(view.paper.drawing.strokes.first.map(start))
+        #expect(abs(there.x - dot.x) < 1)
+    }
+
     // MARK: What was no ink
 
     /// The first of two fingers that tap wrote nothing, and leaves nothing.
@@ -276,6 +354,19 @@ struct LateInkTests {
         hand.cancel()
         try await settle(.leaves)
         #expect(kept(page).isEmpty)
+    }
+
+    /// Nobody was leaving when the touch was taken away, as by a palm: also who leaves after that finds nothing. Nor
+    /// does a stroke come back that was taken away as the app lost the screen, once the app had it again without it.
+    @Test(arguments: [false, true]) func aStrokeTheHandLostStaysAway(leaving: Bool) async throws {
+        hand.write(at: 300, finger: take(.highlighter)) { _ in }
+        if leaving { view.leave() }
+        hand.cancel()
+        view.leave()
+        #expect(kept(page).isEmpty)
+        view.left()
+        try await settle(.hasLeft)
+        #expect(view.paper.drawing.strokes.isEmpty && kept(page).isEmpty)
     }
 }
 #endif
