@@ -379,3 +379,17 @@ rm "$mix"/הרצאה* "$mix"/תרגול*
 export SIMCTL_CHILD_SEDER_FILES="$mix"
 shoot 354-none-came-in 30 import-files
 unset SIMCTL_CHILD_SEDER_FILES
+# An empty library with the card that brings notebooks in, on a new install, and what is said at the end of an import.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 355-empty-library 7 none
+shoot 356-empty-library-820 7 none-820
+shoot 357-empty-library-590 7 none-590
+xcrun simctl ui "$UDID" appearance dark
+shoot 358-empty-library-dark 7 none
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 361-empty-library-large 7 none
+xcrun simctl ui "$UDID" content_size large
+shoot 359-import-end 12 import-end
+shoot 360-import-end-one-row 12 import-end-one
