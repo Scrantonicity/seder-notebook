@@ -33,6 +33,10 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     var textOnly: Bool?
     /// What a point of its pages stands for, set once by a known length. Absent: nothing was measured here.
     var scale: Measure?
+    /// Of a source that is not the very file the student picked, but was made from it (a document, a
+    /// picture, a file that had a password): the name that file has, as `sourceName` says it. By the
+    /// name of the source. Absent: every source is a file as it was picked.
+    var originals: [String: String]?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// The live pages without the empty ones the app keeps at the end: what is counted, chosen,
@@ -548,8 +552,10 @@ final class NotebookStore {
 
     /// A notebook that starts without pages, under an id the caller chose: an import copies
     /// its file into the notebook's folder first, and then adds the pages.
-    func createEmpty(id: UUID, title: String, isSample: Bool) {
-        notebooks.append(Notebook(id: id, title: title, created: now(), modified: now(), pages: [], isSample: isSample))
+    /// The subjects are written first: a list that has the notebook is never without its place.
+    func createEmpty(id: UUID, title: String, isSample: Bool, subject: UUID? = nil, originals: [String: String]? = nil) {
+        notebooks.append(Notebook(id: id, title: title, created: now(), modified: now(), pages: [], isSample: isSample, subject: subject, originals: originals))
+        if subject != nil { persistSubjects() }
         persistIndex()
     }
 
@@ -606,7 +612,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject, onePage: original.onePage, night: original.night, scale: original.scale)
+                              subject: original.subject, onePage: original.onePage, night: original.night, scale: original.scale, originals: original.originals)
         markBoard(record)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()

@@ -36,6 +36,41 @@ final class LibraryFlowTests: XCTestCase {
         }
     }
 
+    /// A folder comes in: a notebook for each file, and then what came in, what was here and what stayed out.
+    @MainActor func testAFolderComesInAndTheEndSaysWhatCameOfIt() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SEDER_SAMPLE"] = "import-folder"
+        app.launchArguments = ["-uiTestDir"]
+        app.launch()
+        let start = element("import.start", in: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 30), "the files were not asked about")
+        start.tap()
+        XCTAssertTrue(element("import.done", in: app).waitForExistence(timeout: 30), "nothing was said at the end")
+        for words in ["שתי מחברות נכנסו", "מחברת אחת כבר הייתה כאן", "קובץ אחד לא נכנס", "מבחן.docx"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "\(words): \(app.debugDescription)")
+        }
+        tap("import.done", in: app)
+        XCTAssertTrue(element("import.end", in: app).waitForNonExistence(timeout: 5), "the sheet stayed")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "הרצאה 2")).firstMatch.waitForExistence(timeout: 5), "the notebooks are not on screen")
+    }
+
+    /// An empty library begins with the card that brings notebooks, also with the iPad on its side, and it goes with the first notebook.
+    @MainActor func testAnEmptyLibraryBeginsWithBringingNotebooks() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch()
+        XCTAssertTrue(element("library.bring", in: app).waitForExistence(timeout: 10))
+        for id in ["library.bring", "library.new", "home.board", "home.record"] { XCTAssertTrue(element(id, in: app).isHittable, id) }
+        XCTAssertLessThan(element("library.bring", in: app).frame.maxY, element("library.new", in: app).frame.minY)
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "sideways-empty-library"
+        picture.lifetime = .keepAlways
+        add(picture)
+        createNotebook(in: app)
+        XCTAssertFalse(element("library.bring", in: app).exists)
+    }
+
     @MainActor private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }

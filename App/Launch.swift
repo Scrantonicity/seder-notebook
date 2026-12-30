@@ -442,6 +442,7 @@ enum Launch {
             let name = Data("EncryptedPackage\0".utf16.flatMap { [UInt8($0), 0] })
             try? (Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) + Data(count: 504) + name).write(to: closed)
             return [closed]
+        case "import-folder": return [folderOfFiles(deck)]
         case "import-files":
             // Real files, copied as another app would hand them over.
             return (ProcessInfo.processInfo.environment["SEDER_FILES"] ?? "").split(separator: ":").compactMap { path in
@@ -731,5 +732,43 @@ extension Launch {
         }
         let going = copies.going(locked: false)
         copies.takeOut.start(going, locked: store.liveNotebooks.count - going.count, to: FileManager.default.temporaryDirectory)
+    }
+}
+
+/// An empty library and the end of an import, for the pictures and the tests: "none-820" and
+/// "none-590" an empty library in a window that wide, "import-folder" asks about a folder with two
+/// decks, one of them twice, and a closed document, "import-end" shows what came of many files and
+/// "import-end-one" of files that all came in.
+extension Launch {
+    /// The library's width in a picture of a narrow window. Nil: all there is.
+    static let windowWidth: CGFloat? = switch sample {
+    case "home-half": 410
+    case "platform-half", "none-590": 590
+    case "none-820": 820
+    default: nil
+    }
+
+    static let importEnd: ImportEnd? = switch sample {
+    case "import-end":
+        ImportEnd(made: (0..<44).map { _ in UUID() }, subjects: Set((0..<5).map { _ in UUID() }), here: 3,
+                  out: [ImportNote("מבחן 2025.docx", ImportError.locked), ImportNote("Lecture 7 - final.pdf", ImportError.unreadable)])
+    case "import-end-one": ImportEnd(made: (0..<12).map { _ in UUID() }, subjects: [UUID()])
+    default: nil
+    }
+
+    private static func folderOfFiles(_ deck: URL) -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "כלכלה")
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = folder.appending(path: "הרצאה 1.pdf")
+        // Neither is the deck itself, which is among the sample notebooks.
+        for (file, page) in [(first, 2), (folder.appending(path: "הרצאה 2.pdf"), 0)] {
+            let deck = PDFDocument(url: deck)
+            deck?.removePage(at: page)
+            deck?.write(to: file)
+        }
+        try? FileManager.default.copyItem(at: first, to: folder.appending(path: "הרצאה 1 עותק.pdf"))
+        if let closed = files(for: "import-refused").first { try? FileManager.default.moveItem(at: closed, to: folder.appending(path: "מבחן.docx")) }
+        return folder
     }
 }
