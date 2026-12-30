@@ -336,6 +336,28 @@ struct RulerLayerTests {
         #expect(strokes.count == 1)
     }
 
+    /// A highlighter of 20 draws a line of 17, along the ruler as anywhere: its side is on the ruler's edge.
+    @Test(arguments: [false, true]) func aHighlighterAlongItIsAsWideAsItIsWithoutIt(stamped: Bool) async throws {
+        tools.tap(.highlighter)
+        tools.setWidth(20)
+        try await Task.sleep(for: .milliseconds(30))
+        let ruler = try #require(view.ruler.ruler), shown = try #require(view.ruler.shown)
+        if stamped {
+            for time in [1.0, 1.2] {
+                view.ruler.down(1, at: CGPoint(x: shown.middle.x + 150, y: shown.middle.y), time: time)
+                view.ruler.up(1, time: time + 0.05)
+            }
+        } else {
+            pen((0..<60).map { ruler.place(CGFloat($0) * 3, off: -ruler.half + 4) })
+        }
+        let stroke = try #require(strokes.first)
+        #expect(stroke.ink.inkType == .marker && strokes.count == 1)
+        for point in stroke.path {
+            #expect(abs(point.size.height - 13.333) < 0.05)
+            #expect(abs(abs(ruler.read(point.location).off) - ruler.half - 8.5) < 0.6)
+        }
+    }
+
     /// A squeeze or a tap on the pencil takes another tool before it lifts: the line was drawn all
     /// the same, by the pen that drew it.
     @Test(arguments: [ToolKind.eraser, .lasso, .highlighter]) func aLineAlongItOutlivesTheToolThatDrewIt(_ next: ToolKind) async throws {

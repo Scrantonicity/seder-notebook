@@ -33,6 +33,24 @@ nonisolated struct PenPressureTests {
         #expect(abs(PenPressure.width(force: 1.1, pen: pen) - own) < 0.03 * own)
     }
 
+    /// What a hand really does in a letter is less than from 0.5 to 2: it comes down with 0.7, presses 1.6 and leaves with
+    /// 0.7, in a quarter of a second. The thick of the letter is twice as wide as its thin.
+    @Test(arguments: [CGFloat(1.3), 2.7, 5.4]) func aLetterHasAThickAndAThin(pen: CGFloat) throws {
+        let forces = (0...42).map { 0.7 + 0.9 * sin(.pi * min(1, max(0, CGFloat($0 - 6) / 30))) }
+        let line = widths(PenPressure.shaped(stroke(forces), pen: pen)), middle = PenPressure.middle(pen)
+        try #require(line.count == 43)
+        #expect((line.max() ?? 0) / (line.min() ?? 1) > 2)
+        #expect(zip(line, line.dropFirst()).allSatisfy { abs($0 - $1) < 0.12 * middle }) // and there is no step on the way
+    }
+
+    /// From its middle up the pen is the one that is liked, and it is nowhere heavier.
+    @Test(arguments: [CGFloat(1.3), 2.7, 5.4]) func aHandThatPressesWritesAsItDid(pen: CGFloat) {
+        for force in stride(from: CGFloat(0), through: 6, by: 0.05) {
+            let was = PenPressure.middle(pen) * max(0.5, 1 + 0.625 * (min(force, 3) - 1.1)), now = PenPressure.width(force: force, pen: pen)
+            #expect(force < 1.1 ? now < was + 0.001 : abs(now - was) < 0.001, "\(force): \(now), was \(was)")
+        }
+    }
+
     // MARK: The end of a line
 
     /// A line of 30 points and then the way off the glass: 240 places a second, one point from each to the next.
