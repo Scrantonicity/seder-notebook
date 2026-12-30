@@ -185,6 +185,39 @@ nonisolated enum PenPressure {
     }
 }
 
+/// What PencilKit itself gives a line of each ink, measured from its own lines on an iPad. Every line that the
+/// app makes takes it from here, and so do the sample beside the slider of widths and what a hovering pencil shows.
+nonisolated extension PKInk.InkType {
+    /// How large the points of a pen of this width are. A fountain pen's are 2 + its width down the page and smaller
+    /// across it: these are between the two, and never as small as 2, of which nothing is seen.
+    func pointSize(_ width: CGFloat) -> CGFloat {
+        switch self {
+        case .pen, .monoline: PenPressure.size(ofWidth: 2 * width)
+        case .fountainPen: 2 + 0.8 * width
+        case .marker: width * 2 / 3
+        case .pencil: (12 + 3.5 * width) / 17
+        default: width
+        }
+    }
+
+    /// How thick its line is on the page: the ballpoint's under a middle hand. The fountain pen and the
+    /// calligraphy pen are thinner across the page than this and thicker down it.
+    func drawn(_ width: CGFloat) -> CGFloat {
+        switch self {
+        case .pen: PenPressure.middle(width)
+        case .monoline: 2 * width
+        case .marker: Self.markerPart * width
+        case .pencil: min(0.46 * pow(pointSize(width), 2.5), 0.35 + 0.36 * width) // a wide one grows evenly
+        default: width
+        }
+    }
+
+    /// The width of a marker whose line is this thick.
+    static func markerWidth(drawing thick: CGFloat) -> CGFloat { thick / markerPart }
+
+    private static var markerPart: CGFloat { 0.85 }
+}
+
 nonisolated extension PKStrokePoint {
     /// The same point of the hand, elsewhere or as another size.
     func with(location: CGPoint, size: CGSize) -> PKStrokePoint {
