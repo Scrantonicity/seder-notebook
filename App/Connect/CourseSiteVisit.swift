@@ -28,6 +28,8 @@ final class CourseSiteVisit: NSObject {
     /// The host of the page that is shown, for the student to see where they type.
     private(set) var host: String
     private(set) var isLoading = false
+    /// A page was shown whole. Until then the window is white.
+    private(set) var hasOpened = false
     /// A file that was touched in the window, on its way out of it.
     @ObservationIgnored var arrived: (URL) -> Void = { _ in }
 
@@ -131,7 +133,7 @@ extension CourseSiteVisit: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { host = webView.url?.host() ?? site.host }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        isLoading = false
+        (isLoading, hasOpened) = (false, true)
         guard let url = webView.url, site.isInside(url) else { return }
         switch key {
         case .notYet: askForKey() // signed in, and led to a page of its own

@@ -14,6 +14,8 @@ struct CourseSiteScreen: View {
     @State private var isWrong = false
     @State private var visit: CourseSiteVisit?
     @State private var part = Part.site
+    /// The first page is long in coming, and the student is told so.
+    @State private var isLate = false
     @State private var courses: [CourseSiteReader.Course]?
     @State private var files: [Int: [CourseSiteReader.File]] = [:]
     @State private var coming: Set<String> = []
@@ -62,6 +64,13 @@ struct CourseSiteScreen: View {
         visit.start()
     }
 
+    /// A page that stands still does not go on by itself; a new window does.
+    private func reopen() {
+        visit?.end()
+        open()
+        visit?.note("נפתח מחדש, הדף הראשון לא הגיע")
+    }
+
     @ViewBuilder private func shown(_ visit: CourseSiteVisit) -> some View {
         Picker("מה רואים", selection: $part) {
             Text("האתר").tag(Part.site)
@@ -82,7 +91,20 @@ struct CourseSiteScreen: View {
                 Text("נוצרה מחברת: \(last)").font(.app(.note)).foregroundStyle(Color.text).padding(.bottom, Space.s2)
                     .accessibilityIdentifier("site.made")
             }
+            if isLate, !visit.hasOpened {
+                HStack(spacing: Space.s3) {
+                    Text("האתר עוד לא נפתח.").font(.app(.note)).foregroundStyle(Color.text)
+                    Button("פתיחה מחדש", action: reopen).accessibilityIdentifier("site.reopen")
+                }
+                .padding(.bottom, Space.s2)
+            }
             CourseSiteWindow(web: visit.web)
+                .id(ObjectIdentifier(visit))
+                .task(id: ObjectIdentifier(visit)) {
+                    isLate = false
+                    try? await Task.sleep(for: .seconds(20))
+                    if !Task.isCancelled { isLate = true }
+                }
         case .courses: list(visit)
         case .happened: happened(visit)
         }
