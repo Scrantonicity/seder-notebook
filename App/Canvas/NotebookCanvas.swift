@@ -747,6 +747,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.appWrites = { [weak self] in self.map { $0.ours || $0.canvas.drawingPolicy == .pencilOnly && $0.ownPen != nil && !$0.steps.isLineLanding } ?? false }
         things.isBusy = { [weak self] in self.map { $0.isBusy || $0.inHand != nil } ?? false }
+        things.inkIsOut = { [weak self] in self.map { $0.lasso.whole != nil || $0.eraser.whole != nil } ?? false }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
         things.pagesCame = { [weak self] in self?.reload() }
