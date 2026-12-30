@@ -272,6 +272,12 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
     /// The ink the tool draws with, by PencilKit's name for it. Nil for a tool that is no pen.
     func ink(for kind: ToolKind) -> PKInk.InkType? { kind == .ballPen && even && line == .solid ? .monoline : kind.inkType }
 
+    /// How thick its line is on the paper, under a hand that presses neither lightly nor firmly.
+    func drawn(of kind: ToolKind) -> CGFloat {
+        let width = width(of: kind)
+        return ink(for: kind)?.drawn(width) ?? width
+    }
+
     /// The colour the tool draws with, its opacity in the alpha.
     func ink(of kind: ToolKind) -> [CGFloat] {
         let row = colours(of: kind)

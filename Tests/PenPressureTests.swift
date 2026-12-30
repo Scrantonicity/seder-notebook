@@ -84,6 +84,29 @@ nonisolated struct PenPressureTests {
         #expect(PenPressure.Curve.chosen(in: defaults, isAsked: true) == .new)
     }
 
+    /// Nobody tells the pen of the choice: each line asks for it where the settings' row keeps it. Here that is a place of
+    /// this test's own, so lines that other tests write at the same time are not changed.
+    /// The simulator's build always asks; one that does not is not on trial, and is not tested here.
+    @Test(.enabled(if: PenPressure.Curve.isAsked)) func thePenAsksForTheChosenCurve() throws {
+        #expect(PenPressure.Curve.settings === UserDefaults.standard)
+        let name = "pen-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let hand: [PenPressure.Mark] = (0..<60).map { (CGPoint(x: 2 * CGFloat($0), y: 0), Double($0) / 60, $0 < 30 ? 0.55 : 2) }
+        var seen: Set<CGFloat> = []
+        for curve in PenPressure.Curve.allCases {
+            defaults.set(curve.rawValue, forKey: PenPressure.Curve.key)
+            let light = PenPressure.width(force: 0.55, pen: 5, by: curve), firm = PenPressure.width(force: 2, pen: 5, by: curve)
+            seen.insert(light)
+            PenPressure.Curve.$suite.withValue(name) {
+                // While it is written, and once it lands.
+                let spots = PenPressure.spots(hand, pen: 5, zoom: 1), landed = widths(PenPressure.shaped(stroke(hand.map { $0.force }), pen: 5))
+                #expect(spots.contains { abs($0.width - light) < 0.01 } && abs((spots.last?.width ?? 0) - firm) < 0.01, "\(curve)")
+                #expect(landed.contains { abs($0 - light) < 0.01 } && landed.contains { abs($0 - firm) < 0.01 }, "\(curve) \(landed)")
+            }
+        }
+        #expect(seen.count == PenPressure.Curve.allCases.count)
+    }
+
     // MARK: The end of a line
 
     /// A line of 30 points and then the way off the glass: 240 places a second, one point from each to the next.

@@ -123,8 +123,7 @@ final class HeldFigure {
                       transform: CGAffineTransform(a: zoom, b: 0, c: 0, d: zoom, tx: -offset.x, ty: -offset.y))
         let dark = canvas.overrideUserInterfaceStyle == .dark
         preview.path = path
-        let points = figure.drawn.path, isLine = [.pen, .monoline].contains(tool.inkType) && !points.isEmpty
-        preview.lineWidth = (isLine ? PenPressure.width(ofSize: points[points.count / 2].size.width) : tool.drawn) * zoom
+        preview.lineWidth = tool.drawn * zoom
         preview.lineCap = tool.inkType == .marker ? .butt : .round
         preview.strokeColor = (dark ? PKInkingTool.convertColor(tool.color, from: .light, to: .dark) : tool.color).cgColor
         preview.opacity = tool.inkType == .marker ? 0.5 : 1

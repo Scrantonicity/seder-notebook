@@ -33,7 +33,7 @@ enum HoverMark: Equatable {
     static func of(_ kind: ToolKind, _ style: ToolStyle, canvasShows: Bool) -> HoverMark? {
         switch kind {
         case .ballPen, .pencil, .fountainPen, .calligraphy, .highlighter:
-            canvasShows ? nil : .tip(style.width(of: kind), broad: kind == .fountainPen || kind == .highlighter)
+            canvasShows ? nil : .tip(style.drawn(of: kind), broad: kind == .fountainPen || kind == .highlighter)
         case .shapes, .tape, .laser: .tip(style.width(of: kind), broad: false)
         case .eraser: style.eraser == .part ? .ring(style.width(of: kind)) : .taken
         case .lasso: .taken

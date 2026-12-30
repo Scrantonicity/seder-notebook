@@ -15,7 +15,11 @@ nonisolated extension PenPressure.Curve {
         #endif
     }()
 
-    static func chosen(in defaults: UserDefaults = .standard, isAsked: Bool = isAsked) -> Self {
+    /// Where the settings' row keeps the choice: with the app's own settings. A test names a place of its own, for itself alone.
+    @TaskLocal static var suite: String?
+    static var settings: UserDefaults { suite.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
+
+    static func chosen(in defaults: UserDefaults = settings, isAsked: Bool = isAsked) -> Self {
         isAsked ? defaults.string(forKey: key).flatMap(Self.init) ?? .new : .new
     }
 }

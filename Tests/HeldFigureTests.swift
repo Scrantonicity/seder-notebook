@@ -200,6 +200,29 @@ struct HeldFigureTests {
         view.held.finish()
     }
 
+    /// While it is held, and as a thing on the page, it is as thick as the ink it was drawn in under a middle hand,
+    /// however hard this one pressed.
+    @Test(arguments: [(ToolKind.ballPen, 5, false, 3.74), (.ballPen, 5, true, 10), (.fountainPen, 8, false, 8), (.pencil, 10, false, 3.95)] as [(kind: ToolKind, width: CGFloat, even: Bool, thick: CGFloat)])
+    func aFigureIsAsThickAsItsInk(_ ink: (kind: ToolKind, width: CGFloat, even: Bool, thick: CGFloat)) throws {
+        tools.tap(ink.kind)
+        tools.style.even = ink.even
+        tools.setWidth(ink.width)
+        (view.tools, view.tools) = (nil, tools)
+        view.canvasViewDidBeginUsingTool(view.paper) // a stroke has the style that its tool had when it began
+        let hand = steps(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 304)])).map { step in
+            var step = step
+            step.force = 2
+            return step
+        }
+        #expect(view.held.make(hand, pages: pages))
+        func all(_ layer: CALayer) -> [CALayer] { [layer] + (layer.sublayers ?? []).flatMap(all) }
+        let held = all(view.layer).compactMap { $0 as? CAShapeLayer }.filter { !$0.isHidden && $0.lineCap == .round && $0.fillColor == nil && $0.path != nil }.map { $0.lineWidth / view.paper.zoomScale }
+        #expect(held.contains { abs($0 - ink.thick) < 0.05 }, "\(held)")
+        view.held.finish()
+        let width = try #require(things.first?.shape).width
+        #expect(abs(width - ink.thick) < 0.05, "\(width) for \(ink.thick)")
+    }
+
     @Test func aFigureNeverLeavesItsPage() throws {
         let circle = Hand.ellipse(CGPoint(x: 200, y: 300), 60, 60)
         #expect(view.held.make(steps(circle), pages: pages))
@@ -262,7 +285,7 @@ struct MadeInkTests {
     }
 
     /// How thick the middle of it is in a picture, and how dark, from 0 to 1.
-    private func seen(_ stroke: PKStroke, down: Bool = false) throws -> (thick: CGFloat, dark: CGFloat) {
+    static func seen(_ stroke: PKStroke, down: Bool = false) throws -> (thick: CGFloat, dark: CGFloat) {
         let part = down ? CGRect(x: 60, y: 80, width: 80, height: 80) : CGRect(x: 80, y: 60, width: 80, height: 80), scale: CGFloat = 4
         let image = try #require(PKDrawing(strokes: [stroke]).image(from: part, scale: scale).cgImage), (w, h) = (image.width, image.height)
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
@@ -296,9 +319,26 @@ struct MadeInkTests {
     /// And its line is as thick, whichever way it goes.
     @Test(arguments: MadeInkTests.lines, [false, true])
     func itIsAsThickAsPencilKits(_ ink: (kind: ToolKind, width: CGFloat, thick: CGFloat), down: Bool) throws {
-        let (thick, dark) = try seen(copy(ink.kind, ink.width, down: down), down: down)
+        let (thick, dark) = try Self.seen(copy(ink.kind, ink.width, down: down), down: down)
         print("MEASURE copy, \(ink.kind) \(ink.width) \(down ? "down" : "across"): \(thick) thick, \(dark) dark")
         #expect(abs(thick - ink.thick) < max(0.3, 0.08 * ink.thick), "\(ink.kind) \(ink.width): \(thick) for \(ink.thick)")
+    }
+
+    /// The kept copy of a line in dashes or dots has those of the line that lands: as many, each where it was.
+    @Test(arguments: [(ToolKind.fountainPen, 8), (.calligraphy, 14), (.pencil, 4), (.highlighter, 5), (.highlighter, 20)] as [(kind: ToolKind, width: CGFloat)], [LineStyle.dashed, .dotted])
+    func itsDashesAreThoseOfTheLineThatLands(_ ink: (kind: ToolKind, width: CGFloat), line: LineStyle) throws {
+        var style = ToolStyle()
+        (style.customWidth, style.line) = (ink.width, line)
+        let nib = Nib(try #require(ToolState.canvasTool(ink.kind, style) as? PKInkingTool), width: ink.width, line: line)
+        let steps = (0...50).map { HeldFigure.Step(place: CGPoint(x: 20 + 6 * CGFloat($0), y: 100), time: Double($0) / 60) }
+        let whole = try #require(HeldFigure.stroke(steps, tool: nib))
+        let landed = try #require(StrokeProcessor.finish(whole, style: style, rested: 0, hold: nil, zoom: 1, pages: [CGRect(x: 0, y: 0, width: 600, height: 800)])).strokes
+        let kept = StrokeCopy(steps: steps, pen: nib, begun: Date(timeIntervalSince1970: 1_796_000_000)).strokes
+        try #require(landed.count > 2 && kept.count == landed.count, "\(kept.count) for \(landed.count)")
+        for (a, b) in zip(kept, landed) {
+            let (a, b) = (InkPick.places(of: a), InkPick.places(of: b))
+            #expect(abs((a.first?.x ?? 0) - (b.first?.x ?? 1)) < 0.1 && abs((a.last?.x ?? 0) - (b.last?.x ?? 1)) < 0.1)
+        }
     }
 
     private nonisolated static let thinnest: [(kind: ToolKind, width: CGFloat)] = [
@@ -308,7 +348,7 @@ struct MadeInkTests {
     /// PencilKit shows nothing of a pen's point that is not larger than 2: a lost line that is kept must be seen.
     @Test(arguments: MadeInkTests.thinnest, [false, true])
     func theThinnestIsSeen(_ ink: (kind: ToolKind, width: CGFloat), down: Bool) throws {
-        let (thick, dark) = try seen(copy(ink.kind, ink.width, down: down), down: down)
+        let (thick, dark) = try Self.seen(copy(ink.kind, ink.width, down: down), down: down)
         print("MEASURE thinnest, \(ink.kind) \(ink.width) \(down ? "down" : "across"): \(thick) thick, \(dark) dark")
         #expect(thick > 0.3 && dark > 0.1, "\(ink.kind) \(ink.width): \(thick) thick, \(dark) dark")
     }
