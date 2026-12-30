@@ -106,19 +106,17 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         active = sides.firstIndex { $0.id == stays?.id } ?? 0
     }
 
-    /// Closes a tab, and the notebook with it. The tab beside it is opened when nothing else is, and
-    /// with no tab left the window goes to the library, with what was there still shown on the way.
+    /// Closes a tab, and the notebook with it. The tab beside it is opened when nothing else is.
     mutating func closeTab(_ notebook: UUID) {
         let place = tabs.firstIndex(of: notebook) ?? 0
         tabs.removeAll { $0 == notebook }
         left[notebook] = nil
         before.removeAll { $0.notebook == notebook }
         guard sides.contains(where: { $0.notebook == notebook }) else { return }
-        let stays = here, all = sides
+        let stays = here
         sides.removeAll { $0.notebook == notebook }
         active = sides.firstIndex { $0.id == stays?.id } ?? 0
-        guard sides.isEmpty else { return }
-        if tabs.isEmpty { before = all } else { go(to: tabs[min(place, tabs.count - 1)]) }
+        if sides.isEmpty, !tabs.isEmpty { go(to: tabs[min(place, tabs.count - 1)]) }
     }
 
     /// Back to the library. The tabs stay for the next notebook that is opened.

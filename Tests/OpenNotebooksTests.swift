@@ -279,8 +279,7 @@ struct OpenNotebooksTests {
         open.open(a)
         open.open(a, on: .left)
         open.keep(only: [b])
-        #expect(open.sides.isEmpty && open.tabs.isEmpty)
-        #expect(open.shown.map(\.notebook) == [a, a]) // still seen as the library comes, and not an empty screen
+        #expect(open.shown.isEmpty && open.tabs.isEmpty)
         open.back(to: b)
         #expect(open.sides.map(\.notebook) == [b])
     }

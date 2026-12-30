@@ -8,6 +8,8 @@ struct SplitNotebooks: View {
     @Environment(NotebookStore.self) private var store
     @Environment(\.layoutDirection) private var direction
     @Binding var open: OpenNotebooks
+    /// What was on the screen last, for when the last notebook goes from under it.
+    @State private var last = OpenNotebooks()
     /// The words of the search in the library.
     let finding: String
     /// Makes a notebook, and opens it in the side in use.
@@ -31,12 +33,15 @@ struct SplitNotebooks: View {
     /// The ground between the two.
     private static let gap = Space.s3
 
+    /// What is drawn. With no notebook left it is what was there, until the library has come.
+    private var seen: OpenNotebooks { open.shown.isEmpty ? last : open }
+
     var body: some View {
-        let arrangement = open.arrangement(in: size)
+        let arrangement = seen.arrangement(in: size)
         VStack(spacing: 0) {
             // With one at a time, the row is also the way to the other side.
             let hidden = arrangement == .one && open.isSplit
-            if open.front.map(bare.contains) != true, (showsTabs || Launch.sample == "tabs") && open.tabs.count > 1 || hidden {
+            if seen.front.map(bare.contains) != true, (showsTabs || Launch.sample == "tabs") && open.tabs.count > 1 || hidden {
                 NotebookTabs(open: $open, listed: $listed, otherSide: hidden)
             }
             sides(arrangement)
@@ -49,6 +54,7 @@ struct SplitNotebooks: View {
         }
         .background(Color.desk.ignoresSafeArea())
         .overlay { NotebookSwitcher(open: $open, isOpen: $listed, beside: beside, size: size) }
+        .onChange(of: open, initial: true) { if !open.shown.isEmpty { last = open } }
         // However it was closed: opened from the edge or from a menu, it goes to a notebook.
         .onChange(of: listed) { if !listed { beside = false } }
         // Around the list too: a notebook is dragged from it onto the pages.
@@ -72,11 +78,11 @@ struct SplitNotebooks: View {
         case .column: AnyLayout(VStackLayout(spacing: Self.gap))
         }
         let length = (arrangement == .column ? size.height : size.width) - Self.gap
-        let first = open.share(of: length)
+        let first = seen.share(of: length)
         return layout {
-            ForEach(open.shown) { side in
-                let long = side.id == open.shown.first?.id ? first : length - first
-                let isActive = side.id == open.front, shown = arrangement != .one || isActive
+            ForEach(seen.shown) { side in
+                let long = side.id == seen.shown.first?.id ? first : length - first
+                let isActive = side.id == seen.front, shown = arrangement != .one || isActive
                 LockGate(notebook: side.notebook, cancel: open.isSplit ? { open.close(side.id) } : nil) {
                     NotebookView(notebookID: side.notebook, finding: finding,
                                  place: NotebookPlace(side: side.id, page: side.page, sight: side.sight, isActive: isActive, onList: { listed = true },
@@ -111,7 +117,7 @@ struct SplitNotebooks: View {
         let length = (row ? size.width : size.height) - Self.gap
         // A finger that goes right makes the first side, the right one, shorter.
         let way: CGFloat = row && direction == .rightToLeft ? -1 : 1
-        let long = min(max(open.share(of: length) + pull * way, 0), length)
+        let long = min(max(seen.share(of: length) + pull * way, 0), length)
         let layout = row ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         // The place to hold is wider than the line, over a little of the pages beside it.
         let before = max(0, long - (Size.control - Self.gap) / 2)

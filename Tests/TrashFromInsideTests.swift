@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import PencilKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import SederNotebook
@@ -100,6 +101,49 @@ struct TrashFromInsideTests {
         #expect(desk.player.notebook == notebook)
         NotebookView.trash(notebook, canvas: canvas().handle, sound: desk, in: store)
         #expect(desk.player.recording == nil)
+    }
+
+    /// The last notebook goes, and its pages are on the screen until the library has come over them.
+    @Test func thePagesAreSeenUntilTheLibraryComes() async throws {
+        _ = macTestHostHasBundleID
+        let desk = Opened({ var open = OpenNotebooks(); open.open(notebook); return open }())
+        let host = UIHostingController(rootView: Shown(desk: desk).presented(with: store, Thumbnails(store: store)))
+        let screen = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map(UIWindow.init(windowScene:)) ?? UIWindow()
+        screen.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        screen.rootViewController = host
+        screen.isHidden = false
+        defer { screen.isHidden = true }
+        try await until { canvases(in: screen).count == 1 }
+        // In both halves: what the window has open does reach the screen.
+        desk.open.open(notebook, on: .left)
+        try await until { canvases(in: screen).count == 2 }
+
+        store.trashNotebook(notebook)
+        desk.open.keep(only: [])
+        try await until { desk.drawn == 0 }
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(desk.open.shown.isEmpty)
+        #expect(canvases(in: screen).count == 2)
+    }
+
+    @MainActor @Observable final class Opened {
+        var open: OpenNotebooks
+        /// How many notebooks were open when the screen was drawn last.
+        @ObservationIgnored var drawn = 0
+        init(_ open: OpenNotebooks) { self.open = open }
+    }
+
+    private struct Shown: View {
+        @Bindable var desk: Opened
+        var body: some View {
+            desk.drawn = desk.open.sides.count
+            return SplitNotebooks(open: $desk.open, finding: "", newNotebook: {})
+        }
+    }
+
+    private func canvases(in view: UIView) -> [NotebookCanvasView] {
+        view.subviews.flatMap { ($0 as? NotebookCanvasView).map { [$0] } ?? canvases(in: $0) }
     }
 
     /// A board that nothing is on goes for good as it is left; one in the trash is offered back.
