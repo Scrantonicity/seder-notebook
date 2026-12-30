@@ -389,7 +389,11 @@ struct LibraryView: View {
             case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
-            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
+            case "import-refused-sent":
+                path = [lecture]
+                try? await Task.sleep(for: .seconds(2)) // the lecture is open by now
+                Launch.files(for: screen).forEach { arrive($0) }
+            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files", "import-refused":
                 // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
                 show(await PickedFiles.open(Launch.files(for: screen), ours: false))

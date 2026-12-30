@@ -12,6 +12,30 @@ final class LibraryFlowTests: XCTestCase {
         return app
     }
 
+    /// A file that is closed with a password says so where the student is: in the library, over the
+    /// notebook it was asked into, and, when another app sent it, before that notebook comes back.
+    @MainActor func testALockedFileSaysWhyWhereTheStudentIs() {
+        continueAfterFailure = false
+        for (screen, close) in [("import-refused", "הבנתי"), ("import-refused-here", "סגירה"), ("import-refused-sent", "הבנתי")] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SEDER_SAMPLE"] = screen
+            app.launchArguments = ["-uiTestDir"]
+            app.launch()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 30), "\(screen): nothing was said")
+            let why = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "יש סיסמה על הקובץ")).firstMatch
+            XCTAssertTrue(why.exists, "\(screen): \(alert.debugDescription)")
+            alert.buttons[close].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "\(screen): the message stayed")
+            if screen == "import-refused" {
+                XCTAssertFalse(element("canvas", in: app).exists, screen)
+            } else {
+                XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10), "\(screen): the notebook did not come back")
+            }
+            app.terminate()
+        }
+    }
+
     @MainActor private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }

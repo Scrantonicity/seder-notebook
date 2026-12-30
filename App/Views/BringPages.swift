@@ -25,6 +25,11 @@ struct BringPages: ViewModifier {
                 canvas.view?.flush()
                 if case .success(let urls) = result { Task { await bring(urls) } }
             }
+            .task {
+                guard let screen = Launch.sample, screen == "import-refused-here" else { return }
+                try? await Task.sleep(for: .seconds(1)) // the notebook is on the screen by now
+                await bring(Launch.files(for: screen))
+            }
             .sheet(item: $picked, onDismiss: back) { files in
                 ImportSheet(picked: files, target: .existing, after: page?.id) { _, _ in
                     if case .running = store.imports[notebookID]?.state { letWait() }

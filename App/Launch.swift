@@ -27,6 +27,8 @@ enum Launch {
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
     /// "import-files" asks about the files whose paths are in `SEDER_FILES`, with colons between.
+    /// "import-refused" brings a file closed with a password to the library, "import-refused-here" to
+    /// the open lecture, and "import-refused-sent" from another app while the lecture is open.
     /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
     /// one that is not, "find-kinds" for one that is also typed and said, "find-heard" only where it
     /// was said (`LaunchLessons.swift`), "contents" opens its contents, and "one-page" shows one page at a time.
@@ -420,7 +422,7 @@ enum Launch {
     }
 
     /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
-    /// or the deck locked with a password.
+    /// the deck locked with a password, or a document that is.
     static func files(for screen: String) -> [URL] {
         guard let deck = try? slides() else { return [] }
         let folder = FileManager.default.temporaryDirectory
@@ -434,6 +436,12 @@ enum Launch {
             let locked = folder.appending(path: "מבחן לדוגמה 2025.pdf")
             PDFDocument(url: deck)?.write(to: locked, withOptions: [.userPasswordOption: "1234", .ownerPasswordOption: "1234"])
             return [locked]
+        case "import-refused", "import-refused-here", "import-refused-sent":
+            // As far as it is looked at: the header of the old form, and the name of the stream that is closed.
+            let closed = folder.appending(path: "מבחן.docx")
+            let name = Data("EncryptedPackage\0".utf16.flatMap { [UInt8($0), 0] })
+            try? (Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) + Data(count: 504) + name).write(to: closed)
+            return [closed]
         case "import-files":
             // Real files, copied as another app would hand them over.
             return (ProcessInfo.processInfo.environment["SEDER_FILES"] ?? "").split(separator: ":").compactMap { path in
