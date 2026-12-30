@@ -193,10 +193,9 @@ final class InkSteps: UndoManager {
     override var canUndo: Bool { !rest && super.canUndo }
     override var canRedo: Bool { !rest && super.canRedo }
     override func undo() {
-        let swaps = isSwapping
-        isSwapping = false
-        guard canUndo, swaps || isClear(or: { $0.undo() }) else { return }
-        if !swaps { onUndo() }
+        defer { isSwapping = false }
+        guard canUndo, isSwapping || isClear(or: { $0.undo() }) else { return }
+        if !isSwapping { onUndo() }
         super.undo()
     }
     /// At once when only a copy is still to go in the drawing: that is a new step, and leaves nothing to put back.
@@ -204,7 +203,8 @@ final class InkSteps: UndoManager {
 
     /// Told before a step is taken back, and not when another only takes its place.
     var onUndo: () -> Void = {}
-    private var isSwapping = false
+    /// The newest step is taken back for another to take its place.
+    private(set) var isSwapping = false
 
     /// The canvas whose steps these are.
     weak var canvas: PKCanvasView?
@@ -322,7 +322,7 @@ final class InkSteps: UndoManager {
     /// for this knows that no stroke is under way.
     func leaveNewestToPencilKit() {
         newest?.back = nil
-        isSwapping = true
+        isSwapping = canUndo
         gaveUp()
     }
 

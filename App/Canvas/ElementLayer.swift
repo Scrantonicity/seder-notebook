@@ -926,9 +926,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         showGuides(lines, on: chosen.page)
     }
 
-    /// A step back is made on the whole of the ink: a thing that is in the hand with some of it is let go of first.
+    /// A step back is made on the whole of the ink: a thing that is in the hand with some of it is let go of first. Not when
+    /// the eraser has its own step taken back: PencilKit does nothing for that once the drawing is set.
     @objc private func willStep(_ note: Notification) {
-        if riding != nil, drag != nil, note.object as AnyObject? === history() { drop(keeps: false) }
+        guard let steps = history(), note.object as AnyObject? === steps, (steps as? InkSteps)?.isSwapping != true else { return }
+        gatherInk()
     }
 
     /// The finger lifted, or (`keeps` false) something took the touch from it.

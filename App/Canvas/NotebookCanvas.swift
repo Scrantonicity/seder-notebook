@@ -1337,7 +1337,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// All the ink while a tool has some of it in its hand, off the canvas; nil when the canvas has it all.
-    private var inHand: PKDrawing? { lasso.whole ?? eraser.whole ?? things.wholeInk }
+    private var inHand: PKDrawing? { lasso.whole ?? eraser.whole ?? things.wholeInk?.ink }
 
     /// All the ink, for the file. The app may be ended before the strokes that are on their way are in the drawing: the file
     /// has them as the app saw them, until the drawing does.
