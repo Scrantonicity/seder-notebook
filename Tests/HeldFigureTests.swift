@@ -301,6 +301,23 @@ struct MadeInkTests {
         #expect(abs(thick - ink.thick) < max(0.3, 0.08 * ink.thick), "\(ink.kind) \(ink.width): \(thick) for \(ink.thick)")
     }
 
+    /// The kept copy of a line in dashes or dots has those of the line that lands: as many, each where it was.
+    @Test(arguments: [(ToolKind.fountainPen, 8), (.calligraphy, 14), (.pencil, 4), (.highlighter, 5), (.highlighter, 20)] as [(kind: ToolKind, width: CGFloat)], [LineStyle.dashed, .dotted])
+    func itsDashesAreThoseOfTheLineThatLands(_ ink: (kind: ToolKind, width: CGFloat), line: LineStyle) throws {
+        var style = ToolStyle()
+        (style.customWidth, style.line) = (ink.width, line)
+        let nib = Nib(try #require(ToolState.canvasTool(ink.kind, style) as? PKInkingTool), width: ink.width, line: line)
+        let steps = (0...50).map { HeldFigure.Step(place: CGPoint(x: 20 + 6 * CGFloat($0), y: 100), time: Double($0) / 60) }
+        let whole = try #require(HeldFigure.stroke(steps, tool: nib))
+        let landed = try #require(StrokeProcessor.finish(whole, style: style, rested: 0, hold: nil, zoom: 1, pages: [CGRect(x: 0, y: 0, width: 600, height: 800)])).strokes
+        let kept = StrokeCopy(steps: steps, pen: nib, begun: Date(timeIntervalSince1970: 1_796_000_000)).strokes
+        try #require(landed.count > 2 && kept.count == landed.count, "\(kept.count) for \(landed.count)")
+        for (a, b) in zip(kept, landed) {
+            let (a, b) = (InkPick.places(of: a), InkPick.places(of: b))
+            #expect(abs((a.first?.x ?? 0) - (b.first?.x ?? 1)) < 0.1 && abs((a.last?.x ?? 0) - (b.last?.x ?? 1)) < 0.1)
+        }
+    }
+
     private nonisolated static let thinnest: [(kind: ToolKind, width: CGFloat)] = [
         (.fountainPen, 1.5), (.fountainPen, 2), (.calligraphy, 2), (.pencil, 2.5), (.ballPen, 0.3), (.highlighter, 5),
     ]
