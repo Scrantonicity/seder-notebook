@@ -16,6 +16,18 @@ final class TwoNotebooksTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(message): \(canvas.value ?? "")")
     }
 
+    /// From the menu of the open notebook.
+    @MainActor private func toTheTrash(in app: XCUIApplication) {
+        element("notebook.more", in: app).tap()
+        // The key that opens the menu has the same name as the line in it.
+        let rest = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "עוד", "notebook.more")).firstMatch
+        XCTAssertTrue(rest.waitForExistence(timeout: 5))
+        rest.tap()
+        let trash = app.buttons["העברה לסל"].firstMatch
+        XCTAssertTrue(trash.waitForExistence(timeout: 5), "no trash in the menu")
+        trash.tap()
+    }
+
     /// The list is drawn in from the edge, a long press on the notebook opens it beside itself,
     /// what is drawn in each half is in the other too, and undo in one takes only its own stroke.
     @MainActor func testTheSameNotebookInTwoHalvesKeepsTheInkOfBoth() {
@@ -160,17 +172,7 @@ final class TwoNotebooksTests: XCTestCase {
         }
         XCTAssertEqual(tabs.count, 2)
 
-        func toTheTrash() {
-            element("notebook.more", in: app).tap()
-            // The key that opens the menu has the same name as the line in it.
-            let rest = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "עוד", "notebook.more")).firstMatch
-            XCTAssertTrue(rest.waitForExistence(timeout: 5))
-            rest.tap()
-            let trash = app.buttons["העברה לסל"].firstMatch
-            XCTAssertTrue(trash.waitForExistence(timeout: 5), "no trash in the menu")
-            trash.tap()
-        }
-        toTheTrash()
+        toTheTrash(in: app)
         wait(canvas, for: 1, "the next tab does not have the screen")
         XCTAssertLessThan(tabs.count, 2, "the notebook in the trash still has its tab")
         let back = app.buttons["ביטול"].firstMatch
@@ -178,7 +180,7 @@ final class TwoNotebooksTests: XCTestCase {
         back.tap()
 
         // The last one that is open: the library has the screen, and the way back is there too.
-        toTheTrash()
+        toTheTrash(in: app)
         XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10), "an empty screen")
         let cards = app.buttons.matching(identifier: "library.notebook")
         XCTAssertTrue(back.waitForExistence(timeout: 5), "no way back in the library")
@@ -189,5 +191,24 @@ final class TwoNotebooksTests: XCTestCase {
         cards.firstMatch.tap()
         XCTAssertTrue(canvas.waitForExistence(timeout: 10))
         XCTAssertTrue(["strokes: 1", "strokes: 2"].contains(canvas.value as? String ?? ""), "it came back without its strokes")
+    }
+
+    /// With the row of tabs off, as it is at first, no notebook that was left before opens by itself.
+    @MainActor func testWithNoTabsTheTrashLeadsToTheLibrary() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDir", "-view.tabs", "NO", "-uiTestLongMessages"]
+        app.launch()
+        for first in [true, false] {
+            XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10))
+            element("library.new", in: app).tap()
+            XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10))
+            if first { element("notebook.home", in: app).tap() }
+        }
+        toTheTrash(in: app)
+        XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10), "the notebook that was left before opened")
+        XCTAssertTrue(app.buttons["ביטול"].firstMatch.waitForExistence(timeout: 5), "no way back in the library")
+        let left = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element("canvas", in: app))
+        XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 10), .completed, "a notebook is still on the screen")
     }
 }

@@ -106,8 +106,9 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         active = sides.firstIndex { $0.id == stays?.id } ?? 0
     }
 
-    /// Closes a tab, and the notebook with it. The tab beside it is opened when nothing else is.
-    mutating func closeTab(_ notebook: UUID) {
+    /// Closes a tab, and the notebook with it. The tab beside it is opened when nothing else is,
+    /// unless the row of tabs is not `rowShown`: then the window goes to the library.
+    mutating func closeTab(_ notebook: UUID, rowShown: Bool = true) {
         let place = tabs.firstIndex(of: notebook) ?? 0
         tabs.removeAll { $0 == notebook }
         left[notebook] = nil
@@ -116,7 +117,9 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         let stays = here
         sides.removeAll { $0.notebook == notebook }
         active = sides.firstIndex { $0.id == stays?.id } ?? 0
-        if sides.isEmpty, !tabs.isEmpty { go(to: tabs[min(place, tabs.count - 1)]) }
+        guard sides.isEmpty else { return }
+        // What was open before an earlier visit to the library is not shown on the way there.
+        if rowShown, !tabs.isEmpty { go(to: tabs[min(place, tabs.count - 1)]) } else { before = [] }
     }
 
     /// Back to the library. The tabs stay for the next notebook that is opened.
@@ -158,9 +161,10 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         sides[place].sight = sight
     }
 
-    /// Forgets the notebooks that are no longer there.
-    mutating func keep(only live: Set<UUID>) {
-        for notebook in Set(tabs + (sides + before).map(\.notebook)) where !live.contains(notebook) { closeTab(notebook) }
+    /// Forgets the notebooks that are no longer there. `rowShown`: the student sees the tabs. Without
+    /// them, a notebook they left some time ago does not open by itself in the place of one that went.
+    mutating func keep(only live: Set<UUID>, rowShown: Bool = true) {
+        for notebook in Set(tabs + (sides + before).map(\.notebook)) where !live.contains(notebook) { closeTab(notebook, rowShown: rowShown) }
         if active >= sides.count { active = 0 }
         if sides.count > 2 { sides = Array(sides.prefix(2)) }
     }
