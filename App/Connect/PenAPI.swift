@@ -151,7 +151,7 @@ nonisolated struct PenAPI: Sendable {
     /// The platform answers where it is asked. An answer that sends the call on to another
     /// address (a network's sign-in page does) is not followed, and the token does not go along.
     /// Written with its completion handler: the compiler crashes on the `async` form of this method.
-    private nonisolated final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    nonisolated final class NoRedirect: NSObject, URLSessionTaskDelegate {
         static let one = NoRedirect()
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

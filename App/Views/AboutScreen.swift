@@ -6,6 +6,7 @@ struct AboutScreen: View {
     @Environment(NotebookStore.self) private var store
     @Environment(SederDesk.self) private var seder: SederDesk?
     @State private var room: Int?
+    @State private var triesSite = Launch.sample == "course-site"
     @AppStorage(Troubles.sendsKey) private var sends = true
 
     /// What is kept, and what goes out of the iPad. Only a build with the platform's address can
@@ -24,6 +25,8 @@ struct AboutScreen: View {
         Form {
             Section {
                 LabeledContent("גרסה", value: Troubles.version).accessibilityIdentifier("about.version")
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 5) { triesSite = true }
                 LabeledContent("פועלת על", value: "אייפד עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {
@@ -64,6 +67,7 @@ struct AboutScreen: View {
         .navigationTitle("על האפליקציה")
         .navigationBarTitleDisplayMode(.inline)
         .task { room = await Storage.room(at: store.directory) }
+        .fullScreenCover(isPresented: $triesSite) { CourseSiteScreen() }
     }
 
     /// What helps to understand a fault, with no name and nothing of what is written.
