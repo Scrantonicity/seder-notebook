@@ -541,6 +541,23 @@ struct NotebookView: View {
             }
         }
         .disabled(reads)
+        // Last, and by itself: not where a hand that meant something else lands.
+        Section {
+            let trash = Library.CardAction.trash
+            Button(trash.title, icon: trash.icon, role: .destructive) { Self.trash(notebook.id, canvas: canvas, sound: sound, in: store) }
+        }
+    }
+
+    /// To the trash from inside the notebook. What was written goes to disk first, a recording that
+    /// is under way in it ends and is kept, and one that is heard falls silent. Where the window goes
+    /// then is for what shows the notebooks: they are only the ones that are not in the trash.
+    static func trash(_ id: UUID, canvas: CanvasHandle, sound: SoundDesk?, in store: NotebookStore) {
+        canvas.view?.flush()
+        if let sound {
+            if sound.recorder.isOn, sound.recorder.notebook == id { sound.recorder.stop() }
+            if sound.player.notebook == id { sound.player.close() }
+        }
+        store.trashNotebook(id)
     }
 
     /// What only a notebook of pages has.

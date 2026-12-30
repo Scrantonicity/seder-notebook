@@ -491,9 +491,10 @@ final class NotebookStore {
             && pages.count(where: { !$0.isCover && $0.waiting != true }) == 1
     }
 
-    /// Takes away a board that nothing was ever put on, as it is left.
+    /// Takes away a board that nothing was ever put on, as it is left. One that was moved to the
+    /// trash stays there: a line on the screen offers it back.
     func dropEmptyBoard(_ id: UUID) {
-        guard let notebook = notebook(id), notebook.isBoard, notebook.pages.allSatisfy({ $0.revision == 0 && !isWritten($0.id, in: id) }),
+        guard let notebook = notebook(id), notebook.isBoard, notebook.deletedAt == nil, notebook.pages.allSatisfy({ $0.revision == 0 && !isWritten($0.id, in: id) }),
               (try? FileManager.default.contentsOfDirectory(atPath: audioFolder(id).path(percentEncoded: false)))?.isEmpty ?? true else { return }
         mutate(id, touch: false) { $0.deletedAt = now() }
         deleteForever(notebook: id)
