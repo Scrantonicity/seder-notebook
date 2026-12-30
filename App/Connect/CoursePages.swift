@@ -32,12 +32,26 @@ nonisolated enum CoursePages {
                 .map { .line(TextBody(string: String($0), size: MarkdownFile.size)) }
         }
         let (marked, formulas) = CourseFormulas.taken(from: text)
-        var side = true
-        return try MarkdownFile.rows(of: marked).map { row in
+        let read = try MarkdownFile.rows(of: marked)
+        // The side of a table is that of its first letter, as where its columns start.
+        var tables: [Int: Bool] = [:]
+        for case .cells(let cells, let table, _, _) in read where tables[table] == nil {
+            tables[table] = TextBody.startsRightToLeft(cells.map(\.string).joined(separator: " "))
+        }
+        var side = true, columns: [Int: Bool] = [:]
+        return read.map { row in
             switch row {
-            case .line(let line): .line(CourseFormulas.put(formulas, in: line, side: &side))
+            case .line(let line): return .line(CourseFormulas.put(formulas, in: line, side: &side))
             case .cells(let cells, let table, let at, let isHeader):
-                .cells(cells.map { CourseFormulas.put(formulas, in: $0, side: &side) }, table: table, row: at, isHeader: isHeader)
+                return .cells(cells.enumerated().map { column, cell in
+                    // A formula or a number has no letter to say where it starts: it is under the heading of its column.
+                    let starts = TextBody.startsRightToLeft(cell.string)
+                    if isHeader { columns[column] = starts ?? tables[table] ?? true }
+                    var start = starts ?? columns[column] ?? true
+                    var made = CourseFormulas.put(formulas, in: cell, side: &start)
+                    made.rightToLeft = start
+                    return made
+                }, table: table, row: at, isHeader: isHeader)
             }
         }
     }
