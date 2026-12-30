@@ -244,14 +244,20 @@ struct PickedFiles: Identifiable {
         var urls: [URL] = [], left: [(name: String, why: ImportError)] = []
         for provider in providers {
             let name = provider.suggestedName ?? "קובץ בלי שם"
-            guard let type = PickedFile.types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else {
-                left.append((name, .notTaken))
-                continue
+            // Only what holds one of these types is handed over by `onDrop`.
+            guard let type = PickedFile.types.lazy.compactMap({ provider.registeredContentTypes(conformingTo: $0).first }).first else { continue }
+            do {
+                urls.append(try await withCheckedThrowingContinuation { (waiting: CheckedContinuation<URL, any Error>) in
+                    _ = provider.loadFileRepresentation(for: type) { file, _, error in
+                        do {
+                            guard let file else { throw error ?? ImportError.unreadable }
+                            waiting.resume(returning: try copy(file))
+                        } catch { waiting.resume(throwing: error) }
+                    }
+                })
+            } catch {
+                left.append((name, NotebookStore.isOutOfSpace(error) ? .noSpace : .unreadable))
             }
-            let url: URL? = await withCheckedContinuation { waiting in
-                _ = provider.loadFileRepresentation(for: type) { file, _, _ in waiting.resume(returning: file.flatMap(copy)) }
-            }
-            if let url { urls.append(url) } else { left.append((name, .unreadable)) }
         }
         var picked = await open(urls, ours: true)
         for one in left { picked.refuse(one.name, one.why) }
@@ -259,7 +265,7 @@ struct PickedFiles: Identifiable {
     }
 
     /// In a folder of its own, so the file keeps its name.
-    private nonisolated static func copy(_ file: URL) -> URL? {
+    private nonisolated static func copy(_ file: URL) throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "dropped-\(UUID().uuidString)")
         let copy = folder.appending(path: file.lastPathComponent)
         do {
@@ -268,7 +274,7 @@ struct PickedFiles: Identifiable {
             return copy
         } catch {
             try? FileManager.default.removeItem(at: folder)
-            return nil
+            throw error
         }
     }
 }

@@ -3,6 +3,7 @@ import Foundation
 import PDFKit
 import PencilKit
 import Testing
+import UniformTypeIdentifiers
 @testable import SederNotebook
 #if canImport(UIKit)
 import UIKit
@@ -303,12 +304,22 @@ struct FilesInTests {
         #expect(none.files.isEmpty && none.refusal == "5 קבצים לא נפתחו.\n4 קבצים: \(ImportError.locked.localizedDescription)\n\u{2068}5.zip\u{2069}: \(ImportError.notTaken.localizedDescription)")
     }
 
-    @Test func whatIsDroppedAndNotTakenIsNamed() async throws {
-        let film = NSItemProvider(item: Data([1]) as NSData, typeIdentifier: "public.mpeg-4")
-        film.suggestedName = "הרצאה 4"
+    /// A dropped file that did not arrive, because there was no room for it or for a reason not known.
+    @Test func whatIsDroppedAndDoesNotArriveSaysWhy() async throws {
+        let failing = [("הרצאה 4", POSIXError(.ENOSPC) as any Error), ("הרצאה 5", CocoaError(.fileReadUnknown))].map { name, error in
+            let provider = NSItemProvider()
+            provider.suggestedName = name
+            provider.registerFileRepresentation(for: .pdf) { @Sendable done in
+                done(nil, false, error)
+                return nil
+            }
+            return provider
+        }
         let page = try #require(NSItemProvider(contentsOf: try pdf([300], name: "א.pdf")))
-        let picked = await PickedFiles.dropped([film, page])
-        #expect(picked.files.count == 1 && picked.reasons == ["\u{2068}הרצאה 4\u{2069}: \(ImportError.notTaken.localizedDescription)"])
+        let picked = await PickedFiles.dropped(failing + [page])
+        #expect(picked.files.count == 1 && picked.reasons.count == 2, "\(picked.reasons)")
+        #expect(picked.reasons.first == "\u{2068}הרצאה 4\u{2069}: \(NotebookStore.noSpace)")
+        #expect(picked.reasons.last?.hasPrefix("\u{2068}הרצאה 5\u{2069}: הקובץ לא נפתח. ") == true)
         picked.files.forEach { $0.release() }
         #expect(await PickedFiles.dropped([]).refusal == nil)
     }
