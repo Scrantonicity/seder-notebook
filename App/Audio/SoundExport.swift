@@ -15,6 +15,20 @@ nonisolated enum SoundExport {
         try await write(await SoundTrack.joined(clips, files: files), to: file)
     }
 
+    /// The same, told whether all of it is heard: a sound that does not read is silent in the file, and
+    /// where none of them reads there is no file.
+    @concurrent static func writeWhole(_ clips: [RecordingBook.Clip], files: [UUID: URL], to file: URL) async throws -> Bool {
+        let asked = Set(clips.map(\.sound))
+        var read = 0
+        for id in asked {
+            guard let url = files[id], let tracks = try? await AVURLAsset(url: url).loadTracks(withMediaType: .audio), !tracks.isEmpty else { continue }
+            read += 1
+        }
+        guard read > 0 else { throw CocoaError(.fileReadCorruptFile) }
+        try await write(clips, files: files, to: file)
+        return read == asked.count
+    }
+
     /// The recordings as files with their names, in `folder`. `sounds`: where each sound is.
     @concurrent static func files(of recordings: [RecordingBook.Recording], sounds: [UUID: URL], in folder: URL) async throws -> [URL] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

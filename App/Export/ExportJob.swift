@@ -114,6 +114,8 @@ nonisolated struct ExportJob: Sendable {
     struct Files: Sendable, Equatable {
         var urls: [URL] = []
         var unread: [Int] = []
+        /// The pages whose slide could not be read: they go out without it.
+        var bare: [Int] = []
         /// A strip of tape is on one of the pages.
         var taped = false
         /// The notebooks without a typed word, which made no file of text.
@@ -165,6 +167,9 @@ nonisolated struct ExportJob: Sendable {
         // Without a page the renderer writes a file that is no PDF.
         guard count > 0, ExportOptions.takes(options.password) else { throw CocoaError(.fileWriteUnknown) }
         let folder = try Self.freshFolder()
+        var isWhole = false
+        // What was cut short, or did not fit, is of no use to anyone.
+        defer { if !isWhole { try? FileManager.default.removeItem(at: folder) } }
         var made = Files()
         var done = 0
         var names: Set<String> = []
@@ -179,6 +184,7 @@ nonisolated struct ExportJob: Sendable {
                     let elements = Self.elements(of: sheet)
                     if ink == nil || elements == nil { made.unread.append(sheet.number) }
                     if let url = sheet.source, open[url] == nil { open[url] = PDFDocument(url: url) }
+                    if let url = sheet.source, open[url] == nil { made.bare.append(sheet.number) }
                     var page = sheet.page
                     if !options.lines {
                         page.paper = .blank
@@ -268,6 +274,7 @@ nonisolated struct ExportJob: Sendable {
                 }
             }
         }
+        isWhole = true
         return made
     }
 
