@@ -88,13 +88,14 @@ import Testing
         let hash = has(deck)
         iPad.wait(minutes: 11)
         await iPad.front()
-        let late = try #require(iPad.desk.late(try #require(iPad.today.first)))
+        let lesson = try #require(iPad.today.first)
+        let late = try #require(iPad.desk.late(lesson))
         await iPad.desk.add(late, to: opened)
         let pages = await iPad.pages(opened)
         #expect(pages.count == 3 && pages.dropFirst().allSatisfy { $0.background?.source == "\(hash).pdf" } && pages[0].background == nil)
         await iPad.desk.add(late, to: opened)
         #expect(await iPad.pages(opened).count == 3)
-        #expect(iPad.desk.late(try #require(iPad.today.first)) == nil)
+        #expect(iPad.desk.late(lesson) == nil)
     }
 
     /// The student began to record: that does not wait for pages to be made.

@@ -122,7 +122,7 @@ nonisolated enum CourseFormulas {
 #if canImport(UIKit)
 import UIKit
 
-extension CoursePages {
+nonisolated extension CoursePages {
     /// The file as a PDF, in a new temporary file that is the caller's. Throws, and leaves nothing
     /// behind, when there is nothing to show.
     @MainActor static func pdf(of original: URL) async throws -> URL {
