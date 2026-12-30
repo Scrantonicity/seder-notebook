@@ -7,6 +7,9 @@ nonisolated enum OfficeFile: CaseIterable, Sendable {
     /// How long a file may take. The first one waits for the system's web process to start, which took
     /// up to 24 seconds on a loaded test machine; the tests set a longer wait.
     @MainActor static var patience = Duration.seconds(60)
+    /// How long the first try may take. The system's web process can stall as it starts and never end
+    /// the reading, and a new one then reads the file in seconds.
+    @MainActor static var firstTry = Duration.seconds(20)
 
     /// The most that is taken in: a file from outside is not trusted to be of a sane size.
     static let mostBytes = 300_000_000
@@ -67,9 +70,13 @@ extension OfficeFile {
                 let isNew = url.pathExtension.lowercased().hasSuffix("x"), isOld = head.starts(with: [0xD0, 0xCF, 0x11, 0xE0])
                 if isOld, try Self.isLocked(url) { throw ImportError.locked }
                 guard self != .text, head.starts(with: [0x50, 0x4B, 3, 4]) || (!isNew && isOld) else { throw ImportError.unreadable }
-                let reader = OfficeReader()
-                // An old file with a password waits for it for ever, so it is not said to be slow.
-                do { try await reader.open(url) } catch ImportError.tooSlow where isOld { throw ImportError.unreadable }
+                var reader = OfficeReader()
+                do { try await reader.open(url, within: isOld ? Self.patience : min(Self.firstTry, Self.patience)) } catch ImportError.tooSlow {
+                    // An old file with a password waits for it for ever, so it is not said to be slow.
+                    if isOld { throw ImportError.unreadable }
+                    reader = OfficeReader()
+                    try await reader.open(url, within: Self.patience)
+                }
                 let slides = self == .slides ? await reader.slides() : []
                 if slides.isEmpty {
                     try Self.print(reader.web.viewPrintFormatter(), width: await reader.width(), to: made)
@@ -144,14 +151,14 @@ private final class OfficeReader: NSObject, WKNavigationDelegate {
         web.navigationDelegate = self
     }
 
-    /// Throws when the file cannot be read, has nothing in it, or takes more than a minute.
-    func open(_ url: URL) async throws {
+    /// Throws when the file cannot be read, has nothing in it, or takes more than `patience`.
+    func open(_ url: URL, within patience: Duration) async throws {
         // Nothing is fetched from anywhere, whatever the file asks for.
         let shut = "[" + ["https?", "wss?", "ftp"].map { #"{"trigger":{"url-filter":"^\#($0)://"},"action":{"type":"block"}}"# }.joined(separator: ",") + "]"
         guard let rules = try await WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "office", encodedContentRuleList: shut) else { throw ImportError.unreadable }
         web.configuration.userContentController.add(rules)
         let late = Task { [weak self] in
-            try await Task.sleep(for: OfficeFile.patience)
+            try await Task.sleep(for: patience)
             self?.isLate = true
             self?.done(false)
         }

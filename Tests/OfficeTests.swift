@@ -115,6 +115,17 @@ import WebKit
         #expect(try made().subtracting(before).isEmpty)
     }
 
+    /// A reading that stalls is begun again, once, and the file comes in.
+    @Test(arguments: ["lecture.docx", "slides.pptx"]) func aReadingThatStallsIsBegunAgain(_ name: String) async throws {
+        let before = try made(), usual = OfficeFile.firstTry
+        OfficeFile.firstTry = .zero // over before any file is read
+        defer { OfficeFile.firstTry = usual }
+        let file = try await PickedFile.open(Self.files.appending(path: name))
+        #expect(file.document.pageCount > 0)
+        file.release()
+        #expect(try made().subtracting(before).isEmpty)
+    }
+
     /// Of a file with more pages than are taken, the first come in, and its row says so.
     @Test func aFileOfTooManyPagesSaysThatOnlyTheFirstCameIn() async throws {
         let long = temporary.appending(path: "ארוך.rtf"), slides = Self.files.appending(path: "slides.pptx")
