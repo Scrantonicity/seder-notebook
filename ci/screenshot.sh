@@ -411,3 +411,6 @@ shoot 361-empty-library-large 7 none
 xcrun simctl ui "$UDID" content_size large
 shoot 359-import-end 12 import-end
 shoot 360-import-end-one-row 12 import-end-one
+# The sheet while many files come in, and the library after the app was closed in the middle of that.
+shoot 369-import-going 12 import-going
+shoot 370-import-cut 12 import-cut

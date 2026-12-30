@@ -311,8 +311,8 @@ struct LibraryView: View {
             guard store.liveNotebooks.contains(where: { $0.id == asked }), path != [asked] else { return }
             unlocked([asked]) { path = [asked] }
         }
-        // Files that came while a page was being scanned wait for the scan.
-        .onChange(of: scanning) { if !scanning, !arrived.isEmpty { showArrived() } }
+        .environment(\.bringing, $bringing)
+        .onChange(of: isTaken) { if !isTaken, !arrived.isEmpty { showArrived() } }
         .onChange(of: path) {
             if let open = path.first {
                 opening = nil // the reminder of a lesson, or another app, led here
@@ -320,12 +320,14 @@ struct LibraryView: View {
                 openedLast = Library.dragText(Library.opening(open, after: opened))
             } else {
                 Task { await copies?.run() }
+                sayCut()
             }
         }
         .onChange(of: open) { (kept, keptLast) = (open.kept, open.kept) }
         .modifier(OnlyLiveTabs(open: $open))
         .task {
             putBack()
+            sayCut()
             Launch.importForTest(into: store)
             // The screenshot script: sample notebooks, and the screen it named. A screen that is
             // not one of the library's is in the lecture notebook.
@@ -395,10 +397,11 @@ struct LibraryView: View {
                 path = [lecture]
                 try? await Task.sleep(for: .seconds(2)) // the lecture is open by now
                 Launch.files(for: screen).forEach { arrive($0) }
-            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files", "import-refused", "import-folder", "import-end", "import-end-one":
+            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files", "import-refused", "import-folder", "import-going", "import-end", "import-end-one":
                 // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
                 show(await PickedFiles.open(Launch.files(for: screen), ours: false))
+            case "import-cut": break // it was said as the library opened
             case "export":
                 try? await Task.sleep(for: .seconds(1))
                 export = ExportRequest(notebooks: [lecture])
@@ -588,7 +591,18 @@ struct LibraryView: View {
     private func arrive(_ url: URL) {
         guard !SoundImport.reads(url) else { return } // `RecordingArrival` asks where it goes
         arrived.append(url)
-        if !scanning { showArrived() }
+        if !isTaken { showArrived() }
+    }
+
+    /// Files that came while a page is scanned, or while others come into the open notebook one after
+    /// the other, wait for that: showing them closes both.
+    private var isTaken: Bool { scanning || bringing && !path.isEmpty }
+
+    /// An import that the app was closed in the middle of is said once, and here: over an open
+    /// notebook the message is not seen.
+    private func sayCut() {
+        guard path.isEmpty, store.lastError == nil, let cut = CutImport.take(from: Launch.toolDefaults) else { return }
+        store.lastError = cut
     }
 
     private func showArrived() {

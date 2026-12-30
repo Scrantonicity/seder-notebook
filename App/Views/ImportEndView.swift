@@ -28,8 +28,8 @@ struct ImportEndView: View {
             rows.append(Row(icon: "checkmark", tint: .accent, ground: .pale(.accent), title: Words.cameIn(end.made.count),
                             note: end.subjects.isEmpty ? nil : Words.inSubjects(end.subjects.count)))
         }
-        if end.here > 0 {
-            rows.append(Row(icon: "doc.on.doc", tint: .text2, ground: .field, title: Words.wereHere(end.here), note: Words.notAgain(end.here)))
+        if !end.here.isEmpty {
+            rows.append(Row(icon: "doc.on.doc", tint: .text2, ground: .field, title: Words.wereHere(end.here.count), note: Words.notAgain(end.here.count), names: end.here))
         }
         if !end.partly.isEmpty {
             rows.append(Row(icon: "exclamationmark.circle", tint: caution, ground: pale, title: Words.cameInPartly(end.partly.count), names: end.partly))
@@ -76,7 +76,7 @@ struct ImportEndView: View {
                 let shown = listsAll || row.names.count <= Self.few + 1 ? row.names : Array(row.names.prefix(Self.few))
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, file in
                     // The name by itself, so that one in Latin letters does not turn the line around.
-                    Text("\(Text(verbatim: "\u{2068}\(file.name)\u{2069}").font(.app(.label, .medium)).foregroundStyle(Color.text)): \(Text(verbatim: file.why))")
+                    Text("\(Text(verbatim: "\u{2068}\(file.name)\u{2069}").font(.app(.label, .medium)).foregroundStyle(Color.text))\(Text(verbatim: file.why.isEmpty ? "" : ": \(file.why)"))")
                         .font(.app(.label)).foregroundStyle(Color.text2)
                 }
                 if shown.count < row.names.count {

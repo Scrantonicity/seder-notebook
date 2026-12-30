@@ -16,7 +16,7 @@ nonisolated struct ComingFile: Sendable {
 }
 
 /// A name, and what is said of it: a file that stays out with the reason, or a notebook that came in
-/// without some of its pages.
+/// without some of its pages. Nothing is said of one that was only here already.
 struct ImportNote: Equatable {
     var name: String
     var why: String
@@ -34,13 +34,46 @@ struct ImportEnd: Equatable {
     /// The notebooks that came in, and the subjects their folders put them in.
     var made: [UUID] = []
     var subjects: Set<UUID> = []
-    /// How many files were in the library already.
-    var here = 0
+    /// The notebooks of the files that were in the library already.
+    var here: [ImportNote] = []
     var out: [ImportNote] = []
     /// Notebooks some of whose pages were not read.
     var partly: [ImportNote] = []
     /// It did not get to the last file: the student closed it, or there was no space left.
     var isStopped = false
+
+    /// Whether there is anything to say that was not said yet: a file came in or was here, or one that
+    /// is not among the `refused` ones before it stayed out for a reason of its own.
+    func hasNews(after refused: Int) -> Bool {
+        !made.isEmpty || !here.isEmpty || out.dropFirst(refused).contains { $0.why != ImportNote("", ImportError.stopped).why }
+    }
+}
+
+/// An import of many files that the app was closed in the middle of. How far it got is written down
+/// before each file and taken away at the end, so there is one only when nothing was said of it.
+enum CutImport {
+    static let key = "import.many"
+    /// Whether one is running, maybe in another window: what is written down is then not of a cut one.
+    private static var runs = false
+
+    fileprivate static func write(_ came: Int, of all: Int, to defaults: UserDefaults?) {
+        guard let defaults else { return }
+        runs = true
+        defaults.set([came, all], forKey: key)
+    }
+
+    fileprivate static func end(in defaults: UserDefaults?) {
+        guard let defaults else { return }
+        runs = false
+        defaults.removeObject(forKey: key)
+    }
+
+    /// What to say of it, once: how many files are in, and how to bring the others.
+    static func take(from defaults: UserDefaults) -> String? {
+        guard !runs, let counts = defaults.array(forKey: key) as? [Int], counts.count == 2 else { return nil }
+        defaults.removeObject(forKey: key)
+        return Words.wasCut(counts[0], of: counts[1])
+    }
 }
 
 extension NotebookStore {
@@ -48,17 +81,24 @@ extension NotebookStore {
     /// before the next. A file that is already here is passed over, and one that does not come in
     /// never stops the others; only closing it, or no space, does.
     /// `options`: for all of them, each with its own name. `subject`: where they and their folders go.
-    /// `out`: files that stayed out before this. `began` is called with the place of each, from 1.
-    func importEach(_ files: [ComingFile], options: ImportOptions, under subject: UUID? = nil, out: [ImportNote] = [], began: (Int) -> Void = { _ in }) async -> ImportEnd {
+    /// `out`: files that stayed out before this. `began` is called with the place of each, from 1, and
+    /// a file it throws for does not come in. `defaults`: where it is written down how far it got.
+    func importEach(_ files: [ComingFile], options: ImportOptions, under subject: UUID? = nil, out: [ImportNote] = [],
+                    defaults: UserDefaults? = nil, began: (Int) throws -> Void = { _ in }) async -> ImportEnd {
         var end = ImportEnd(out: out), held = heldFiles()
+        defer { CutImport.end(in: defaults) }
         for (at, file) in files.enumerated() {
-            began(at + 1)
+            CutImport.write(end.made.count + end.here.count, of: files.count, to: defaults)
             do {
+                try began(at + 1)
                 try Task.checkCancellation()
                 let picked = try await Self.sourceName(of: file.url)
                 try Task.checkCancellation()
-                if held[picked, default: []].contains(where: { isWhole($0.source, in: $0.notebook) }) {
-                    end.here += 1
+                if let here = held[picked, default: []].first(where: { isWhole($0.source, in: $0.notebook) })?.notebook {
+                    end.here.append(ImportNote(notebook(here)?.title ?? file.name, end.made.contains(here) ? Words.pickedTwice : ""))
+                    // Its own import was cut in the middle: the pages that are still missing come in now.
+                    if importWaits(in: here) { resumeImports() }
+                    await imports[here]?.task?.value
                     continue
                 }
                 guard !file.isLocked else { throw ImportError.locked }
@@ -136,6 +176,19 @@ extension Words {
     /// "מחברת אחת כבר הייתה כאן", "3 כבר היו כאן"
     nonisolated static func wereHere(_ count: Int) -> String { count == 1 ? "מחברת אחת כבר הייתה כאן" : "\(count) כבר היו כאן" }
     nonisolated static func notAgain(_ count: Int) -> String { count == 1 ? "לא נכנסה פעם שנייה." : "לא נכנסו פעם שנייה." }
+
+    /// Said of the notebook that a file which is twice among the picked ones made.
+    nonisolated static let pickedTwice = "הקובץ נבחר יותר מפעם אחת, ונכנס פעם אחת."
+
+    /// What is said when the app opens again after it was closed in the middle of an import.
+    nonisolated static func wasCut(_ came: Int, of all: Int) -> String {
+        let much = switch came {
+        case 0: "מתוך \(all) קבצים עוד לא נכנס אף אחד."
+        case 1: "מתוך \(all) קבצים, אחד כבר כאן."
+        default: "מתוך \(all) קבצים, \(came) כבר כאן."
+        }
+        return "הייבוא נקטע כשהאפליקציה נסגרה. \(much) כשבוחרים שוב את אותה התיקייה או את אותם הקבצים, נכנסים רק אלה שחסרים."
+    }
 
     /// "קובץ אחד לא נכנס", "2 לא נכנסו"
     nonisolated static func stayedOut(_ count: Int) -> String { count == 1 ? "קובץ אחד לא נכנס" : "\(count) לא נכנסו" }

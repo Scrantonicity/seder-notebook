@@ -10,6 +10,7 @@ struct ImportSheet: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     /// How many files stay out, and a line for each reason; and each by itself, for the end.
     let unread: Int
     let reasons: [String]
@@ -42,8 +43,10 @@ struct ImportSheet: View {
     @State private var showsMore: Bool
     @State private var working: Task<Void, Never>?
     /// The file that is coming in, from 1, when each is a notebook; and whether it is the last by the student's wish.
-    @State private var at = 0
+    @State private var at: Int
     @State private var stopping = false
+    /// Whether the screen was kept on before they began to come in.
+    @State private var wasAwake = false
     /// What came of that, once it is over.
     @State private var ended: ImportEnd?
     @State private var failure: String?
@@ -58,6 +61,7 @@ struct ImportSheet: View {
         (self.subject, self.way, self.onImport) = (subject, way, onImport)
         _isBusy = isBusy
         _ended = State(initialValue: Launch.importEnd)
+        _at = State(initialValue: Launch.sample == "import-going" ? 2 : 0)
         _files = State(initialValue: picked.files)
         // A folder comes in as it is, a notebook for each file, and as one it has the folder's name.
         let folder = picked.files.count > 1 ? picked.files[0].folders.first : nil
@@ -111,14 +115,31 @@ struct ImportSheet: View {
                             .accessibilityIdentifier("import.start")
                     }
                 }
+                if at > 0 {
+                    Text("האפליקציה צריכה להישאר פתוחה.")
+                        .font(.app(.label))
+                        .foregroundStyle(Color.text2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Space.s7)
+                        .accessibilityIdentifier("import.stayOpen")
+                }
                 ScrollView { form.disabled(at > 0) }
             }
         }
         .frame(idealWidth: 620)
         .background(Color.box)
         .fittedSheet(vertical: false)
-        .interactiveDismissDisabled(at > 0 && ended == nil)
+        .interactiveDismissDisabled(isRunning)
+        .onChange(of: isRunning) {
+            // An iPad that sleeps stops it.
+            if isRunning { wasAwake = UIApplication.shared.isIdleTimerDisabled }
+            UIApplication.shared.isIdleTimerDisabled = isRunning || wasAwake
+        }
+        .onChange(of: phase) {
+            if phase == .background, isRunning, let working { beforeLeaving("import") { await working.value } }
+        }
         .onDisappear {
+            if isRunning { UIApplication.shared.isIdleTimerDisabled = wasAwake }
             working?.cancel()
             files.forEach { $0.release() }
             isBusy = false // only now: what came of the files was read
@@ -127,6 +148,9 @@ struct ImportSheet: View {
             Button("הבנתי", role: .cancel) {}
         }
     }
+
+    /// Whether files are coming in one after the other.
+    private var isRunning: Bool { at > 0 && ended == nil }
 
     private func title(of count: Int) -> String {
         if at > 0 { return stopping ? "עוצרים אחרי הקובץ הזה" : "קובץ \(at) מתוך \(count)" }
@@ -335,9 +359,9 @@ struct ImportSheet: View {
     private func bringEach() async {
         (at, isBusy) = (1, true)
         let options = ImportOptions(title: "", margin: margin, blankAfterEach: blankAfterEach)
-        let end = await store.importEach(files.map(\.coming), options: options, under: subject, out: refused) { at = $0 }
+        let end = await store.importEach(files.map(\.coming), options: options, under: subject, out: refused, defaults: Launch.toolDefaults) { at = $0 }
         // Closed before anything happened: there is nothing to say.
-        if stopping, end.isStopped, end.made.isEmpty, end.here == 0 { return dismiss() }
+        if end.isStopped, !end.hasNews(after: refused.count) { return dismiss() }
         withAnimation(Motion.calm) { ended = end }
         AccessibilityNotification.ScreenChanged().post()
     }

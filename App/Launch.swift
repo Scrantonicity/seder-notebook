@@ -145,6 +145,7 @@ enum Launch {
         case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
+        case "import-cut": toolDefaults.set([12, 44], forKey: CutImport.key)
         case "lesson-new", "lessons-link", "dates": seedTimetable()
         case _ where isPlatform || isOpening: try? FileManager.default.removeItem(at: platformLibrary)
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
@@ -442,7 +443,7 @@ enum Launch {
             let name = Data("EncryptedPackage\0".utf16.flatMap { [UInt8($0), 0] })
             try? (Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) + Data(count: 504) + name).write(to: closed)
             return [closed]
-        case "import-folder": return [folderOfFiles(deck)]
+        case "import-folder", "import-going": return [folderOfFiles(deck)]
         case "import-files":
             // Real files, copied as another app would hand them over.
             return (ProcessInfo.processInfo.environment["SEDER_FILES"] ?? "").split(separator: ":").compactMap { path in
@@ -737,8 +738,9 @@ extension Launch {
 
 /// An empty library and the end of an import, for the pictures and the tests: "none-820" and
 /// "none-590" an empty library in a window that wide, "import-folder" asks about a folder with two
-/// decks, one of them twice, and a closed document, "import-end" shows what came of many files and
-/// "import-end-one" of files that all came in.
+/// decks, one of them twice, and a closed document, "import-going" is the same sheet while they come in,
+/// "import-end" shows what came of many files and "import-end-one" of files that all came in, and
+/// "import-cut" is a library that opens after the app was closed in the middle.
 extension Launch {
     /// The library's width in a picture of a narrow window. Nil: all there is.
     static let windowWidth: CGFloat? = switch sample {
@@ -750,7 +752,8 @@ extension Launch {
 
     static let importEnd: ImportEnd? = switch sample {
     case "import-end":
-        ImportEnd(made: (0..<44).map { _ in UUID() }, subjects: Set((0..<5).map { _ in UUID() }), here: 3,
+        ImportEnd(made: (0..<44).map { _ in UUID() }, subjects: Set((0..<5).map { _ in UUID() }),
+                  here: [ImportNote("מבוא לכלכלה", ""), ImportNote("Lecture 3", ""), ImportNote("הרצאה 1", Words.pickedTwice)],
                   out: [ImportNote("מבחן 2025.docx", ImportError.locked), ImportNote("Lecture 7 - final.pdf", ImportError.unreadable)])
     case "import-end-one": ImportEnd(made: (0..<12).map { _ in UUID() }, subjects: [UUID()])
     default: nil

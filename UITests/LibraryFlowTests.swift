@@ -47,7 +47,7 @@ final class LibraryFlowTests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 30), "the files were not asked about")
         start.tap()
         XCTAssertTrue(element("import.done", in: app).waitForExistence(timeout: 30), "nothing was said at the end")
-        for words in ["שתי מחברות נכנסו", "מחברת אחת כבר הייתה כאן", "קובץ אחד לא נכנס", "מבחן.docx"] {
+        for words in ["שתי מחברות נכנסו", "מחברת אחת כבר הייתה כאן", "ונכנס פעם אחת", "קובץ אחד לא נכנס", "מבחן.docx"] {
             XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "\(words): \(app.debugDescription)")
         }
         tap("import.done", in: app)

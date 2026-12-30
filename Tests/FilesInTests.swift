@@ -194,18 +194,23 @@ struct FilesInTests {
         ComingFile(url: original ?? url, pdf: url, password: password, isLocked: isLocked, name: url.deletingPathExtension().lastPathComponent, folders: folders)
     }
 
-    private func bring(_ files: [ComingFile], to store: NotebookStore, under subject: UUID? = nil, out: [ImportNote] = [], began: (Int) -> Void = { _ in }) async -> ImportEnd {
-        await store.importEach(files, options: options(), under: subject, out: out, began: began)
+    private func bring(_ files: [ComingFile], to store: NotebookStore, under subject: UUID? = nil, out: [ImportNote] = [], defaults: UserDefaults? = nil,
+                       began: (Int) throws -> Void = { _ in }) async -> ImportEnd {
+        await store.importEach(files, options: options(), under: subject, out: out, defaults: defaults, began: began)
     }
 
     @Test func aFolderThatComesAgainBringsOnlyWhatIsNew() async throws {
         let store = NotebookStore(directory: dir)
         let one = try pdf([300, 310], name: "א.pdf"), two = try pdf([500], name: "ב.pdf")
         let first = await bring([coming(one), coming(two)], to: store)
-        #expect(first.made.count == 2 && first.subjects.count == 1 && first.here == 0 && first.out.isEmpty && !first.isStopped)
+        #expect(first.made.count == 2 && first.subjects.count == 1 && first.here.isEmpty && first.out.isEmpty && !first.isStopped)
 
+        // Each is named as it is called here, also after another name was given to it.
+        var given = try #require(store.notebook(first.made[1]))
+        given.title = "תרגול 1"
+        store.update(given)
         let again = await bring([coming(one), coming(two)], to: store)
-        #expect(again == ImportEnd(here: 2))
+        #expect(again == ImportEnd(here: [ImportNote("א", ""), ImportNote("תרגול 1", "")]))
 
         // Known by what is in it: the name can be another, and a new file of a known name comes in.
         let renamed = files.appending(path: "שם אחר.pdf"), other = files.appending(path: "אחרת")
@@ -213,7 +218,7 @@ struct FilesInTests {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         let new = try pdf([700], name: "אחרת/א.pdf")
         let third = await bring([coming(renamed), coming(two), coming(new)], to: store)
-        #expect(third.made.count == 1 && third.here == 2 && third.subjects == first.subjects)
+        #expect(third.made.count == 1 && third.here.map(\.name) == ["א", "תרגול 1"] && third.subjects == first.subjects)
         #expect(store.liveNotebooks.count == 3 && store.subjects.count == 1)
     }
 
@@ -222,7 +227,7 @@ struct FilesInTests {
         let one = try pdf([300], name: "א.pdf"), copy = files.appending(path: "א עותק.pdf")
         try FileManager.default.copyItem(at: one, to: copy)
         let end = await bring([coming(one), coming(copy)], to: store)
-        #expect(end.made.count == 1 && end.here == 1)
+        #expect(end.made.count == 1 && end.here == [ImportNote("א", Words.pickedTwice)])
     }
 
     @Test func whatIsInTheTrashOrMissesAPageComesInAgain() async throws {
@@ -232,7 +237,7 @@ struct FilesInTests {
         store.trashNotebook(made[0])
         store.trashPages([try #require(store.notebook(made[1])?.livePages.first?.id)], in: made[1])
         let end = await bring([coming(one), coming(two)], to: store)
-        #expect(end.made.count == 2 && end.here == 0)
+        #expect(end.made.count == 2 && end.here.isEmpty)
     }
 
     @Test func oneFileNeverStopsTheOthers() async throws {
@@ -263,10 +268,10 @@ struct FilesInTests {
         #expect(later.notebook(first.made[0])?.originals?.count == 1)
         let made = try #require(later.notebook(first.made[0]))
         #expect(made.under(UUID(), pages: [:]).originals == made.originals) // as it comes back from a copy
-        #expect(later.duplicateNotebook(first.made[0]) != nil)
+        let copy = try #require(later.duplicateNotebook(first.made[0])), name = try #require(later.notebook(copy)).title
         later.trashNotebook(first.made[0])
         let again = await bring([coming(try pdf([501], name: "דפים 2.pdf"), from: document), coming(locked, isLocked: true)], to: later)
-        #expect(again == ImportEnd(here: 2))
+        #expect(again == ImportEnd(here: [ImportNote(name, ""), ImportNote("נעול", "")]))
     }
 
     @Test func aNotebookIsInItsPlaceFromItsFirstMoment() async throws {
@@ -293,7 +298,77 @@ struct FilesInTests {
         #expect(store.notebook(end.made[0])?.livePages.count == 3 && store.notebook(end.made[0])?.subject != nil)
         // The rest comes in by bringing the folder again.
         let again = await bring(each, to: store)
-        #expect(again.made.count == 2 && again.here == 1)
+        #expect(again.made.count == 2 && again.here == [ImportNote("א", "")])
+    }
+
+    @Test func aFileThatIsStillComingInIsNotBroughtTwice() async throws {
+        let store = NotebookStore(directory: dir), file = try pdf((0..<40).map { 300 + $0 }, name: "א.pdf")
+        let id = try store.importPDF(at: file, options: options()).notebookID
+        #expect(store.notebook(id).map { $0.livePages.count < 40 } == true)
+        let end = await bring([coming(file)], to: store)
+        #expect(end == ImportEnd(here: [ImportNote("מצגת", "")]))
+        #expect(store.liveNotebooks.count == 1 && store.notebook(id)?.livePages.compactMap(\.background?.pageIndex) == Array(0..<40))
+    }
+
+    @Test func theFileThatWasCutInTheMiddleComesInWhole() async throws {
+        let file = try pdf([300, 310, 320, 330], name: "א.pdf"), before = NotebookStore(directory: dir)
+        let made = await bring([coming(file)], to: before).made, id = try #require(made.first)
+        var notebook = try #require(before.notebook(id))
+        let source = try #require(notebook.pages[0].background?.source)
+        notebook.pages.removeLast(2)
+        before.update(notebook)
+        try PDFImportJob.Marker(source: source, options: options(), nextIndex: 2, before: nil).write(to: before.importMarker(id))
+
+        let store = NotebookStore(directory: dir)
+        #expect(store.importWaits(in: id))
+        let end = await bring([coming(file)], to: store)
+        #expect(end == ImportEnd(here: [ImportNote("א", "")]))
+        #expect(store.notebook(id)?.livePages.compactMap(\.background?.pageIndex) == [0, 1, 2, 3])
+        #expect(!store.importWaits(in: id) && store.liveNotebooks.count == 1)
+    }
+
+    @Test func noSpaceInTheMiddleEndsItAndSaysWhatIsIn() async throws {
+        let store = NotebookStore(directory: dir)
+        let each = [coming(try pdf([300], name: "א.pdf")), coming(try pdf([400], name: "ב.pdf")), coming(try pdf([500], name: "ג.pdf"))]
+        let end = await bring(each, to: store) { if $0 == 2 { throw CocoaError(.fileWriteOutOfSpace) } }
+        #expect(end.isStopped && end.made.count == 1 && end.hasNews(after: 0))
+        #expect(end.out == [ImportNote("ב.pdf", NotebookStore.noSpace), ImportNote("ג.pdf", NotebookStore.noSpace)])
+        #expect(store.liveNotebooks.map(\.title) == ["א"] && store.subjects.count == 1)
+    }
+
+    /// Closing it at once closes the sheet, unless a file stayed out for a reason that was not said yet.
+    @Test func whatFailedBeforeItWasClosedIsSaid() async throws {
+        let store = NotebookStore(directory: dir), garbage = files.appending(path: "פגום.pdf")
+        try Data("not a PDF".utf8).write(to: garbage)
+        let good = coming(try pdf([300], name: "א.pdf")), known = [ImportNote("סרט.mp4", ImportError.notTaken)]
+        let atOnce = await Task { await bring([good], to: store, out: known) { if $0 == 1 { withUnsafeCurrentTask { $0?.cancel() } } } }.value
+        #expect(atOnce.isStopped && atOnce.out.count == 2 && !atOnce.hasNews(after: 1))
+        let later = await Task { await bring([coming(garbage), good], to: store, out: known) { if $0 == 2 { withUnsafeCurrentTask { $0?.cancel() } } } }.value
+        #expect(later.isStopped && later.made.isEmpty && later.hasNews(after: 1))
+        #expect(later.out.map(\.name) == ["סרט.mp4", "פגום.pdf", "א.pdf"] && later.out[1].why != later.out[2].why)
+        #expect(ImportEnd(here: [ImportNote("א", "")], isStopped: true).hasNews(after: 0))
+    }
+
+    /// The app may be closed at any moment: how far it got is on the disk as each file begins, and
+    /// is said once, by the next opening.
+    @Test func anImportThatWasCutIsSaidOnceWhenTheAppOpens() async throws {
+        let name = "import-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: dir), one = coming(try pdf([300], name: "א.pdf")), two = coming(try pdf([400], name: "ב.pdf"))
+        _ = await bring([one], to: store)
+        var written: [[Int]] = []
+        _ = await bring([one, two, coming(try pdf([500], name: "ג.pdf"))], to: store, defaults: defaults) { _ in
+            written.append(defaults.array(forKey: CutImport.key) as? [Int] ?? [])
+            #expect(CutImport.take(from: defaults) == nil) // another window opens meanwhile
+        }
+        #expect(written == [[0, 3], [1, 3], [2, 3]])
+        #expect(CutImport.take(from: defaults) == nil) // it came to its end, and that was said in the sheet
+
+        defaults.set([12, 44], forKey: CutImport.key)
+        #expect(CutImport.take(from: defaults) == Words.wasCut(12, of: 44))
+        #expect(CutImport.take(from: defaults) == nil)
+        #expect([0, 1, 12].map { Words.wasCut($0, of: 44).components(separatedBy: ". ")[1] }
+            == ["מתוך 44 קבצים עוד לא נכנס אף אחד", "מתוך 44 קבצים, אחד כבר כאן", "מתוך 44 קבצים, 12 כבר כאן"])
     }
 
     @Test func aListFromBeforeReadsAndNothingIsAddedToIt() throws {
