@@ -112,6 +112,11 @@ struct PickedFile: Identifiable {
         return previews
     }
 
+    /// As it goes in to be a notebook of its own.
+    var coming: ComingFile {
+        ComingFile(url: url, pdf: pdf, password: password, isLocked: isLocked, name: name, folders: folders)
+    }
+
     /// The file's name without its ending: the notebook's name unless the student types another.
     var name: String { url.deletingPathExtension().lastPathComponent }
 
@@ -150,7 +155,7 @@ struct PickedFiles: Identifiable {
     let id = UUID()
     var files: [PickedFile]
     /// Files that came with them and stay out, each with the reason in the words the student reads.
-    private var refused: [(name: String, why: String)] = []
+    private(set) var refused: [ImportNote] = []
     /// The notebook that was open when they came, if one was.
     var from: UUID?
     /// Notebooks that came as files, laid out in folders of ours, with the student's folders they
@@ -177,8 +182,7 @@ struct PickedFiles: Identifiable {
     }
 
     private mutating func refuse(_ name: String, _ error: any Error) {
-        let advice = (error as? any LocalizedError)?.recoverySuggestion.map { ". \($0)" } ?? ""
-        refused.append((name, NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription + advice))
+        refused.append(ImportNote(name, error))
     }
 
     /// Opens the files, and those in the folders. One that has nothing to show is left out, with the reason.
@@ -199,7 +203,7 @@ struct PickedFiles: Identifiable {
             let found = await FolderFile.all(in: url, of: PickedFile.files)
             for left in found.left { picked.refuse(left.url.lastPathComponent, left.why) }
             for file in found.files { await picked.take(file.url, ours: false, in: folder, file.folders) }
-            // One that waits for its password holds up the rest, so it is not left among them.
+            // One that waits for its password is seen before the rest.
             picked.files = picked.files.filter(\.isLocked) + picked.files.filter { !$0.isLocked }
         }
         return picked
@@ -226,13 +230,16 @@ struct PickedFiles: Identifiable {
 
     var hasNotebooks: Bool { !notebooks.isEmpty }
 
-    /// Puts the notebooks that came as files in the library, each as a new one, and says which
-    /// folders each lay in.
-    func bring(into store: NotebookStore) async -> [(id: UUID, folders: [String])] {
-        var made: [(id: UUID, folders: [String])] = []
+    /// Puts the notebooks that came as files in the library, each as a new one: in `subject`, or in
+    /// one there for each folder it lay in.
+    func bring(into store: NotebookStore, under subject: UUID? = nil) async -> [Notebook] {
+        var made: [Notebook] = []
         for (notebook, folders) in notebooks {
             do {
-                made.append((try await store.take(notebook, with: .shared), folders))
+                let id = try await store.take(notebook, with: .shared)
+                if let subject { store.setSubject(subject, notebooks: [id]) }
+                store.goInside(folders, notebook: id)
+                if let one = store.notebook(id) { made.append(one) }
             } catch {
                 store.lastError = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : "המחברת לא נוספה: \(error.localizedDescription)"
             }

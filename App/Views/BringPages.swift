@@ -31,7 +31,7 @@ struct BringPages: ViewModifier {
                 await bring(Launch.files(for: screen))
             }
             .sheet(item: $picked, onDismiss: back) { files in
-                ImportSheet(picked: files, target: .existing, after: page?.id) { _, _ in
+                ImportSheet(picked: files, target: .existing, after: page?.id, way: "חזרה למחברת") { _ in
                     if case .running = store.imports[notebookID]?.state { letWait() }
                 }
                     .presented(with: store, thumbnails)
