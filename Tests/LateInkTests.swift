@@ -223,6 +223,55 @@ struct LateInkTests {
         #expect(kept(page).count == 1)
     }
 
+    /// Each step back takes one stroke, and each step again brings one, also when the copy of the last one had a step of its own.
+    @Test(arguments: [false, true]) func theStepsBackAfterALateStrokeTakeOneEach(under: Bool) async throws {
+        let finger = take(.highlighter)
+        hand.write(at: 500, finger: finger)
+        hand.land()
+        hand.write(at: 300, finger: finger)
+        view.left()
+        hand.land(anyway: true, under: under)
+        for _ in 1...2 {
+            view.undo()
+            try await until { strokes.count == 1 }
+            #expect(abs(start(strokes[0]).x - 500) < 5)
+            view.undo()
+            try await until { strokes.isEmpty }
+            view.leave()
+            #expect(kept(page).isEmpty)
+            view.redo()
+            try await until { strokes.count == 1 }
+            #expect(abs(start(strokes[0]).x - 500) < 5)
+            view.redo()
+            try await until { strokes.count == 2 }
+            view.leave()
+            #expect(kept(page).count == 2)
+        }
+    }
+
+    /// The copy of a line in dashes is many strokes. The whole line that comes late is none of them, and one step takes them all.
+    @Test(arguments: [(ToolKind.highlighter, 5), (.fountainPen, 4), (.pencil, 4)] as [(kind: ToolKind, width: CGFloat)], [false, true])
+    func aDashedLineWhoseCopyIsThereIsThereOnce(_ pen: (kind: ToolKind, width: CGFloat), under: Bool) async throws {
+        tools.tap(pen.kind)
+        (tools.style.customWidth, tools.style.line) = (pen.width, .dashed)
+        (view.tools, view.tools) = (nil, tools)
+        hand.write(at: 300)
+        try #require(hand.isPencilKits)
+        view.left()
+        let dashes = strokes.count
+        try #require(dashes > 1)
+        hand.land(anyway: true, under: under)
+        #expect(strokes.count == dashes)
+        view.leave()
+        #expect(kept(page).count == dashes)
+        view.undo()
+        try await until { strokes.isEmpty }
+        view.redo()
+        try await until { strokes.count == dashes }
+        view.leave()
+        #expect(kept(page).count == dashes)
+    }
+
     /// The copy is put there after PencilKit made its step and before it tells of the ink: that step is the stroke's all the same.
     @Test(arguments: [false, true]) func aStrokeWhoseStepCameBeforeItsCopyIsThereOnce(under: Bool) async throws {
         hand.write(at: 300, finger: take(.highlighter))
@@ -302,6 +351,7 @@ struct LateInkTests {
             hand.up()
         }
         hand.land(anyway: true)
+        #expect(strokes.count == 2) // which of them is the whole line is not for the app to say
         #expect(strokes.contains { $0.path.contains { $0.location.x > 390 } })
     }
 

@@ -282,6 +282,43 @@ struct RidingInkTests {
         #expect(try lines() == Array(all.dropFirst()) && !manager.canRedo)
     }
 
+    /// A step is taken back, or done `again`, while any kind of thing is in the hand with its ink: it finds all of the ink on the page.
+    @Test(arguments: ["words", "note", "picture", "table"], [false, true]) func aStepInTheMiddleOfAMoveLosesNoInk(_ kind: String, again: Bool) async throws {
+        let element: PageElement, from = kind == "table" ? CGPoint(x: 150, y: 118) : CGPoint(x: 200, y: 180)
+        switch kind {
+        case "words": element = try await highlighted()
+        case "picture": element = try picture()
+        case "table":
+            let table = TableBody(rows: 2, columns: 2, width: 200, header: false)
+            element = PageElement(frame: CGRect(origin: CGPoint(x: 100, y: 100), size: TableLayout(table).size), kind: .text(TextBody(.table(table))))
+        default:
+            var text = TextBody(string: "")
+            text.note = .yellow
+            element = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 100), kind: .text(text))
+        }
+        if kind != "words" {
+            try write()
+            things.put([element], on: page)
+            try await turn()
+        }
+        let all = try lines(), far = try #require(all.firstIndex { $0.y > 500 })
+        let less = all.indices.filter { $0 != far }.map { all[$0] }
+        manager.removeAllActions()
+        canvas.change(InkChange.recut([far: []], of: canvas.drawing.strokes), undoManager: manager) // the one far under it is erased
+        if again { manager.undo() }
+        #expect(try lines() == (again ? all : less))
+        try drag(from, by: CGPoint(x: 130, y: 170), lifts: false)
+        try #require(things.riding != nil)
+        if again { manager.redo() } else { manager.undo() }
+        #expect(try saved() == (again ? less : all))
+        things.drop()
+        #expect(try lines() == (again ? less : all) && saved() == (again ? less : all))
+        #expect(try way(element) == .zero && things.riding == nil)
+        if again { manager.undo() } else { manager.redo() }
+        #expect(try lines() == (again ? all : less) && saved() == (again ? all : less))
+        #expect(again ? !manager.canUndo : !manager.canRedo)
+    }
+
     // MARK: The pencil comes down while the ink is in the hand
 
     /// The ink is back only a moment after the pencil lifts. A step that is taken back before then finds all of it.
