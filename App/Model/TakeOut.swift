@@ -77,9 +77,11 @@ nonisolated struct TakeOutPlan: Sendable {
 final class TakeOut {
     nonisolated struct Progress: Equatable, Sendable {
         /// Notebooks that are done, and all of them.
-        var done = 0, of: Int
+        var done = 0
+        var of: Int
         /// The same in pages, the one that is being made included.
-        var pages = 0, ofPages: Int
+        var pages = 0
+        var ofPages: Int
         var stopping = false
 
         var share: Double { min(1, Double(pages) / Double(max(ofPages, 1))) }
@@ -97,7 +99,8 @@ final class TakeOut {
         /// The name of the folder that was made. Nil when nothing is in it, and it is gone.
         var folder: String?
         /// Notebooks that are there, of those that were to be.
-        var saved = 0, of: Int
+        var saved = 0
+        var of: Int
         /// How many stayed because they are locked.
         var locked = 0
         /// What did not go out, or not whole, a line for each.
