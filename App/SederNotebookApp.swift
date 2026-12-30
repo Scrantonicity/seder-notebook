@@ -71,7 +71,6 @@ struct SederNotebookApp: App {
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))
-                .overlay { if InkProbe.what != nil { InkProbe().ignoresSafeArea() } }
         }
         .commands { AppKeys() }
     }
