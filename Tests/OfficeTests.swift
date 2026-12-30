@@ -110,6 +110,8 @@ import WebKit
         OfficeFile.patience = .zero
         defer { OfficeFile.patience = .seconds(240) }
         await #expect(throws: ImportError.tooSlow) { try await PickedFile.open(Self.files.appending(path: "lecture.docx")) }
+        // One in the old form may be waiting for its password, which is what the student is told of.
+        await #expect(throws: ImportError.unreadable) { try await PickedFile.open(Self.files.appending(path: "old.doc")) }
         #expect(try made().subtracting(before).isEmpty)
     }
 

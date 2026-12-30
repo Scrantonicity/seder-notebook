@@ -66,7 +66,8 @@ extension OfficeFile {
                 if isOld, try Self.isLocked(url) { throw ImportError.locked }
                 guard self != .text, head.starts(with: [0x50, 0x4B, 3, 4]) || (!isNew && isOld) else { throw ImportError.unreadable }
                 let reader = OfficeReader()
-                try await reader.open(url)
+                // An old file with a password waits for it for ever, so it is not said to be slow.
+                do { try await reader.open(url) } catch ImportError.tooSlow where isOld { throw ImportError.unreadable }
                 let slides = self == .slides ? await reader.slides() : []
                 if slides.isEmpty {
                     try Self.print(reader.web.viewPrintFormatter(), width: await reader.width(), to: made)
@@ -182,7 +183,8 @@ private final class OfficeReader: NSObject, WKNavigationDelegate {
             guard let page = PDFDocument(data: try await web.pdf(configuration: setup))?.page(at: 0) else { throw ImportError.unreadable }
             all.insert(page, at: all.pageCount)
         }
-        guard all.pageCount > 0, all.write(to: url) else { throw ImportError.unreadable }
+        guard all.pageCount > 0, let data = all.dataRepresentation() else { throw ImportError.unreadable }
+        try data.write(to: url) // says when there is no room, which PDFKit's own writing does not
     }
 
     private func ask(_ script: String) async -> Any? {
