@@ -48,6 +48,8 @@
 # with its slider of widths, and with the pages of colours open.
 # Pictures 300 to 319 are of the first opening: its screens with and without a platform, the courses of a
 # school, long names and fourteen notebooks; also in the dark, a third of an iPad wide and with very large words.
+# Pictures 340 to 349 are of the way to a second notebook: the key at the top, the list that asks which one, also
+# in the dark and with very large words, the two of them, and the list in a window half an iPad wide.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -341,4 +343,15 @@ xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 316-opening-large-start 7 platform-opening
 shoot 317-opening-large-courses 7 opening-courses
+xcrun simctl ui "$UDID" content_size large
+# The way to a second notebook.
+shoot 340-beside-key 7 notebook
+shoot 341-beside-list 8 beside
+shoot 342-beside-two 9 split-column
+shoot 343-beside-half-width 8 beside-half
+xcrun simctl ui "$UDID" appearance dark
+shoot 344-beside-dark 8 beside
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 345-beside-large 8 beside
 xcrun simctl ui "$UDID" content_size large

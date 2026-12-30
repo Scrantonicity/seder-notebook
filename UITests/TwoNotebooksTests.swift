@@ -105,4 +105,88 @@ final class TwoNotebooksTests: XCTestCase {
         app.launch()
         XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10), "the window came back on the library")
     }
+
+    /// A second notebook by taps alone, with no edge and no long press: the key at the top, and a
+    /// notebook in the list that asks which. One of the two closes from its own menu.
+    @MainActor func testASecondNotebookIsOpenedByTheKeyAndClosedFromItsMenu() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDir"]
+        app.launch()
+        element("library.new", in: app).tap()
+        let canvases = app.descendants(matching: .any).matching(identifier: "canvas")
+        XCTAssertTrue(canvases.firstMatch.waitForExistence(timeout: 10))
+        draw(on: canvases.firstMatch, at: 0.3)
+        wait(canvases.firstMatch, for: 1, "the first stroke")
+
+        let key = element("notebook.beside", in: app)
+        XCTAssertTrue(key.waitForExistence(timeout: 5), "no key to a second notebook")
+        XCTAssertEqual(key.label, "שתי מחברות")
+        XCTAssertGreaterThanOrEqual(min(key.frame.width, key.frame.height), 43.5)
+        XCTAssertFalse(key.frame.intersects(element("notebook.home", in: app).frame))
+        XCTAssertFalse(key.frame.intersects(element("notebook.more", in: app).frame))
+        key.tap()
+        XCTAssertTrue(app.staticTexts["מה לפתוח לצד המחברת הזאת?"].waitForExistence(timeout: 5), "the list does not ask")
+        // The only notebook there is: two of its pages at once.
+        element("switcher.notebook", in: app).tap()
+        XCTAssertTrue(element("split.line", in: app).waitForExistence(timeout: 5))
+        XCTAssertEqual(canvases.count, 2)
+        XCTAssertFalse(key.exists, "there are two, and still a key to a second")
+
+        app.descendants(matching: .any).matching(identifier: "notebook.more").element(boundBy: 0).tap()
+        let close = app.buttons["סגירת המחברת הזאת"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "the menu does not close one of the two")
+        close.tap()
+        XCTAssertTrue(key.waitForExistence(timeout: 5), "the other one does not have the screen")
+        XCTAssertEqual(canvases.count, 1)
+        wait(canvases.firstMatch, for: 1, "its ink")
+    }
+
+    /// The trash from the menu of the open notebook: the next tab has the screen, the notebook has no
+    /// tab, and the line that is seen there brings it back with its stroke.
+    @MainActor func testANotebookGoesToTheTrashFromItsMenuAndComesBack() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTestDir", "-view.tabs", "YES", "-uiTestLongMessages"]
+        app.launch()
+        let tabs = app.descendants(matching: .any).matching(identifier: "tabs.notebook"), canvas = element("canvas", in: app)
+        for strokes in 1...2 {
+            XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10))
+            element("library.new", in: app).tap()
+            XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+            for i in 0..<strokes { draw(on: canvas, at: 0.3 + Double(i) * 0.15) }
+            wait(canvas, for: strokes, "the strokes")
+            if strokes == 1 { element("notebook.home", in: app).tap() }
+        }
+        XCTAssertEqual(tabs.count, 2)
+
+        func toTheTrash() {
+            element("notebook.more", in: app).tap()
+            let rest = app.buttons["עוד"].firstMatch
+            XCTAssertTrue(rest.waitForExistence(timeout: 5))
+            rest.tap()
+            let trash = app.buttons["העברה לסל"].firstMatch
+            XCTAssertTrue(trash.waitForExistence(timeout: 5), "no trash in the menu")
+            trash.tap()
+        }
+        toTheTrash()
+        wait(canvas, for: 1, "the next tab does not have the screen")
+        XCTAssertLessThan(tabs.count, 2, "the notebook in the trash still has its tab")
+        let back = app.buttons["ביטול"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "no way back is seen")
+        back.tap()
+
+        // The last one that is open: the library has the screen, and the way back is there too.
+        toTheTrash()
+        XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10), "an empty screen")
+        let cards = app.buttons.matching(identifier: "library.notebook")
+        XCTAssertTrue(back.waitForExistence(timeout: 5), "no way back in the library")
+        XCTAssertEqual(cards.count, 1, "the first undo did not bring its notebook back")
+        back.tap()
+        let both = expectation(for: NSPredicate(format: "count == 2"), evaluatedWith: cards)
+        XCTAssertEqual(XCTWaiter.wait(for: [both], timeout: 10), .completed, "the notebook did not come back")
+        cards.firstMatch.tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 10))
+        XCTAssertTrue(["strokes: 1", "strokes: 2"].contains(canvas.value as? String ?? ""), "it came back without its strokes")
+    }
 }
