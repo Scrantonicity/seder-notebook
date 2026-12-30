@@ -92,6 +92,12 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         keepTab(notebook)
     }
 
+    /// What a tap in the list of notebooks does. In the list that asks what to open `beside` the
+    /// notebook in use it opens there, also when it is that very notebook; in any other it goes to it.
+    mutating func choose(_ notebook: UUID, beside: Bool, in size: CGSize) {
+        if beside, !isSplit { open(notebook, on: Self.beside(in: size)) } else { go(to: notebook) }
+    }
+
     /// Closes one of the two; the other has the screen. Its tab stays.
     mutating func close(_ side: UUID) {
         guard isSplit else { return leave() }
@@ -100,17 +106,19 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
         active = sides.firstIndex { $0.id == stays?.id } ?? 0
     }
 
-    /// Closes a tab, and the notebook with it. The tab beside it is opened when nothing else is.
+    /// Closes a tab, and the notebook with it. The tab beside it is opened when nothing else is, and
+    /// with no tab left the window goes to the library, with what was there still shown on the way.
     mutating func closeTab(_ notebook: UUID) {
         let place = tabs.firstIndex(of: notebook) ?? 0
         tabs.removeAll { $0 == notebook }
         left[notebook] = nil
         before.removeAll { $0.notebook == notebook }
         guard sides.contains(where: { $0.notebook == notebook }) else { return }
-        let stays = here
+        let stays = here, all = sides
         sides.removeAll { $0.notebook == notebook }
         active = sides.firstIndex { $0.id == stays?.id } ?? 0
-        if sides.isEmpty, !tabs.isEmpty { go(to: tabs[min(place, tabs.count - 1)]) }
+        guard sides.isEmpty else { return }
+        if tabs.isEmpty { before = all } else { go(to: tabs[min(place, tabs.count - 1)]) }
     }
 
     /// Back to the library. The tabs stay for the next notebook that is opened.
@@ -169,6 +177,12 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
 
     // MARK: The room they have
 
+    /// Two notebooks have room in a window of `size`: beside each other, or one above the other.
+    static func hasRoom(in size: CGSize) -> Bool { max(size.width, size.height) >= 2 * shortest }
+
+    /// Where a second notebook opens when no edge was chosen: at the left in a wide window, below in a tall one.
+    static func beside(in size: CGSize) -> Edge { size.width > size.height ? .left : .bottom }
+
     /// Beside each other or one above the other, as chosen; the other way where only that fits;
     /// and in a window too small for both, the one in use.
     func arrangement(in size: CGSize) -> Arrangement {
@@ -216,4 +230,19 @@ nonisolated struct OpenNotebooks: Codable, Equatable, Sendable {
     var kept: Data { (try? JSONEncoder().encode(self)) ?? Data() }
     init(kept: Data) { self = (try? JSONDecoder().decode(Self.self, from: kept)) ?? Self() }
     init() {}
+}
+
+extension OpenNotebooks {
+    /// The key to a second notebook has room at the top of a page area, beside the way back. `box`: the
+    /// tools and the keys that add in the box between the corners, when it is there. The key takes
+    /// some of the box's room, and never a key that adds, or one of its last three tools.
+    @MainActor static func keyFits(in area: CGSize, box: (tools: Int, adding: Int)?) -> Bool {
+        let left = beside(theKeyIn: area)
+        guard left.width >= ToolBarLayout.narrow else { return false }
+        guard let box else { return true }
+        return ToolBarLayout(dock: .top, size: left, tools: box.tools, adding: box.adding).adds >= min(box.adding, 3)
+    }
+
+    /// What the key leaves of a page area for the box.
+    @MainActor static func beside(theKeyIn area: CGSize) -> CGSize { CGSize(width: area.width - ToolBarLayout.height, height: area.height) }
 }
