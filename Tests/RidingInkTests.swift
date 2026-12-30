@@ -374,6 +374,40 @@ struct RidingInkTests {
         #expect(try lines() == before && saved() == before && way(element) == .zero && things.riding == nil)
     }
 
+    /// The eraser of markers alone is in the middle of a pass when a finger starts to move a text with a highlight on it: the
+    /// text waits until all the ink is on the canvas, and then its highlight goes with it. Whichever of the two lifts first.
+    @Test(arguments: [false, true]) func aThingThatIsMovedUnderAnEraserHasItsInkOnce(eraserLiftsFirst: Bool) async throws {
+        let element = try await highlighted(), before = try lines(), tools = ToolState(defaults: try #require(UserDefaults(suiteName: "riding-\(UUID().uuidString)")))
+        tools.tap(.eraser)
+        tools.style.onlyMarker = true
+        manager.removeAllActions()
+        view.eraser.tools = tools
+        for y in [580.0, 600, 620] { view.eraser.go(on: [canvas.convert(screen(CGPoint(x: 170, y: y)), from: things)]) }
+        #expect(canvas.drawing.strokes.count == 2) // the marker's line far under it is under the eraser
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+        #expect(try saved() == before)
+        if eraserLiftsFirst {
+            view.eraser.end()
+            things.drag(to: screen(CGPoint(x: 330, y: 350)))
+            things.drop()
+        } else {
+            things.drop()
+            view.eraser.end()
+            #expect(try way(element) == .zero && lines() == Array(before.dropFirst()))
+            try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170))
+        }
+        let by = try way(element), after = try lines()
+        #expect(by.x > 100 && by.y > 140)
+        try #require(after.count == 2)
+        #expect(isNear(after[0], CGPoint(x: before[1].x + by.x, y: before[1].y + by.y)) && after[1] == before[2])
+        #expect(try saved() == after)
+        try await turn()
+        manager.undo()
+        #expect(try lines() == Array(before.dropFirst()) && way(element) == .zero)
+        manager.undo()
+        #expect(try lines() == before && saved() == before)
+    }
+
     @Test func onlyWhatLiesOnItIsTaken() {
         let turned = PageElement(frame: CGRect(x: 100, y: 100, width: 200, height: 40), kind: .picture(PictureBody(file: "a.png")), angle: 90)
         let strokes = [InkEraseTests.line(120, from: 110, to: 160), // beside it, now that it stands
