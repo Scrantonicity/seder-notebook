@@ -305,6 +305,22 @@ struct LateInkTests {
         #expect(strokes.contains { $0.path.contains { $0.location.x > 390 } })
     }
 
+    /// Such a line comes while the next one is still on its way: it is not taken for that one, which is there too.
+    @Test(arguments: [false, true]) func aLineItsCopyDoesNotKnowLosesNotTheNextOne(under: Bool) async throws {
+        let finger = take(.highlighter)
+        hand.write(at: 300, finger: finger) { hand in
+            view.left()
+            for i in 1...20 { hand.move(to: CGPoint(x: 300 + CGFloat(i) * 5, y: 320), force: 1) }
+            hand.up()
+        }
+        let late = hand.stroke
+        hand.write(at: 500, finger: finger)
+        hand.land(late, anyway: true, under: under)
+        view.leave()
+        let places = kept(page).map { start($0).x + view.layout.slots[0].origin.x }
+        #expect(places.filter { abs($0 - 500) < 5 }.count == 1 && places.contains { abs($0 - 300) < 5 })
+    }
+
     /// PencilKit brings the stroke while the next one is under the hand, which it would lose were the drawing set now. So both
     /// stay, and the one under the hand is still known to be on its way: who leaves before it lands finds it.
     @Test(arguments: [false, true]) func aStrokeThatComesUnderTheNextOneHoldsNothingBack(under: Bool) async throws {

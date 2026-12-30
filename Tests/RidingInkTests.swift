@@ -160,6 +160,23 @@ struct RidingInkTests {
         #expect(try lines() == before && way(element) == .zero)
     }
 
+    /// Two fingers have the table when its move is called off: the ink is where it was written, and there is nothing to take back.
+    @Test func inkInATableStaysWhenAMoveOfTwoFingersIsCalledOff() async throws {
+        let table = TableBody(rows: 2, columns: 2, width: 200, header: false)
+        let element = PageElement(frame: CGRect(origin: CGPoint(x: 100, y: 100), size: TableLayout(table).size), kind: .text(TextBody(.table(table))))
+        try write()
+        let before = try lines()
+        things.put([element], on: page)
+        try await turn()
+        manager.removeAllActions()
+        try drag(CGPoint(x: 150, y: 118), by: CGPoint(x: 0, y: 20), lifts: false)
+        let pair = (screen(CGPoint(x: 150, y: 138)), screen(CGPoint(x: 220, y: 138)))
+        things.drag(to: pair.0, pair: pair)
+        things.drop(keeps: false)
+        #expect(try lines() == before && saved() == before && way(element) == .zero)
+        #expect(!manager.canUndo)
+    }
+
     @Test func inkInACellGoesWithItsRow() async throws {
         let element = try await writtenTable(), high = element.frame.height / 2
         let before = try lines().sorted { $0.x < $1.x }
@@ -263,6 +280,61 @@ struct RidingInkTests {
         #expect(try lines() == all && saved() == all && way(element) == .zero && things.riding == nil)
         manager.redo()
         #expect(try lines() == Array(all.dropFirst()) && !manager.canRedo)
+    }
+
+    // MARK: The pencil comes down while the ink is in the hand
+
+    /// The ink is back only a moment after the pencil lifts. A step that is taken back before then finds all of it.
+    @Test(arguments: [false, true]) func aStepBackRightAfterThePencilCameLosesNoInk(lifted: Bool) async throws {
+        let element = try await highlighted(), all = try lines()
+        manager.removeAllActions()
+        canvas.change(InkChange.recut([0: []], of: canvas.drawing.strokes), undoManager: manager) // the first one is erased
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+        view.canvasViewDidBeginUsingTool(canvas)
+        if lifted { view.canvasViewDidEndUsingTool(canvas) }
+        #expect(things.riding != nil && canvas.drawing.strokes.count == 1)
+        manager.undo()
+        #expect(try saved() == all)
+        if !lifted { view.canvasViewDidEndUsingTool(canvas) }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(try lines() == all && saved() == all && way(element) == .zero && things.riding == nil)
+        manager.redo()
+        #expect(try lines() == Array(all.dropFirst()))
+    }
+
+    /// A line went meanwhile, by the canvas' own eraser or by a step back, and another was written: the one is gone, and the other is there.
+    @Test(arguments: [false, true]) func whatWentAndWhatCameWhileTheInkWasInTheHandIsSo(erased: Bool) async throws {
+        _ = try await highlighted()
+        let all = try lines(), origin = try #require(view.layout.frame(of: page)?.origin)
+        let more = PKDrawing(strokes: [700, 750].map { InkEraseTests.line($0, from: 120, to: 220, at: Double($0) * 10) })
+            .transformed(using: CGAffineTransform(translationX: origin.x, y: origin.y)).strokes
+        manager.removeAllActions()
+        canvas.change(InkChange(put: [(all.count, more[0])]), undoManager: manager)
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+        view.canvasViewDidBeginUsingTool(canvas)
+        #expect(things.riding != nil && canvas.drawing.strokes.count == all.count)
+        if erased { canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes.dropLast()) } else { manager.undo() }
+        canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes + [more[1]])
+        #expect(try saved().count == all.count + 1)
+        view.canvasViewDidEndUsingTool(canvas)
+        try await Task.sleep(for: .milliseconds(400))
+        let now = try lines()
+        #expect(now.count == all.count + 1 && Array(now.prefix(all.count)) == all && now.last.map { abs($0.y - 750) <= 1 } == true)
+        #expect(try saved() == now)
+    }
+
+    /// The eraser comes down on a marker's line right after the pencil lifted: it knows of all the ink while it is down.
+    @Test func anEraserRightAfterThePencilLosesNoInk() async throws {
+        let element = try await highlighted(), before = try lines()
+        try drag(CGPoint(x: 200, y: 180), by: CGPoint(x: 130, y: 170), lifts: false)
+        view.canvasViewDidBeginUsingTool(canvas)
+        view.canvasViewDidEndUsingTool(canvas)
+        #expect(things.riding != nil)
+        view.eraser.go(on: [.zero])
+        #expect(try saved() == before)
+        try await Task.sleep(for: .milliseconds(400))
+        view.eraser.stop()
+        #expect(try lines() == before && saved() == before && way(element) == .zero && things.riding == nil)
     }
 
     @Test func onlyWhatLiesOnItIsTaken() {
