@@ -100,7 +100,9 @@ private struct CourseFileRows: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(files) { file in
                 Button {
-                    Task { if let notebook = await desk.open(file.id, title: file.title, of: course) { open(notebook) } }
+                    Task {
+                        if let notebook = await desk.open(file.id, title: file.title, of: course) { open(notebook) } else { Words.sayTrouble(of: file.id, desk, triesAgain: true) }
+                    }
                 } label: {
                     HStack(spacing: Space.s4) {
                         Image(icon: file.kind.icon).font(.iconRow).foregroundStyle(Color.text2)
@@ -109,7 +111,7 @@ private struct CourseFileRows: View {
                             Text(file.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
                             // As it is: a line of values alone, as words to translate, is laid out left to right.
                             Text(verbatim: "\(Words.kind(file.kind)), \(Words.day(file.addedAt, now: .now))").font(.app(.note)).foregroundStyle(Color.text3)
-                            if let said = Words.trouble(of: file.id, desk) { Text(said).font(.app(.note)).foregroundStyle(Color.caution) }
+                            if let said = Words.trouble(of: file.id, desk, triesAgain: true) { Text(said).font(.app(.note)).foregroundStyle(Color.caution) }
                         }
                         .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)

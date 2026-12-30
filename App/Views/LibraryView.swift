@@ -152,7 +152,7 @@ struct LibraryView: View {
                     if !wide { rail(isFlat: true) }
                 }
             }
-            .frame(maxWidth: Launch.sample == "home-half" ? 410 : Launch.sample == "platform-half" ? 590 : nil)
+            .frame(maxWidth: Launch.sample == "home-half" ? 410 : Launch.sample?.hasPrefix("platform") == true && Launch.sample?.hasSuffix("-half") == true ? 590 : nil)
             // The frame wears the dark of the course that is entered.
             .background {
                 (subject.map { Color($0.tones.ink) } ?? Color.frame)
@@ -378,8 +378,9 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "platform-home", "platform-half", "platform-quiet", "platform-evening": break // the first screen
-            case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
+            case "platform-home", "platform-half", "platform-quiet", "platform-evening", "platform-failed-home", "platform-failed-half": break // the first screen
+            case "platform-made": if let made = await Launch.platformMade(seder, store) { path = [made] }
+            case "platform-course", "platform-files", "platform-bare", "platform-failed", "platform-failed-date": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
             case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true

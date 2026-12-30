@@ -16,9 +16,38 @@ extension Launch {
     }
 
     /// The subject of the first course, which has every kind of file, and of the last, which has none.
+    /// The second has a date whose file did not open.
     static func platformSubject(_ store: NotebookStore) -> UUID? {
-        sample == "platform-bare" ? store.subjects.last?.id : store.subjects.first?.id
+        switch sample {
+        case "platform-bare": store.subjects.last?.id
+        case "platform-failed-date": store.subjects.dropFirst().first?.id
+        default: store.subjects.first?.id
+        }
     }
+
+    /// As after a tap on a file that has no PDF, and is here as it was written: its pages are made now.
+    static func platformMade(_ desk: SederDesk?, _ store: NotebookStore) async -> UUID? {
+        guard let desk, let course = platformSubject(store).flatMap({ desk.course(of: $0) }), let file = desk.files(of: course.id)?.first(where: { $0.kind == .summary }) else { return nil }
+        return await desk.open(file.id, title: file.title, of: course.id)
+    }
+
+    private static let summary = """
+    # סיכום פרק 3: רווחי סמך
+
+    רווח סמך ברמה של $1-\\alpha$ לתוחלת, כשהשונות ידועה, הוא
+
+    $$\\bar{x} \\pm z_{1-\\alpha/2} \\cdot \\frac{\\sigma}{\\sqrt{n}}$$
+
+    כאשר $n = 36$ ו-$\\bar{x} = 12.5$. באנגלית: **confidence interval**, פרק 7.
+
+    | רמת סמך | $z$ | באנגלית |
+    |---|---|---|
+    | 90% | $1.645$ | two sided |
+    | 95% | $1.96$ | two sided |
+
+    - הרווח קטן כש-$n$ גדל
+    - הרווח גדל עם השונות
+    """
 
     private struct Record: Encodable {
         let version = 1, account = "made-up"
@@ -89,10 +118,28 @@ extension Launch {
             try FileManager.default.copyItem(at: deck, to: kept.appending(path: "\(hash).pdf"))
             ties.hashes[files[0].id] = hash
         }
+        if sample == "platform-made" {
+            let hash = String(repeating: "6", count: 64), kept = SederDesk.kept(in: folder)
+            try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+            try Data(summary.utf8).write(to: kept.appending(path: "\(hash).md"))
+            ties.hashes[files[6].id] = hash
+        }
         try ConnectFile.write(ties, to: folder.appending(path: "ties.json"))
         try ConnectFile.write(answers, to: SederDesk.kept(in: folder).appending(path: "answers.json"))
         let desk = SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults)
         desk.bare[files[2].id] = .now
+        guard let sample, sample.hasPrefix("platform-failed") else { return desk }
+        // What the student's taps left. The app coming to the front forgets it, so it is said after that.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            desk.gone = [files[1].id]
+            desk.failed = [files[0].id: .unreadable, files[3].id: .offline, files[4].id: .unreadable]
+            desk.reasons = [files[0].id: "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."]
+            if let date = today.due.first?.material {
+                desk.failed[date] = .unreadable
+                desk.reasons[date] = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
+            }
+        }
         return desk
     }
 
