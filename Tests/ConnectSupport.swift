@@ -210,7 +210,8 @@ nonisolated final class Campus: Sendable {
     private static func json(_ value: some Encodable) -> StubPlatform.Answer { .status(200, (try? PenAPI.encoder.encode(value)) ?? Data()) }
 }
 
-/// A PDF of so many slides. No two are the same file.
+/// A PDF of so many slides, one at least: CoreGraphics gives a blank page to a PDF nothing was drawn in.
+/// No two are the same file.
 nonisolated func testPDF(_ slides: Int) throws -> Data {
     let data = NSMutableData()
     var box = CGRect(x: 0, y: 0, width: 1280, height: 720)
@@ -229,7 +230,8 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
 @MainActor final class PageMaker {
     private(set) var asked: [String] = []
     private(set) var made: [URL] = []
-    var slides = 2
+    /// In place of a PDF of two slides.
+    var bytes: Data?
     var fails: (any Error)?
     /// What happens while the pages are being made.
     var meanwhile: () async -> Void = {}
@@ -239,7 +241,7 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
         await meanwhile()
         if let fails { throw fails }
         let url = FileManager.default.temporaryDirectory.appending(path: "made-\(UUID()).pdf")
-        try testPDF(slides).write(to: url)
+        try (bytes ?? testPDF(2)).write(to: url)
         made.append(url)
         return url
     }

@@ -15,7 +15,7 @@ import Testing
 
     private var calls: [String] { iPad.campus.platform.calls }
     private var kept: [String] { iPad.desk.cache.map { files(under: $0.folder) }?.filter { $0 != "answers.json" } ?? [] }
-    private var downloads: Int { calls.filter { $0.hasPrefix("GET original") }.count }
+    private var downloads: Int { calls.filter { $0.hasPrefix("GET /original") }.count }
 
     @discardableResult private func has(_ file: PenFile, as mime: String? = nil, _ text: String = UUID().uuidString) -> String {
         let data = Data(text.utf8)
@@ -126,7 +126,7 @@ import Testing
         try await iPad.connect()
         iPad.campus.says.withLock { $0.instead = .noNetwork }
         #expect(await open(one) == nil)
-        #expect(iPad.desk.failed[one.id] == .offline && iPad.desk.reasons.isEmpty && iPad.desk.bare.isEmpty)
+        #expect(iPad.desk.failed[one.id] == .offline && iPad.desk.reasons.isEmpty && iPad.desk.bare[one.id] == nil)
         iPad.campus.says.withLock { $0.instead = nil }
         #expect(await open(one) != nil && iPad.desk.failed.isEmpty)
     }
@@ -162,7 +162,7 @@ import Testing
             iPad.maker.fails = error
             #expect(await open(one) == nil)
             #expect(iPad.desk.failed[one.id] == .unreadable && iPad.desk.reasons[one.id] == line)
-            #expect(iPad.desk.coming.isEmpty && iPad.desk.bare.isEmpty)
+            #expect(iPad.desk.coming.isEmpty && iPad.desk.bare[one.id] == nil)
         }
         #expect(iPad.store.notebooks.isEmpty && !kept.contains { $0.hasSuffix(".pdf") })
         // It is downloaded once, and by the next tap there may be a PDF of it.
@@ -173,11 +173,13 @@ import Testing
         #expect(iPad.desk.reasons.isEmpty && iPad.desk.failed.isEmpty)
     }
 
-    @Test func pagesThatAreNoPDFAreNotKept() async throws {
+    /// Bytes that are no PDF, and a PDF with no page in it.
+    @Test(arguments: ["no pdf", "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [] /Count 0 >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF"])
+    func pagesThatAreNoPDFAreNotKept(_ bytes: String) async throws {
         let one = file("סיכום")
         has(one)
         try await iPad.connect()
-        iPad.maker.slides = 0
+        iPad.maker.bytes = Data(bytes.utf8)
         #expect(await open(one) == nil && iPad.desk.reasons[one.id] != nil && iPad.store.notebooks.isEmpty)
         #expect(!kept.contains { $0.hasSuffix(".pdf") } && iPad.maker.made.count == 1 && iPad.maker.made.allSatisfy(isGone))
     }
@@ -190,7 +192,7 @@ import Testing
         #expect(!iPad.desk.gone.contains(one.id))
         // It has something to open now, and what was said of it is no longer true.
         has(one)
-        #expect(await open(one) != nil && iPad.desk.bare.isEmpty)
+        #expect(await open(one) != nil && iPad.desk.bare[one.id] == nil)
     }
 
     @Test func aFileThatWasDeletedIsNotSaidToHaveNoPages() async throws {

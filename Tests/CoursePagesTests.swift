@@ -57,6 +57,18 @@ import Testing
         #expect(cells.count == 2 && cells.last?.map(\.string) == ["שונות", "\u{FFFC}"] && cells.last.map { formulas($0[1]) } == ["\\sigma^2"])
     }
 
+    /// A cell with no letter is on the side of its column's heading, or of the table: never of the cell
+    /// before it. The lines after the table are not on the side of its last cell.
+    @Test(arguments: [("| רמת סמך | $z$ | English |\n|---|---|---|\n| 90% | $1.645$ | two sided |\n| 95% | 1.96 | two sided |", [[true, true, false], [true, true, false], [true, true, false]]),
+                      ("| מדד | value | $n$ |\n|---|---|---|\n| ממוצע | $12.5$ | 3 |\n| $s$ | 4 | $5$ |", [[true, false, true], [true, false, true], [true, false, true]]),
+                      ("| $x$ | $y$ |\n|---|---|\n| $1$ | two |", [[false, false], [false, false]]),
+                      ("| $x$ | $y$ |\n|---|---|\n| $1$ | $2$ |", [[true, true], [true, true]])])
+    func aColumnIsOnOneSide(_ table: String, _ sides: [[Bool]]) throws {
+        let read = try rows("שורה\n\n\(table)\n\n$$x^2$$")
+        #expect(read.compactMap { if case .cells(let cells, _, _, _) = $0 { cells.map(\.rightToLeft) } else { nil } } == sides)
+        #expect(read.compactMap { if case .line(let line) = $0, !line.string.isEmpty { line.rightToLeft } else { nil } } == [true, true])
+    }
+
     /// A line that is only a formula has no letter to say on which side it starts.
     @Test func aLoneFormulaStartsWhereTheLineBeforeItDoes() throws {
         #expect(try lines("The variance is\n\n$$x^2$$").last?.rightToLeft == false)
@@ -106,10 +118,15 @@ import UIKit
 @Suite(.serialized) @MainActor struct CoursePagesMadeTests {
     private static let files = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Files")
     private let folder = tempDirectory()
+    /// The first file of a run can wait minutes for the system's reader to start, and that is no fault of the file.
+    private static let warm = Task {
+        if let made = try? await CoursePages.pdf(of: files.appending(path: "lecture.docx")) { try? FileManager.default.removeItem(at: made) }
+    }
 
-    init() throws {
+    init() async throws {
         OfficeFile.patience = .seconds(240) // of what is read, not of how fast the machine is
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        await Self.warm.value
     }
 
     private func leftovers() throws -> Set<String> {
