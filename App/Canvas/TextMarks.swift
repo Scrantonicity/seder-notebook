@@ -145,7 +145,7 @@ final class TextMarks {
     /// A straight stroke of the highlighter over one line of words, as high as the line is.
     static func mark(_ line: CGRect, tool: PKInkingTool, upright: Bool = true) -> PKStroke? {
         let (a, b) = upright ? (CGPoint(x: line.minX, y: line.midY), CGPoint(x: line.maxX, y: line.midY)) : (CGPoint(x: line.midX, y: line.minY), CGPoint(x: line.midX, y: line.maxY))
-        let wide = PKInkingTool(tool.inkType, color: tool.color, width: upright ? line.height : line.width)
+        let wide = Nib(tool, width: 1.5 * (upright ? line.height : line.width)) // its points are as large as the line is high
         return HeldFigure.stroke([.init(place: a, time: 0), .init(place: b, time: 0.1)], tool: wide).map { ShapeRecognizer.stroke(for: .line(a, b), like: $0) }
     }
 }

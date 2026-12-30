@@ -18,6 +18,35 @@ struct Nib {
 
     var inkType: PKInkingTool.InkType { tool.inkType }
     var color: UIColor { tool.color }
+
+    // What PencilKit itself gives a line of each ink, measured from its own lines on an iPad. Every line that
+    // the app makes takes it from here, and so does the sample beside the slider of widths.
+
+    /// How large the points are. A fountain pen's are 2 + its width down the page and smaller across it: these are
+    /// between the two, and never as small as 2, of which nothing is seen.
+    var pointSize: CGFloat {
+        switch inkType {
+        case .pen, .monoline: PenPressure.size(ofWidth: 2 * width)
+        case .fountainPen: 2 + 0.8 * width
+        case .marker: width * 2 / 3
+        case .pencil: (12 + 3.5 * width) / 17
+        default: width
+        }
+    }
+    var pointOpacity: CGFloat { inkType == .pencil ? 0.433 : 1 }
+
+    /// How thick the line is on the page: the ballpoint's under a middle hand. The fountain pen and the
+    /// calligraphy pen are thinner across the page than this and thicker down it.
+    var drawn: CGFloat {
+        switch inkType {
+        case .pen: PenPressure.middle(width)
+        case .monoline: 2 * width
+        case .marker: 0.85 * width
+        case .pencil: 0.46 * pow(pointSize, 2.5)
+        default: width
+        }
+    }
+
     /// Finer than PencilKit can write: each stroke has to get its width from the app, a finger's too.
     var isFine: Bool { inkType == .pen && width < PKInk.InkType.pen.validWidthRange.lowerBound }
 }

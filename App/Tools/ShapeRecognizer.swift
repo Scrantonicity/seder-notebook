@@ -374,13 +374,27 @@ nonisolated enum ShapeRecognizer {
         let size = model.map { CGSize(width: $0.size.width * scale, height: $0.size.height * scale) } ?? CGSize(width: 3, height: 3)
         var travelled: CGFloat = 0
         var before: CGPoint?
-        let points = controlPoints(of: shape).map { location -> PKStrokePoint in
+        let places = controlPoints(of: shape), square = square(to: places, in: stroke.ink.inkType)
+        let points = places.enumerated().map { at, location -> PKStrokePoint in
             travelled += before.map { distance($0, location) } ?? 0
             before = location
             return PKStrokePoint(location: location, timeOffset: TimeInterval(travelled / 1000), size: size, opacity: model?.opacity ?? 1,
-                                 force: model?.force ?? 1, azimuth: model?.azimuth ?? 0, altitude: model?.altitude ?? .pi / 2)
+                                 force: model?.force ?? 1, azimuth: square?[at] ?? model?.azimuth ?? 0, altitude: model?.altitude ?? .pi / 2)
         }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: path.creationDate))
+    }
+
+    /// PencilKit holds the marker and the pencil square to the line at each of its points, however the hand
+    /// does. Nil for the other inks.
+    static func square(to places: [CGPoint], in ink: PKInk.InkType) -> [CGFloat]? {
+        guard ink == .marker || ink == .pencil else { return nil }
+        func way(_ a: CGPoint, _ b: CGPoint) -> CGFloat? { a == b ? nil : atan2(b.y - a.y, b.x - a.x) + .pi / 2 }
+        // Where a corner's points lie on one another it is as it was before them.
+        var last = zip(places, places.dropFirst()).lazy.compactMap { way($0, $1) }.first ?? .pi / 2
+        return places.indices.map { at in
+            last = way(places[max(0, at - 1)], places[min(places.count - 1, at + 1)]) ?? last
+            return last
+        }
     }
 
     /// The corners of a figure's outline, in the order a pen draws them. An ellipse and a bend
