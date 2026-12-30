@@ -3,9 +3,6 @@ import Foundation
 import Network
 import Testing
 @testable import SederNotebook
-#if canImport(UIKit)
-import UIKit
-#endif
 
 struct CourseSiteTests {
     @Test(arguments: [
@@ -76,19 +73,10 @@ struct CourseSiteTests {
     private func visit(_ way: FakeSite.Way, until done: (CourseSiteVisit) -> Bool) async throws -> (CourseSiteVisit, FakeSite) {
         let fake = try await FakeSite(way)
         let visit = CourseSiteVisit(CourseSite(base: fake.base))
-        #if canImport(UIKit)
-        // On a screen, as in the app: the system can put a page to sleep that is in no window.
-        if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
-            let window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: 600, height: 600)
-            window.addSubview(visit.web)
-            visit.web.frame = window.bounds
-            window.isHidden = false
-            fake.window = window
-        }
-        #endif
         visit.start()
-        let end = Date.now.addingTimeInterval(60)
+        // The first page of all waits for the system's web processes, which took half a minute to
+        // start on a loaded test machine and were not yet answering half a minute later.
+        let end = Date.now.addingTimeInterval(240)
         while !done(visit), .now < end { try await Task.sleep(for: .milliseconds(50)) }
         return (visit, fake)
     }
@@ -173,17 +161,7 @@ final class FakeSite {
         base = "http://127.0.0.1:\(listener.port!.rawValue)/site"
     }
 
-    #if canImport(UIKit)
-    var window: UIWindow?
-    #endif
-
-    func stop() {
-        listener.cancel()
-        #if canImport(UIKit)
-        window?.isHidden = true
-        window = nil
-        #endif
-    }
+    func stop() { listener.cancel() }
 
     private func read(_ connection: NWConnection, so far: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self] data, _, isOver, _ in

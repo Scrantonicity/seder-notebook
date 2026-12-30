@@ -143,6 +143,12 @@ extension CourseSiteVisit: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { stopped(by: error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { stopped(by: error) }
 
+    /// The system closed the page, for its memory or a fault of its own: a white window otherwise.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        note("המערכת סגרה את הדף, והוא נטען שוב")
+        webView.reload()
+    }
+
     private func stopped(by error: any Error) {
         isLoading = web.isLoading
         let error = error as NSError
