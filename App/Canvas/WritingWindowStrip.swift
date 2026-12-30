@@ -324,7 +324,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         if erasing {
-            (erased, coming) = (true, ComingInk()) // all that is here goes to the page with it
+            erased = true
+            coming.giveUp(in: canvas.drawing.strokes) // all that is here goes to the page with it
             if !down { takeErased() }
         } else if !down || coming.isLanding {
             take()
@@ -343,8 +344,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
             page?.liftedAfterErasing()
         } else {
             liftedAt = Date()
-            let landsBy = rest.landsBy, stays = landsBy == nil ? coming.isLeaving && canvas.drawingGestureRecognizer.isEnabled : rest.isDrawn
-            coming.lifted(landsBy: landsBy, pencil: rest.isPencil, copy: stays ? underHand : nil)
+            coming.lifted(rest.lift, pencil: rest.isPencil, copy: rest.isInk ? underHand : nil)
             take()
         }
         clear()
@@ -361,7 +361,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         }
         let new = strokes[count...].filter { coming.cameAfterAll($0.path.creationDate) == nil } // else the page has its copy
         count = strokes.count
-        if !new.isEmpty { _ = coming.landed { new.last?.path.creationDate } }
+        if !new.isEmpty { _ = coming.landed { new } }
         for stroke in new { put(stroke, on: page) }
         if page.paper.drawing.strokes.count != count { stale = true }
     }
@@ -400,14 +400,18 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     /// The app may lose the screen.
     func leave() {
-        coming.forgetTaken()
-        coming.isLeaving = underHand != nil
+        coming.isLeaving = underHand != nil && !rest.isFromEdge
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil, let last = underHand ?? coming.justTaken { keep(last) }
     }
 
     /// As on the page (`NotebookCanvasView.keep`): the app's copies of what PencilKit has not put here yet are on the page.
-    func keep(taken: Bool = false) {
+    func keep(_ last: StrokeCopy? = nil) {
         guard let page else { return }
-        for copy in coming.take(and: underHand, taken: taken) {
+        for copy in coming.take(and: last ?? underHand) {
             change([], for: copy.strokes, at: page.paper.drawing.strokes.count, on: page)
             stale = true
         }
