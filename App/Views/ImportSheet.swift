@@ -10,7 +10,9 @@ struct ImportSheet: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(\.dismiss) private var dismiss
+    /// How many files stay out, and a line for each reason.
     let unread: Int
+    let reasons: [String]
     /// Called once the pages are on their way: with the notebooks that were made, and with the
     /// one to open, if there is one to open.
     let onImport: (_ made: [UUID], _ open: UUID?) -> Void
@@ -40,7 +42,7 @@ struct ImportSheet: View {
     private static let names: [Margin: String] = [.none: "בלי", .right: "מימין", .left: "משמאל", .both: "משני הצדדים"]
 
     init(picked: PickedFiles, target: Target = .one, after page: UUID? = nil, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
-        unread = picked.unread
+        (unread, reasons) = (picked.unread, picked.reasons)
         self.onImport = onImport
         _files = State(initialValue: picked.files)
         // A folder comes in as it is, a notebook for each file, and as one it has the folder's name.
@@ -112,6 +114,7 @@ struct ImportSheet: View {
                     Text(unread == 1 ? "קובץ אחד לא נפתח ולא ייכנס." : "\(unread) קבצים לא נפתחו ולא ייכנסו.")
                         .font(.app(.note))
                         .foregroundStyle(Color.caution)
+                    ForEach(reasons, id: \.self) { Text($0).font(.app(.note)).foregroundStyle(Color.text2) }
                 }
             }
             VStack(alignment: .leading, spacing: Space.s4) {

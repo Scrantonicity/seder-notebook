@@ -23,7 +23,13 @@ struct BringPages: ViewModifier {
             }
             .fileImporter(isPresented: asks(.file), allowedContentTypes: PickedFile.pages, allowsMultipleSelection: true) { result in
                 canvas.view?.flush()
-                if case .success(let urls) = result { Task { picked = await PickedFiles.open(urls, ours: false, from: notebookID) } }
+                if case .success(let urls) = result {
+                    Task {
+                        let files = await PickedFiles.open(urls, ours: false, from: notebookID)
+                        // A sheet of no files has nothing to ask.
+                        if files.files.isEmpty { store.lastError = files.refusal } else { picked = files }
+                    }
+                }
             }
             .sheet(item: $picked, onDismiss: back) { files in
                 ImportSheet(picked: files, target: .existing, after: page?.id) { _, _ in

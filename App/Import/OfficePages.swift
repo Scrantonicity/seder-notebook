@@ -8,6 +8,9 @@ nonisolated enum OfficeFile: CaseIterable, Sendable {
     /// up to 24 seconds on a loaded test machine; the tests set a longer wait.
     @MainActor static var patience = Duration.seconds(60)
 
+    /// The most that is taken in: a file from outside is not trusted to be of a sane size.
+    static let (mostBytes, mostPages) = (300_000_000, 2_000)
+
     case document, slides, table, text
 
     var types: [UTType] {
@@ -43,13 +46,10 @@ import UIKit
 import WebKit
 
 extension OfficeFile {
-    /// The most that is taken in: a file from outside is not trusted to be of a sane size.
-    private static let (mostBytes, mostPages) = (300_000_000, 2_000)
-
     /// The file as PDF pages, in a new temporary file: a page of the slide's shape for each slide,
     /// and A4 for the rest. Made on the iPad itself: the system reads the file, and nothing in it
     /// may run a script or ask for anything from the network.
-    /// Throws `ImportError.unreadable` and leaves nothing behind when there is nothing to show.
+    /// Throws an `ImportError` that says why, and leaves nothing behind, when there is nothing to show.
     @MainActor func pages(of url: URL) async throws -> URL {
         let made = FileManager.default.temporaryDirectory.appending(path: "office-\(UUID().uuidString).pdf")
         do {
@@ -62,8 +62,9 @@ extension OfficeFile {
             } else {
                 // The new files are ZIPs. One that is closed with a password is wrapped in the old
                 // form, and would only wait for it.
-                let isNew = url.pathExtension.lowercased().hasSuffix("x")
-                guard self != .text, head.starts(with: [0x50, 0x4B, 3, 4]) || (!isNew && head.starts(with: [0xD0, 0xCF, 0x11, 0xE0])) else { throw ImportError.unreadable }
+                let isNew = url.pathExtension.lowercased().hasSuffix("x"), isOld = head.starts(with: [0xD0, 0xCF, 0x11, 0xE0])
+                if isOld, try Self.isLocked(url) { throw ImportError.locked }
+                guard self != .text, head.starts(with: [0x50, 0x4B, 3, 4]) || (!isNew && isOld) else { throw ImportError.unreadable }
                 let reader = OfficeReader()
                 try await reader.open(url)
                 let slides = self == .slides ? await reader.slides() : []
@@ -76,15 +77,24 @@ extension OfficeFile {
             return made
         } catch {
             try? FileManager.default.removeItem(at: made)
-            throw ImportError.unreadable
+            throw error as? ImportError ?? (NotebookStore.isOutOfSpace(error) ? .noSpace : .unreadable)
         }
     }
 
     private static func head(of url: URL) throws -> Data {
-        guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= mostBytes else { throw ImportError.unreadable }
+        guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { throw ImportError.unreadable }
+        guard size <= mostBytes else { throw ImportError.tooLarge }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         return try file.read(upToCount: 8) ?? Data()
+    }
+
+    /// Whether a file in the old form wraps a new one that is closed with a password: what is closed
+    /// is a stream of this name. An old file with a password of its own has none, and is not told from
+    /// a damaged one.
+    private static func isLocked(_ url: URL) throws -> Bool {
+        let name = Data("EncryptedPackage\0".utf16.flatMap { [UInt8(truncatingIfNeeded: $0), 0] })
+        return try Data(contentsOf: url, options: .mappedIfSafe).range(of: name) != nil
     }
 
     /// Prints on A4 pages, or on larger ones of the same shape where a wide table needs them: a
@@ -120,6 +130,7 @@ private nonisolated final class PrintedSheet: UIPrintPageRenderer {
 private final class OfficeReader: NSObject, WKNavigationDelegate {
     let web: WKWebView
     private var waiting: CheckedContinuation<Bool, Never>?
+    private var isLate = false
 
     override init() {
         let setup = WKWebViewConfiguration()
@@ -138,6 +149,7 @@ private final class OfficeReader: NSObject, WKNavigationDelegate {
         web.configuration.userContentController.add(rules)
         let late = Task { [weak self] in
             try await Task.sleep(for: OfficeFile.patience)
+            self?.isLate = true
             self?.done(false)
         }
         defer { late.cancel() }
@@ -145,6 +157,7 @@ private final class OfficeReader: NSObject, WKNavigationDelegate {
             self.waiting = waiting
             web.loadFileURL(url, allowingReadAccessTo: url)
         }
+        guard read || !isLate else { throw ImportError.tooSlow }
         let something = "document.body.innerText.trim().length + document.querySelectorAll('img, svg, canvas, table').length"
         guard read, let count = await ask(something) as? Int, count > 0 else { throw ImportError.unreadable }
     }

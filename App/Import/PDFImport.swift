@@ -13,10 +13,21 @@ struct ImportOptions: Codable, Equatable {
     var isSample = false
 }
 
-/// Why an import did not start, in the words the student is shown.
+/// Why an import did not start, in the words the student is shown. They hold for one file, and
+/// after the names of several.
 nonisolated enum ImportError: LocalizedError {
     /// Not a PDF, damaged, locked with a password, or without pages.
     case unreadable
+    /// An office file that is closed with a password, for certain.
+    case locked
+    /// An office file over `OfficeFile.mostBytes`.
+    case tooLarge
+    /// An office file that was not read within `OfficeFile.patience`.
+    case tooSlow
+    /// A file of a kind the app does not read.
+    case notTaken
+    /// Past the `FolderFile.most` files of a folder.
+    case tooMany
     case noSpace
     /// Pages are still coming into the notebook that was to be joined.
     case busy
@@ -26,10 +37,20 @@ nonisolated enum ImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unreadable: "הקובץ לא נפתח"
+        case .locked: "יש סיסמה על הקובץ. אפשר לשמור עותק בלי סיסמה באפליקציה שבה הוא נוצר, ולייבא את העותק."
+        case .tooLarge: "הקובץ גדול מ-\(OfficeFile.mostBytes / 1_000_000) מ״ב, הגבול לקובצי Word, PowerPoint ו-Excel. אפשר לשמור אותו כ-PDF, או לחלק אותו לכמה קבצים."
+        case .tooSlow: "פתיחת הקובץ ארכה יותר מדי זמן. אפשר לשמור אותו כ-PDF באפליקציה שבה הוא נוצר, ולייבא את ה-PDF."
+        case .notTaken: "קובץ מהסוג הזה לא נפתח כאן. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel."
+        case .tooMany: "מתיקייה אחת נכנסים עד \(FolderFile.most) קבצים. אפשר להעביר את השאר לתיקייה אחרת ולייבא גם אותה."
         case .noSpace: NotebookStore.noSpace
         case .busy: "עוד נכנסים עמודים למחברת הזאת. אפשר לייבא אליה שוב כשהם יגיעו כולם."
         case .notPrepared: "הקובץ לא מוכן לייבוא. כדאי לבדוק שיש מקום פנוי באייפד ולנסות שוב."
         }
+    }
+
+    /// The old office formats do not say for certain that they are locked, so it is only a guess here.
+    var recoverySuggestion: String? {
+        self == .unreadable ? "אולי הוא ריק, פגום או נעול בסיסמה. כדאי לפתוח אותו באפליקציה שבה הוא נוצר, ולשמור עותק חדש." : nil
     }
 }
 
