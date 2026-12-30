@@ -16,6 +16,11 @@ final class TwoNotebooksTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [there], timeout: 10), .completed, "\(message): \(canvas.value ?? "")")
     }
 
+    /// The key in the line that says what was thrown away. The pen's own way back, in the tools, has the same name.
+    @MainActor private func wayBack(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "ביטול", "tools.undo")).firstMatch
+    }
+
     /// From the menu of the open notebook.
     @MainActor private func toTheTrash(in app: XCUIApplication) {
         element("notebook.more", in: app).tap()
@@ -175,7 +180,7 @@ final class TwoNotebooksTests: XCTestCase {
         toTheTrash(in: app)
         wait(canvas, for: 1, "the next tab does not have the screen")
         XCTAssertLessThan(tabs.count, 2, "the notebook in the trash still has its tab")
-        let back = app.buttons["ביטול"].firstMatch
+        let back = wayBack(in: app)
         XCTAssertTrue(back.waitForExistence(timeout: 5), "no way back is seen")
         back.tap()
 
@@ -207,7 +212,7 @@ final class TwoNotebooksTests: XCTestCase {
         }
         toTheTrash(in: app)
         XCTAssertTrue(element("library.new", in: app).waitForExistence(timeout: 10), "the notebook that was left before opened")
-        XCTAssertTrue(app.buttons["ביטול"].firstMatch.waitForExistence(timeout: 5), "no way back in the library")
+        XCTAssertTrue(wayBack(in: app).waitForExistence(timeout: 5), "no way back in the library")
         let left = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element("canvas", in: app))
         XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 10), .completed, "a notebook is still on the screen")
     }

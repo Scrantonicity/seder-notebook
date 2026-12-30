@@ -377,5 +377,5 @@ export SIMCTL_CHILD_SEDER_FILES="$mix/מבחן 2025 final.docx"
 shoot 351-one-locked-file 30 import-files
 rm "$mix"/הרצאה* "$mix"/תרגול*
 export SIMCTL_CHILD_SEDER_FILES="$mix"
-shoot 354-none-came-in 30 import-files
+shoot 354-none-came-in 45 import-files
 unset SIMCTL_CHILD_SEDER_FILES
