@@ -15,9 +15,14 @@ extension Launch {
         return try? madeUpPlatform(store, lessons)
     }
 
+    /// `SEDER_FAILED`, beside a screen of the platform: "files" that did not open, and what each says;
+    /// "date" the same, in the course that has a date with such a file.
+    private static let failed = ProcessInfo.processInfo.environment["SEDER_FAILED"].flatMap { $0.isEmpty ? nil : $0 }
+
     /// The subject of the first course, which has every kind of file, and of the last, which has none.
     static func platformSubject(_ store: NotebookStore) -> UUID? {
-        sample == "platform-bare" ? store.subjects.last?.id : store.subjects.first?.id
+        if failed == "date" { return store.subjects.dropFirst().first?.id }
+        return sample == "platform-bare" ? store.subjects.last?.id : store.subjects.first?.id
     }
 
     private struct Record: Encodable {
@@ -93,6 +98,18 @@ extension Launch {
         try ConnectFile.write(answers, to: SederDesk.kept(in: folder).appending(path: "answers.json"))
         let desk = SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults)
         desk.bare[files[2].id] = .now
+        guard failed != nil else { return desk }
+        // What the student's taps left. The app coming to the front forgets it, so it is said after that.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            desk.gone = [files[1].id]
+            desk.failed = [files[0].id: .unreadable, files[3].id: .offline, files[4].id: .unreadable]
+            desk.reasons = [files[0].id: Words.didNotOpen]
+            if let date = today.due.first?.material {
+                desk.failed[date] = .unreadable
+                desk.reasons[date] = Words.didNotOpen
+            }
+        }
         return desk
     }
 

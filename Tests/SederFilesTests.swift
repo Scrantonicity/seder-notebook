@@ -46,7 +46,7 @@ import Testing
         #expect(iPad.desk.notebooks(of: [exam]) == [exam.id: opened])
     }
 
-    @Test func aFileWithNoPDFSaysSoAndOneThatIsGoneLeavesTheList() async throws {
+    @Test func aFileWithNoPDFSaysSoAndOneThatIsGoneLeavesTheNextList() async throws {
         let (bare, gone) = (file("גיליון"), file("נמחק"))
         iPad.campus.says.withLock { $0.files[Campus.statistics] = [bare, gone] }
         try await iPad.connect()
@@ -55,7 +55,15 @@ import Testing
         #expect(iPad.desk.bare[bare.id] != nil && iPad.desk.failed.isEmpty && iPad.store.notebooks.isEmpty)
         iPad.campus.says.withLock { $0.files[Campus.statistics] = [bare] }
         #expect(await iPad.desk.open(gone.id, title: gone.title, of: gone.course) == nil)
+        #expect(iPad.desk.files(of: Campus.statistics) == [bare, gone] && iPad.desk.gone == [gone.id])
+        iPad.wait(minutes: 11)
+        await iPad.desk.askFiles(of: Campus.statistics)
         #expect(iPad.desk.files(of: Campus.statistics) == [bare])
+        // The lecturer put it back: nothing is said of it any more.
+        iPad.campus.says.withLock { $0.files[Campus.statistics] = [bare, gone] }
+        iPad.wait(minutes: 11)
+        await iPad.desk.askFiles(of: Campus.statistics)
+        #expect(iPad.desk.files(of: Campus.statistics) == [bare, gone] && iPad.desk.gone.isEmpty && iPad.desk.bare[gone.id] == nil)
     }
 
     @Test func whenTheInstitutionDoesNotShareFilesNoneIsShown() async throws {

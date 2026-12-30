@@ -294,32 +294,37 @@ struct ComingDates: View {
         .accessibilityIdentifier("library.date")
     }
 
-    /// On the course's own screen, one of the platform's with no file has nowhere to go.
+    /// On the course's own screen, one of the platform's with no file, or whose file was deleted, has nowhere to go.
     private func leads(_ ahead: DateAhead) -> Bool {
         guard course != nil, case .course(let date) = ahead else { return true }
-        return date.file.map { seder?.bare[$0] == nil } ?? false
+        return date.file.map { seder?.gone.contains($0) != true } ?? false
     }
 
     /// One kept by hand opens to be changed; one of the platform's opens its file to write on, or
-    /// the subject of its course when there is none.
+    /// the subject of its course when there is none. A file that did not open is tried again.
     private func choose(_ ahead: DateAhead) {
         switch ahead {
         case .own(let date): changing = date
         case .course(let date):
             guard let seder else { return }
-            guard let file = date.file, seder.bare[file] == nil else {
+            guard let file = date.file, !seder.gone.contains(file) else {
                 return go(seder.subject(of: date.course).map { .subject($0.id) } ?? .notebooks)
             }
-            Task { if let notebook = await seder.open(file, title: date.date.title, of: date.course) { open(notebook) } }
+            Task {
+                if let notebook = await seder.open(file, title: date.date.title, of: date.course) { open(notebook) } else { Words.sayTrouble(of: file, seder) }
+            }
         }
     }
 
     @ViewBuilder private func wayIn(_ file: UUID, of course: UUID?, _ seder: SederDesk) -> some View {
-        if let said = Words.trouble(of: file, seder) { Text(said).font(.app(.label)).foregroundStyle(Color.caution) }
-        if seder.bare[file] == nil {
+        let said = Words.trouble(of: file, seder)
+        if let said { Text(said).font(.app(.label)).foregroundStyle(Color.caution) }
+        if !seder.gone.contains(file) {
             HStack(spacing: Space.s2) {
                 let isHere = seder.notebook(with: file, of: course) != nil
-                Label(isHere ? "פתיחת המחברת" : "פתיחת הקובץ", icon: isHere ? "book.closed" : "doc.text")
+                if said != nil, !isHere { Label("לנסות שוב", icon: "arrow.clockwise") } else {
+                    Label(isHere ? "פתיחת המחברת" : "פתיחת הקובץ", icon: isHere ? "book.closed" : "doc.text")
+                }
                 if seder.coming[file] != nil { ProgressView().controlSize(.small).accessibilityLabel("הקובץ בדרך") }
             }
             .font(.app(.label, .medium)).foregroundStyle(Color.link)

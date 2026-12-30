@@ -126,7 +126,7 @@ struct LessonsRow: View {
         .accessibilityIdentifier("library.lesson")
         .overlay(alignment: .bottomLeading) {
             if let late, let notebook, let seder {
-                Button { unlocked(notebook.id) { Task { await seder.add(late, to: notebook.id) } } } label: { adding(late) }
+                Button { unlocked(notebook.id) { Task { await seder.add(late, to: notebook.id); Words.sayTrouble(of: late.id, seder) } } } label: { adding(late) }
                     .buttonStyle(PressStyle())
                     .disabled(seder.coming[late.id] != nil)
                     .padding(Space.s4)
@@ -151,12 +151,16 @@ struct LessonsRow: View {
     private func open(_ lesson: Lesson, _ theirs: PenToday.Lesson?) {
         guard let theirs, let seder else { return open(desk.open(lesson, style: style)) }
         chosen[lesson.id] = nil
-        Task { if let notebook = await seder.open(theirs, blank: style) { open(notebook) } }
+        Task {
+            if let notebook = await seder.open(theirs, blank: style) { open(notebook) } else { Words.sayTrouble(of: seder.file(of: theirs)?.id, seder) }
+        }
     }
 
     private func open(_ file: PenFile, of lesson: Lesson, _ seder: SederDesk) {
         chosen[lesson.id] = file
-        Task { if let notebook = await seder.open(file.id, title: file.title, of: file.course) { open(notebook) } }
+        Task {
+            if let notebook = await seder.open(file.id, title: file.title, of: file.course) { open(notebook) } else { Words.sayTrouble(of: file.id, seder) }
+        }
     }
 
     /// What a tap on the platform's lesson opens, and over it why a file is not here.
@@ -203,14 +207,23 @@ struct SignTile: View {
 }
 
 extension Words {
-    /// Why a file that was asked for is not here. Nil while nothing is wrong with it.
-    static func trouble(of file: UUID, _ desk: SederDesk) -> String? {
-        if desk.bare[file] != nil { return "לא נפתח כאן. אפשר לפתוח אותו בסדר במחשב." }
+    /// Why a file that was asked for is not here. Nil while nothing is wrong with it. `triesAgain`:
+    /// the next tap asks for it again, where on a lesson it opens a page without it.
+    static func trouble(of file: UUID, _ desk: SederDesk, triesAgain: Bool = false) -> String? {
+        if desk.gone.contains(file) { return "הקובץ כבר לא באתר הקורס." }
+        if desk.bare[file] != nil { return Words.didNotOpen }
+        if let reason = desk.reasons[file] { return reason }
         return switch desk.failed[file] {
         case nil: nil
         case .offline: "הקובץ יגיע כשתהיה רשת"
-        default: "הקובץ לא הגיע"
+        default: triesAgain ? "הקובץ לא הגיע. אפשר לנסות שוב." : "הקובץ לא הגיע"
         }
+    }
+
+    /// The same aloud, right after a tap that opened nothing: the line came where VoiceOver had already read.
+    static func sayTrouble(of file: UUID?, _ desk: SederDesk, triesAgain: Bool = false) {
+        guard let said = file.flatMap({ trouble(of: $0, desk, triesAgain: triesAgain) }) else { return }
+        UIAccessibility.post(notification: .announcement, argument: said)
     }
 }
 

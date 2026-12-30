@@ -93,7 +93,7 @@ enum Launch {
     /// "platform-again" the screen of connecting before, after and when it is to be done again;
     /// "platform-home" and "platform-half" the first screen with a day of lessons and dates,
     /// "platform-quiet" with none, "platform-evening" after the last one of the day; "platform-course" a course and its files, "platform-files" all
-    /// of them, and "platform-bare" a course that has none.
+    /// of them, and "platform-bare" a course that has none. With `SEDER_FAILED` some of the files did not open.
     /// Typing (`LaunchTyping.swift`): "typed-start" an empty page with the caret on it, "typed-over"
     /// a text that went over the page's end, "typed-lists" and "typed-half" titles, tasks and
     /// bullets, "typed-lasso" two of its lines in a loop, "typed-box" a box with marks, "typed-night"
