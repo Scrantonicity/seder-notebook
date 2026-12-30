@@ -570,6 +570,56 @@ struct LassoLayerTests {
         #expect(saved().count == 1 && elements() == [figure] && !manager.canUndo)
     }
 
+    /// The canvas' own eraser goes from one place of the page to another. Its work on the ink is
+    /// PencilKit's, which has no touch here: the same cut is made as its step, before it tells that it lifted.
+    private func rubOnCanvas(_ from: CGPoint, _ to: CGPoint) {
+        let zoom = canvas.zoomScale
+        let way = (0...30).map { step -> CGPoint in
+            let part = CGFloat(step) / 30
+            let at = content(CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+            return CGPoint(x: at.x / zoom, y: at.y / zoom)
+        }
+        view.eraser.canvasBegan()
+        let all = canvas.drawing.strokes
+        let left = InkErase.pass(Track.swath(way, width: tools.style.width(of: .eraser) / zoom), over: all, at: all.indices, whole: false).pieces
+        if !left.isEmpty { canvas.change(InkChange.recut(left, of: all), undoManager: manager) }
+        view.eraser.canvasLifted(way) { false }
+    }
+
+    @Test(arguments: [false, true])
+    func aFigureOpensUnderTheCanvasEraserInOneStep(inkOverIt: Bool) async throws {
+        if inkOverIt { write((CGPoint(x: 100, y: 275), CGPoint(x: 300, y: 275))) }
+        put(figure)
+        try await take(.eraser)
+        tools.style.eraser = .part
+        rubOnCanvas(CGPoint(x: 240, y: 230), CGPoint(x: 240, y: 290))
+        try await until { elements().first?.shape?.cuts != nil }
+        #expect(elements().count == 1 && elements()[0].id == figure.id && elements()[0].shape?.cuts?.count == 1)
+        #expect(things.shown(on: page) == elements() && saved().count == (inkOverIt ? 2 : 0))
+        manager.undo()
+        #expect(elements() == [figure] && saved().count == (inkOverIt ? 1 : 0) && !manager.canUndo)
+        manager.redo()
+        #expect(elements().first?.shape?.cuts?.count == 1 && saved().count == (inkOverIt ? 2 : 0))
+    }
+
+    /// A line held until it is straight is a thing on the page, though the hand drew it as ink.
+    @Test func aHeldLineOpensUnderTheCanvasEraserInOneStep() async throws {
+        try await take(.ballPen)
+        let drawn = Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 360)]), by: 2)
+        #expect(view.held.make(drawn.enumerated().map { HeldFigure.Step(place: $1, time: Double($0) / 120) }, pages: view.layout.slots.map(\.frame)))
+        view.held.finish()
+        let line = try #require(elements().first)
+        #expect(line.shape?.isLine == true && elements().count == 1 && saved().isEmpty)
+        manager.removeAllActions()
+        try await take(.eraser)
+        tools.style.eraser = .part
+        rubOnCanvas(CGPoint(x: line.frame.midX, y: line.frame.midY - 40), CGPoint(x: line.frame.midX, y: line.frame.midY + 40))
+        try await until { elements().first?.shape?.cuts != nil }
+        #expect(elements().count == 1 && elements()[0].shape?.cuts?.count == 1 && elements()[0].frame == line.frame)
+        manager.undo()
+        #expect(elements() == [line] && saved().isEmpty && !manager.canUndo)
+    }
+
     /// The canvas' own eraser did more than was asked: its step gives way to the right one.
     @Test func whatTheCanvasEraserTookTooMuchIsPutBackInOneStep() async throws {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
