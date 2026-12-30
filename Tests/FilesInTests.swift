@@ -302,7 +302,7 @@ struct FilesInTests {
     }
 
     @Test func aFileThatIsStillComingInIsNotBroughtTwice() async throws {
-        let store = NotebookStore(directory: dir), file = try pdf((0..<40).map { 300 + $0 }, name: "א.pdf")
+        let store = NotebookStore(directory: dir), file = try pdf((0..<40).map { CGFloat(300 + $0) }, name: "א.pdf")
         let id = try store.importPDF(at: file, options: options()).notebookID
         #expect(store.notebook(id).map { $0.livePages.count < 40 } == true)
         let end = await bring([coming(file)], to: store)
