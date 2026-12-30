@@ -33,14 +33,25 @@ struct Nib {
     /// Up to this size nothing is seen of a point.
     private var unseen: CGFloat { [.pen, .monoline, .fountainPen].contains(inkType) ? 2 : 0 }
 
-    /// The points of `line`, what is seen of the size of each, all together: as they are, and as this pen
-    /// has them under the hand that wrote it.
-    private func sums(_ line: [PKStroke]) -> (now: CGFloat, own: CGFloat) {
-        let now = line.reduce(0) { sum, piece in sum + InkPick.scale(of: piece.transform) * piece.path.reduce(0) { $0 + max(0, $1.size.width - unseen) } }
-        let points = line.flatMap { Array($0.path) }
-        guard inkType == .pen else { return (now, CGFloat(points.count) * (pointSize - unseen)) }
-        let widths = PenPressure.widths(points.map { ($0.location, $0.timeOffset, $0.force) }, pen: width) ?? points.map { _ in PenPressure.middle(width) }
-        return (now, widths.reduce(0) { $0 + PenPressure.size(ofWidth: $1) - unseen })
+    /// Of the points of `line`, read once: what is seen of the size of each, all together, and how the hand made them.
+    private func read(_ line: [PKStroke]) -> (seen: CGFloat, marks: [PenPressure.Mark]) {
+        let unseen = unseen // not told anew for each of the points: that is the slowest of all here
+        var (seen, marks): (CGFloat, [PenPressure.Mark]) = (0, [])
+        for piece in line {
+            let scale = InkPick.scale(of: piece.transform)
+            for point in piece.path {
+                seen += scale * max(0, point.size.width - unseen)
+                marks.append((point.location, point.timeOffset, point.force))
+            }
+        }
+        return (seen, marks)
+    }
+
+    /// What would be seen of them, were this the pen under the same hand.
+    private func own(_ marks: [PenPressure.Mark]) -> CGFloat {
+        guard inkType == .pen else { return CGFloat(marks.count) * (pointSize - unseen) }
+        let unseen = unseen, widths = PenPressure.widths(marks, pen: width) ?? marks.map { _ in PenPressure.middle(width) }
+        return widths.reduce(0) { $0 + PenPressure.size(ofWidth: $1) - unseen }
     }
 
     private static func like(_ stroke: PKStroke, width: CGFloat) -> Nib { Nib(PKInkingTool(stroke.ink.inkType, color: stroke.ink.color, width: width), width: width) }
@@ -49,19 +60,16 @@ struct Nib {
     /// what it has. The size of a point is not the pen's width, and in no two inks is it the same part of it.
     static func width(of line: [PKStroke]) -> CGFloat {
         guard let first = line.first else { return 0 }
-        let nearest = ToolKind(inkType: first.ink.inkType.rawValue).allWidths.map { width in
-            let sums = like(first, width: width).sums(line)
-            return (width, off: abs(sums.now - sums.own))
-        }.min { $0.off < $1.off }
-        return nearest?.0 ?? 0
+        let (seen, marks) = like(first, width: 0).read(line)
+        return ToolKind(inkType: first.ink.inkType.rawValue).allWidths.map { ($0, off: abs(seen - like(first, width: $0).own(marks))) }.min { $0.off < $1.off }?.0 ?? 0
     }
 
     /// The line as a pen of this width writes it: where the hand pressed more or less it stays so.
     static func wide(_ line: [PKStroke], _ width: CGFloat) -> [PKStroke] {
         guard let first = line.first else { return line }
-        let nib = like(first, width: width), sums = nib.sums(line)
-        guard sums.now > 0, sums.own > 0 else { return line }
-        return line.map { InkRestyle.wide($0, by: sums.own / sums.now, over: nib.unseen) }
+        let nib = like(first, width: width), (seen, marks) = nib.read(line), own = nib.own(marks)
+        guard seen > 0, own > 0 else { return line }
+        return line.map { InkRestyle.wide($0, by: own / seen, over: nib.unseen) }
     }
 }
 
