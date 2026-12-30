@@ -342,7 +342,7 @@ xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 316-opening-large-start 7 platform-opening
 shoot 317-opening-large-courses 7 opening-courses
 xcrun simctl ui "$UDID" content_size large
-# Files that stay out, each with its reason: beside good ones in a folder, and alone.
+# Files that stay out, each with its reason: beside good ones in a folder, and alone. The waits are long: a slow machine opens three office files in more than fifteen seconds.
 mix="$(mktemp -d)/סטטיסטיקה"
 mkdir -p "$mix"
 cp Tests/Files/lecture.docx "$mix/הרצאה 1.docx"
@@ -353,16 +353,16 @@ cp "$mix/מבחן 2025 final.docx" "$mix/נוסחאות.xlsx"
 dd if=/dev/null of="$mix/ספר הקורס.pptx" bs=1 seek=300000001 2>/dev/null # its size, and no room taken
 printf x > "$mix/Lecture 3.mp4"
 export SIMCTL_CHILD_SEDER_FILES="$mix"
-shoot 350-files-that-stay-out 15 import-files
+shoot 350-files-that-stay-out 45 import-files
 xcrun simctl ui "$UDID" appearance dark
-shoot 352-files-that-stay-out-dark 15 import-files
+shoot 352-files-that-stay-out-dark 45 import-files
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
-shoot 353-files-that-stay-out-large 15 import-files
+shoot 353-files-that-stay-out-large 45 import-files
 xcrun simctl ui "$UDID" content_size large
 export SIMCTL_CHILD_SEDER_FILES="$mix/מבחן 2025 final.docx"
-shoot 351-one-locked-file 9 import-files
+shoot 351-one-locked-file 30 import-files
 rm "$mix"/הרצאה* "$mix"/תרגול*
 export SIMCTL_CHILD_SEDER_FILES="$mix"
-shoot 354-none-came-in 9 import-files
+shoot 354-none-came-in 30 import-files
 unset SIMCTL_CHILD_SEDER_FILES
