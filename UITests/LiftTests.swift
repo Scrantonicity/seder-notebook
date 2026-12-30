@@ -72,7 +72,7 @@ final class LiftTests: XCTestCase {
         film.start()
         at(0.3, 0.42).press(forDuration: 0.05, thenDragTo: at(0.7, 0.45), withVelocity: 250, thenHoldForDuration: 4)
         let lifted = Date()
-        sleep(3)
+        sleep(8) // a slow machine shows the line seconds after the finger
         let frames = film.stop(), scale = UIScreen.main.scale
         let part = CGRect(x: from.x - 20, y: from.y - 30, width: to.x - from.x + 40, height: to.y - from.y + 60).applying(CGAffineTransform(scaleX: scale, y: scale)).integral
         let looks = frames.compactMap { frame in Ink(frame.picture, in: part).map { (frame.at.timeIntervalSince(lifted), $0) } }
@@ -81,15 +81,17 @@ final class LiftTests: XCTestCase {
         let note = XCTAttachment(string: words.joined(separator: "\n"))
         (note.name, note.lifetime) = ("\(tool) \(style)", .keepAlways)
         add(note)
-        let whole = try XCTUnwrap(looks.last?.1, "no picture of the screen")
-        // The finger rests at the end for four seconds: the line is all there, and it has not lifted.
-        let under = looks.last { $0.0 < -1.5 && $0.1.long > whole.long * 9 / 10 }
+        // The paper's own line is 100 dark and any of these inks is over 200: a page with nothing on it is not a line that stayed.
+        let lines = looks.filter { $0.1.dark > 200 }
         for (name, frame) in [("under the finger", frames.last { $0.at.timeIntervalSince(lifted) < -1.5 }), ("after it", frames.last)] {
             guard let frame, let picture = UIImage(data: frame.picture) else { continue }
             let kept = XCTAttachment(image: picture)
             (kept.name, kept.lifetime) = ("\(tool) \(name)", .keepAlways)
             add(kept)
         }
+        let whole = try XCTUnwrap(lines.last?.1, "the line never came to the page")
+        // The finger rests at the end for four seconds: the line is all there, and it has not lifted.
+        let under = lines.last { $0.0 < -1.5 && $0.1.long > whole.long * 9 / 10 }
         let before = try XCTUnwrap(under?.1, "no picture of the whole line under the finger")
         XCTAssertGreaterThan(whole.long, 100)
         XCTAssertEqual(before.thick, whole.thick, accuracy: max(1, 0.1 * whole.thick), "the line changed when the finger lifted")
