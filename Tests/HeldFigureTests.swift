@@ -312,16 +312,31 @@ struct MadeInkTests {
         }
     }
 
-    private nonisolated static let lines: [(kind: ToolKind, width: CGFloat, thick: CGFloat)] = [
-        (.pencil, 2.5, 0.76), (.pencil, 4, 1.36), (.pencil, 7, 3.18), (.highlighter, 12, 10.03), (.highlighter, 20, 16.9), (.highlighter, 32, 27.52),
+    /// The highlighter's are read off the screen under a finger. The pencil's (nil) are not: a pencil's line of 7 is 3.2 thick
+    /// on the screen, and 2.6 in a picture of a drawing with the very same points. It is measured beside such a line.
+    private nonisolated static let lines: [(kind: ToolKind, width: CGFloat, thick: CGFloat?)] = [
+        (.pencil, 2.5, nil), (.pencil, 4, nil), (.pencil, 7, nil), (.highlighter, 12, 10.03), (.highlighter, 20, 16.9), (.highlighter, 32, 27.52),
     ]
+
+    /// The same line with the points PencilKit gave a finger's (`points`), and nothing of the app's in it.
+    private func pencilKits(_ kind: ToolKind, _ width: CGFloat, down: Bool) throws -> PKStroke {
+        let known = try #require(Self.points.first { $0.0 == kind && $0.1 == width }), size = CGSize(width: known.2.lowerBound, height: known.2.lowerBound)
+        let points = (0...50).map { i in
+            let along = 20 + 4 * CGFloat(i)
+            return PKStrokePoint(location: down ? CGPoint(x: 100, y: along) : CGPoint(x: along, y: 100), timeOffset: Double(i) / 60, size: size,
+                                 opacity: known.3, force: 1, azimuth: 0, altitude: .pi / 2)
+        }
+        let ink = try #require(ToolState.canvasTool(kind, ToolStyle()) as? PKInkingTool).ink
+        return PKStroke(ink: ink, path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSince1970: 1_796_000_000)))
+    }
 
     /// And its line is as thick, whichever way it goes.
     @Test(arguments: MadeInkTests.lines, [false, true])
-    func itIsAsThickAsPencilKits(_ ink: (kind: ToolKind, width: CGFloat, thick: CGFloat), down: Bool) throws {
+    func itIsAsThickAsPencilKits(_ ink: (kind: ToolKind, width: CGFloat, thick: CGFloat?), down: Bool) throws {
         let (thick, dark) = try Self.seen(copy(ink.kind, ink.width, down: down), down: down)
-        print("MEASURE copy, \(ink.kind) \(ink.width) \(down ? "down" : "across"): \(thick) thick, \(dark) dark")
-        #expect(abs(thick - ink.thick) < max(0.3, 0.08 * ink.thick), "\(ink.kind) \(ink.width): \(thick) for \(ink.thick)")
+        let wanted = try ink.thick ?? Self.seen(pencilKits(ink.kind, ink.width, down: down), down: down).thick
+        print("MEASURE copy, \(ink.kind) \(ink.width) \(down ? "down" : "across"): \(thick) thick for \(wanted), \(dark) dark")
+        #expect(wanted > 0.3 && abs(thick - wanted) < max(0.3, 0.08 * wanted), "\(ink.kind) \(ink.width): \(thick) for \(wanted)")
     }
 
     /// The kept copy of a line in dashes or dots has those of the line that lands: as many, each where it was.
