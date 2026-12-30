@@ -291,4 +291,26 @@ struct OpenNotebooksTests {
         open.keep(only: [a, c])
         #expect(open.here?.notebook == c && open.tabs == [a, c])
     }
+
+    /// The tabs are kept while their row is hidden, and the student does not know of them.
+    @Test func aloneWithNoRowOfTabsItLeavesTheLibrary() {
+        var open = OpenNotebooks()
+        open.open(a)
+        open.leave()
+        for notebook in [b, c] { open.go(to: notebook) }
+        open.keep(only: [a, b], rowShown: false)
+        // Nor are the pages of `a`, which was open before the library, seen on the way there.
+        #expect(open.sides.isEmpty && open.shown.isEmpty && open.tabs == [a, b])
+        // One that goes while another is on the screen changes nothing there.
+        open.go(to: a)
+        open.keep(only: [a], rowShown: false)
+        #expect(open.here?.notebook == a && open.tabs == [a])
+    }
+
+    @Test func withNoRowOfTabsTheOtherHalfStillHasTheScreen() {
+        var open = two()
+        let stays = open.sides[0]
+        open.keep(only: [a], rowShown: false)
+        #expect(open.sides == [stays] && open.here == stays)
+    }
 }

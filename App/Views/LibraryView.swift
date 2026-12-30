@@ -416,7 +416,7 @@ struct LibraryView: View {
         let isOnly = UIApplication.shared.connectedScenes.filter { $0.session.role == .windowApplication }.count == 1
         if let kept = kept ?? (isOnly && start == nil ? keptLast : nil), Launch.isOrdinary || Launch.putsWindowsBack {
             var was = OpenNotebooks(kept: kept)
-            was.keep(only: Set(store.liveNotebooks.map(\.id)))
+            was.keep(only: Set(store.liveNotebooks.map(\.id)), rowShown: UserDefaults.standard.bool(forKey: InputSettings.tabs))
             open = was
         } else if let notebook = start?.notebook, store.liveNotebooks.contains(where: { $0.id == notebook }) {
             open.open(notebook, at: start?.page)
@@ -1219,8 +1219,9 @@ struct LibraryView: View {
 private struct OnlyLiveTabs: ViewModifier {
     @Environment(NotebookStore.self) private var store
     @Binding var open: OpenNotebooks
+    @AppStorage(InputSettings.tabs) private var showsTabs = false
 
     func body(content: Content) -> some View {
-        content.onChange(of: store.liveNotebooks.map(\.id)) { _, live in open.keep(only: Set(live)) }
+        content.onChange(of: store.liveNotebooks.map(\.id)) { _, live in open.keep(only: Set(live), rowShown: showsTabs) }
     }
 }
