@@ -42,7 +42,7 @@ struct Nib {
         case .pen: PenPressure.middle(width)
         case .monoline: 2 * width
         case .marker: 0.85 * width
-        case .pencil: 0.46 * pow(pointSize, 2.5)
+        case .pencil: min(0.46 * pow(pointSize, 2.5), 0.35 + 0.36 * width) // a wide one grows evenly
         default: width
         }
     }
