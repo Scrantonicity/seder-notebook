@@ -87,6 +87,8 @@ struct SettingsSheet: View {
                     if let copies {
                         NavigationLink { CopyScreen(desk: copies) } label: { SettingRow(icon: "externaldrive", title: "גיבוי", value: copies.brief) }
                             .accessibilityIdentifier("settings.copies")
+                        NavigationLink { TakeOutScreen(copies: copies) } label: { SettingRow(icon: "square.and.arrow.up", title: TakeOutScreen.title, value: copies.takeOut.brief) }
+                            .accessibilityIdentifier("settings.takeOut")
                     }
                     if let lessons {
                         NavigationLink { LessonSettings(desk: lessons) } label: {
@@ -147,8 +149,14 @@ struct SettingsSheet: View {
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
             .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
+            .task {
+                guard let state = Launch.takeOut, let copies else { return }
+                Launch.seedTakeOut(copies, state)
+                behind = "take-out"
+            }
             .navigationDestination(item: $behind) { screen in
                 if screen == "copies" || screen == "copies-cloud", let copies { CopyScreen(desk: copies) }
+                if screen == "take-out", let copies { TakeOutScreen(copies: copies).frame(maxWidth: Launch.takeOut == "narrow" ? 375 : nil) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
                 if screen == "settings-writing" { page("כתיבה") { writing } }
                 if screen == "settings-typing" { TypingSettings() }

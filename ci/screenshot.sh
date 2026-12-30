@@ -379,3 +379,21 @@ rm "$mix"/הרצאה* "$mix"/תרגול*
 export SIMCTL_CHILD_SEDER_FILES="$mix"
 shoot 354-none-came-in 45 import-files
 unset SIMCTL_CHILD_SEDER_FILES
+# Everything as files for other apps: its row in the settings, the screen, the middle, and an end with what did not go out.
+shoot 362-take-out-row 8 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=start
+shoot 363-take-out 9 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=narrow
+shoot 364-take-out-narrow 9 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=going
+shoot 366-take-out-going 14 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=done
+shoot 367-take-out-done 20 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=start
+xcrun simctl ui "$UDID" appearance dark
+shoot 365-take-out-dark 9 settings
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 368-take-out-large 9 settings
+xcrun simctl ui "$UDID" content_size large
+unset SIMCTL_CHILD_SEDER_TAKE_OUT

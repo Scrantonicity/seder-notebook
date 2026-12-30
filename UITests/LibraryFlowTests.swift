@@ -235,4 +235,23 @@ final class LibraryFlowTests: XCTestCase {
         openManager(in: app)
         waitFor("manager.page.1", value: "נקודות", in: app)
     }
+
+    /// Everything as files for other apps: from the library's settings to the system's choice of a folder.
+    @MainActor func testEverythingIsTakenOutFromTheSettings() {
+        let app = launch()
+        createNotebook(in: app)
+        tap("notebook.home", in: app)
+        openSideBar("settings", in: app)
+        tap("settings.takeOut", in: app)
+        let pick = element("takeOut.pick", in: app)
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        let sum = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "מחברת אחת, עמוד אחד")).firstMatch
+        XCTAssertTrue(sum.waitForExistence(timeout: 5), "how much there is, is not said")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: pick)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "a place cannot be chosen")
+        pick.tap()
+        // The system's own screen covers the key. What is in it is the system's, and its words change.
+        let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == false"), object: pick)
+        XCTAssertEqual(XCTWaiter.wait(for: [covered], timeout: 15), .completed, "the choice of a folder did not open")
+    }
 }

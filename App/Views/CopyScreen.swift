@@ -178,7 +178,7 @@ struct CopyScreen: View {
                     .disabled(working || store.liveNotebooks.isEmpty)
                     .accessibilityIdentifier("copies.copy")
             } footer: {
-                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות.")
+                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות. היא חוזרת לאפליקציה הזאת בשלמותה. קבצים לכל אפליקציה אחרת שומרים בהגדרות, ב„\(TakeOutScreen.title)”.")
             }
             Section {
                 if desk.hasCloud {
@@ -405,13 +405,24 @@ struct KeepsCopy: ViewModifier {
                     let made = try await ExportJob([notebook], options: ExportOptions(kind: extra == .text ? .text : .pdf), store: store).files()
                     return made.unread.isEmpty ? made.urls.first.map { CopyExtra.Made.file($0) } ?? .nothing : .unread
                 }
+                desk.takeOut.pdf = { try await Self.pdf(of: $0, in: store, wrote: $1) }
+                desk.takeOut.sound = { try await SoundExport.writeWhole($0, files: $1, to: $2) }
                 await desk.run()
             }
             .onChange(of: phase) {
                 guard phase == .background else { return }
                 let desk = desk
                 beforeLeaving("copy") { await desk.run() }
+                if desk.takeOut.progress != nil { beforeLeaving("take out") { await desk.takeOut.finish() } }
             }
+    }
+
+    /// A notebook as a PDF, with its pages that something is missing on. Nil when it has no page.
+    static func pdf(of notebook: Notebook, in store: NotebookStore, wrote: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> TakeOut.Made? {
+        let job = ExportJob([notebook], store: store)
+        guard job.count > 0 else { return nil }
+        let made = try await job.files(wrote: wrote)
+        return made.urls.first.map { TakeOut.Made(file: $0, unread: Set(made.unread + made.bare).sorted()) }
     }
 }
 

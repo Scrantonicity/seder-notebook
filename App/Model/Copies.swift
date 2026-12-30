@@ -148,9 +148,42 @@ actor Copier {
         let folder = to.deletingLastPathComponent(), part = folder.appending(path: ".part-\(to.lastPathComponent)")
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         if exists(part) { try fm.removeItem(at: part) }
-        try fm.copyItem(at: from, to: part)
-        if exists(to) { _ = try fm.replaceItemAt(to, withItemAt: part) } else { try fm.moveItem(at: part, to: to) }
+        do {
+            try fm.copyItem(at: from, to: part)
+            if exists(to) { _ = try fm.replaceItemAt(to, withItemAt: part) } else { try fm.moveItem(at: part, to: to) }
+        } catch {
+            try? fm.removeItem(at: part) // the half that was written takes room, and is of no use
+            throw error
+        }
     }
+
+    /// A folder of that name in `picked` that was not there before: with a number after its name when
+    /// there is one already.
+    func newFolder(_ name: String, in picked: URL) throws -> URL {
+        try coordinated(writing: picked) { picked in
+            var folder = picked.appending(path: name, directoryHint: .isDirectory), next = 2
+            while exists(folder) {
+                folder = picked.appending(path: "\(name) \(next)", directoryHint: .isDirectory)
+                next += 1
+            }
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            return folder
+        }
+    }
+
+    /// Puts a file that was made at `path` in `folder`: all of it or nothing, and never over what is there.
+    func add(_ made: URL, at path: [String], in folder: URL) throws {
+        try coordinated(writing: folder) { folder in
+            // One that was thrown away, or is on a disk that was pulled out, is not made again.
+            guard exists(folder) else { throw CopyError.noFolder }
+            let to = path.reduce(folder) { $0.appending(path: $1) }
+            guard !exists(to) else { throw CocoaError(.fileWriteFileExists) }
+            try put(made, at: to)
+        }
+    }
+
+    /// Takes the folder away when nothing is in it.
+    func clearIfEmpty(_ folder: URL) { rmdir(folder.path(percentEncoded: false)) }
 
     /// Whether the copy has no such file of the notebook, or one from before `changed`.
     func wants(_ extra: CopyExtra, of notebook: Notebook, changed: Date, in target: URL) throws -> Bool {
@@ -452,6 +485,8 @@ final class CopyDesk {
 
     @ObservationIgnored let store: NotebookStore
     @ObservationIgnored let copier = Copier.shared
+    /// Everything as files for any other app. Here, so that it goes on when its screen is closed.
+    @ObservationIgnored let takeOut: TakeOut
     private let defaults: UserDefaults
     /// Nil: in a test, and in a picture.
     @ObservationIgnored let own: CloudPlace?
@@ -463,6 +498,7 @@ final class CopyDesk {
 
     init(store: NotebookStore, defaults: UserDefaults = .standard, own: CloudPlace? = nil) {
         (self.store, self.defaults, self.own) = (store, defaults, own)
+        takeOut = TakeOut(store: store, defaults: defaults)
         isInCloud = defaults.bool(forKey: "copy.cloud")
         place = defaults.string(forKey: "copy.place")
         last = defaults.object(forKey: "copy.last") as? Date
@@ -473,7 +509,9 @@ final class CopyDesk {
     }
 
     /// The notebooks that go to a copy.
-    private var going: [Notebook] { takesLocked ? store.liveNotebooks : store.liveNotebooks.filter { !store.hasLock($0) } }
+    private var going: [Notebook] { going(locked: takesLocked) }
+    /// Those that go out of the app, with the locked ones or without.
+    func going(locked: Bool) -> [Notebook] { locked ? store.liveNotebooks : store.liveNotebooks.filter { !store.hasLock($0) } }
     /// What is to be said of a copy that some notebooks, or what goes along with them, are not in. Nil: nothing.
     var trouble: String? {
         if !missed.isEmpty {

@@ -693,3 +693,43 @@ enum Launch {
         return url
     }
 }
+
+// MARK: Everything out
+
+extension Launch {
+    /// SEDER_TAKE_OUT, for the screenshot script: how the screen that saves everything stands, over the
+    /// settings: "start", "narrow", "going", or "done" with what did not go out.
+    static let takeOut = sample == "settings" ? ProcessInfo.processInfo.environment["SEDER_TAKE_OUT"] : nil
+
+    /// Subjects, a locked notebook, a page that does not read and a recording whose sound is gone. For
+    /// "going" and "done" it is saved for real, into a folder of its own.
+    static func seedTakeOut(_ copies: CopyDesk, _ state: String) {
+        let store = copies.store
+        _ = seedInnerSubjects(store)
+        let titles = ["נוסחאות", "אבחון", "תרגיל 5"]
+        if !store.liveNotebooks.contains(where: { $0.title == titles[0] }) {
+            let made = titles.map { store.create(title: $0) }
+            store.setSubject(store.subjects.first { $0.parent != nil }?.id, notebooks: [made[0].id])
+            try? FileManager.default.createDirectory(at: store.folder(made[0].id), withIntermediateDirectories: true)
+            try? Data("not ink".utf8).write(to: store.files(notebook: made[0].id, page: made[0].pages[0].id).url(.ink))
+            seedLock(store, on: made[1].id)
+            var book = RecordingBook()
+            let sound = UUID(), audio = store.audioFolder(made[2].id)
+            book.sounds = [.init(id: sound, file: "\(sound.uuidString).aac", seconds: 600)]
+            book.recordings = [.init(title: "ההרצאה", made: .now, clips: [.init(sound: sound, from: 0, to: 600)])]
+            try? FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+            try? JSONEncoder().encode(book).write(to: audio.appending(path: "recordings.json"))
+        }
+        guard ["going", "done"].contains(state) else { return }
+        if state == "going" {
+            // It stays in the middle for as long as the picture takes.
+            let make = copies.takeOut.pdf
+            copies.takeOut.pdf = { [unowned out = copies.takeOut] notebook, wrote in
+                if (out.progress?.done ?? 0) == 3 { try await Task.sleep(for: .seconds(600)) }
+                return try await make(notebook, wrote)
+            }
+        }
+        let going = copies.going(locked: false)
+        copies.takeOut.start(going, locked: store.liveNotebooks.count - going.count, to: FileManager.default.temporaryDirectory)
+    }
+}
