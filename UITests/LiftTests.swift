@@ -50,6 +50,16 @@ final class LiftTests: XCTestCase {
         }
     }
 
+    // The paper's own line is 100 dark and any of these inks is over 200: a page with nothing on it is no line.
+
+    /// The line that stays is what the last picture shows, whatever was seen before it. Nil when that is no line.
+    private static func stayed(_ looks: [(Double, Ink)]) -> Ink? { looks.last.flatMap { $0.1.dark > 200 ? $0.1 : nil } }
+
+    /// The same line under the finger, which rests at the end for four seconds: the line is all there, and it has not lifted.
+    private static func under(_ looks: [(Double, Ink)], _ whole: Ink) -> Ink? {
+        looks.last { $0.0 < -1.5 && $0.1.dark > 200 && $0.1.long > whole.long * 9 / 10 }?.1
+    }
+
     /// As the app keeps its choices: a value in JSON, given at the launch as the bytes it is.
     private func kept(_ key: String, _ value: Any) throws -> [String] {
         let bytes = try JSONSerialization.data(withJSONObject: ["value": value])
@@ -81,18 +91,17 @@ final class LiftTests: XCTestCase {
         let note = XCTAttachment(string: words.joined(separator: "\n"))
         (note.name, note.lifetime) = ("\(tool) \(style)", .keepAlways)
         add(note)
-        // The paper's own line is 100 dark and any of these inks is over 200: a page with nothing on it is not a line that stayed.
-        let lines = looks.filter { $0.1.dark > 200 }
         for (name, frame) in [("under the finger", frames.last { $0.at.timeIntervalSince(lifted) < -1.5 }), ("after it", frames.last)] {
             guard let frame, let picture = UIImage(data: frame.picture) else { continue }
             let kept = XCTAttachment(image: picture)
             (kept.name, kept.lifetime) = ("\(tool) \(name)", .keepAlways)
             add(kept)
         }
-        let whole = try XCTUnwrap(lines.last?.1, "the line never came to the page")
-        // The finger rests at the end for four seconds: the line is all there, and it has not lifted.
-        let under = lines.last { $0.0 < -1.5 && $0.1.long > whole.long * 9 / 10 }
-        let before = try XCTUnwrap(under?.1, "no picture of the whole line under the finger")
+        let last = try XCTUnwrap(frames.last)
+        XCTAssertNotNil(Ink(last.picture, in: part), "the last picture cannot be read")
+        XCTAssertGreaterThan(last.at.timeIntervalSince(lifted), 3, "no picture of the page after the finger")
+        let whole = try XCTUnwrap(Self.stayed(looks), "the line is not on the page at the end")
+        let before = try XCTUnwrap(Self.under(looks, whole), "no picture of the whole line under the finger")
         XCTAssertGreaterThan(whole.long, 100)
         XCTAssertEqual(before.thick, whole.thick, accuracy: max(1, 0.1 * whole.thick), "the line changed when the finger lifted")
         XCTAssertEqual(before.dark, whole.dark, accuracy: 40, "its colour changed when the finger lifted")
