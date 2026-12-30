@@ -284,6 +284,13 @@ struct FilesInTests {
 
         let one = try await PickedFiles.open([locked("א.docx")], ours: false)
         #expect(one.files.isEmpty && one.refusal == ImportError.locked.localizedDescription)
+
+        // Beside a notebook that came in, the one that did not is named.
+        let summary = files.appending(path: "סיכום.md")
+        try Data("# סיכום\n\nשורה".utf8).write(to: summary)
+        let beside = try await PickedFiles.open([summary, locked("א.docx")], ours: false)
+        #expect(beside.hasNotebooks && beside.refusal == "\u{2068}א.docx\u{2069}: \(ImportError.locked.localizedDescription)")
+        _ = await beside.bring(into: NotebookStore(directory: dir))
     }
 
     @Test func aMixInAFolderBringsTheGoodFilesAndALineForEachReason() async throws {

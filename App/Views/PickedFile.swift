@@ -170,9 +170,10 @@ struct PickedFiles: Identifiable {
         }
     }
 
-    /// What is said when none of the files opened. Nil when none was refused.
+    /// What is said when none of the files opened, or only notebooks did. Nil when none was refused.
     var refusal: String? {
-        refused.count > 1 ? (["\(refused.count) קבצים לא נפתחו."] + reasons).joined(separator: "\n") : refused.first?.why
+        // One that came alone needs no name, and beside others that came in it does.
+        refused.count > 1 ? (["\(refused.count) קבצים לא נפתחו."] + reasons).joined(separator: "\n") : hasNotebooks ? reasons.first : refused.first?.why
     }
 
     private mutating func refuse(_ name: String, _ error: any Error) {
