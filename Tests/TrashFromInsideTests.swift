@@ -63,7 +63,9 @@ struct TrashFromInsideTests {
         let (first, handle) = canvas(), (second, _) = canvas()
         write(on: first, at: 100)
         write(on: second, at: 300)
+        #expect(strokesOnDisk() == 0)
         NotebookView.trash(notebook, canvas: handle, sound: nil, in: store)
+        #expect(strokesOnDisk() == 2) // by the trash itself: going away writes too
         first.leave()
         second.leave()
         store.undoTrash()
