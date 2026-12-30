@@ -293,6 +293,17 @@ struct FilesInTests {
         _ = await beside.bring(into: NotebookStore(directory: dir))
     }
 
+    /// A copy that was refused is gone, and its reason stays when another file comes after it.
+    @Test func aFileThatComesAfterARefusedOneLeavesItsReason() async throws {
+        let refused = try locked("א.docx"), good = try pdf([300], name: "ב.pdf"), notebook = UUID()
+        let first = await PickedFiles.open([refused], ours: true)
+        let both = await PickedFiles.open([good], ours: true, from: notebook, after: first)
+        #expect(both.files.map(\.name) == ["ב"] && both.from == notebook)
+        #expect(both.reasons == ["\u{2068}א.docx\u{2069}: \(ImportError.locked.localizedDescription)"])
+        both.files.forEach { $0.release() }
+        for copy in [refused, good] { #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false))) }
+    }
+
     @Test func aMixInAFolderBringsTheGoodFilesAndALineForEachReason() async throws {
         for name in ["א.pdf", "ב.pdf", "ג.pdf"] { _ = try pdf([300], name: name) }
         for name in ["מבחן 2024 final.docx", "נוסחאות.xlsx"] { _ = try locked(name) }

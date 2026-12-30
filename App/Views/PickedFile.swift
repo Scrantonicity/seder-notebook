@@ -182,12 +182,14 @@ struct PickedFiles: Identifiable {
     }
 
     /// Opens the files, and those in the folders. One that has nothing to show is left out, with the reason.
+    /// `before`: those that came just before these, which are shown together with them.
     /// ponytail: pictures are made into pages on the main actor, a moment for each, with a turn
     /// for the screen between them; move it off the main actor if many large photographs hold it.
-    static func open(_ urls: [URL], ours: Bool, from: UUID? = nil) async -> PickedFiles {
+    static func open(_ urls: [URL], ours: Bool, from: UUID? = nil, after before: PickedFiles? = nil) async -> PickedFiles {
         FilesOnTheWay.shared.count += 1
         defer { FilesOnTheWay.shared.count -= 1 }
-        var picked = PickedFiles(files: [], from: from)
+        var picked = before ?? PickedFiles(files: [])
+        picked.from = from
         for url in urls {
             guard FolderFile.isFolder(url) else {
                 await picked.take(url, ours: ours)
@@ -196,7 +198,7 @@ struct PickedFiles: Identifiable {
             let folder = OpenFolder(url, ours: ours)
             let found = await FolderFile.all(in: url, of: PickedFile.files)
             for left in found.left { picked.refuse(left.url.lastPathComponent, left.why) }
-            for file in found.files where !Task.isCancelled { await picked.take(file.url, ours: false, in: folder, file.folders) }
+            for file in found.files { await picked.take(file.url, ours: false, in: folder, file.folders) }
             // One that waits for its password holds up the rest, so it is not left among them.
             picked.files = picked.files.filter(\.isLocked) + picked.files.filter { !$0.isLocked }
         }
@@ -216,7 +218,7 @@ struct PickedFiles: Identifiable {
                 files.append(file)
             }
         } catch {
-            if ours, !(error is CancellationError) { try? FileManager.default.removeItem(at: url) }
+            if ours { try? FileManager.default.removeItem(at: url) }
             refuse(url.lastPathComponent, error)
         }
         await Task.yield()

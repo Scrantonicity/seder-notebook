@@ -591,16 +591,19 @@ struct LibraryView: View {
         if let open = path.first { (left, path) = (open, []) }
         (creating, fromTemplate, settingsOpen, pickingFile, export, picked) = (false, false, false, false, nil, nil)
         (newDiary, covering, movingIn, picksNext, opening) = (false, nil, false, false, nil)
-        arriving?.cancel()
+        guard arriving == nil else { return } // the ones on their way take this one along
         arriving = Task {
-            // For the files still to come, and for what was open to be gone.
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            let files = await PickedFiles.open(arrived, ours: true, from: left)
-            // Another came meanwhile: they are opened again with it.
-            guard !Task.isCancelled else { return }
-            (arrived, arriving) = ([], nil)
-            show(files)
+            var files: PickedFiles?
+            // Another may come while these are opened. Each is opened once: a copy that was refused is gone.
+            while !arrived.isEmpty {
+                // For the files still to come, and for what was open to be gone.
+                try? await Task.sleep(for: .milliseconds(700))
+                let urls = arrived
+                arrived = []
+                files = await PickedFiles.open(urls, ours: true, from: left, after: files)
+            }
+            arriving = nil
+            if let files { show(files) }
             goBack()
         }
     }
