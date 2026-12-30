@@ -84,6 +84,18 @@ final class Landing: UIView, PKCanvasViewDelegate {
     }
 }
 
+/// A view inside another one that tells as the two leave the window, before the outer one is told that it left: that is
+/// when the system takes the touch away from a canvas that goes.
+final class Going: UIView {
+    var onGo: (() -> Void)?
+    override func willMove(toWindow window: UIWindow?) {
+        super.willMove(toWindow: window)
+        guard window == nil, let go = onGo else { return }
+        onGo = nil
+        go()
+    }
+}
+
 /// The hand on one canvas: its touches, and what PencilKit makes of them.
 @MainActor
 final class Writer {
@@ -92,6 +104,8 @@ final class Writer {
     private(set) var touch = Pencil()
     private var steps: [(place: CGPoint, force: CGFloat)] = []
     private var begun = Date()
+    /// When each touch came down, and how many times the app had set the drawing by then.
+    private var downs: [(begun: Date, sets: Int)] = []
     /// PencilKit has the stroke: its own drawing was on when the touch came down.
     private(set) var isPencilKits = true
 
@@ -116,6 +130,7 @@ final class Writer {
         touchDown(at, force: force, finger: finger, time: time)
         if !early, isPencilKits { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
         begun = Date()
+        downs.append((begun, landing.sets))
     }
 
     private func touchDown(_ at: CGPoint, force: CGFloat, finger: Bool = false, time: TimeInterval? = nil) {
@@ -191,11 +206,14 @@ final class Writer {
         return PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
     }
 
-    /// How many times the app has set the drawing.
-    var timesSet: Int { landing.sets }
-
-    /// It comes to the drawing; nothing does when PencilKit had no part in it.
-    func land(_ made: PKStroke? = nil) { if isPencilKits { landing.land(made ?? stroke) } }
+    /// It comes to the drawing; nothing does when PencilKit had no part in it, nor when the app has set the drawing since
+    /// the touch came down: PencilKit drops the stroke by that. `anyway`: as if it did not.
+    func land(_ made: PKStroke? = nil, anyway: Bool = false) {
+        guard isPencilKits else { return }
+        let stroke = made ?? stroke, date = stroke.path.creationDate
+        let sets = downs.last { abs($0.begun.timeIntervalSince(date)) < 0.001 }?.sets ?? landing.sets
+        if anyway || sets == landing.sets { landing.land(stroke) }
+    }
 
     /// A line down the page, 30 steps long.
     func write(at x: CGFloat, as press: Press = .rising, finger: Bool = false, then lift: (Writer) -> Void = { $0.up() }) {

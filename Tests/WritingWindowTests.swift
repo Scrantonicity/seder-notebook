@@ -453,10 +453,24 @@ struct WritingWindowTests {
         #expect(kept() == 1)
         if closes { desk.view.close() } else { desk.view.left() }
         #expect(desk.page.count == 1 && kept() == 1)
-        if lifted { hand.land() } else { hand.cancel() }
+        if lifted { hand.land(anyway: true) } else { hand.cancel() }
         try await until { closes || desk.agree }
         desk.view.leave()
         #expect(desk.page.count == 1 && kept() == 1)
+    }
+
+    /// The window's strip goes from the screen under the hand. As on the page: the touch is taken away while it goes, or after.
+    @Test(arguments: [true, false]) func aStrokeStaysWhenTheStripGoesFromTheScreen(first: Bool) throws {
+        let (desk, hand) = try finger(), window = UIWindow(frame: desk.view.frame), going = Going()
+        desk.strip.addSubview(going)
+        window.addSubview(desk.strip)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        hand.write(at: 300, finger: true) { _ in }
+        going.onGo = { if first { hand.cancel() } }
+        desk.strip.removeFromSuperview()
+        if !first { hand.cancel() }
+        #expect(desk.page.count == 1)
     }
 
     /// A dot that takes longer than a tap is waited for is on the page all the same.
