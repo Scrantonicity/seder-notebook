@@ -502,6 +502,18 @@ struct LassoLayerTests {
         #expect(saved().count == 3 && !manager.canUndo)
     }
 
+    /// A dot that was late comes to the drawing while the canvas' eraser is waited for: it is no work of the eraser's.
+    @Test func whatLandsBeforeTheEraserIsDoneStays() async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        write((CGPoint(x: 100, y: 202), CGPoint(x: 300, y: 202)), ink: PKInk(.marker, color: .yellow))
+        try await take(.eraser)
+        tools.style.eraser = .whole
+        view.eraser.canvasBegan()
+        view.eraser.canvasLifted([CGPoint(x: 200, y: 180), CGPoint(x: 200, y: 220)]) { false }
+        canvas.change(InkChange(put: [(Int.max, testInk(at: CGPoint(x: 100, y: 500)).strokes[0])]), undoManager: manager)
+        try await until { saved().map(\.ink.inkType) == [.pen, .pen] }
+    }
+
     /// A step that never closes is not waited for: after a second the ink stays as the canvas left it.
     @Test func aStepThatStaysOpenKeepsWhatTheCanvasEraserDid() async throws {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))

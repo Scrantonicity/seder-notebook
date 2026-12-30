@@ -107,16 +107,17 @@ struct TwoPlacesTests {
         let canvas: PKCanvasView
         let steps = UndoManager()
 
-        /// PencilKit adds the stroke to the drawing and registers the step that takes it away.
+        /// PencilKit adds the stroke to the drawing once the hand has lifted, and registers the step that takes it away.
         func write(_ x: CGFloat, _ y: CGFloat = 1300) {
-            let (canvas, steps) = (canvas, steps), stroke = testInk(at: CGPoint(x: x, y: y)).strokes[0]
+            let (canvas, steps) = (canvas, steps)
             view.canvasViewDidBeginUsingTool(canvas)
+            let stroke = testInk(at: CGPoint(x: x, y: y)).strokes[0]
+            view.canvasViewDidEndUsingTool(canvas)
             canvas.drawing.strokes.append(stroke)
             steps.registerUndo(withTarget: canvas) { canvas in
                 canvas.drawing.strokes.removeAll { hypot($0.renderBounds.minX - stroke.renderBounds.minX, $0.renderBounds.minY - stroke.renderBounds.minY) < 1 }
             }
             view.canvasViewDrawingDidChange(canvas)
-            view.canvasViewDidEndUsingTool(canvas)
         }
 
         func erase(_ x: CGFloat) {

@@ -229,7 +229,9 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
         guard let manager = things.history() else { return more?() ?? () }
         // The pencil is down again: the ink stays as the canvas left it, and is not set under the pencil.
         guard !busy() else { return more?() ?? () }
-        let still = InkErase.same(canvas.drawing.strokes, strokes)
+        // A stroke that was late may have come after them meanwhile: that is no work of the eraser's.
+        var isSame: Bool { InkErase.same(Array(canvas.drawing.strokes.prefix(strokes.count)), strokes) }
+        let still = isSame
         if manager.groupingLevel > 0 && turns > 0 || still && ContinuousClock.now < until {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(15))
@@ -242,7 +244,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
             guard manager.canUndo, !manager.isUndoing, !manager.isRedoing else { return more?() ?? () }
             (manager as? InkSteps)?.leaveNewestToPencilKit()
             manager.undo()
-            guard InkErase.same(canvas.drawing.strokes, strokes) else {
+            guard isSame else {
                 // Another step was on top: it is put back, and everything stays as it was.
                 if manager.canRedo { manager.redo() }
                 return more?() ?? ()
