@@ -351,6 +351,36 @@ struct LassoLayerTests {
         }
     }
 
+    /// A line that an eraser went through shows its pen too. Thicker, each part of it is as thick as that pen writes, and
+    /// nothing comes back where the eraser was. `halves`: as the canvas' own eraser leaves it, one line under two masks.
+    @Test(arguments: [ToolKind.ballPen, .fountainPen, .calligraphy, .pencil, .highlighter], [false, true])
+    func aLineAnEraserWentThroughIsWholeInAnotherWidth(_ kind: ToolKind, halves: Bool) throws {
+        let type = try #require(kind.inkType)
+        for (width, other) in zip(kind.allWidths, kind.allWidths.reversed()) where width != other {
+            let whole = written(width, type), box = whole.renderBounds.insetBy(dx: -4, dy: -4), new = written(other, type)
+            let sides = [box.divided(atDistance: 170 - box.minX, from: .minXEdge).slice, box.divided(atDistance: 190 - box.minX, from: .minXEdge).remainder]
+            if halves {
+                hold(sides.map { PKStroke(ink: whole.ink, path: whole.path, transform: .identity, mask: UIBezierPath(rect: $0), randomSeed: 1) })
+            } else {
+                hold(try #require(InkErase.cut(whole, by: InkEraseTests.across(180))))
+            }
+            let before = sizes
+            #expect(canvas.drawing.strokes.count == 2 && lasso.menu.width == kind.share(of: width), "\(width)")
+            lasso.perform(.width(kind.share(of: other)))
+            let now = canvas.drawing.strokes
+            #expect(now.count == 2 && sizes.allSatisfy { abs($0 - new.path[20].size.width) < 0.05 }, "\(width) \(other)")
+            func shows(_ x: CGFloat, _ y: CGFloat) -> Bool {
+                now.contains { $0.mask?.contains(CGPoint(x: x, y: y).applying($0.transform.inverted())) ?? true }
+            }
+            for y in [-0.4, 0, 0.4].map({ 200 + $0 * new.renderBounds.height }) {
+                #expect(shows(130, y) && shows(230, y) && !shows(180, y), "\(width) \(other) \(y)")
+            }
+            #expect(lasso.menu.width == kind.share(of: other), "\(width) \(other)")
+            manager.undo()
+            #expect(zip(sizes, before).allSatisfy { abs($0 - $1) < 0.01 } && !manager.canUndo)
+        }
+    }
+
     /// Of two lines the first one's width is shown. Set, it changes the other alone.
     @Test func onlyTheLinesOfAnotherWidthChange() throws {
         var other = written(5, .marker, at: 2000)
