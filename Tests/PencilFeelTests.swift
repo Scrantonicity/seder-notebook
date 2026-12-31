@@ -219,7 +219,7 @@ struct PencilFeelTests {
         #expect(ticks == [true, true, true])
     }
 
-    /// The three dots differ, the thickest has room, and a thin pen's are as thick as it writes.
+    /// The three dots differ at every size of the page, and the thickest has room.
     @Test func theDotsOfTheWidthsDiffer() {
         for kind in ToolKind.allCases where !kind.widths.isEmpty {
             for zoom in [0.5, 1, 3] as [CGFloat] {

@@ -301,7 +301,8 @@ extension ArcKey {
             return own.drawn(of: kind) * (kind == .eraser ? 1 : zoom)
         }
         let fit = min(1, Size.swatch / max(drawn.max() ?? 1, 1))
-        return drawn.map { max($0 * fit, 2.5) }
+        // A thin pen's widths are all less than can be told apart: each has a least size of its own.
+        return drawn.enumerated().map { index, dot in max(dot * fit, 2.5 + 3.5 * CGFloat(index)) }
     }
 }
 
