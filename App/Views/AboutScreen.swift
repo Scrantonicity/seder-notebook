@@ -16,8 +16,8 @@ struct AboutScreen: View {
         let hours = "אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו."
         guard connects else { return "\(kept) \(hours)" }
         return """
-            \(kept) אם חיברת את סדר, נשלחים אליו פרטי ההתחברות ושם האייפד, וממנו מגיעים הקורסים, השיעורים, המועדים והקבצים. \
-            שום דבר ממה שכתבת לא נשלח לסדר, גם לא שמות המחברות. \(hours)
+            \(kept) אם חיברת את Seder, נשלחים אליו פרטי ההתחברות ושם האייפד, וממנו מגיעים הקורסים, השיעורים, המועדים והקבצים. \
+            שום דבר ממה שכתבת לא נשלח ל-Seder, גם לא שמות המחברות. \(hours)
             """
     }
 
@@ -33,7 +33,7 @@ struct AboutScreen: View {
                 Text(Self.privacy(connects: seder != nil))
             }
             Section {
-                Toggle("שליחת תקלות לצוות סדר", isOn: $sends).accessibilityIdentifier("about.sends")
+                Toggle("שליחת תקלות לצוות Seder", isOn: $sends).accessibilityIdentifier("about.sends")
             } footer: {
                 Text("כשמשהו משתבש נשלחים אלינו סוג התקלה, מספר השגיאה, המקום בקוד שבו האפליקציה נעצרה או נתקעה ולכמה זמן, הגרסה של האפליקציה ושל iPadOS ודגם האייפד. בלי שמות, בלי תוכן ובלי שום פרט שמזהה אותך.")
             }

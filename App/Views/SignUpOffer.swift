@@ -27,7 +27,7 @@ struct SignUpOffer<Instead: View>: View {
 
     var body: some View {
         if let desk, !offered, !BackupLine.stands(copies, store, told: backupTold, at: backupToldAt), SederDesk.offersSignUp(store, state: desk.connection.state, settings: Launch.toolDefaults) {
-            OfferLine(text: "ללמוד גם עם סדר? הקורסים, השיעורים והמצגות יגיעו לכאן לבד.", way: SederDesk.signUp.way, key: "library.signUp", later: "אחר כך") {
+            OfferLine(text: "ללמוד גם עם Seder? הקורסים, השיעורים והמצגות יגיעו לכאן לבד.", way: SederDesk.signUp.way, key: "library.signUp", later: "אחר כך") {
                 desk.showSignUp(in: sheet)
             } close: { offered = true }
         } else { instead }
@@ -56,7 +56,7 @@ struct SignUpStrip: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("ללמוד גם עם סדר?").font(fit.type(.name, .bold)).foregroundStyle(Color.text)
+            Text("ללמוד גם עם Seder?").font(fit.type(.name, .bold)).foregroundStyle(Color.text)
             Text("הקורסים, השיעורים והמצגות יגיעו לכאן לבד.").font(fit.type(.note)).foregroundStyle(Color.text2)
         }
         .multilineTextAlignment(.leading)
