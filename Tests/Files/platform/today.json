@@ -1,0 +1,78 @@
+{
+  "now": "2026-12-24T18:32:49Z",
+  "lessons": [
+    {
+      "id": "f1711b75-a172-45a4-878e-6e2904792184",
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "kind": "lecture",
+      "title": "הרצאה 6",
+      "topic": "רווחי סמך לתוחלת",
+      "starts": "2026-12-24T08:15:00Z",
+      "ends": "2026-12-24T09:45:00Z",
+      "room": "אולם 3",
+      "material": [
+        {
+          "id": "7d81b680-e433-477c-ae74-f0b68e5333fe",
+          "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+          "title": "מצגת 6: רווח סמך",
+          "kind": "slides",
+          "lesson": "f1711b75-a172-45a4-878e-6e2904792184",
+          "pages": null,
+          "addedAt": "2026-12-24T18:32:39Z"
+        }
+      ]
+    },
+    {
+      "id": null,
+      "course": "8518973a-e9d1-40d7-b7ce-1bc02c49534f",
+      "kind": "lecture",
+      "title": "הרצאה",
+      "topic": null,
+      "starts": "2026-12-24T10:15:00Z",
+      "ends": "2026-12-24T11:45:00Z",
+      "room": "אולם 1",
+      "material": []
+    },
+    {
+      "id": null,
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "kind": "tutorial",
+      "title": "תרגול",
+      "topic": "רווח סמך: תרגול",
+      "starts": "2026-12-25T12:15:00Z",
+      "ends": "2026-12-25T13:45:00Z",
+      "room": null,
+      "material": []
+    }
+  ],
+  "due": [
+    {
+      "key": "a:316eff72-1303-429c-8586-e57d9b375d69",
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "title": "תרגיל 5",
+      "day": "2026-12-26",
+      "due": "2026-12-26T18:32:39Z",
+      "material": "3f35bbc6-6086-4eca-afd1-5f372493ae39"
+    }
+  ],
+  "exams": [
+    {
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "label": "מועד א׳",
+      "day": "2027-01-23",
+      "time": "09:00"
+    },
+    {
+      "course": "8518973a-e9d1-40d7-b7ce-1bc02c49534f",
+      "label": "מועד א׳",
+      "day": "2027-01-29",
+      "time": null
+    },
+    {
+      "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "label": "מועד ב׳",
+      "day": "2027-02-20",
+      "time": null
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "SDR-PEN-003",
+    "message": "חסר אישור בעמוד הפרטיות. מאשרים אותו שם, וממשיכים מכאן.",
+    "requestId": "r-1",
+    "scope": "llm_processing"
+  }
+}

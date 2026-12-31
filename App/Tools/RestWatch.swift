@@ -15,6 +15,9 @@ nonisolated struct RestWatch<Touch: Hashable> {
     /// The pencil is on the screen.
     var pencilDown: Bool { writing != nil && isPencil }
 
+    /// A touch that writes is on the screen.
+    var isDown: Bool { writing != nil }
+
     /// Whether this is the touch that writes.
     func isWriting(_ touch: Touch) -> Bool { touch == writing }
 

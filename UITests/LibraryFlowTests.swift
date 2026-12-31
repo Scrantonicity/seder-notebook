@@ -12,6 +12,65 @@ final class LibraryFlowTests: XCTestCase {
         return app
     }
 
+    /// A file that is closed with a password says so where the student is: in the library, over the
+    /// notebook it was asked into, and, when another app sent it, before that notebook comes back.
+    @MainActor func testALockedFileSaysWhyWhereTheStudentIs() {
+        continueAfterFailure = false
+        for (screen, close) in [("import-refused", "הבנתי"), ("import-refused-here", "סגירה"), ("import-refused-sent", "הבנתי")] {
+            let app = XCUIApplication()
+            app.launchEnvironment["SEDER_SAMPLE"] = screen
+            app.launchArguments = ["-uiTestDir"]
+            app.launch()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 30), "\(screen): nothing was said")
+            let why = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "יש סיסמה על הקובץ")).firstMatch
+            XCTAssertTrue(why.exists, "\(screen): \(alert.debugDescription)")
+            alert.buttons[close].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "\(screen): the message stayed")
+            if screen == "import-refused" {
+                XCTAssertFalse(element("canvas", in: app).exists, screen)
+            } else {
+                XCTAssertTrue(element("canvas", in: app).waitForExistence(timeout: 10), "\(screen): the notebook did not come back")
+            }
+            app.terminate()
+        }
+    }
+
+    /// A folder comes in: a notebook for each file, and then what came in, what was here and what stayed out.
+    @MainActor func testAFolderComesInAndTheEndSaysWhatCameOfIt() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SEDER_SAMPLE"] = "import-folder"
+        app.launchArguments = ["-uiTestDir"]
+        app.launch()
+        let start = element("import.start", in: app)
+        XCTAssertTrue(start.waitForExistence(timeout: 30), "the files were not asked about")
+        start.tap()
+        XCTAssertTrue(element("import.done", in: app).waitForExistence(timeout: 30), "nothing was said at the end")
+        for words in ["שתי מחברות נכנסו", "מחברת אחת כבר הייתה כאן", "ונכנס פעם אחת", "קובץ אחד לא נכנס", "מבחן.docx"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "\(words): \(app.debugDescription)")
+        }
+        tap("import.done", in: app)
+        XCTAssertTrue(element("import.end", in: app).waitForNonExistence(timeout: 5), "the sheet stayed")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "הרצאה 2")).firstMatch.waitForExistence(timeout: 5), "the notebooks are not on screen")
+    }
+
+    /// An empty library begins with the card that brings notebooks, also with the iPad on its side, and it goes with the first notebook.
+    @MainActor func testAnEmptyLibraryBeginsWithBringingNotebooks() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch()
+        XCTAssertTrue(element("library.bring", in: app).waitForExistence(timeout: 10))
+        for id in ["library.bring", "library.new", "home.board", "home.record"] { XCTAssertTrue(element(id, in: app).isHittable, id) }
+        XCTAssertLessThan(element("library.bring", in: app).frame.maxY, element("library.new", in: app).frame.minY)
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "sideways-empty-library"
+        picture.lifetime = .keepAlways
+        add(picture)
+        createNotebook(in: app)
+        XCTAssertFalse(element("library.bring", in: app).exists)
+    }
+
     @MainActor private func element(_ id: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
@@ -62,6 +121,15 @@ final class LibraryFlowTests: XCTestCase {
         tap("sideBar.\(row)", in: app)
     }
 
+    /// The learning platform, in a build that was given no address of one: nothing on the screen leads to it.
+    @MainActor func testABuildWithNoAddressSaysNothingOfThePlatform() {
+        let app = launch()
+        openSideBar("settings", in: app)
+        XCTAssertTrue(element("settings.lessons", in: app).waitForExistence(timeout: 10))
+        XCTAssertFalse(element("settings.seder", in: app).exists)
+        XCTAssertFalse(app.staticTexts["סדר"].exists)
+    }
+
     @MainActor func testCreateWriteAddPageTrashRestore() {
         let app = launch()
         createNotebook(in: app)
@@ -93,7 +161,7 @@ final class LibraryFlowTests: XCTestCase {
         tap("trash.restore", in: app)
         XCTAssertFalse(element("trash.restore", in: app).waitForExistence(timeout: 2))
         openSideBar("all", in: app)
-        tap("library.notebook", in: app)
+        app.buttons["library.notebook"].firstMatch.tap() // its key: the mark behind it has the same name
         tap("notebook.pages", in: app)
         XCTAssertTrue(element("strip.page.2", in: app).waitForExistence(timeout: 5))
         waitFor("canvas", value: "strokes: 1", in: app)
@@ -201,5 +269,24 @@ final class LibraryFlowTests: XCTestCase {
         app.otherElements["PopoverDismissRegion"].firstMatch.tap()
         openManager(in: app)
         waitFor("manager.page.1", value: "נקודות", in: app)
+    }
+
+    /// Everything as files for other apps: from the library's settings to the system's choice of a folder.
+    @MainActor func testEverythingIsTakenOutFromTheSettings() {
+        let app = launch()
+        createNotebook(in: app)
+        tap("notebook.home", in: app)
+        openSideBar("settings", in: app)
+        tap("settings.takeOut", in: app)
+        let pick = element("takeOut.pick", in: app)
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        let sum = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "מחברת אחת, עמוד אחד")).firstMatch
+        XCTAssertTrue(sum.waitForExistence(timeout: 5), "how much there is, is not said")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: pick)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "a place cannot be chosen")
+        pick.tap()
+        // The system's own screen covers the key. What is in it is the system's, and its words change.
+        let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == false"), object: pick)
+        XCTAssertEqual(XCTWaiter.wait(for: [covered], timeout: 15), .completed, "the choice of a folder did not open")
     }
 }

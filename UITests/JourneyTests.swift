@@ -96,6 +96,10 @@ final class JourneyTests: XCTestCase {
         more("שיתוף")
         XCTAssertTrue(element("export.change").waitForExistence(timeout: 10))
         took(2, "a file to hand in")
+        // And with nothing more to touch, the system's own ways to send it are there: it is made, and it did not fail.
+        let making = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "מכינים את הקובץ")).firstMatch
+        XCTAssertTrue(making.waitForNonExistence(timeout: 20), "the file is still being made")
+        XCTAssertFalse(app.buttons["ניסיון נוסף"].exists, "the file was not made")
     }
 
     /// A page that is marked in the lesson is found again before the exam.

@@ -1,17 +1,20 @@
 import PencilKit
 import UIKit
 
-/// What was written on a picture, on a note or in a table goes where it goes.
+/// What was written on a picture, on a note or in a table goes where it goes, and what was marked in a text goes with it.
 nonisolated extension PageElement {
     /// A picture that was sent back leaves the ink where it is, until it is brought forward again.
-    var carriesInk: Bool { picture.map { $0.alone != true } ?? (text?.note != nil || text?.table != nil) }
+    var carriesInk: Bool { picture.map { $0.alone != true } ?? (text != nil) }
 
-    /// The strokes most of which lie on it, by their places. `page` is where its page begins in the canvas.
+    /// The strokes that go with it, most of which lie on it, by their places. `page` is where its page begins in the canvas.
     func carried(of strokes: [PKStroke], page: CGPoint) -> [Int] {
         guard carriesInk else { return [] }
+        // Only its highlights go with a text that is no note and no table: what is written beside short
+        // lines is in its box as well, and is not about it.
+        let marksAlone = text.map { $0.note == nil && $0.table == nil } ?? false
         let centre = ElementGeometry.centre(of: frame), here = frame.offsetBy(dx: page.x, dy: page.y)
         return strokes.indices.filter { at in
-            guard InkPick.near(strokes[at], here) else { return false }
+            guard !marksAlone || strokes[at].ink.inkType == .marker, InkPick.near(strokes[at], here) else { return false }
             var box = strokes[at].renderBounds.offsetBy(dx: -page.x, dy: -page.y)
             guard box.width > 0, box.height > 0 else { return false }
             let away = ElementGeometry.turned(CGPoint(x: box.midX - centre.x, y: box.midY - centre.y), by: -angle)
@@ -48,11 +51,29 @@ extension ElementLayer {
         let bounds: CGRect
     }
 
-    /// All the ink of the canvas while some of it is in the hand, with what was written since.
-    var wholeInk: PKDrawing? {
+    /// All the ink of the canvas while some of it is in the hand, and where in it that is. What was written or erased since
+    /// is told by what is on the canvas now, and not by how many strokes there are.
+    var wholeInk: (ink: PKDrawing, places: [Int])? {
         guard let riding else { return nil }
-        let now = canvas.drawing.strokes, left = riding.whole.strokes.count - riding.places.count
-        return now.count > left ? PKDrawing(strokes: riding.whole.strokes + now[left...]) : riding.whole
+        let all = riding.whole.strokes, rides = Set(riding.places), left = all.indices.filter { !rides.contains($0) }
+        let since = InkChange.between(left.map { all[$0] }, canvas.drawing.strokes)
+        guard !since.isEmpty else { return (riding.whole, riding.places) }
+        let gone = Set(since.out.map { left[$0.at] }), stays = all.indices.filter { !gone.contains($0) }
+        let others = stays.indices.filter { !rides.contains(stays[$0]) }
+        // A new stroke lies right under the one it is under on the canvas, and over all when there is none.
+        let spots = since.put.enumerated().map { n, new in others.indices.contains(new.at - n) ? others[new.at - n] : stays.count }
+        var ink = stays.map { all[$0] }
+        for (new, spot) in zip(since.put, spots).reversed() { ink.insert(new.stroke, at: spot) }
+        let places = stays.indices.filter { rides.contains(stays[$0]) }.map { at in at + spots.count { $0 <= at } }
+        return (PKDrawing(strokes: ink), places)
+    }
+
+    /// All of the ink is on the canvas from here, also under a pencil that is down: for a step back, and for a tool of the
+    /// app's own that is about to read it. The thing in the hand is let go of.
+    func gatherInk() {
+        guard riding != nil else { return }
+        if isDragging { drop(keeps: false) }
+        putInkBack(now: true)
     }
 
     /// Sent back, the chosen picture would leave ink that lies on it.
@@ -100,8 +121,8 @@ extension ElementLayer {
         }
         self.riding = nil
         leave(riding.view)
-        if withInk(riding.start, to: new, on: riding.page, whole, riding.places) { return true }
-        canvas.drawing = whole
+        if withInk(riding.start, to: new, on: riding.page, whole.ink, whole.places) { return true }
+        canvas.drawing = whole.ink
         return false
     }
 
@@ -152,21 +173,22 @@ extension ElementLayer {
         return canvas.change(.swap(moved, of: strokes, for: ink), undoManager: history(), and: change)
     }
 
-    /// The ink goes back to where it was taken from. Not under a pencil that writes: what it
+    /// The ink goes back to where it was taken from. Not under a pencil that writes, unless it has to be `now`: what it
     /// writes is not in the drawing yet, and would not come into it.
-    func putInkBack() {
+    func putInkBack(now: Bool = false) {
         guard let riding else { return }
-        guard !penDown else {
-            Task { [weak self] in
+        guard now || !penDown else {
+            Task { [weak self, view = riding.view] in
                 while self?.penDown == true { try? await Task.sleep(for: .milliseconds(50)) }
                 try? await Task.sleep(for: LassoLayer.settles)
-                self?.putInkBack()
+                // It may be back by now, and other ink in the hand.
+                if self?.riding?.view === view { self?.putInkBack() }
             }
             return
         }
         let whole = wholeInk
         self.riding = nil
-        if let whole { canvas.drawing = whole }
+        if let whole { canvas.drawing = whole.ink }
         leave(riding.view)
     }
 

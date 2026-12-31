@@ -1,12 +1,10 @@
 #!/bin/bash
 # Installs the simulator build on an iPad simulator and saves pictures of its screens to screenshots/.
-# The first is the first launch of a new install: the library with the notebook to try the pen in,
-# and the card that offers it. For the others the app makes sample notebooks and shows the screen
+# For most of them the app makes sample notebooks and shows the screen
 # named in SEDER_SAMPLE (see App/Launch.swift): the notebook opened on its second page, the
 # library, the page strip after a jump, the page manager with two pages chosen, the paper of a
 # page, the trash, the new-notebook sheet, the page alone, its bar and the pen tools put away,
-# the settings, and the first page of the
-# notebook the first launch made, and what is asked before a deck of slides comes in.
+# the settings, and what is asked before a deck of slides comes in.
 # Every picture is of an upright iPad: only a test can turn it (UITests/SidewaysTests.swift).
 # The last ones put the sample notebooks under subjects, so they come after every other: the
 # library on one subject, a search in progress with a pinned notebook first, and two notebooks
@@ -48,6 +46,12 @@
 # box with marks in it, also on dark paper; and a table with the handles of a row and a column.
 # Picture 218 is of the question to who writes with no pencil the iPad knows; 222 and 223 of the pencil's own menu
 # with its slider of widths, and with the pages of colours open.
+# Pictures 300 to 319 are of the first opening: its screens with and without a platform, the courses of a
+# school, long names and fourteen notebooks; also in the dark, a third of an iPad wide and with very large words.
+# Pictures 340 to 349 are of the way to a second notebook: the key at the top, the list that asks which one, also
+# in the dark and with very large words, the two of them, and the list in a window half an iPad wide.
+# Pictures 361 to 369 are of a course's file that has no PDF: what each file that did not open says, in the
+# course, on the first screen and beside a date. The pages made of one are written by Tests/CoursePagesTests.swift.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -89,7 +93,6 @@ shoot 7-trash 5 trash
 shoot 8-new-notebook 6 new
 shoot 9-focus 6 focus
 shoot 10-settings 6 settings
-shoot 12-sample-notebook 7 start
 shoot 13-import 12 import
 shoot 16-subjects 5 subjects
 shoot 17-search 5 search
@@ -295,4 +298,147 @@ shoot 234-syllabus 9 syllabus
 shoot 240-backup-behind 7 backup-behind
 shoot 241-crashed 7 crashed
 shoot 242-report 8 report
+shoot 243-backup-in-cloud 8 backup-cloud
+shoot 244-copies-in-cloud 9 copies-cloud
 shoot 246-about 8 about
+shoot 320-pen-pressure 9 pressure
+# The learning platform, with a made-up student of a made-up one: the settings before it is connected, connected, and when
+# the student has to sign in again; the first screen and the page of a course, also in the dark, with very large words and
+# at half the screen's width; a course with no files; and a day with no lessons.
+shoot 260-platform-off 7 platform-off
+shoot 261-platform-on 7 platform-on
+shoot 262-platform-again 7 platform-again
+shoot 263-platform-home 8 platform-home
+shoot 264-platform-course 8 platform-course
+shoot 265-platform-files 8 platform-files
+shoot 268-platform-half 8 platform-half
+shoot 269-platform-bare 7 platform-bare
+shoot 270-platform-quiet 7 platform-quiet
+shoot 271-platform-evening 8 platform-evening
+xcrun simctl ui "$UDID" appearance dark
+shoot 266-platform-home-dark 8 platform-home
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-large
+shoot 267-platform-home-large-words 8 platform-home
+xcrun simctl ui "$UDID" content_size large
+shoot 300-opening-start 7 opening-start
+shoot 301-opening-platform 7 platform-opening
+shoot 302-opening-place 7 opening-place
+shoot 303-opening-fields 7 opening-fields
+shoot 304-opening-courses 7 opening-courses
+shoot 305-opening-ready 7 opening-ready
+shoot 306-opening-school 7 opening-school
+shoot 307-opening-long 7 opening-long
+shoot 308-opening-many 7 opening-many
+shoot 309-opening-connected 8 platform-opened
+shoot 310-opening-home 7 opening-home
+# The first page after it: one thing to try, and what is said once it was done.
+shoot 318-try 9 try
+shoot 319-try-done 9 try-done
+shoot 311-opening-third-start 7 opening-third-start
+shoot 312-opening-third-courses 7 opening-third-courses
+shoot 313-opening-third-ready 7 opening-third-ready
+xcrun simctl ui "$UDID" appearance dark
+shoot 314-opening-dark-start 7 platform-opening
+shoot 315-opening-dark-ready 7 opening-ready
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 316-opening-large-start 7 platform-opening
+shoot 317-opening-large-courses 7 opening-courses
+xcrun simctl ui "$UDID" content_size large
+export SIMCTL_CHILD_SEDER_FAILED=files
+shoot 361-file-failed 12 platform-course
+shoot 362-file-failed-home 12 platform-home
+shoot 363-file-failed-half 12 platform-half
+SIMCTL_CHILD_SEDER_FAILED=date shoot 364-file-failed-date 12 platform-course
+xcrun simctl ui "$UDID" appearance dark
+shoot 366-file-failed-dark 12 platform-course
+shoot 367-file-failed-home-dark 12 platform-home
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 368-file-failed-large-words 12 platform-course
+shoot 369-file-failed-home-large-words 12 platform-home
+xcrun simctl ui "$UDID" content_size large
+unset SIMCTL_CHILD_SEDER_FAILED
+# The pen: the row that chooses between three, and letters by each of them.
+shoot 371-pen-choice 7 settings-writing
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 372-pen-choice-large-words 7 settings-writing
+xcrun simctl ui "$UDID" content_size large
+shoot 374-pens-last 8 pens -input.penCurve last
+shoot 375-pens-new 8 pens -input.penCurve new
+shoot 376-pens-strong 8 pens -input.penCurve strong
+xcrun simctl ui "$UDID" appearance dark
+shoot 373-pen-choice-dark 7 settings-writing
+shoot 377-pens-dark 8 pens
+xcrun simctl ui "$UDID" appearance light
+# The way to a second notebook.
+shoot 340-beside-key 7 notebook
+shoot 341-beside-list 8 beside
+shoot 342-beside-two 9 split-column
+shoot 343-beside-half-width 8 beside-half
+xcrun simctl ui "$UDID" appearance dark
+shoot 344-beside-dark 8 beside
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 345-beside-large 8 beside
+xcrun simctl ui "$UDID" content_size large
+# Files that stay out, each with its reason: beside good ones in a folder, and alone. The waits are long: a slow machine opens three office files in more than fifteen seconds.
+mix="$(mktemp -d)/סטטיסטיקה"
+mkdir -p "$mix"
+cp Tests/Files/lecture.docx "$mix/הרצאה 1.docx"
+cp Tests/Files/slides.pptx "$mix/הרצאה 2.pptx"
+cp Tests/Files/notes.rtf "$mix/תרגול 1.rtf"
+{ printf '\320\317\021\340'; head -c 508 /dev/zero; printf EncryptedPackage | iconv -f ascii -t utf-16le; head -c 480 /dev/zero; } > "$mix/מבחן 2025 final.docx"
+cp "$mix/מבחן 2025 final.docx" "$mix/נוסחאות.xlsx"
+dd if=/dev/null of="$mix/ספר הקורס.pptx" bs=1 seek=300000001 2>/dev/null # its size, and no room taken
+printf x > "$mix/Lecture 3.mp4"
+export SIMCTL_CHILD_SEDER_FILES="$mix"
+shoot 350-files-that-stay-out 45 import-files
+xcrun simctl ui "$UDID" appearance dark
+shoot 352-files-that-stay-out-dark 45 import-files
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 353-files-that-stay-out-large 45 import-files
+xcrun simctl ui "$UDID" content_size large
+export SIMCTL_CHILD_SEDER_FILES="$mix/מבחן 2025 final.docx"
+shoot 351-one-locked-file 30 import-files
+rm "$mix"/הרצאה* "$mix"/תרגול*
+export SIMCTL_CHILD_SEDER_FILES="$mix"
+shoot 354-none-came-in 45 import-files
+unset SIMCTL_CHILD_SEDER_FILES
+# Everything as files for other apps: its row in the settings, the screen, the middle, and an end with what did not go out.
+shoot 382-take-out-row 8 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=start
+shoot 383-take-out 9 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=narrow
+shoot 384-take-out-narrow 9 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=going
+shoot 386-take-out-going 14 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=done
+shoot 387-take-out-done 20 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=start
+xcrun simctl ui "$UDID" appearance dark
+shoot 385-take-out-dark 9 settings
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 388-take-out-large 9 settings
+xcrun simctl ui "$UDID" content_size large
+unset SIMCTL_CHILD_SEDER_TAKE_OUT
+# An empty library with the card that brings notebooks in, on a new install, and what is said at the end of an import.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 355-empty-library 7 none
+shoot 356-empty-library-820 7 none-820
+shoot 357-empty-library-590 7 none-590
+xcrun simctl ui "$UDID" appearance dark
+shoot 358-empty-library-dark 7 none
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 381-empty-library-large 7 none
+xcrun simctl ui "$UDID" content_size large
+shoot 359-import-end 12 import-end
+shoot 360-import-end-one-row 12 import-end-one
+# The sheet while many files come in, and the library after the app was closed in the middle of that.
+shoot 389-import-going 12 import-going
+shoot 390-import-cut 12 import-cut

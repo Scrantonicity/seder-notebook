@@ -27,12 +27,12 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     private(set) var angle: RulerAngle?
     /// The line a pen draws along it: which edge, whether PencilKit has let go of the stroke, and
     /// the pen, which may be out of the hand before the pencil lifts.
-    private var line: (side: CGFloat, taken: Bool, steps: [HeldFigure.Step], pen: PKInkingTool)?
+    private var line: (side: CGFloat, taken: Bool, steps: [HeldFigure.Step], pen: Nib)?
 
     /// It was put away with the fingers.
     var onClose: () -> Void = {}
     /// The line between its triangles is to go on the page, drawn by the pen in hand.
-    var pen: () -> PKInkingTool? = { nil }
+    var pen: () -> Nib? = { nil }
     var onStamp: (PKStroke) -> Void = { _ in }
     /// A pen draws along it from here on: nothing else is made of its stroke.
     var onBegan: () -> Void = {}
@@ -150,14 +150,14 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
         let ends: (CGPoint, CGPoint)
         if let line, line.taken {
             let along = line.steps.map { ruler.read($0.place).x }
-            ends = ruler.line(along.min() ?? 0, along.max() ?? 0, side: line.side, width: tool.width)
+            ends = ruler.line(along.min() ?? 0, along.max() ?? 0, side: line.side, width: tool.drawn)
         } else {
-            ends = ruler.stamp(width: tool.width)
+            ends = ruler.stamp(width: tool.drawn)
         }
         let path = CGMutablePath(), zoom = canvas.zoomScale, offset = canvas.contentOffset
         path.addLines(between: [ends.0, ends.1], transform: CGAffineTransform(a: zoom, b: 0, c: 0, d: zoom, tx: -offset.x, ty: -offset.y))
         preview.path = path
-        preview.lineWidth = tool.width * zoom
+        preview.lineWidth = tool.drawn * zoom
         preview.lineCap = tool.inkType == .marker ? .butt : .round
         preview.strokeColor = (isOnDark ? PKInkingTool.convertColor(tool.color, from: .light, to: .dark) : tool.color).cgColor
         preview.opacity = tool.inkType == .marker || !isDrawing ? 0.5 : 1
@@ -251,7 +251,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
 
     private func stamp() {
         guard let ruler, let tool = pen() else { return }
-        let ends = ruler.stamp(width: tool.width)
+        let ends = ruler.stamp(width: tool.drawn)
         let steps = [HeldFigure.Step(place: ends.0, time: 0), HeldFigure.Step(place: ends.1, time: 0.2)]
         guard let drawn = HeldFigure.stroke(steps, tool: tool) else { return }
         onStamp(ShapeRecognizer.stroke(for: .line(ends.0, ends.1), like: drawn))
@@ -262,9 +262,9 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
     /// A pen came down on the page. On the ruler, its line is the edge's as it moves; beside it, when
     /// it goes along it: words are still written close to a ruler.
     func penBegan(at first: HeldFigure.Step?) {
-        guard let ruler, let first, let tool = canvas.tool as? PKInkingTool,
+        guard let ruler, let first, let drawn = canvas.tool as? PKInkingTool,
               let side = ruler.side(of: first.place, near: RulerLook.near / canvas.zoomScale) else { return }
-        line = (side, false, [first], tool)
+        line = (side, false, [first], pen() ?? Nib(drawn))
     }
 
     /// The pen went on; `steps` are all of its stroke.
@@ -296,7 +296,7 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
         let tool = line.pen
         let along = line.steps.map { step in
             var step = step
-            step.place = ruler.line(ruler.read(step.place).x, 0, side: line.side, width: tool.width).0
+            step.place = ruler.line(ruler.read(step.place).x, 0, side: line.side, width: tool.drawn).0
             return step
         }
         onMade(HeldFigure.stroke(along, tool: tool).map { [$0] } ?? [])
@@ -304,8 +304,8 @@ final class RulerLayer: UIView, UIGestureRecognizerDelegate {
 
     /// A line the pencil held (`HeldFigure`) is put on the edge when it was drawn along the ruler.
     func settled(_ shape: RecognizedShape) -> RecognizedShape {
-        guard case .line(let a, let b) = shape, let ruler, let tool = canvas.tool as? PKInkingTool,
-              let edge = ruler.takes(a, b, near: RulerLook.far / canvas.zoomScale, width: tool.width) else { return shape }
+        guard case .line(let a, let b) = shape, let ruler, let tool = pen() ?? (canvas.tool as? PKInkingTool).map({ Nib($0) }),
+              let edge = ruler.takes(a, b, near: RulerLook.far / canvas.zoomScale, width: tool.drawn) else { return shape }
         return .line(edge.0, edge.1)
     }
 

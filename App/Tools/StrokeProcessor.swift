@@ -128,11 +128,21 @@ nonisolated enum StrokeProcessor {
         // The points of the screen to one of the path's own measure.
         let scale = hypot(stroke.transform.a, stroke.transform.b) * zoom
         guard level != .off, stroke.mask == nil, path.count >= 3, scale > 0, scale.isFinite else { return nil }
-        let drawn = path.map(\.location)
+        let drawn = path.map(\.location), points = steadied(drawn, level: level, scale: scale)
+        let furthest = zip(drawn, points).map { hypot($1.x - $0.x, $1.y - $0.y) }.max() ?? 0
+        guard furthest * scale >= unseen else { return nil }
+        let steadied = zip(path, points).map { point, location in point.with(location: location, size: point.size) }
+        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: steadied, creationDate: path.creationDate),
+                        transform: stroke.transform, mask: nil, randomSeed: stroke.randomSeed)
+    }
+
+    /// The places of a line, drawn towards each other: as `smoothed` does. The app's own pen does it while
+    /// it writes, and a place it moved lies still once a few more came after it.
+    static func steadied(_ drawn: [CGPoint], level: Smoothing, scale: CGFloat) -> [CGPoint] {
+        guard level != .off, drawn.count >= 3, scale > 0, scale.isFinite else { return drawn }
         var points = drawn
         // ponytail: averaged by the order of the points, not by the distance between them, so
-        // it steadies more where PencilKit left its points further apart. Weigh by distance if
-        // fast strokes come out too round.
+        // it steadies more where they lie further apart. Weigh by distance if fast strokes come out too round.
         for _ in 0..<passes(level) {
             let before = points
             for i in 1..<(points.count - 1) {
@@ -140,17 +150,11 @@ nonisolated enum StrokeProcessor {
             }
         }
         let most = limit(level) / scale
-        var furthest: CGFloat = 0
         for i in points.indices {
-            let (dx, dy) = (points[i].x - drawn[i].x, points[i].y - drawn[i].y)
-            let moved = hypot(dx, dy)
+            let (dx, dy) = (points[i].x - drawn[i].x, points[i].y - drawn[i].y), moved = hypot(dx, dy)
             if moved > most { points[i] = CGPoint(x: drawn[i].x + dx * most / moved, y: drawn[i].y + dy * most / moved) }
-            furthest = max(furthest, min(moved, most))
         }
-        guard furthest * scale >= unseen else { return nil }
-        let steadied = zip(path, points).map { point, location in moved(point, to: location) }
-        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: steadied, creationDate: path.creationDate),
-                        transform: stroke.transform, mask: nil, randomSeed: stroke.randomSeed)
+        return points
     }
 
     // MARK: Onto the dots
@@ -175,21 +179,11 @@ nonisolated enum StrokeProcessor {
             if i > 0 { gone += hypot(places[i].x - places[i - 1].x, places[i].y - places[i - 1].y) }
             let part = gone / whole
             let place = CGPoint(x: places[i].x + first.x + (last.x - first.x) * part, y: places[i].y + first.y + (last.y - first.y) * part)
-            return moved(points[i], to: place.applying(back))
+            return points[i].with(location: place.applying(back), size: points[i].size)
         }
         return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: new, creationDate: stroke.path.creationDate), transform: stroke.transform)
     }
     #endif
-
-    /// The point somewhere else, with everything else it carries.
-    private static func moved(_ point: PKStrokePoint, to location: CGPoint) -> PKStrokePoint {
-        if #available(iOS 26, macOS 26, *) {
-            return PKStrokePoint(location: location, timeOffset: point.timeOffset, size: point.size, opacity: point.opacity, force: point.force,
-                                 azimuth: point.azimuth, altitude: point.altitude, secondaryScale: point.secondaryScale, threshold: point.threshold)
-        }
-        return PKStrokePoint(location: location, timeOffset: point.timeOffset, size: point.size, opacity: point.opacity, force: point.force,
-                             azimuth: point.azimuth, altitude: point.altitude, secondaryScale: point.secondaryScale)
-    }
 
     // MARK: Dashes and dots
 
@@ -198,11 +192,15 @@ nonisolated enum StrokeProcessor {
     /// then stretched or squeezed a little, all alike, so that the stroke begins with a whole
     /// dash and ends with one. Nil for a whole line, and for a stroke too short to hold two
     /// dashes or two dots: that one stays as it was drawn.
-    static func dashed(_ stroke: PKStroke, line: LineStyle) -> [PKStroke]? {
+    ///
+    /// `steady`: how wide the pen is, for a line that is cut while it is being written. Its dashes go
+    /// from its start, each where it is however the line goes on, and the last ends where the line does.
+    /// `known`: how many of them, from the first on, are not asked for again.
+    static func dashed(_ stroke: PKStroke, line: LineStyle, steady: CGFloat? = nil, known: Int = 0) -> [PKStroke]? {
         let path = stroke.path
         guard line != .solid, stroke.mask == nil, !path.isEmpty else { return nil }
         let middle = path[path.count / 2].size
-        let width = max(middle.width, middle.height)
+        let width = steady ?? max(middle.width, middle.height)
         guard width > 0, width.isFinite else { return nil }
         // Points close enough together that the dashes follow every turn of the stroke.
         let samples = Array(path.interpolatedPoints(by: .distance(min(2, max(0.5, width / 4)))))
@@ -215,7 +213,10 @@ nonisolated enum StrokeProcessor {
 
         // Where each dash begins and ends, along the stroke. A dot begins and ends at one place.
         var spans: [(from: CGFloat, to: CGFloat)] = []
-        if line == .dashed {
+        if steady != nil {
+            let (dash, every) = line == .dashed ? (dash * width, (dash + gap) * width) : (0, dotGap * width)
+            spans = stride(from: 0, through: length, by: every).map { ($0, min(length, $0 + dash)) }
+        } else if line == .dashed {
             let (dash, gap) = (dash * width, gap * width)
             let count = Int(((length + gap) / (dash + gap)).rounded())
             guard count >= 2 else { return nil }
@@ -243,9 +244,10 @@ nonisolated enum StrokeProcessor {
             let between = along[before + 1] - along[before]
             let part = between > 0 ? min(1, max(0, (place - along[before]) / between)) : 0
             let location = CGPoint(x: a.location.x + part * (b.location.x - a.location.x), y: a.location.y + part * (b.location.y - a.location.y))
-            return moved(part < 0.5 ? a : b, to: location)
+            let near = part < 0.5 ? a : b
+            return near.with(location: location, size: near.size)
         }
-        return spans.map { span in
+        return spans.dropFirst(known).map { span in
             var points = [point(at: span.from)]
             if span.to > span.from {
                 let first = before + 1

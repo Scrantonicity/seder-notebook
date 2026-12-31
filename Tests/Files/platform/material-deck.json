@@ -1,0 +1,14 @@
+{
+  "id": "8d91fccd-16d3-42ea-a786-624a8a369905",
+  "course": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+  "title": "מצגת 5",
+  "kind": "slides",
+  "lesson": null,
+  "pages": 1,
+  "addedAt": "2026-12-24T18:32:39Z",
+  "mime": "application/pdf",
+  "bytes": 206,
+  "sha256": "356ae5c68de6e9fde9968a7c9f6321ba16be40f06287a4b11fba650cb867f523",
+  "url": "https://example.com/file.pdf?signature=x",
+  "expiresAt": "2026-12-24T18:37:51Z"
+}

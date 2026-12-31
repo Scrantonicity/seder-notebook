@@ -6,7 +6,7 @@ import UIKit
 /// The canvas of the strip. It keeps no steps of its own: PencilKit would register each stroke
 /// with the window's undo manager, and the stroke would be there twice, once for the strip and
 /// once for the page. The page's canvas registers the one step (`WritingWindowStrip.put`).
-final class WritingWindowCanvas: PKCanvasView {
+final class WritingWindowCanvas: InkCanvas {
     override var undoManager: UndoManager? { nil }
     /// The page's canvas stays the first responder: undo and Apple's tools reach the page through it.
     override var canBecomeFirstResponder: Bool { false }
@@ -39,6 +39,13 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The paper and the ink, which move together.
     private let content = UIView()
     private let rest = RestWatcher(target: nil, action: nil)
+    /// As on the page: the pen's line under the pencil, its pen while the stroke is the app's own, whether
+    /// its touch was taken away, and the pen of a stroke that PencilKit writes too wide.
+    let line = PressureLine()
+    private var press: Nib?
+    private var cut = false
+    private var heldGestures: [UIGestureRecognizer] = []
+    private var fine: Nib?
     /// The canvas of the page, which owns the ink.
     weak var page: NotebookCanvasView?
     /// The strip has another size.
@@ -54,8 +61,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     private var count = 0
     /// The canvas told that a tool is on it.
     private var down = false
-    /// The pencil lifted, and the ink of that stroke is not in the drawing yet.
-    private var due = false
+    /// The strokes PencilKit writes here that the page does not have yet, and when the last one lifted.
+    private var coming = ComingInk()
+    private var liftedAt = Date.distantPast
     /// The page's drawing changed otherwise than by what was written here.
     private var stale = false
     /// The page's drawing is being changed by what was written here.
@@ -68,6 +76,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     private var after: [() -> Void] = []
     /// The choices of the pen when its last stroke began, and how long it rested at its end.
     private var style: ToolStyle?
+    private var begun = Date()
     private var rested: TimeInterval = 0
     private(set) var pausing: Task<Void, Never>?
     private var shown: WritingWindowFrame?
@@ -84,7 +93,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
         if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .ours }
-        canvas.addGestureRecognizer(rest)
+        rest.follow(canvas)
         for (fingers, action) in [(2, #selector(twoFingerTap)), (3, #selector(threeFingerTap))] {
             let tap = UITapGestureRecognizer(target: self, action: action)
             tap.numberOfTouchesRequired = fingers
@@ -95,6 +104,17 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         zone.isUserInteractionEnabled = false
         content.addSubview(underlay)
         content.addSubview(canvas)
+        content.addSubview(line)
+        rest.isStroking = { [weak self] in self?.down ?? false }
+        rest.onSteps = { [weak self] in self?.pressed() }
+        rest.onPen = { [weak self] _ in self?.takePencil() }
+        rest.onCancel = { [weak self] in self?.cut = true }
+        rest.onLift = { [weak self] in
+            guard let self else { return }
+            liftOwn()
+            // As on the page: PencilKit may not tell that it let go of a stroke when the tool was taken from it.
+            if down, !canvas.drawingGestureRecognizer.isEnabled { canvasViewDidEndUsingTool(canvas) }
+        }
         addSubview(content)
         addSubview(zone)
         isAccessibilityElement = false
@@ -121,11 +141,13 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The pencil is on the strip: the canvas told so, or its touch was seen, which is a moment
     /// earlier. The strip does not move and its drawing is not set.
     var writing: Bool { down || rest.pencilDown }
+    /// A stroke is under way, or lifted and not in the drawing yet: its steps lie where the pages are now.
+    var isBusy: Bool { writing || coming.isLanding }
 
     /// Opens on `page`, with its drawing, its pages and its tool.
     func begin(on page: NotebookCanvasView) {
         self.page = page
-        (stale, reached, due, erasing, erased) = (true, false, false, false, false)
+        (stale, reached, coming, erasing, erased) = (true, false, ComingInk(), false, false)
         let behind = page.behind
         (underlay.source, underlay.sourceURL, underlay.elements, underlay.media, underlay.plays) = (behind.source, behind.sourceURL, behind.elements, behind.media, false)
         takeTool()
@@ -135,6 +157,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     /// The window closed: the paper's pictures go, and the ink is the page's.
     func end() {
+        liftOwn()
+        keep()
         pausing?.cancel()
         page = nil
         shown = nil
@@ -148,6 +172,12 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         canvas.tool = page.paper.tool
         canvas.drawingPolicy = page.paper.drawingPolicy
         canvas.isRulerActive = page.paper.isRulerActive
+        gate()
+    }
+
+    /// PencilKit writes only what the app does not.
+    private func gate() {
+        canvas.drawingGestureRecognizer.isEnabled = press == nil && !(canvas.drawingPolicy == .pencilOnly && page?.ownPen != nil)
     }
 
     func showPages() {
@@ -173,6 +203,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         if canvas.contentSize != content { canvas.contentSize = content }
         canvas.contentOffset = CGPoint(x: frame.origin.x * frame.zoom, y: frame.origin.y * frame.zoom)
         underlay.sync(contentOffset: canvas.contentOffset, zoomScale: frame.zoom, fit: page.fit)
+        line.follow(canvas)
         let width = bounds.width * frame.zone
         zone.frame = CGRect(x: frame.leftward ? 0 : bounds.width - width, y: 0, width: width, height: bounds.height)
     }
@@ -197,7 +228,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// Runs `step` when no stroke can be hurt by it: now, or once the stroke under way has
     /// lifted and is in the drawing.
     func whenClear(_ step: @escaping () -> Void) {
-        guard writing || due else { return step() }
+        guard isBusy else { return step() }
         after.append(step)
         if !down { settle() }
     }
@@ -213,7 +244,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The strip takes the page's drawing, when no stroke is under way or about to land.
     private func sync() {
         guard stale, let page else { return }
-        guard !writing, !due else {
+        guard !isBusy else {
             if !down { settle() } // no lift will be told of: look again after the pause
             return
         }
@@ -223,22 +254,80 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         canvas.drawing = drawing
     }
 
+    /// As on the page (`NotebookCanvasView.takePencil`): the app writes the pen's stroke, and at the lift it
+    /// is in the page's drawing.
+    private func takePencil() {
+        liftOwn() // of a stroke whose lift was never told
+        guard let page, let pen = page.ownPen else { return }
+        if down { canvasViewDidEndUsingTool(canvas) } // the stroke before, whose end is still to be told
+        (press, cut) = (pen, false)
+        gate()
+        heldGestures = canvas.ownGestures
+        heldGestures.forEach { $0.isEnabled = false }
+        began()
+    }
+
+    func liftOwn() {
+        guard let page, let pen = press else { return }
+        let steps = rest.written, smoothing = style?.smoothing ?? .off, wasCut = cut
+        line.go(steps, with: pen, smoothing: smoothing, on: canvas)
+        (press, down, cut) = (nil, false, false)
+        heldGestures.forEach { $0.isEnabled = true }
+        heldGestures = []
+        gate()
+        rested = wasCut ? 0 : restedAtLift()
+        page.pencilWrote(rest.steps)
+        if let drawn = PenPressure.stroke(steps, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: begun) {
+            style?.smoothing = .off // the line had it from the start
+            put(drawn, by: pen, on: page)
+            stale = true // it is in the page's drawing, and not in this one
+        }
+        line.lift()
+        if wasCut { page.flush() }
+        clear()
+        settle()
+    }
+
     func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
+        if press == nil { began() }
+    }
+
+    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+        if !canvas.rendered(writing: isBusy) { line.rendered() }
+    }
+
+    private func began() {
         pausing?.cancel()
         content.layer.removeAnimation(forKey: Self.slideKey)
         down = true
-        (erasing, erased) = (canvas.tool is PKEraserTool, false)
-        guard !erasing, let page else { return }
         rest.strokeBegan()
+        (erasing, erased) = (canvas.tool is PKEraserTool, false)
+        line.drop()
+        guard !erasing, let page else { return line.clear() }
+        if press == nil {
+            line.clear()
+            coming.began(after: liftedAt)
+        } else {
+            coming.beganByApp()
+        }
+        fine = press == nil ? page.pressurePen.flatMap { $0.isFine ? $0 : nil } : nil
+        begun = Date()
         // The stroke before this one, when it is still to land, was drawn with the same pen.
         style = page.tools?.style
+        pressed()
+    }
+
+    private func pressed() {
+        guard down, let press else { return }
+        line.go(rest.written, with: press, smoothing: style?.smoothing ?? .off, on: canvas)
     }
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         if erasing {
             erased = true
+            coming.giveUp(in: canvas.drawing.strokes) // all that is here goes to the page with it
             if !down { takeErased() }
-        } else if !down || due {
+        } else if !down || coming.isLanding {
             take()
             clear()
         }
@@ -246,44 +335,49 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     }
 
     func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
+        guard press == nil else { return }
         down = false
         rested = restedAtLift()
+        if !erasing, rest.isPencil, page?.pressurePen != nil { page?.pencilWrote(rest.steps) }
         if erasing {
             takeErased()
             page?.liftedAfterErasing()
-        } else if !take() {
-            due = true
+        } else {
+            liftedAt = Date()
+            coming.lifted(rest.lift, pencil: rest.isPencil, copy: rest.isInk ? underHand : nil)
+            take()
         }
         clear()
         settle()
     }
 
-    /// Puts what was written since the last time in the page's drawing. False when there was
-    /// nothing new.
-    @discardableResult
-    private func take() -> Bool {
-        guard let page else { return false }
-        let strokes = canvas.drawing.strokes
-        guard strokes.count > count else {
-            if strokes.count < count { stale = true } // strokes went, and no eraser took them
-            return false
+    /// Puts what was written since the last time in the page's drawing.
+    private func take() {
+        guard let page else { return }
+        var strokes = canvas.drawing.strokes
+        let there = strokes.count
+        guard there > count else {
+            if there < count { stale = true } // strokes went, and no eraser took them
+            return
         }
-        let new = strokes[count...]
-        count = strokes.count
-        due = false
+        while let late = coming.cameAfterAll(in: strokes) { strokes.remove(at: late.at) } // the page has its copy
+        let new = Array(strokes.dropFirst(count))
+        count = there
+        if !new.isEmpty { _ = coming.landed { new } }
         for stroke in new { put(stroke, on: page) }
         if page.paper.drawing.strokes.count != count { stale = true }
-        return true
     }
 
     /// One stroke, as its pen's choices make it: steadied, dashed, or a line or a figure when
     /// the pencil was held still at its end. That last is a second step, as on the page, so
     /// that one undo brings back the stroke as drawn.
-    private func put(_ stroke: PKStroke, on page: NotebookCanvasView) {
+    private func put(_ drawn: PKStroke, by pen: Nib? = nil, on page: NotebookCanvasView) {
+        let own = fine.flatMap { PenPressure.shaped(drawn, pen: $0.width) }, stroke = own ?? drawn
+        if own != nil { stale = true }
         let clean = style.flatMap {
             StrokeProcessor.finish(stroke, style: $0, rested: rested, hold: page.tools?.hold, zoom: canvas.zoomScale, pages: page.layout.slots.map(\.frame))
         }
-        let strokes = clean.flatMap { $0.held ? nil : $0.strokes } ?? [stroke]
+        let strokes = clean?.held == true ? [stroke] : pen?.cut(stroke) ?? clean?.strokes ?? [stroke]
         let at = page.paper.drawing.strokes.count
         change([], for: strokes, at: at, on: page)
         if let clean {
@@ -291,6 +385,38 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
             if clean.held { page.paper.swapStroke(at: at, for: clean.strokes, undoManager: page.history(page.paper)) }
         }
         if let zone = shown?.zoneRect, stroke.renderBounds.intersects(zone) { reached = true }
+    }
+
+    /// The stroke under the hand as the app saw it, when it is PencilKit's to write.
+    private var underHand: StrokeCopy? {
+        guard press == nil, let page, let begun = coming.under, let tool = canvas.tool as? PKInkingTool else { return nil }
+        return rest.seen(by: page.pressurePen ?? Nib(tool, line: style?.line ?? .solid), begun: begun)
+    }
+
+    /// The strokes that neither this drawing nor the page's has yet, for the file.
+    var unlanded: [StrokeCopy] {
+        var all = coming.copies
+        if coming.isLeaving, let underHand { all.append(underHand) }
+        return all
+    }
+
+    /// The app may lose the screen.
+    func leave() {
+        coming.isLeaving = underHand != nil && !rest.isFromEdge
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil, let last = underHand ?? coming.justTaken { keep(last) }
+    }
+
+    /// As on the page (`NotebookCanvasView.keep`): the app's copies of what PencilKit has not put here yet are on the page.
+    func keep(_ last: StrokeCopy? = nil) {
+        guard let page else { return }
+        for copy in coming.take(and: last ?? underHand) {
+            change([], for: copy.strokes, at: page.paper.drawing.strokes.count, on: page)
+            stale = true
+        }
     }
 
     /// What the eraser left is the page's drawing, as one step. If the page's drawing changed
@@ -317,7 +443,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     /// Nothing is under way: the strip takes what the page has, and what waited happens.
     private func clear() {
-        guard !writing, !due else { return }
+        guard !isBusy else { return }
         sync()
         let steps = after
         after = []
@@ -337,8 +463,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     private func settled() {
         guard !down else { return }
-        guard !rest.pencilDown else { return settle() }
-        due = false
+        if coming.isOverdue { keep() }
+        guard !isBusy else { return settle() }
         clear()
         guard reached else { return }
         reached = false

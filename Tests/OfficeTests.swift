@@ -12,7 +12,10 @@ import WebKit
     private static let files = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Files")
     private let temporary = FileManager.default.temporaryDirectory.appending(path: "OfficeTests-\(UUID().uuidString)")
 
-    init() throws { try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true) }
+    init() throws {
+        OfficeFile.patience = .seconds(240) // these tests are of what is read, not of how fast the machine is
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+    }
     deinit { try? FileManager.default.removeItem(at: temporary) }
 
     /// The pages as pictures, beside the pictures of the screens, for a person to look at.
@@ -93,8 +96,54 @@ import WebKit
         }
         let picked = await PickedFiles.open(copies, ours: true)
         #expect(picked.files.isEmpty && picked.unread == broken.count, "\(picked.files.map { ($0.name, $0.document.string ?? "") })")
+        #expect(picked.reasons.count == 1 && picked.reasons[0].hasPrefix("4 קבצים: הקובץ לא נפתח. "), "\(picked.reasons)")
         for copy in copies { #expect(!FileManager.default.fileExists(atPath: copy.path(percentEncoded: false))) }
         #expect(try made().subtracting(before).isEmpty)
+    }
+
+    /// One that takes too long says so, and an old file under a new ending is not said to be locked.
+    @Test func aSlowFileAndAnOldOneUnderANewEndingSayWhatTheyAre() async throws {
+        let before = try made()
+        let renamed = temporary.appending(path: "ישן.docx")
+        try FileManager.default.copyItem(at: Self.files.appending(path: "old.doc"), to: renamed)
+        await #expect(throws: ImportError.unreadable) { try await PickedFile.open(renamed) }
+        OfficeFile.patience = .zero
+        defer { OfficeFile.patience = .seconds(240) }
+        await #expect(throws: ImportError.tooSlow) { try await PickedFile.open(Self.files.appending(path: "lecture.docx")) }
+        // One in the old form may be waiting for its password, which is what the student is told of.
+        await #expect(throws: ImportError.unreadable) { try await PickedFile.open(Self.files.appending(path: "old.doc")) }
+        #expect(try made().subtracting(before).isEmpty)
+    }
+
+    /// A reading that stalls is begun again, once, and the file comes in.
+    @Test(arguments: ["lecture.docx", "slides.pptx"]) func aReadingThatStallsIsBegunAgain(_ name: String) async throws {
+        let before = try made(), usual = OfficeFile.firstTry
+        OfficeFile.firstTry = .zero // over before any file is read
+        defer { OfficeFile.firstTry = usual }
+        let file = try await PickedFile.open(Self.files.appending(path: name))
+        #expect(file.document.pageCount > 0)
+        file.release()
+        #expect(try made().subtracting(before).isEmpty)
+    }
+
+    /// Of a file with more pages than are taken, the first come in, and its row says so.
+    @Test func aFileOfTooManyPagesSaysThatOnlyTheFirstCameIn() async throws {
+        let long = temporary.appending(path: "ארוך.rtf"), slides = Self.files.appending(path: "slides.pptx")
+        // Ordinary lines, far more than two pages hold however the system lays them out.
+        try Data(("{\\rtf1\\ansi " + String(repeating: "a\\par ", count: 1_000) + "}").utf8).write(to: long)
+        let whole = OfficeFile.mostPages
+        defer { OfficeFile.mostPages = whole }
+        for url in [long, slides] {
+            OfficeFile.mostPages = whole
+            let all = try await PickedFile.open(url)
+            #expect(all.document.pageCount > 2 && !all.details.contains("הראשונים"), "\(all.details)")
+            all.release()
+            OfficeFile.mostPages = 2
+            let cut = try await PickedFile.open(url)
+            #expect(cut.document.pageCount == 2 && cut.details.contains(" · 2 העמודים הראשונים · "), "\(cut.details)")
+            cut.release()
+        }
+        #expect(whole == 2_000)
     }
 }
 #endif

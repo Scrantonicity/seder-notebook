@@ -11,6 +11,8 @@ struct SettingsSheet: View {
     var openTrash: (() -> Void)?
     /// Asks for files to bring in, once the settings are gone. Nil in a notebook: files come into the library.
     var bringFiles: (() -> Void)?
+    /// Shows the first opening once more, once the settings are gone. Nil in a notebook: it stands over the library.
+    var showOpening: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(InputSettings.fingerDraws) private var fingerDraws = false
@@ -41,6 +43,7 @@ struct SettingsSheet: View {
     @AppStorage(Feel.key) private var feel = true
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
+    @AppStorage(PenPressure.Curve.key) private var penCurve = PenPressure.Curve.new
     @State private var arranging = ["order", "ruler-order"].contains(Launch.sample)
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
@@ -53,6 +56,7 @@ struct SettingsSheet: View {
     @Environment(NotebookStore.self) private var store
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
+    @Environment(SederDesk.self) private var seder: SederDesk?
 
     var body: some View {
         // The screens behind some of the rows have the system's own bar, with its way back.
@@ -73,11 +77,19 @@ struct SettingsSheet: View {
                     .accessibilityIdentifier("settings.done")
             } trailing: { EmptyView() }
             Form {
+                if let seder {
+                    Section {
+                        NavigationLink { SederScreen(desk: seder) } label: { SettingRow(icon: "link", title: SederScreen.title, value: SederScreen.brief(seder.connection.state)) }
+                            .accessibilityIdentifier("settings.seder")
+                    }
+                }
                 // What a newcomer looks for first, each with how it stands now.
                 Section {
                     if let copies {
                         NavigationLink { CopyScreen(desk: copies) } label: { SettingRow(icon: "externaldrive", title: "גיבוי", value: copies.brief) }
                             .accessibilityIdentifier("settings.copies")
+                        NavigationLink { TakeOutScreen(copies: copies) } label: { SettingRow(icon: "square.and.arrow.up", title: TakeOutScreen.title, value: copies.takeOut.brief) }
+                            .accessibilityIdentifier("settings.takeOut")
                     }
                     if let lessons {
                         NavigationLink { LessonSettings(desk: lessons) } label: {
@@ -137,15 +149,22 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
+            .task {
+                guard let state = Launch.takeOut, let copies else { return }
+                Launch.seedTakeOut(copies, state)
+                behind = "take-out"
+            }
             .navigationDestination(item: $behind) { screen in
-                if screen == "copies", let copies { CopyScreen(desk: copies) }
+                if screen == "copies" || screen == "copies-cloud", let copies { CopyScreen(desk: copies) }
+                if screen == "take-out", let copies { TakeOutScreen(copies: copies).frame(maxWidth: Launch.takeOut == "narrow" ? 375 : nil) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
                 if screen == "settings-writing" { page("כתיבה") { writing } }
                 if screen == "settings-typing" { TypingSettings() }
                 if screen == "move-in" { MoveInScreen {} }
                 if screen == "report" { ReportScreen() }
                 if screen == "about" { AboutScreen() }
+                if screen.hasPrefix("platform"), let seder { SederScreen(desk: seder) }
             }
         }
         .background(Color.ground)
@@ -176,6 +195,15 @@ struct SettingsSheet: View {
             }
             .disabled(!told) // they are already on their way
             .accessibilityIdentifier("settings.showTips")
+            if let showOpening {
+                Button {
+                    dismiss()
+                    showOpening()
+                } label: {
+                    SettingRow(icon: "play.circle", title: "להצגת הפתיחה שוב", text: "המסכים של הפעם הראשונה. המחברות שלך נשארות כמו שהן.")
+                }
+                .accessibilityIdentifier("settings.showOpening")
+            }
         }
         Section {
             Button("איפוס ההגדרות", role: .destructive) { startingOver = true }
@@ -214,6 +242,14 @@ struct SettingsSheet: View {
             if !systemTools {
                 toggle($pencilTypes, "pencilTypes", "textformat", "כתב יד הופך לטקסט", pencilTypes
                     ? "כשכלי הטקסט נבחר, האותיות שכותבים בעט הופכות למוקלדות. ה-iPad לא קורא כתב יד בעברית." : "כשכלי הטקסט נבחר, העט רק מציב תיבות.")
+            }
+        }
+        if !systemTools, PenPressure.Curve.isAsked {
+            Section {
+                Picker(selection: $penCurve) {
+                    ForEach(PenPressure.Curve.allCases, id: \.self) { Text(PenChoiceWords.name(of: $0)).tag($0) }
+                } label: { SettingRow(icon: "pencil.tip", title: PenChoiceWords.title, text: PenChoiceWords.text) }
+                    .accessibilityIdentifier("settings.penChoice")
             }
         }
         if !systemTools {
@@ -274,8 +310,8 @@ struct SettingsSheet: View {
                 ForEach(HoverChoice.allCases, id: \.self) { Text(HoverWords.name(of: $0)).tag($0) }
             } label: { SettingRow(icon: "dot.circle", title: HoverWords.title, text: HoverWords.text) }
                 .accessibilityIdentifier("settings.hover")
-            toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
-                ? "מרגישים כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
+            toggle($feel, "feel", "waveform", "רטט בעט", "רק Apple Pencil Pro רוטט. האייפד עצמו לא רוטט, וגם לא עט אחר.")
+                .felt(.success, feel) { $1 }
         } footer: {
             Text("בכל עט אחר, גם בעט פשוט: מניחים אצבע על הדף ובוחרים \"כלי הכתיבה\". הכלים נפתחים שם.")
         }

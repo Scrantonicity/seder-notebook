@@ -23,6 +23,16 @@ struct HoverTests {
         #expect(HoverMark.of(.hand, style, canvasShows: false) == nil)
     }
 
+    /// The tip is as wide as the line that would land, which is not the number on the slider. The figures, the tape and the
+    /// laser are drawn by the app, as wide as they are set.
+    @Test(arguments: [(ToolKind.ballPen, 5, 3.74), (.pencil, 10, 3.95), (.fountainPen, 8, 8), (.highlighter, 20, 17), (.shapes, 5, 5), (.tape, 20, 20), (.laser, 5, 5)] as [(kind: ToolKind, width: CGFloat, thick: CGFloat)])
+    func theTipIsAsWideAsTheLine(_ tool: (kind: ToolKind, width: CGFloat, thick: CGFloat)) throws {
+        var style = ToolStyle()
+        style.customWidth = tool.width
+        guard case .tip(let width, _) = HoverMark.of(tool.kind, style, canvasShows: false) else { Issue.record("no tip"); return }
+        #expect(abs(width - tool.thick) < 0.01, "\(width)")
+    }
+
     @Test func aBroadNibTurnsWithThePencil() {
         #expect(HoverMark.angle(roll: 0, azimuth: 1) == 1 && HoverMark.angle(roll: 0.5, azimuth: 1) == 0.5)
         let flat = HoverMark.nib(20, at: CGPoint(x: 50, y: 50), angle: 0).boundingBoxOfPath

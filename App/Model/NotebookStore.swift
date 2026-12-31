@@ -33,6 +33,10 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     var textOnly: Bool?
     /// What a point of its pages stands for, set once by a known length. Absent: nothing was measured here.
     var scale: Measure?
+    /// Of a source that is not the very file the student picked, but was made from it (a document, a
+    /// picture, a file that had a password): the name that file has, as `sourceName` says it. By the
+    /// name of the source. Absent: every source is a file as it was picked.
+    var originals: [String: String]?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// The live pages without the empty ones the app keeps at the end: what is counted, chosen,
@@ -136,6 +140,7 @@ struct PageClipboard: Equatable {
 ///     <directory>/lessons.json              the notebook of each lesson, by its name (`LessonDesk`)
 ///     <directory>/timetable.json            the lessons added by hand and the links of timetables, once there are any
 ///     <directory>/timetables/               the last file each link gave; a cache, safe to delete
+///     <directory>/connection/               who is connected to the learning platform, and what it said (`SederDesk`), once someone was
 ///     <directory>/notebooks.json            the index: {"schemaVersion": 2, "notebooks": [...]}
 ///     <directory>/subjects.json             the subjects and each notebook's subject, once the student made one:
 ///                                           {"version": 1, "subjects": [...], "of": {"<notebook>": "<subject>"}}
@@ -490,9 +495,10 @@ final class NotebookStore {
             && pages.count(where: { !$0.isCover && $0.waiting != true }) == 1
     }
 
-    /// Takes away a board that nothing was ever put on, as it is left.
+    /// Takes away a board that nothing was ever put on, as it is left. One that was moved to the
+    /// trash stays there: a line on the screen offers it back.
     func dropEmptyBoard(_ id: UUID) {
-        guard let notebook = notebook(id), notebook.isBoard, notebook.pages.allSatisfy({ $0.revision == 0 && !isWritten($0.id, in: id) }),
+        guard let notebook = notebook(id), notebook.isBoard, notebook.deletedAt == nil, notebook.pages.allSatisfy({ $0.revision == 0 && !isWritten($0.id, in: id) }),
               (try? FileManager.default.contentsOfDirectory(atPath: audioFolder(id).path(percentEncoded: false)))?.isEmpty ?? true else { return }
         mutate(id, touch: false) { $0.deletedAt = now() }
         deleteForever(notebook: id)
@@ -546,8 +552,10 @@ final class NotebookStore {
 
     /// A notebook that starts without pages, under an id the caller chose: an import copies
     /// its file into the notebook's folder first, and then adds the pages.
-    func createEmpty(id: UUID, title: String, isSample: Bool) {
-        notebooks.append(Notebook(id: id, title: title, created: now(), modified: now(), pages: [], isSample: isSample))
+    /// The subjects are written first: a list that has the notebook is never without its place.
+    func createEmpty(id: UUID, title: String, isSample: Bool, subject: UUID? = nil, originals: [String: String]? = nil) {
+        notebooks.append(Notebook(id: id, title: title, created: now(), modified: now(), pages: [], isSample: isSample, subject: subject, originals: originals))
+        if subject != nil { persistSubjects() }
         persistIndex()
     }
 
@@ -604,7 +612,7 @@ final class NotebookStore {
             return nil
         }
         let record = Notebook(id: copy, title: Words.copy(of: original.title), created: now(), modified: now(), pages: pages,
-                              subject: original.subject, onePage: original.onePage, night: original.night, scale: original.scale)
+                              subject: original.subject, onePage: original.onePage, night: original.night, scale: original.scale, originals: original.originals)
         markBoard(record)
         notebooks.insert(record, at: (notebooks.firstIndex { $0.id == id } ?? notebooks.endIndex - 1) + 1)
         persistIndex()
@@ -1591,6 +1599,20 @@ final class NotebookStore {
         return PKDrawing()
     }
 
+    /// The ink of many pages. Most pages of a long file were never written on: the folder is asked
+    /// once which were, and not once for each page.
+    func drawings(notebook: UUID, pages: [UUID]) -> [UUID: PKDrawing] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder(notebook).path(percentEncoded: false))).map(Set.init)
+        let waiting = Set(unsaved.map(\.page))
+        return Dictionary(pages.map { page in
+            guard let files, !waiting.contains(page), !files.contains("\(page.uuidString).\(PageFiles.Part.ink.rawValue)") else {
+                return (page, drawing(notebook: notebook, page: page))
+            }
+            readable.insert(PagePart(page: page, part: .ink)) // never written on
+            return (page, PKDrawing())
+        }) { first, _ in first }
+    }
+
     /// What every drawing PencilKit writes begins with.
     private static let drawingHead = Data([0x77, 0x72, 0x64])
 
@@ -1693,9 +1715,10 @@ final class NotebookStore {
     /// One file of a page to disk. A file there that this build cannot read, or that holds more
     /// than it shows, is first moved aside; if it cannot be moved, nothing is written.
     private func write(_ item: Unsaved) -> Bool {
-        // A page the app put at the end is in the index before anything of it is on disk.
+        // A page the app put at the end is in the index before anything of it is on disk. A long index
+        // comes a moment after: until then the page is found by its file (`recoverUnlistedPages`).
         if notebook(item.notebook)?.pages.first(where: { $0.id == item.page })?.isWaiting == true {
-            mutate(item.notebook) { Self.keep(item.page, in: &$0) }
+            mutate(item.notebook, soon: isLong) { Self.keep(item.page, in: &$0) }
         }
         let url = files(notebook: item.notebook, page: item.page).url(item.part)
         let part = PagePart(page: item.page, part: item.part)
@@ -1717,11 +1740,12 @@ final class NotebookStore {
         }
         readable.insert(part)
         lastSaved = now()
-        // The first ink on a page, and its first text, are what says that there is any: at once.
+        // The first ink on a page, and its first text, are what says that there is any: at once, or off
+        // the main actor where the index is long and the pencil would wait for it.
         let before = notebook(item.notebook)?.pages.first { $0.id == item.page }
         let again = item.part == .ink ? before?.revision != 0 : before?.elementsRevision != nil
         if !again, firstWaits != nil { firstWaits = true }
-        mutate(item.notebook, soon: again || firstWaits != nil) { notebook in
+        mutate(item.notebook, soon: again || firstWaits != nil || isLong) { notebook in
             guard let i = notebook.pages.firstIndex(where: { $0.id == item.page }) else { return }
             notebook.pages[i].revision += 1
             notebook.pages[i].waiting = nil // something is on it: a page like any other
@@ -1995,7 +2019,7 @@ final class NotebookStore {
     private func persistIndexSoon() {
         indexChanges += 1
         guard indexSoon == nil else { return }
-        let isLong = notebooks.reduce(0) { $0 + $1.pages.count } > Self.manyPages
+        let isLong = isLong
         if !isLong { persistIndex() }
         indexSoon = Task { [weak self] in
             if isLong { await self?.persistIndexAside() }
@@ -2008,6 +2032,7 @@ final class NotebookStore {
 
     /// The most pages, of all the notebooks, whose index is put into bytes between two frames.
     private static let manyPages = 300
+    private var isLong: Bool { notebooks.reduce(0) { $0 + $1.pages.count } > Self.manyPages }
 
     private func persistIndexAside() async {
         let changes = indexChanges

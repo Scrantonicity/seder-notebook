@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import PencilKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import SederNotebook
@@ -317,6 +318,22 @@ struct CanvasTests {
         #expect(reported == [pages[2]])
         view.leave()
         #expect(store.notebook(notebook)?.lastPage == pages[2])
+    }
+
+    /// Before anybody scrolls: what the screen does to "this page" is done to the one that is seen.
+    @Test func theScreenIsToldThePageItOpenedOn() async throws {
+        store.setLastPage(pages[1], in: notebook)
+        let tools = ToolState(defaults: try #require(UserDefaults(suiteName: "opened-\(UUID().uuidString)")))
+        var told: [UUID] = []
+        let screen = NotebookCanvas(store: store, notebookID: notebook, tools: tools, pages: store.notebook(notebook)?.livePages ?? [],
+                                    handle: CanvasHandle()) { told.append($0) }
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first.map(UIWindow.init(windowScene:)) ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        window.rootViewController = UIHostingController(rootView: screen)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await until { !told.isEmpty }
+        #expect(told == [pages[1]])
     }
 
     @Test func thePageStaysWhereItIsOnScreenWhenTheBarAboveTheCanvasGoesAndComesBack() throws {

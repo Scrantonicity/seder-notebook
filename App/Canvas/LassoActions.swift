@@ -15,7 +15,11 @@ extension LassoLayer {
         menu.groups = lines + elements.count > 1
         (menu.hasThings, menu.hasInk) = (!elements.isEmpty, !selection.ink.isEmpty)
         menu.hasTape = elements.contains { if case .tape = $0.kind { true } else { false } }
-        let ink = selection.ink.first.map { strokes[$0] }.map { ToolKind(inkType: $0.ink.inkType.rawValue).share(of: InkPick.width(of: $0)) }
+        let ink = selection.ink.first.map { strokes[$0] }.map { first in
+            // All the pieces of a line of dashes, as `InkChange.remake` takes them.
+            let line = first.mask != nil ? [first] : selection.ink.map { strokes[$0] }.filter { $0.mask == nil && $0.path.creationDate == first.path.creationDate }
+            return ToolKind(inkType: first.ink.inkType.rawValue).share(of: Nib.width(of: line))
+        }
         menu.width = ink ?? elements.lazy.compactMap(\.widthShare).first ?? 0
         menu.seen = { [weak tools] in tools?.shown($0) ?? $0 }
     }
@@ -38,7 +42,14 @@ extension LassoLayer {
             apply(.remake(ink, of: strokes) { $0.map { InkRestyle.coloured($0, colour) } }, changed { $0.colour(colour) }, box: selection.box)
         case .otherColour: pickColour()
         case .width(let share):
-            apply(.remake(ink, of: strokes) { $0.map { InkRestyle.wide($0, ToolKind(inkType: $0.ink.inkType.rawValue).width(at: share)) } }, changed { $0.widen(share) })
+            var isOther = false
+            let change = InkChange.remake(ink, of: strokes) { line in
+                let width = ToolKind(inkType: line[0].ink.inkType.rawValue).width(at: share)
+                guard width != Nib.width(of: line) else { return line }
+                isOther = true
+                return Nib.wide(line, width)
+            }
+            apply(isOther ? change : InkChange(), changed { $0.widen(share) }) // the width it has already is no step
         case .steady: apply(.remake(ink, of: strokes) { $0.map { StrokeProcessor.smoothed($0, level: .high, zoom: 1) ?? $0 } }, all)
         case .pattern(let pattern):
             apply(InkChange(), changed { element in

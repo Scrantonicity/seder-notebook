@@ -1,8 +1,8 @@
 import MetricKit
 
-/// Hears from the system, at a launch, that the app stopped in the middle in a run before it, and notes
-/// it (`Troubles`): what kind of stop, and where in the code by its addresses. The system hands this to
-/// the app itself.
+/// Hears from the system that the app stopped in the middle, or stood still, and notes it (`Troubles`):
+/// what kind of stop or how long, and where in the code by its addresses. The system hands this to the
+/// app itself, mostly at a launch after it. Which freezes it tells of is the system's choice.
 nonisolated final class CrashWatch: NSObject, MXMetricManagerSubscriber, Sendable {
     static let shared = CrashWatch()
 
@@ -16,16 +16,29 @@ nonisolated final class CrashWatch: NSObject, MXMetricManagerSubscriber, Sendabl
                 let version = "\(crash.applicationVersion) (\(crash.metaData.applicationBuildVersion))", date = payload.timeStampEnd
                 Task { @MainActor in Troubles.shared.note(.crashed, detail: detail, version: version, at: date) }
             }
+            for freeze in payload.hangDiagnostics ?? [] {
+                let detail = Self.freeze(lasting: freeze.hangDuration, in: freeze.callStackTree.jsonRepresentation())
+                let version = "\(freeze.applicationVersion) (\(freeze.metaData.applicationBuildVersion))", date = payload.timeStampEnd
+                Task { @MainActor in Troubles.shared.note(.froze, detail: detail, version: version, at: date) }
+            }
         }
+    }
+
+    /// "3.2 s SederNotebook+4096"
+    static func freeze(lasting time: Measurement<UnitDuration>, in stack: Data) -> String {
+        let seconds = String(format: "%.1f s", locale: Locale(identifier: "en_US_POSIX"), time.converted(to: .seconds).value)
+        return "\(seconds) \(places(in: stack, end: 6))".trimmingCharacters(in: .whitespaces)
     }
 
     /// Where the thread that stopped was: the first places of its stack and those in the app's own code,
     /// each as the binary and how far into it, "SederNotebook+4096". The symbols of a build turn these
-    /// into lines of code.
-    static func places(in stack: Data, own: String = "SederNotebook") -> String {
+    /// into lines of code. `end`: how many of the last places too. A freeze is seen many times over, and
+    /// its way through the code is told from the outside in: what it was at is at the end.
+    static func places(in stack: Data, own: String = "SederNotebook", end: Int = 0) -> String {
         struct Frame: Decodable {
             let binaryName: String?
             let offsetIntoBinaryTextSegment: Int?
+            let sampleCount: Int?
             let subFrames: [Frame]?
         }
         struct Stack: Decodable {
@@ -33,14 +46,16 @@ nonisolated final class CrashWatch: NSObject, MXMetricManagerSubscriber, Sendabl
             let callStackRootFrames: [Frame]
         }
         struct Tree: Decodable { let callStacks: [Stack] }
-        guard let stacks = (try? JSONDecoder().decode(Tree.self, from: stack))?.callStacks,
-              var frame = (stacks.first { $0.threadAttributed == true } ?? stacks.first)?.callStackRootFrames.first else { return "" }
-        var places: [String] = [], depth = 0
-        while places.count < 12, depth < 200 {
-            if depth < 4 || frame.binaryName == own { places.append("\(frame.binaryName ?? "?")+\(frame.offsetIntoBinaryTextSegment ?? 0)") }
-            guard let next = frame.subFrames?.first else { break }
-            (frame, depth) = (next, depth + 1)
+        /// Where it was most of the times it was looked at; the first when that is not known.
+        func most(_ frames: [Frame]?) -> Frame? { frames?.max { $0.sampleCount ?? 0 < $1.sampleCount ?? 0 } }
+        guard let stacks = (try? JSONDecoder().decode(Tree.self, from: stack))?.callStacks else { return "" }
+        var way: [Frame] = [], next = most((stacks.first { $0.threadAttributed == true } ?? stacks.first)?.callStackRootFrames)
+        while let frame = next, way.count < 200 {
+            way.append(frame)
+            next = most(frame.subFrames)
         }
-        return places.joined(separator: " ")
+        let places = way.enumerated().filter { $0.offset < 4 || $0.element.binaryName == own || $0.offset >= way.count - end }
+            .map { "\($0.element.binaryName ?? "?")+\($0.element.offsetIntoBinaryTextSegment ?? 0)" }
+        return (places.prefix(12) + places.dropFirst(12).suffix(end)).joined(separator: " ")
     }
 }

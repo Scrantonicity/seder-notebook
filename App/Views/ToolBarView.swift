@@ -330,6 +330,9 @@ struct ToolStrip: View {
             keys
             ScrollView(way) { keys }.scrollIndicators(.hidden)
         }
+        // The page closes the panel once the hand is on it.
+        .onChange(of: open.panel, initial: true) { canvas.closePanel = $1 == nil ? nil : { open.panel = nil } }
+        .onDisappear { canvas.closePanel = nil }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.strip")
     }
@@ -341,7 +344,7 @@ struct ToolStrip: View {
             switch kind {
             case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser:
                 group {
-                    ColourKeys(tools: tools, first: style.quickColours(of: kind, most: colours), changes: opens(.colour), cell: cell)
+                    ColourKeys(tools: tools, canvas: canvas, first: style.quickColours(of: kind, most: colours), changes: opens(.colour), cell: cell)
                     Button { open.panel = .colours } label: { PlusMark(chosen: style.usesOtherColour(of: kind, most: colours), cell: cell) }
                         .buttonStyle(PressStyle(isKey: true))
                         .accessibilityLabel(ToolWords.otherColour)
@@ -390,7 +393,7 @@ struct ToolStrip: View {
         .frame(minWidth: upright ? ToolBarLayout.stripHeight : nil, minHeight: upright ? nil : ToolBarLayout.stripHeight)
     }
 
-    private var slider: some View { WidthSlider(tools: tools, upright: upright, length: (tight ? 3 : 4) * Size.choice) }
+    private var slider: some View { WidthSlider(tools: tools, zoom: canvas.zoom, upright: upright, length: (tight ? 3 : 4) * Size.choice) }
 
     private func opens(_ panel: ToolBarOpen.Panel) -> Binding<Bool> {
         Binding(get: { open.panel == panel }, set: { if $0 { open.panel = panel } else if open.panel == panel { open.panel = nil } })
@@ -422,7 +425,7 @@ struct ToolStrip: View {
         Group {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
-            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens).scaleEffect(0.7).frame(width: Size.control)
+            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens, width: WidthSlider.shown(style, of: kind, zoom: canvas.zoom))
             default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
@@ -462,6 +465,7 @@ private struct StripPanel: ViewModifier {
     func body(content: Content) -> some View {
         content.popover(isPresented: Binding(get: { open.panel == panel }, set: { if !$0, open.panel == panel { open.panel = nil } })) {
             ToolOptions(tools: tools, canvas: canvas, only: panel == .colours ? .colour : panel == .fill ? .fill : nil)
+                .background { PageUnder(canvas: canvas) }
                 .presentationCompactAdaptation(.popover)
                 .environment(\.layoutDirection, .rightToLeft)
         }
@@ -472,20 +476,32 @@ private struct StripPanel: ViewModifier {
 struct LineMark: View {
     let line: LineStyle
     var even = false
+    /// How thick, where it is pressed: the sample's own, or the tool's, which fills a key.
+    var width: CGFloat?
 
     var body: some View {
+        let thick = width ?? (line == .solid && !even ? 5 : 3.4)
         let dash: [CGFloat] = switch line {
         case .solid: []
-        case .dashed: [8, 7]
-        case .dotted: [0.1, 7]
+        case .dashed: [8, thick + 3.6]
+        case .dotted: [0.1, thick + 3.6]
         }
         let pressed = line == .solid && !even
+        // Its ends as thin as the pen's are where the hand hardly presses. A very thick line has no room in the key to grow thin.
+        let ends = pressed ? width == nil ? 0.32 * thick : min(thick, max(0.5 * thick, 1.6 * thick - 20)) : thick
+        // A thick one is shorter, for its round ends to stay in the key.
+        // And gentler: in a steep bend a line is not as thick as it is high, and a thick one runs into itself.
+        let side = Size.control, inset = max(3, ends / 2 + 1), across = (side - 2 * inset) / 46, high = 0.4 * across
+        let fit: CGAffineTransform = width == nil ? .identity : CGAffineTransform(translationX: inset - 3, y: side / 2 - 10)
+            .translatedBy(x: 3, y: 10).scaledBy(x: across, y: high).translatedBy(x: -3, y: -10)
+        // In its middle the wave falls 5 for each 6, so the band is that much higher than it is thick.
+        let band = width == nil ? (thick - ends) / 2 : thick / 2 * hypot(1, 0.4 * 5 / 6) / high
         return ZStack {
             // Pressed in its middle: the same wave twice, a little apart, and what is between them.
-            if pressed { wave(1.7).fill(Color.icon) }
-            wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 1.6 : 3.4, lineCap: .round, lineJoin: .round, dash: dash))
+            if pressed { wave(band).applying(fit).fill(Color.icon) }
+            wave(0).applying(fit).stroke(Color.icon, style: StrokeStyle(lineWidth: ends, lineCap: .round, lineJoin: .round, dash: dash))
         }
-            .frame(width: 52, height: 20)
+            .frame(width: width == nil ? 52 : side, height: width == nil ? 20 : side)
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
     }

@@ -17,13 +17,19 @@ final class HeldFigure {
         var force: CGFloat = 1
         var azimuth: CGFloat = 0
         var altitude: CGFloat = .pi / 2
+        /// What the pen's line is made of.
+        var mark: PenPressure.Mark { (place, time, force) }
     }
 
     private let canvas: PKCanvasView
+    /// The pen in hand. The canvas' own may be a wider one (`Nib`).
+    lazy var pen: () -> Nib? = { [weak canvas] in (canvas?.tool as? PKInkingTool).map { Nib($0) } }
     private let feeler: Feeler
     private let preview = CAShapeLayer()
     private var watching: Task<Void, Never>?
     private var figure: (shape: RecognizedShape, from: CGPoint, now: RecognizedShape, drawn: PKStroke, pages: [CGRect])?
+    /// The stroke in hand became a figure.
+    var onTake: () -> Void = {}
     /// The pencil lifted from a figure: the stroke as it was drawn, the figure as a stroke, and
     /// what it is. Whoever is told lets PencilKit draw again.
     var onMade: (PKStroke, PKStroke, RecognizedShape) -> Void = { _, _, _ in }
@@ -66,12 +72,13 @@ final class HeldFigure {
     /// Makes the stroke of `steps` the figure it clearly draws. False when it draws none.
     @discardableResult
     func make(_ steps: [Step], pages: [CGRect]) -> Bool {
-        guard figure == nil, let tool = canvas.tool as? PKInkingTool, let last = steps.last?.place,
+        guard figure == nil, canvas.tool is PKInkingTool, let tool = pen(), let last = steps.last?.place,
               let drawn = Self.stroke(steps, tool: tool), StrokeProcessor.snapped(drawn, zoom: canvas.zoomScale, pages: pages) != nil,
               let clear = ShapeRecognizer.recognize(drawn, zoom: canvas.zoomScale) else { return false }
         let shape = settle(clear, pages)
         stopWatching()
         figure = (shape, last, shape, drawn, pages)
+        onTake()
         // PencilKit lets go of the stroke, and takes no other until the pencil has lifted.
         canvas.drawingGestureRecognizer.isEnabled = false
         show()
@@ -109,14 +116,14 @@ final class HeldFigure {
 
     /// Draws the figure where it is now, also after the page moved under it.
     func show() {
-        guard let figure, let tool = canvas.tool as? PKInkingTool else { return }
+        guard let figure, let tool = pen() else { return }
         let zoom = canvas.zoomScale, offset = canvas.contentOffset
         let path = CGMutablePath()
         path.addLines(between: ShapeRecognizer.outline(of: figure.now),
                       transform: CGAffineTransform(a: zoom, b: 0, c: 0, d: zoom, tx: -offset.x, ty: -offset.y))
         let dark = canvas.overrideUserInterfaceStyle == .dark
         preview.path = path
-        preview.lineWidth = tool.width * zoom
+        preview.lineWidth = tool.drawn * zoom
         preview.lineCap = tool.inkType == .marker ? .butt : .round
         preview.strokeColor = (dark ? PKInkingTool.convertColor(tool.color, from: .light, to: .dark) : tool.color).cgColor
         preview.opacity = tool.inkType == .marker ? 0.5 : 1
@@ -126,18 +133,21 @@ final class HeldFigure {
     private func onScreen(_ place: CGPoint) -> CGPoint { CGPoint(x: place.x * canvas.zoomScale, y: place.y * canvas.zoomScale) }
 
     /// The stroke PencilKit would have made of the touch.
-    /// ponytail: as wide as the tool all along; if it differs from the ink around it on an iPad,
-    /// take the size from a stroke of the same tool.
-    static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? {
+    static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? { stroke(steps, tool: Nib(tool)) }
+
+    static func stroke(_ steps: [Step], tool: Nib, begun: Date = Date()) -> PKStroke? {
         guard let first = steps.first else { return nil }
-        var before: CGPoint?
-        let points = steps.compactMap { step -> PKStrokePoint? in
-            // A resting pencil tells of the same place over and over.
-            if let before, hypot(step.place.x - before.x, step.place.y - before.y) < 0.5 { return nil }
-            before = step.place
-            return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: tool.width, height: tool.width), opacity: 1,
-                                 force: step.force, azimuth: step.azimuth, altitude: step.altitude)
+        // A resting pencil tells of the same place over and over.
+        let steps = steps.dropFirst().reduce(into: [first]) { kept, step in
+            let before = kept[kept.count - 1].place
+            if hypot(step.place.x - before.x, step.place.y - before.y) >= 0.5 { kept.append(step) }
         }
-        return PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        let size = CGSize(width: tool.pointSize, height: tool.pointSize), square = ShapeRecognizer.square(to: steps.map(\.place), in: tool.inkType)
+        let points = steps.enumerated().map { at, step in
+            PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: size, opacity: tool.pointOpacity,
+                          force: step.force, azimuth: square?[at] ?? step.azimuth, altitude: step.altitude)
+        }
+        let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
+        return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width) ?? stroke : stroke
     }
 }

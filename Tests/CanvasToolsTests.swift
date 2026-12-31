@@ -72,7 +72,7 @@ struct CanvasToolsTests {
         #expect(!view.systemTools)
         // A notebook never written in: the ball pen, black, its middle width.
         var pen = try #require(canvas.tool as? PKInkingTool)
-        #expect(pen.inkType == .pen && abs(pen.width - 2.7) < 0.01)
+        #expect(pen.inkType == .pen && abs(pen.width - 3) < 0.01)
 
         tools.tap(.highlighter)
         try await turn()
@@ -390,6 +390,51 @@ struct CanvasToolsTests {
         #expect(canvas.tool is PKInkingTool) // at once, not a turn later
     }
 
+    /// What the hand feels in the pencil, counted: one tick when the eraser gives the pen back by
+    /// itself, one when a double tap or a squeeze takes another tool, and none for writing or for
+    /// an eraser that stays. The switch in the settings turns all of it off.
+    @Test func theHandFeelsATickForEachChangeOfToolItDidNotSeeAndNoneForWriting() async throws {
+        let (view, canvas, _) = try open()
+        var ticks: [Feeler.Tick] = []
+        view.drawing.feeler.give = { tick, _ in ticks.append(tick) }
+        func erases() {
+            view.canvasViewDidBeginUsingTool(canvas)
+            view.canvasViewDidEndUsingTool(canvas)
+        }
+        pencilDraws(drawn, on: view, canvas)
+        try await turn()
+        #expect(ticks.isEmpty)
+        tools.tap(.eraser) // from the bar, seen
+        try await turn()
+        #expect(ticks.isEmpty)
+        erases()
+        #expect(tools.tool == .ballPen && ticks == [.made])
+        try await turn()
+        view.liftedAfterErasing() // told of twice, felt once
+        #expect(ticks == [.made])
+
+        ticks = []
+        view.pencilAsked(.eraser)
+        #expect(ticks == [.made])
+        tools.style.backToPen = false
+        erases()
+        #expect(tools.tool == .eraser && ticks == [.made])
+        tools.style.backToPen = true
+        // The eraser lent by a held squeeze goes back when the pencil lifts, and not again when the fingers let go.
+        tools.tap(.ballPen)
+        ticks = []
+        view.pencilSqueezed(.began, asks: .eraser, now: 10)
+        erases()
+        view.pencilSqueezed(.ended, asks: .eraser, now: 11)
+        #expect(tools.tool == .ballPen && ticks == [.made, .made])
+
+        ticks = []
+        defaults.set(false, forKey: Feel.key)
+        view.pencilAsked(.eraser)
+        erases()
+        #expect(tools.tool == .ballPen && ticks.isEmpty)
+    }
+
     @Test func theBarIsToldWhatCanBeTakenBackAndWhetherTheRulerIsOut() async throws {
         let (view, canvas, handle) = try open()
         tools.style.smoothing = .off
@@ -439,6 +484,23 @@ struct CanvasToolsTests {
         #expect(asked == 0)
         view.pencilSqueezed(.ended, asks: .options, now: 40.1)
         #expect(asked == 1)
+    }
+
+    /// The end of a squeeze is told to another app, or to nobody: the tool goes back when this one leaves the screen.
+    @Test func aToolLentBySqueezeGoesBackWhenTheEndIsNotTold() throws {
+        let (view, _, _) = try open()
+        view.pencilSqueezed(.began, asks: .eraser, now: 10)
+        #expect(tools.tool == .eraser)
+        view.left()
+        #expect(tools.tool == .ballPen)
+        // One that was forgotten has no say in the next.
+        view.pencilSqueezed(.began, asks: .eraser, now: 20)
+        tools.tap(.hand)
+        view.pencilSqueezed(.began, asks: .eraser, now: 30)
+        #expect(tools.tool == .hand)
+        tools.tap(.eraser)
+        view.pencilSqueezed(.ended, asks: .eraser, now: 31)
+        #expect(tools.tool == .eraser)
     }
 
     /// A double tap or a squeeze of the pencil, as the iPad's settings have it.
@@ -536,6 +598,20 @@ struct CanvasToolsTests {
         #expect(others.darkPaper)
     }
 
+    /// The paper turned dark and light again before the bar was told of either, as the app's look
+    /// does while it goes to the background: black is black in the bar.
+    @Test func theBarIsToldThePaperAsItIsAndNotAsItWasOnTheWay() async throws {
+        let (view, _, _) = try open()
+        try await turn()
+        view.night = true
+        view.reload()
+        view.night = false
+        view.reload()
+        #expect(view.paper.overrideUserInterfaceStyle == .light)
+        try await turn()
+        #expect(!tools.darkPaper && tools.shown([0, 0, 0, 1]) == [0, 0, 0, 1])
+    }
+
     /// The page runs from side to side, and can always be scrolled clear of what floats over it: the
     /// canvas keeps room for the keys at the top, and past the last page for a box docked there.
     @Test func theCanvasKeepsRoomForWhatFloatsSoThePageScrollsClearOfIt() throws {
@@ -570,6 +646,35 @@ struct CanvasToolsTests {
         view.layoutIfNeeded()
         #expect(canvas.contentInset == .zero)
         #expect(canvas.contentOffset.y == 0)
+    }
+
+    /// The name stands over the first page, under the keys, scrolls away with the page and takes its
+    /// room with it when it goes.
+    @Test func theNotebooksNameStandsAtTheHeadOfItsFirstPageAndScrollsAway() throws {
+        let (view, canvas, _) = try open()
+        view.bars = true
+        view.bar = .top
+        var asked = 0
+        view.onName = { asked += 1 }
+        view.name = "סטטיסטיקה א · Lecture 3"
+        view.layoutIfNeeded()
+        let title = try #require(view.title)
+        #expect(canvas.contentInset.top == 64 + PageName.height && canvas.contentOffset.y == -canvas.contentInset.top)
+        #expect(title.frame.minY == 64 && title.frame.height == PageName.height && !title.isHidden)
+        title.sendActions(for: .primaryActionTriggered)
+        #expect(asked == 1)
+        #expect(view.hitTest(CGPoint(x: view.bounds.maxX - 40, y: 64 + PageName.height / 2), with: nil)?.isDescendant(of: title) == true)
+
+        canvas.contentOffset.y = 200
+        view.scrollViewDidScroll(canvas)
+        #expect(title.isHidden)
+        canvas.contentOffset.y = -20
+        view.scrollViewDidScroll(canvas)
+        #expect(!title.isHidden && title.frame.maxY == 20)
+
+        view.name = nil
+        view.layoutIfNeeded()
+        #expect(view.title == nil && canvas.contentInset.top == 64)
     }
 
     @Test func aNotebookOpensOnThePageItWasLeftOnClearOfWhatFloatsOverIt() throws {
@@ -663,6 +768,25 @@ struct CanvasToolsTests {
         #expect(!canvas.drawingGestureRecognizer.isEnabled && tools.tool == tool)
     }
 
+    /// A pencil that rests on the page with a tool of the app's, or with the text, is neither a dot nor a choice
+    /// of PencilKit's: what it writes and chooses with is off, and as it was once a pen is in the hand.
+    @Test(arguments: [ToolKind.lasso, .shapes, .hand, nil]) func pencilKitDoesNothingWithAToolOfTheApps(_ tool: ToolKind?) async throws {
+        let (view, canvas, handle) = try open()
+        let press = UILongPressGestureRecognizer(), off = UITapGestureRecognizer(), inside = UIView()
+        off.isEnabled = false
+        [press, off].forEach(inside.addGestureRecognizer)
+        canvas.addSubview(inside)
+        for _ in 0..<2 {
+            tools.tap(.pencil)
+            handle.objects.mode = .ink
+            try await turn()
+            #expect(view.pencilWrites && press.isEnabled && !off.isEnabled)
+            if let tool { tools.tap(tool) } else { handle.objects.mode = .text }
+            try await turn()
+            #expect(!canvas.drawingGestureRecognizer.isEnabled && canvas.ownGestures.isEmpty)
+        }
+    }
+
     /// Another tool is taken while the pencil is on the page: PencilKit lets go of the stroke and
     /// may say nothing of it. Once the pencil lifts the page can be turned.
     @Test func aToolTakenInTheMiddleOfAStrokeLeavesThePageFree() async throws {
@@ -671,6 +795,9 @@ struct CanvasToolsTests {
         view.onePage = true
         view.reload()
         let watcher = try #require(canvas.gestureRecognizers?.compactMap { $0 as? RestWatcher }.first)
+        tools.tap(.pencil) // the app writes the ballpoint's line itself; this one is PencilKit's
+        try await turn()
+        #expect(canvas.drawingGestureRecognizer.isEnabled)
         view.canvasViewDidBeginUsingTool(canvas)
         #expect(!view.mayTurn)
         watcher.onLift()

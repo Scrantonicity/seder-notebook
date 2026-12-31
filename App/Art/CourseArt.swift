@@ -137,6 +137,10 @@ enum CourseArt {
         return marks
     }
 
+    /// The drawings of the opening, by their names in `opening.json`.
+    static func marks(opening name: String) -> [ArtMark] { opening[name] ?? [] }
+    private static let opening = (read("opening") as [String: [ArtShape]]? ?? [:]).mapValues { $0.map(ArtMark.init) }
+
     private static func read<Value: Decodable>(_ name: String) -> Value? {
         Bundle.main.url(forResource: name, withExtension: "json").flatMap { try? JSONDecoder().decode(Value.self, from: Data(contentsOf: $0)) }
     }

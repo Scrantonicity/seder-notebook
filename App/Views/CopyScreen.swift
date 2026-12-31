@@ -3,13 +3,14 @@ import UniformTypeIdentifiers
 
 /// Over the notebooks, once there is something to lose and no copy of it: where they are, and the way
 /// to a copy. Put away, it comes back after two weeks. Where there is a copy that has not kept up it
-/// says so, at every launch until it does.
+/// says so, at every launch until it does. When the copy began in iCloud by itself, it says that once.
 struct BackupLine: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @AppStorage(Self.key) private var told = false
     @AppStorage(Self.dateKey) private var toldAt = 0.0
+    @AppStorage("told.cloud") private var toldCloud = false
     @State private var open = false
     /// The line about a copy that is behind was put away, in this run.
     @State private var seen = false
@@ -22,8 +23,13 @@ struct BackupLine: View {
     /// Whether it may be offered: never put away, or long enough ago.
     static func isOffered(told: Bool, at: Double, now: Date = .now) -> Bool { !told || now.timeIntervalSince1970 - at > 14 * 24 * 3600 }
 
+    /// Whether the line that offers a copy is on the screen: another offer waits for it.
+    static func stands(_ copies: CopyDesk?, _ store: NotebookStore, told: Bool, at: Double) -> Bool {
+        Launch.isOrdinary && copies != nil && copies?.place == nil && isOffered(told: told, at: at) && isDue(store.liveNotebooks)
+    }
+
     var body: some View {
-        if let copies, Launch.isOrdinary || Launch.sample == "backup" || Launch.sample == "backup-behind" {
+        if let copies, Launch.isOrdinary || ["backup", "backup-behind", "backup-cloud"].contains(Launch.sample) {
             Group {
                 if copies.place == nil, Launch.sample != "backup-behind" {
                     if Self.isOffered(told: told, at: toldAt), Self.isDue(store.liveNotebooks) || open {
@@ -33,6 +39,8 @@ struct BackupLine: View {
                     }
                 } else if !seen || open, copies.isBehind() || open || Launch.sample == "backup-behind" {
                     OfferLine(text: copies.behind, way: "לבדוק", key: "library.backupBehind") { open = true } close: { seen = true }
+                } else if copies.isInCloud, !toldCloud, copies.last != nil, store.liveNotebooks.contains(where: { !$0.isSample }) || Launch.sample == "backup-cloud" {
+                    OfferLine(text: CopyDesk.inCloud, way: "הגדרות הגיבוי", key: "library.backupInCloud") { (open, toldCloud) = (true, true) } close: { toldCloud = true }
                 }
             }
             .sheet(isPresented: $open) {
@@ -44,6 +52,10 @@ struct BackupLine: View {
 
 /// For who comes with a backup from another iPad: the way to bring the notebooks back from it.
 struct RestoreLink: View {
+    /// In the opening the words are at its size, and stand on its margin.
+    var fit: OpeningFit?
+    /// The screen it opened is closed again.
+    var closed: () -> Void = {}
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
@@ -51,10 +63,12 @@ struct RestoreLink: View {
 
     var body: some View {
         if let copies {
-            Button { open = true } label: { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
+            Button { open = true } label: {
+                if let fit { Text("החזרת מחברות מגיבוי").modifier(OpeningLink(fit: fit)) } else { Text("החזרת מחברות מגיבוי").modifier(LinkLook()) }
+            }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier("library.restore")
-                .sheet(isPresented: $open) {
+                .sheet(isPresented: $open, onDismiss: closed) {
                     NavigationStack { CopyScreen(desk: copies) }.presented(with: store, thumbnails)
                 }
         }
@@ -68,6 +82,8 @@ struct OfferLine: View {
     let way: String
     /// What a test calls the way by.
     let key: String
+    /// What the key that puts it away says; a cross where nothing is given.
+    var later: String?
     let act: () -> Void
     let close: () -> Void
 
@@ -81,7 +97,11 @@ struct OfferLine: View {
             Button(action: act) { Text(way).modifier(LinkLook()) }
                 .buttonStyle(PressStyle())
                 .accessibilityIdentifier(key)
-            RoundKey("לא עכשיו", "xmark", action: close)
+            if let later {
+                Button(action: close) { Text(later).modifier(LinkLook()) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityIdentifier(key + ".later")
+            } else { RoundKey("לא עכשיו", "xmark", action: close) }
         }
         .padding(.leading, Space.s4)
         .frame(minHeight: Size.control)
@@ -119,7 +139,7 @@ struct CopyScreen: View {
         Form {
             Section {
                 if let place = desk.place {
-                    LabeledContent("התיקייה", value: place)
+                    LabeledContent("התיקייה", value: desk.isInCloud ? "מחברת סדר, ב־iCloud Drive" : place)
                     LabeledContent("הגיבוי האחרון", value: desk.last.map(Words.moment) ?? "עוד לא הסתיים")
                     if let failure = desk.failure {
                         Text(failure).foregroundStyle(Color.caution).accessibilityIdentifier("copies.failure")
@@ -140,6 +160,10 @@ struct CopyScreen: View {
                     Button("בחירת תיקייה אחרת") { pick(.keep) }
                     Button("להפסיק את הגיבוי", role: .destructive) { desk.stop() }
                 } else {
+                    if desk.hasCloud {
+                        Button("גיבוי ל־iCloud") { Task { await desk.keepInCloud() } }
+                            .accessibilityIdentifier("copies.keepInCloud")
+                    }
                     Button("בחירת תיקייה לגיבוי") { pick(.keep) }
                         .accessibilityIdentifier("copies.keep")
                     if let failure = desk.failure { Text(failure).foregroundStyle(Color.caution) }
@@ -147,16 +171,21 @@ struct CopyScreen: View {
             } header: {
                 Text("גיבוי אוטומטי")
             } footer: {
-                Text("כל מחברת שהשתנתה מועתקת לתיקייה כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. אפשר לבחור תיקייה באייפד, או ב־iCloud Drive. עננים אחרים לרוב לא נותנים לאפליקציה לבחור בהם תיקייה. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
+                Text("כל מחברת שהשתנתה מועתקת לגיבוי כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. כשהאייפד מחובר ל־iCloud, הגיבוי נשמר בחשבון ה־iCloud שלך, ותופס בו מקום. הוא נשאר שם גם אם האפליקציה נמחקת. אפשר לבחור תיקייה אחרת, באייפד או ב־iCloud Drive. עננים אחרים לרוב לא נותנים לאפליקציה לבחור בהם תיקייה. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
             }
             Section {
                 Button("עותק של כל המחברות") { pick(.copy) }
                     .disabled(working || store.liveNotebooks.isEmpty)
                     .accessibilityIdentifier("copies.copy")
             } footer: {
-                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות.")
+                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות. היא חוזרת לאפליקציה הזאת בשלמותה. קבצים לכל אפליקציה אחרת שומרים בהגדרות, ב„\(TakeOutScreen.title)”.")
             }
             Section {
+                if desk.hasCloud {
+                    Button("החזרת מחברות מ־iCloud") { Task { await bringFromCloud() } }
+                        .disabled(working)
+                        .accessibilityIdentifier("copies.bringCloud")
+                }
                 Button("החזרת מחברות מעותק") { pick(.bring) }
                     .disabled(working)
                     .accessibilityIdentifier("copies.bring")
@@ -185,8 +214,10 @@ struct CopyScreen: View {
                     Text("\(progress.making ? "נוצרים הקבצים הנוספים" : "מועתקות מחברות"): \(progress.done) מתוך \(progress.of)")
                 }
             }
+            if working, desk.progress == nil { ProgressView("מחפשים את הגיבוי") }
             if let said { Text(said).accessibilityIdentifier("copies.said") }
         }
+        .task { await desk.lookForCloud() }
         .formStyle(.grouped)
         .navigationTitle("גיבוי ועותקים")
         .navigationBarTitleDisplayMode(.inline)
@@ -206,6 +237,19 @@ struct CopyScreen: View {
             if on { desk.extras.insert(extra) } else { desk.extras.remove(extra) }
             if on { Task { await desk.run() } }
         })
+    }
+
+    private func bringFromCloud() async {
+        (working, said) = (true, nil)
+        defer { working = false }
+        do {
+            let (root, copies) = try await desk.findInCloud()
+            found = Found(folder: root, copies: copies)
+        } catch CopyError.nothingFound {
+            said = "עוד אין גיבוי ב־iCloud. באייפד חדש הוא יכול להופיע רק אחרי כמה דקות."
+        } catch {
+            said = error.localizedDescription
+        }
     }
 
     private func pick(_ purpose: Purpose) {
@@ -361,13 +405,25 @@ struct KeepsCopy: ViewModifier {
                     let made = try await ExportJob([notebook], options: ExportOptions(kind: extra == .text ? .text : .pdf), store: store).files()
                     return made.unread.isEmpty ? made.urls.first.map { CopyExtra.Made.file($0) } ?? .nothing : .unread
                 }
+                desk.takeOut.pdf = { try await Self.pdf(of: $0, in: store, wrote: $1) }
+                desk.takeOut.sound = { try await SoundExport.writeWhole($0, files: $1, to: $2) }
+                desk.takeOut.settle = { NotebookCanvasView.flushAll() } // a page is read from its file
                 await desk.run()
             }
             .onChange(of: phase) {
                 guard phase == .background else { return }
                 let desk = desk
                 beforeLeaving("copy") { await desk.run() }
+                if desk.takeOut.progress != nil { beforeLeaving("take out") { await desk.takeOut.finish() } }
             }
+    }
+
+    /// A notebook as a PDF, with its pages that something is missing on. Nil when it has no page.
+    static func pdf(of notebook: Notebook, in store: NotebookStore, wrote: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> TakeOut.Made? {
+        let job = ExportJob([notebook], store: store)
+        guard job.count > 0 else { return nil }
+        let made = try await job.files(wrote: wrote)
+        return made.urls.first.map { TakeOut.Made(file: $0, unread: Set(made.unread + made.bare).sorted()) }
     }
 }
 
@@ -377,6 +433,8 @@ extension CopyDesk {
         guard place != nil else { return "כבוי" }
         return failure == nil && cloud != .full ? last.map(Words.moment) ?? "פועל" : "לא הושלם"
     }
+
+    static let inCloud = "המחברות מגובות מעכשיו גם ב־iCloud שלך."
 
     static let cloudFull = "אין מספיק מקום ב־iCloud, ולכן הגיבוי נשאר רק באייפד. אפשר לפנות מקום ב־iCloud או לבחור תיקייה אחרת."
 

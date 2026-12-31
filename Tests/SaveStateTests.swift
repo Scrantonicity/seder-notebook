@@ -463,6 +463,33 @@ struct SaveStateTests {
         #expect(store.saveState == .saved(store.lastSaved))
     }
 
+    /// The first stroke on a page does not wait for a list of very many pages: its ink is on disk at
+    /// once and the list follows. An app that stopped in between has the page and its ink all the same.
+    @Test func theFirstStrokeOnAPageDoesNotWaitForALongList() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        for _ in 0..<320 { store.addPage(to: notebook.id) }
+        #expect(store.addWaitingPage(to: notebook.id))
+        let page = try #require(store.notebook(notebook.id)?.pages.last?.id)
+        store.save(testInk(), notebook: notebook.id, page: page, later: true)
+        #expect(try list()[0].pages.last?.id != page) // it is on its way
+
+        let stopped = dir.deletingLastPathComponent().appending(path: "stopped-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: dir, to: stopped)
+        defer { try? FileManager.default.removeItem(at: stopped) }
+        let next = NotebookStore(directory: stopped)
+        #expect(next.notebook(notebook.id)?.livePages.last?.id == page)
+        #expect(next.drawing(notebook: notebook.id, page: page).strokes.count == testInk().strokes.count)
+
+        try await until { (try? list()[0].pages.last)?.id == page }
+        #expect(try list()[0].pages.last?.revision == 1 && store.saveState == .saved(store.lastSaved))
+        // A save that is the last before the app goes away has the list with it.
+        #expect(store.addWaitingPage(to: notebook.id))
+        let last = try #require(store.notebook(notebook.id)?.pages.last?.id)
+        store.save(testInk(), notebook: notebook.id, page: last)
+        #expect(try list()[0].pages.last?.id == last)
+    }
+
     /// A change that writes the list goes through before the next try: that settles it too.
     @Test func theNextChangeThatIsWrittenSettlesAListThatWaited() throws {
         let store = NotebookStore(directory: dir)

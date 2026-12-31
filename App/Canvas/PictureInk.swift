@@ -86,6 +86,7 @@ extension ElementLayer {
         Task {
             defer { objects?.arriving -= 1 }
             let lines = await PictureInk.lines(of: element, media: media)
+            await freeHand()
             guard !isClosed, elements(on: page).contains(element), let origin = layout.origin(of: page) else { return }
             guard !lines.isEmpty else {
                 objects?.trouble = "לא נמצאו קווים בתמונה, ולכן היא נשארה כמו שהייתה."
@@ -115,6 +116,7 @@ extension ElementLayer {
                 // closed one never will. A board has no end, and a scan is laid on something that has one.
                 let sheet = onBoard ? PageGeometry.size : page(last)?.size ?? .zero
                 let lines = await PictureInk.lines(of: scan, on: sheet)
+                await freeHand()
                 objects?.arriving -= 1
                 if lines.isEmpty {
                     missing += 1
@@ -134,6 +136,12 @@ extension ElementLayer {
             }
             if missing > 0 { objects?.trouble = missing == 1 ? "בדף סרוק אחד לא נמצאו קווים, ולכן הוא לא נוסף." : "ב־\(missing) דפים סרוקים לא נמצאו קווים, ולכן הם לא נוספו." }
         }
+    }
+
+    /// Waits until no stroke is under way, which PencilKit loses when ink is put on the canvas, and
+    /// no tool has ink in its hand, which would come back without it.
+    private func freeHand() async {
+        while isBusy(), !isClosed { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     /// Ink added to what is written, and whatever else belongs to the same step.

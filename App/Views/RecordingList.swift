@@ -25,7 +25,7 @@ struct RecordingList: View {
         VStack(spacing: 0) {
             if let editing, let recording = book.recording(editing), recording.deleted == nil {
                 SheetBar(title: recording.title) {
-                    key("חזרה") { self.editing = nil }
+                    BarKey("חזרה", "chevron.right") { self.editing = nil }
                 } trailing: { back }
                 RecordingClip(desk: desk, notebookID: notebookID, recording: recording)
             } else {

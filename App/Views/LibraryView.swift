@@ -9,6 +9,7 @@ struct LibraryView: View {
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(CopyDesk.self) private var copies: CopyDesk?
     @Environment(LessonDesk.self) private var lessons: LessonDesk?
+    @Environment(SederDesk.self) private var seder: SederDesk?
     @Environment(SoundDesk.self) private var sound: SoundDesk?
     @Environment(Doorway.self) private var doorway: Doorway?
     /// What a window that was asked for opens on; nil in the first one.
@@ -58,6 +59,8 @@ struct LibraryView: View {
     @State private var picksNext = false
     @State private var pickingFile = false
     @State private var picked: PickedFiles?
+    /// Whether they are coming in one after the other, or what came of them is being read.
+    @State private var bringing = false
     /// Files another app handed over, on their way to the import sheet.
     @State private var arrived: [URL] = []
     @State private var arriving: Task<Void, Never>?
@@ -84,12 +87,17 @@ struct LibraryView: View {
     /// What will be locked once there is a password.
     @State private var locking: LockTarget?
     @State private var sweep = LibrarySweep()
-    /// The notebook to try things out in, while the card that offers it at the first launch is up.
-    @State private var welcome: UUID?
+    /// The first opening, while it stands over everything here.
+    @State private var opening: OpeningShow?
+    /// The settings asked for the opening, and close first.
+    @State private var opensAgain = false
+
+    private enum OpeningShow { case first, again }
 
     /// It opens at home; a test of the long list opens on all the notebooks.
-    init(start: WindowStart? = nil, atHome: Bool = true) {
+    init(start: WindowStart? = nil, atHome: Bool = true, isNew: Bool = false) {
         self.start = start
+        _opening = State(initialValue: isNew ? .first : nil)
         _atHome = State(initialValue: atHome)
     }
 
@@ -146,14 +154,14 @@ struct LibraryView: View {
                     if !wide { rail(isFlat: true) }
                 }
             }
-            .frame(maxWidth: Launch.sample == "home-half" ? 410 : nil)
+            .frame(maxWidth: Launch.windowWidth)
             // The frame wears the dark of the course that is entered.
             .background {
                 (subject.map { Color($0.tones.ink) } ?? Color.frame)
                     .ignoresSafeArea()
                     .animation(Motion.tide, value: subject?.id)
             }
-            .background { LightStatusBar(isOn: open.sides.isEmpty) }
+            .background { LightStatusBar(isOn: open.sides.isEmpty && opening == nil) }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Notebooks.self) { _ in
                 SplitNotebooks(open: $open, finding: query, newNotebook: createAtOnce)
@@ -174,11 +182,17 @@ struct LibraryView: View {
                 }
             }
             .fileImporter(isPresented: $pickingFile, allowedContentTypes: PickedFile.types, allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result { Task { show(await PickedFiles.open(urls, ours: false)) } }
+                guard case .success(let urls) = result else { return }
+                Task {
+                    let files = await PickedFiles.open(urls, ours: false)
+                    // For the picker to be gone: a message asked for before that may not be shown.
+                    if files.refusal != nil { try? await Task.sleep(for: .milliseconds(700)) }
+                    show(files)
+                }
             }
             .sheet(item: $picked, onDismiss: goBack) { files in
                 ImportSheet(picked: files, target: Launch.sample == "import-into" || isForLesson(files) ? .existing : .one,
-                            partly: Launch.sample == "import-some") { land($0, open: $1) }
+                            under: Library.landing(on: shelf), partly: Launch.sample == "import-some", isBusy: $bringing) { land([], open: $0) }
                     .presented(with: store, thumbnails)
             }
             .fullScreenCover(isPresented: $scanning) {
@@ -204,7 +218,7 @@ struct LibraryView: View {
             .sheet(isPresented: $newDiary) { DiarySheet { land($0) }.presented(with: store, thumbnails) }
             .sheet(item: $export) { ExportSheet(request: $0, changing: Launch.sample == "export").presented(with: store, thumbnails) }
             .sheet(isPresented: $settingsOpen, onDismiss: pickNext) {
-                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults), openTrash: { show(trash: true) }, bringFiles: { picksNext = true })
+                SettingsSheet(tools: ToolState.held(defaults: Launch.toolDefaults), openTrash: { show(trash: true) }, bringFiles: { picksNext = true }, showOpening: { opensAgain = true })
                     .presented(with: store, thumbnails)
             }
             .sheet(isPresented: $movingIn, onDismiss: pickNext) {
@@ -261,12 +275,19 @@ struct LibraryView: View {
                 SubjectSheet(newAfter: store.subjects, isNarrow: across == .compact) { saveSubject($0) }.presented(with: store, thumbnails)
             }
             .alert("משהו השתבש", isPresented: Binding(get: { store.lastError != nil },
-                                                    set: { if !$0 { store.lastError = nil } })) {
+                                                    set: { if !$0 { store.lastError = nil; goBack() } })) {
                 Button("הבנתי", role: .cancel) {}
             } message: {
                 Text(store.lastError ?? "")
             }
         }
+        .accessibilityHidden(opening != nil)
+        .overlay {
+            if let opening {
+                OpeningView(desk: seder, isAgain: opening == .again) { close($0) }.frame(maxWidth: Launch.openingWidth).transition(.opacity)
+            }
+        }
+        .animation(Motion.calm, value: opening)
         // A notebook has a line of its own, over its bar of tools.
         .modifier(SubjectAsk(subject: subject, asked: $deleting))
         .overlay(alignment: .bottom) { if path.isEmpty { UndoToast().padding(.bottom, Space.s6) } }
@@ -290,32 +311,28 @@ struct LibraryView: View {
             guard store.liveNotebooks.contains(where: { $0.id == asked }), path != [asked] else { return }
             unlocked([asked]) { path = [asked] }
         }
-        // Files that came while a page was being scanned wait for the scan.
-        .onChange(of: scanning) { if !scanning, !arrived.isEmpty { showArrived() } }
-        // The card is for the library: opening any notebook is an answer to it.
+        .environment(\.bringing, $bringing)
+        .onChange(of: isTaken) { if !isTaken, !arrived.isEmpty { showArrived() } }
         .onChange(of: path) {
-            welcome = nil
             if let open = path.first {
+                opening = nil // the reminder of a lesson, or another app, led here
                 entered = open
                 openedLast = Library.dragText(Library.opening(open, after: opened))
             } else {
                 Task { await copies?.run() }
+                sayCut()
             }
         }
         .onChange(of: open) { (kept, keptLast) = (open.kept, open.kept) }
+        .modifier(OnlyLiveTabs(open: $open))
         .task {
             putBack()
-            if Launch.isOrdinary, start == nil { welcome = SampleNotebook.firstLaunch(store) }
+            sayCut()
             Launch.importForTest(into: store)
             // The screenshot script: sample notebooks, and the screen it named. A screen that is
             // not one of the library's is in the lecture notebook.
             guard let screen = Launch.sample else { return }
-            if screen == "start" {
-                // The notebook the first launch made, on its first page.
-                path = Array(store.liveNotebooks.filter(\.isSample).map(\.id).prefix(1))
-                return
-            }
-            if screen == "none" { return } // a library that nothing was made in
+            if screen.hasPrefix("none") || Launch.isOpening { return } // a library that nothing was made in
             guard let lecture = Launch.seedSample(store) else { return }
             try? store.locks.remove() // what the picture of the lock left
             switch screen {
@@ -351,7 +368,7 @@ struct LibraryView: View {
             case "locked":
                 Launch.seedLock(store, on: lecture)
                 path = [lecture]
-            case "lessons", "low-room", "backup", "backup-behind", "crashed", "calendar-offered", "dates": _ = Launch.seedSubjects(store)
+            case "lessons", "low-room", "backup", "backup-behind", "backup-cloud", "crashed", "calendar-offered", "dates": _ = Launch.seedSubjects(store)
             case "inner": if let subject = Launch.seedInnerSubjects(store) { (atHome, chosenShelf) = (false, .subject(subject)) }
             case "new-subject":
                 _ = Launch.seedSubjects(store)
@@ -371,13 +388,20 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "settings", "order", "copies", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about":
+            case "platform-home", "platform-half", "platform-quiet", "platform-evening": break // the first screen
+            case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
+            case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
-            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files":
+            case "import-refused-sent":
+                path = [lecture]
+                try? await Task.sleep(for: .seconds(2)) // the lecture is open by now
+                Launch.files(for: screen).forEach { arrive($0) }
+            case "import", "import-several", "import-locked", "import-some", "import-into", "import-files", "import-refused", "import-folder", "import-going", "import-end", "import-end-one":
                 // As after choosing a deck of slides, or more, in the files.
                 try? await Task.sleep(for: .seconds(1))
-                picked = await PickedFiles.open(Launch.files(for: screen), ours: false)
+                show(await PickedFiles.open(Launch.files(for: screen), ours: false))
+            case "import-cut": break // it was said as the library opened
             case "export":
                 try? await Task.sleep(for: .seconds(1))
                 export = ExportRequest(notebooks: [lecture])
@@ -391,6 +415,7 @@ struct LibraryView: View {
                 Launch.seedCovers(store)
                 atHome = false
             case "forms": path = [Launch.seedForms(store)]
+            case "pressure": path = [Launch.seedPressure(store)]
             case "fresh": path = [store.create(title: "הרצאה 5").id] // nothing is in it yet
             case _ where Launch.diaryPage(screen) != nil: path = [Launch.seedDiary(store)]
             case "find", "find-none", "find-kinds", "find-heard", "contents", "one-page": path = [Launch.seedDeck(store) ?? lecture]
@@ -406,7 +431,7 @@ struct LibraryView: View {
         let isOnly = UIApplication.shared.connectedScenes.filter { $0.session.role == .windowApplication }.count == 1
         if let kept = kept ?? (isOnly && start == nil ? keptLast : nil), Launch.isOrdinary || Launch.putsWindowsBack {
             var was = OpenNotebooks(kept: kept)
-            was.keep(only: Set(store.liveNotebooks.map(\.id)))
+            was.keep(only: Set(store.liveNotebooks.map(\.id)), rowShown: UserDefaults.standard.bool(forKey: InputSettings.tabs))
             open = was
         } else if let notebook = start?.notebook, store.liveNotebooks.contains(where: { $0.id == notebook }) {
             open.open(notebook, at: start?.page)
@@ -420,8 +445,24 @@ struct LibraryView: View {
 
     /// Something stands over the library, and the keys are its own.
     private var isCovered: Bool {
-        !path.isEmpty || creating || fromTemplate || newDiary || covering != nil || settingsOpen || movingIn || storageOpen || pickingFile || scanning || naming.open
+        !path.isEmpty || opening != nil || creating || fromTemplate || newDiary || covering != nil || settingsOpen || movingIn || storageOpen || pickingFile || scanning || naming.open
             || picked != nil || export != nil || renaming.notebook != nil || asking != nil || locking != nil || editing != nil || detailed != nil
+    }
+
+    /// Opens a notebook that may have waited for its file, unless the student went elsewhere meanwhile.
+    private func arrive(_ notebook: UUID, at asked: LibraryPlace) {
+        if path.isEmpty, place == asked, !isCovered { path = [notebook] }
+    }
+
+    /// The opening leads to a page, or to the first screen.
+    private func close(_ end: OpeningEnd) {
+        show()
+        switch end {
+        case .library: opening = nil
+        case .notebook(let id):
+            unlocked([id]) { path = [id] }
+            opening = nil
+        }
     }
 
     // MARK: Locks
@@ -519,22 +560,28 @@ struct LibraryView: View {
     // MARK: Files that come in
 
     private func pickNext() {
+        if opensAgain { (opensAgain, opening) = (false, .again) }
         guard picksNext else { return }
         (picksNext, pickingFile) = (false, true)
     }
 
-    /// Shows what can be done with the files, or says that none of them can be read.
+    /// Shows what can be done with the files, or says why none of them came in.
     private func show(_ files: PickedFiles) {
         if files.hasNotebooks {
             left = nil // the notebook that came is the one that opens
             Task {
-                let made = await files.bring(into: store)
-                if !made.isEmpty { land(made.map(\.id), open: files.files.isEmpty && made.count == 1 ? made[0].id : nil) }
-                for one in made { store.goInside(one.folders, notebook: one.id) }
+                let made = await files.bring(into: store, under: Library.landing(on: shelf))
+                if !made.isEmpty {
+                    let alone = files.files.isEmpty && made.count == 1 ? made[0].id : nil
+                    // One that opened at once would cover the message.
+                    land([], open: store.lastError == nil ? alone : nil)
+                    if path.isEmpty { left = alone }
+                    goBack()
+                }
             }
         }
         if files.files.isEmpty {
-            if files.unread > 0 { store.lastError = files.refusal ?? (files.unread == 1 ? "הקובץ לא נפתח. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel." : "הקבצים לא נפתחו. אפשר לייבא PDF, תמונות וקובצי Word, PowerPoint ו-Excel.") }
+            if let refusal = files.refusal { store.lastError = refusal }
         } else {
             picked = files
         }
@@ -544,24 +591,41 @@ struct LibraryView: View {
     private func arrive(_ url: URL) {
         guard !SoundImport.reads(url) else { return } // `RecordingArrival` asks where it goes
         arrived.append(url)
-        if !scanning { showArrived() }
+        if !isTaken { showArrived() }
+    }
+
+    /// Files that came while a page is scanned, or while others come into the open notebook one after
+    /// the other, wait for that: showing them closes both.
+    private var isTaken: Bool { scanning || bringing && !path.isEmpty }
+
+    /// An import that the app was closed in the middle of is said once, and here: over an open
+    /// notebook the message is not seen.
+    private func sayCut() {
+        guard path.isEmpty, store.lastError == nil, let cut = CutImport.take(from: Launch.toolDefaults) else { return }
+        store.lastError = cut
     }
 
     private func showArrived() {
         // The open notebook is closed as its own key closes it, which writes its ink to disk.
         if let open = path.first { (left, path) = (open, []) }
-        (creating, fromTemplate, settingsOpen, pickingFile, export, picked) = (false, false, false, false, nil, nil)
-        (newDiary, covering, movingIn, picksNext) = (false, nil, false, false)
-        arriving?.cancel()
+        (creating, fromTemplate, settingsOpen, pickingFile, export) = (false, false, false, false, nil)
+        if !bringing { picked = nil }
+        (newDiary, covering, movingIn, picksNext, opening) = (false, nil, false, false, nil)
+        guard arriving == nil else { return } // the ones on their way take this one along
         arriving = Task {
-            // For the files still to come, and for what was open to be gone.
-            try? await Task.sleep(for: .milliseconds(700))
-            guard !Task.isCancelled else { return }
-            let files = await PickedFiles.open(arrived, ours: true, from: left)
-            // Another came meanwhile: they are opened again with it.
-            guard !Task.isCancelled else { return }
-            (arrived, arriving) = ([], nil)
-            show(files)
+            var files: PickedFiles?
+            // Another may come while these are opened. Each is opened once: a copy that was refused is gone.
+            while !arrived.isEmpty {
+                // Files that are coming in one after the other are not cut short: what came of them is read first.
+                while picked != nil { try? await Task.sleep(for: .milliseconds(300)) }
+                // For the files still to come, and for what was open to be gone.
+                try? await Task.sleep(for: .milliseconds(700))
+                let urls = arrived
+                arrived = []
+                files = await PickedFiles.open(urls, ours: true, from: left, after: files)
+            }
+            arriving = nil
+            if let files { show(files) }
             goBack()
         }
     }
@@ -572,9 +636,10 @@ struct LibraryView: View {
         files.from.flatMap { id in store.liveNotebooks.first { $0.id == id } }.map { !$0.isBoard && $0.modified > .now - 2 * 3600 } ?? false
     }
 
-    /// Back to the notebook that was open, when the files that came did not lead to another.
+    /// Back to the notebook that was open, when the files that came did not lead to another, and
+    /// once the message about them, which it would cover, was read.
     private func goBack() {
-        if picked == nil, arriving == nil, let left {
+        if picked == nil, arriving == nil, store.lastError == nil, let left {
             if path.isEmpty, store.liveNotebooks.contains(where: { $0.id == left }) { open.back(to: left) }
             self.left = nil
         }
@@ -600,7 +665,11 @@ struct LibraryView: View {
                 LowRoomLine { storageOpen = true }
                 BackupLine()
                 CrashLine()
-                if place == .home, let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
+                if place == .home {
+                    SignUpOffer(desk: seder) {
+                        if let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
+                    }
+                }
             }
             // What was there goes at once, and what comes rises a little into its place.
             ZStack(alignment: .top) {
@@ -623,20 +692,9 @@ struct LibraryView: View {
             }
         }
         .onDrop(of: PickedFile.types, isTargeted: $landing) { providers in
-            Task {
-                let urls = await PickedFiles.dropped(providers)
-                if !urls.isEmpty { show(await PickedFiles.open(urls, ours: true)) }
-            }
+            Task { show(await PickedFiles.dropped(providers)) }
             return true
         }
-        .overlay {
-            // Over the notebooks, and gone with the notebook it offers.
-            if let welcome, place == .home, store.notebook(welcome)?.deletedAt == nil {
-                WelcomeCard(open: { path = [welcome] }, later: { self.welcome = nil })
-                    .transition(.opacity)
-            }
-        }
-        .animation(Motion.calm, value: welcome)
     }
 
     /// What the content of the sheet is of. While something is typed to be found the list stays, and
@@ -694,6 +752,7 @@ struct LibraryView: View {
                     ScrollView {
                         over
                         nothing.padding(.horizontal, Self.margin).frame(maxWidth: .infinity, alignment: .leading)
+                        under
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 } else {
@@ -747,14 +806,20 @@ struct LibraryView: View {
     // MARK: The first screen
 
     private func home(width: CGFloat) -> some View {
-        LibraryHome(width: width, quick: [
-            QuickWay(id: "board", title: Words.newBoard, icon: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) },
-            QuickWay(id: "record", title: "הקלטה", icon: "mic", isOff: sound?.recorder.isOn ?? true) { recordAtOnce() },
-            QuickWay(id: "import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true },
-        ], naming: $naming, acts: subjectActs, open: { go($0) }, create: createAtOnce) {
+        // An empty library brings files by its card, and its first notebook is made here.
+        let isEmpty = store.liveNotebooks.isEmpty
+        let begin = [
+            QuickWay(id: "home.board", title: Words.newBoard, icon: Words.boardIcon) { land(store.createBoard(title: freeTitle).id) },
+            QuickWay(id: "home.record", title: "הקלטה", icon: "mic", isOff: sound?.recorder.isOn ?? true) { recordAtOnce() },
+        ]
+        let quick: [QuickWay] = isEmpty ? [QuickWay(id: "library.new", title: "מחברת חדשה", icon: "plus", act: createAtOnce)] + begin
+            : begin + [QuickWay(id: "home.import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true }]
+        return LibraryHome(width: width, quick: quick, naming: $naming, acts: subjectActs, open: { go($0) }, bring: { pickingFile = true }) {
+            if let seder { SederAgain(desk: seder) }
             if let lessons {
-                LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { path = [$0] } record: { record(in: $0) }
-                ComingDates(desk: lessons)
+                LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
+                    unlocked: { notebook, act in unlocked([notebook], act) }
+                ComingDates(desk: lessons, open: { arrive($0, at: .home) }, go: { go($0) })
             }
         } latest: {
             let latest = Library.latest(store.notebooks, opened: opened, count: 8), order = latest.map(\.id)
@@ -803,6 +868,7 @@ struct LibraryView: View {
             .padding(.horizontal, Self.margin)
             .padding(.top, Space.s2)
             .padding(.bottom, Space.s8)
+            ahead(of: subject)
             if !inner.isEmpty {
                 FolderGrid {
                     ForEach(inner) { one in
@@ -812,6 +878,23 @@ struct LibraryView: View {
                 .padding(.horizontal, Self.margin)
                 .padding(.bottom, Space.s8)
             }
+        }
+    }
+
+    /// Under the notebooks of a subject that is a course: the files the platform has of it.
+    @ViewBuilder private var under: some View {
+        if let seder, let subject, place != .search, let course = seder.course(of: subject.id) {
+            CourseFiles(desk: seder, course: course.id) { arrive($0, at: .subject(subject.id)) }
+                .id(course.id)
+                .padding(.horizontal, Self.margin)
+                .padding(.vertical, Space.steps(9))
+        }
+    }
+
+    /// What is due and the exams of a subject that is a course, over its notebooks.
+    @ViewBuilder private func ahead(of subject: Subject) -> some View {
+        if let lessons, let course = seder?.course(of: subject.id) {
+            ComingDates(desk: lessons, course: course.id, open: { arrive($0, at: .subject(subject.id)) }, go: { go($0) })
         }
     }
 
@@ -835,6 +918,7 @@ struct LibraryView: View {
                     }
                 }
                 .padding(.horizontal, Self.margin)
+                under
             }
         case .list:
             // The system's own list, for the swipe that puts a notebook in the trash.
@@ -861,6 +945,10 @@ struct LibraryView: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: Self.margin, bottom: 0, trailing: Self.margin))
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
+                under
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -891,7 +979,7 @@ struct LibraryView: View {
             if let copies { CopyRing(desk: copies) }
             more(shown)
             // A tap makes a notebook and opens it. The choices are under a long press.
-            // An empty library has the same key in the middle of its first screen, and only there.
+            // An empty library has the same key among the quick ways of its first screen, and only there.
             if !(place == .home && store.liveNotebooks.isEmpty) {
                 Menu { otherKinds } label: {
                     KeyWords(title: "מחברת", icon: "plus").labelStyle(.titleAndIcon).modifier(KeyLook(filled: true))
@@ -1163,4 +1251,16 @@ struct LibraryView: View {
 
     /// Today's name, with a number when a notebook has it already.
     private var freeTitle: String { Library.freeTitle(NewNotebook.saved().title(), among: store.liveNotebooks.map(\.title)) }
+}
+
+/// A notebook that goes to the trash loses its tab, wherever it was deleted from: this stands over the
+/// library and the open notebooks alike. By itself, so that a change of a notebook does not draw the library again.
+private struct OnlyLiveTabs: ViewModifier {
+    @Environment(NotebookStore.self) private var store
+    @Binding var open: OpenNotebooks
+    @AppStorage(InputSettings.tabs) private var showsTabs = false
+
+    func body(content: Content) -> some View {
+        content.onChange(of: store.liveNotebooks.map(\.id)) { _, live in open.keep(only: Set(live), rowShown: showsTabs) }
+    }
 }

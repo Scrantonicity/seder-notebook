@@ -1,42 +1,58 @@
 import SwiftUI
 import VisionKit
 
-/// The library before its first notebook: what will stand here, and the key that makes it.
+/// The library before its first notebook, for who has notebooks elsewhere: the three steps that
+/// bring them, and the key of the last one. The ways to begin a new one stand under it.
 struct EmptyLibrary: View {
-    let create: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// The room there is between the edges of the sheet.
+    let width: CGFloat
     let bring: () -> Void
 
     var body: some View {
-        VStack(spacing: Space.s5) {
-            Image(uiImage: PaperRenderer.sample(.lined, color: .white, width: Size.dragged))
-                .clipShape(RoundedRectangle(cornerRadius: Radius.surface))
-                .modifier(Lifted())
-                .accessibilityHidden(true)
-            Text("כאן יופיעו המחברות שלך.")
-                .font(.app(.heading))
-                .foregroundStyle(Color.text2)
-                .multilineTextAlignment(.center)
-            Button(action: create) { Label("מחברת חדשה", icon: "plus") }
-                .labelStyle(.titleAndIcon)
-                .buttonStyle(KeyStyle(filled: true))
-                .accessibilityIdentifier("library.new")
-            // For who comes with notebooks from another app: how they come out of it, and in here.
-            VStack(spacing: Space.s1) {
-                Text("יש לך מחברות באפליקציה אחרת? מייצאים אותן שם כ־PDF לתיקייה, ובוחרים כאן את התיקייה.")
-                    .font(.app(.label))
-                    .foregroundStyle(Color.text2)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(action: bring) { Text("בחירת קבצים או תיקייה").modifier(LinkLook()) }
-                    .buttonStyle(PressStyle())
-                    .accessibilityIdentifier("library.bring")
-                RestoreLink()
+        // The steps side by side, and one under the other where a window or large words leave no room.
+        let isTall = width < 700 || textSize.isAccessibilitySize
+        let steps = isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s5)) : AnyLayout(HStackLayout(alignment: .top, spacing: Space.s6))
+        let step = isTall ? AnyLayout(HStackLayout(alignment: .top, spacing: Space.s4)) : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s3))
+        let foot = isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s3)) : AnyLayout(HStackLayout(spacing: Space.s5))
+        VStack(alignment: .leading, spacing: Space.s4) {
+            VStack(alignment: .leading, spacing: Space.s8) {
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text("להביא את המחברות שלי").font(.appTitle(.title)).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
+                    Text("מאפליקציה אחרת, עם כל מה שכתוב בהן.").font(.app(.body)).foregroundStyle(Color.text2)
+                }
+                steps {
+                    ForEach(Array(MoveInScreen.steps.enumerated()), id: \.offset) { at, words in
+                        step {
+                            Text("\(at + 1)")
+                                .font(.app(.body, .medium))
+                                .foregroundStyle(Color.text)
+                                .frame(minWidth: Size.pill, minHeight: Size.pill)
+                                .background(Color.field, in: Circle())
+                            VStack(alignment: .leading, spacing: Space.s1) {
+                                Text(words.title).font(.app(.body, .medium)).foregroundStyle(Color.text)
+                                Text(words.text).font(.app(.label)).foregroundStyle(Color.text2)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                foot {
+                    Button(action: bring) { Text("בחירת תיקייה או קבצים") }
+                        .buttonStyle(KeyStyle(filled: true))
+                        .accessibilityIdentifier("library.bring")
+                    Text("אפשר לכתוב על הדפים שנכנסו. את הכתב הישן אי אפשר למחוק במחק.").font(.app(.note)).foregroundStyle(Color.text2)
+                }
             }
-            .frame(maxWidth: 420)
-            .padding(.top, Space.s5)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Space.s8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { RoundedRectangle(cornerRadius: Radius.surface, style: .continuous).fill(Color.box).modifier(Lifted()) }
+            RestoreLink()
         }
-        .padding(LibraryView.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, LibraryView.margin)
     }
 }
 

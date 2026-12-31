@@ -136,6 +136,47 @@ final class EveryToolTests: XCTestCase {
         }
     }
 
+    /// A menu over the page opens by itself: the keyboard does not come up with it, and over it.
+    @MainActor func testAMenuBringsNoKeyboard() {
+        open(pages: 2)
+        for way in ["strip.pageMenu", "notebook.more"] {
+            XCTAssertTrue(take("pencil"))
+            draw(0.33)
+            element(way).tap()
+            XCTAssertTrue(app.buttons[way == "notebook.more" ? "נייר" : "העברה לסל"].firstMatch.waitForExistence(timeout: 10), "\(way): no menu")
+            XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 4), "\(way): the keyboard came with the menu")
+            element("canvas").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
+            sleep(1)
+        }
+    }
+
+    /// Nor after Apple's own lasso, which the canvas holds for the tools that are not its own, chose a line.
+    @MainActor func testAMenuBringsNoKeyboardAfterTheLasso() {
+        open(pages: 2)
+        for tool in ["pencil", "lasso", "shapes", "hand"] {
+            XCTAssertTrue(take(tool), tool)
+            draw(0.32)
+            draw(0.36, dx: 0.2)
+        }
+        let page = XCTAttachment(screenshot: app.screenshot())
+        page.name = "what is chosen when the menu opens"
+        page.lifetime = .keepAlways
+        add(page)
+        element("strip.pageMenu").tap()
+        XCTAssertTrue(app.buttons["העברה לסל"].firstMatch.waitForExistence(timeout: 10), "no menu")
+        XCTAssertFalse(app.keyboards.firstMatch.waitForExistence(timeout: 4), "the keyboard came with the menu")
+    }
+
+    /// And a text on the page still brings it: the page is typed on as soon as the tool is in hand.
+    @MainActor func testTypingBringsTheKeyboard() {
+        open(pages: 1)
+        XCTAssertTrue(take("text"))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30), "there is nothing to type with")
+        app.typeText("abc")
+        let typed = app.textViews.matching(NSPredicate(format: "value CONTAINS[c] 'abc'")).firstMatch
+        XCTAssertTrue(typed.waitForExistence(timeout: 20), "what was typed is not on the page")
+    }
+
     /// What is said of a page that went is thrown away with a finger, and the page is still gone.
     @MainActor func testAMessageIsFlickedAway() {
         open(pages: 2, with: ["-uiTestLongMessages"]) // by itself it would stand for two minutes

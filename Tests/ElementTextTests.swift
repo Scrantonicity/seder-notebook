@@ -388,6 +388,39 @@ struct BlocksOnThePageTests {
         return things.onScreen(CGPoint(x: element.frame.minX + inside.midX, y: element.frame.minY + inside.midY), of: page)
     }
 
+    /// At the head of the notebook a small scroll is enough, and a layout after it is not the way back to the top.
+    @Test func theLineBeingTypedStaysOverTheKeyboard() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = view.frame
+        window.addSubview(view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        (view.bars, view.name) = (true, "ביולוגיה")
+        view.layoutIfNeeded()
+        let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        let top = canvas.contentOffset.y
+        try #require(top < -40)
+
+        objects.mode = .text
+        things.tap(at: CGPoint(x: 600, y: 400))
+        try type("אברון")
+        let text = try #require(typing), end = try #require(text.selectedTextRange?.end)
+        func caret() -> CGFloat { text.convert(text.caretRect(for: end), to: view).maxY }
+        // The bar of the text would lie over the lower half of the line.
+        let keys = caret() + TextBar.height + 2 * TextBar.margin - 8
+        let frame = window.convert(CGRect(x: 0, y: keys, width: view.bounds.width, height: view.bounds.height - keys), to: window.screen.coordinateSpace)
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: frame])
+        try await Task.sleep(for: .seconds(1)) // the scroll is animated
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(things.covered > 0)
+        #expect(caret() <= view.bounds.height - things.covered, "the line ends at \(caret()), and the bar begins at \(view.bounds.height - things.covered)")
+        #expect(canvas.contentOffset.y > top && canvas.contentOffset.y < 0, "the scroll was a small one")
+    }
+
     @Test func tabGoesFromCellToCellAndEachIsAStepBack() async throws {
         objects.insert(.table(rows: 1, columns: 2, header: true))
         try await turn()

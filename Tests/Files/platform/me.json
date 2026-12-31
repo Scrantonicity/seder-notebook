@@ -1,0 +1,23 @@
+{
+  "account": "9f2c4b7a1d3e5f60",
+  "institution": {
+    "name": "המכללה לדוגמה"
+  },
+  "courses": [
+    {
+      "id": "79c43a77-eac1-4f08-9eb2-7d36c1d53759",
+      "name": "סטטיסטיקה",
+      "colour": 1
+    },
+    {
+      "id": "8518973a-e9d1-40d7-b7ce-1bc02c49534f",
+      "name": "מיקרו כלכלה",
+      "colour": 2
+    }
+  ],
+  "can": {
+    "material": true,
+    "asks": true,
+    "pages": false
+  }
+}
