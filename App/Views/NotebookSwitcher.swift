@@ -65,7 +65,7 @@ struct NotebookSwitcher: View {
 
     private func row(_ notebook: Notebook) -> some View {
         let isHere = open.here?.notebook == notebook.id
-        let left = notebook.livePages.first { $0.id == notebook.opens() } ?? notebook.livePages.first
+        let left = notebook.openPage
         // Read here, where the pictures are at hand: a drag's picture is drawn outside this screen.
         let picture = left.flatMap { thumbnails.shown(notebook: notebook.id, page: $0.id, width: PageThumbnail.width) }
         return Button {

@@ -317,4 +317,18 @@ nonisolated extension Notebook {
         guard let diary = live.lazy.compactMap(\.diary).first?.diary else { return lastPage }
         return page(for: .today, on: diary, today: today) ?? lastPage
     }
+
+    /// That page itself, or the first when it is gone.
+    var openPage: Page? {
+        let live = livePages
+        return live.isEmpty ? nil : live[place(of: nil, among: live)]
+    }
+
+    /// Where `page` is among `live`, the notebook's live pages. Nil: where the page it opens on is.
+    /// That is asked once and not for each page: `opens` itself goes over all of them, and a long
+    /// notebook took many seconds to open.
+    func place(of page: UUID?, among live: [Page], opens: (Notebook) -> UUID? = { $0.opens() }) -> Int {
+        let shown = page ?? opens(self)
+        return live.firstIndex { $0.id == shown } ?? 0
+    }
 }

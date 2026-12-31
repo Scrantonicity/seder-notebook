@@ -74,7 +74,7 @@ struct NotebookView: View {
     var body: some View {
         if let notebook = store.notebook(notebookID) {
             let pages = notebook.livePages
-            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.opens()) } ?? 0
+            let index = notebook.place(of: currentPage, among: pages)
             let page = pages.indices.contains(index) ? pages[index] : nil
             VStack(spacing: 0) {
                 // The strip is first: at the side where a right-to-left page starts.
