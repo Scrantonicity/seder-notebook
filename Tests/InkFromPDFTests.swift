@@ -17,7 +17,7 @@ nonisolated struct InkFromPDFTests {
 
     /// What is hard to find the middle of: a closed letter, a line that crosses itself, a dot, a slanted line, a dash.
     @Test func everyKindOfStrokeLooksAsItWasDrawn() throws {
-        var hand = Hand(1)
+        var hand = MadeHand(1)
         let hard: [[CGPoint]] = [
             [(300, 60), (270, 75), (268, 100), (290, 118), (315, 102), (318, 78), (300, 60)],
             [(360, 60), (400, 110), (380, 130), (365, 100), (420, 55)],
@@ -37,7 +37,7 @@ nonisolated struct InkFromPDFTests {
     }
 
     @Test(arguments: [false, true]) func aTurnedPageGivesItsInkUpright(isCut: Bool) throws {
-        var hand = Hand(2)
+        var hand = MadeHand(2)
         let lines = hand.writing(lines: 4), orders = lines.map(Paper.orders).joined()
         let turned = try take(Paper.raw([orders], page: "/Rotate 90" + (isCut ? " /CropBox [240 160 860 540]" : "")))
         #expect(isCut ? 12..<lines.count ~= turned.strokes.count : turned.strokes.count == lines.count)
@@ -50,7 +50,7 @@ nonisolated struct InkFromPDFTests {
 
     /// It is a highlighter of ours then, and the text under it is still read.
     @Test(arguments: Mark.allCases) func aHighlighterIsInkOverTextAndUnderIt(_ mark: Mark) throws {
-        var hand = Hand(3)
+        var hand = MadeHand(3)
         let lines = hand.writing(lines: 4), marks = (0..<2).map { hand.mark(line: $0) }
         let isUnder = [.under, .faintUnder, .lineUnder].contains(mark), yellow = CGColor(srgbRed: 1, green: 0.9, blue: 0.2, alpha: 1)
         func draw(_ ctx: CGContext) {
@@ -79,7 +79,7 @@ nonisolated struct InkFromPDFTests {
 
     /// Pen lines that the page draws along, and does not fill.
     @Test func writingThatIsDrawnAsLinesIsInk() throws {
-        var hand = Hand(4)
+        var hand = MadeHand(4)
         let lines = hand.writing(lines: 5)
         let taken = try take(Paper.pdf { ctx in Paper.slide(ctx); Paper.lines(lines, on: ctx) })
         #expect(taken.strokes.count == lines.count)
@@ -87,7 +87,7 @@ nonisolated struct InkFromPDFTests {
     }
 
     @Test func highlightersAloneAreInkWhenAHandLedThem() throws {
-        var hand = Hand(5)
+        var hand = MadeHand(5)
         let marks = (0..<3).map { hand.mark(line: $0) }
         let taken = try take(Paper.pdf { ctx in Paper.slide(ctx); ctx.setAlpha(0.4); Paper.ink(marks, on: ctx, width: 16) })
         #expect(taken.strokes.count == 3)
@@ -96,7 +96,7 @@ nonisolated struct InkFromPDFTests {
 
     /// Ink that is kept as notes on the page: with looks of its own, or as places alone.
     @Test func notesOfInkAreTaken() throws {
-        var hand = Hand(6)
+        var hand = MadeHand(6)
         let lines = hand.writing(lines: 1), list = lines.map { "[" + $0.map { "\($0.x) \(540 - $0.y)" }.joined(separator: " ") + "]" }.joined(separator: " ")
         let file = Paper.raw([""], page: "/Annots [<< /Type /Annot /Subtype /Ink /Rect [0 0 960 540] /C [1 0 0] /BS << /W 3 >> /InkList [\(list)] >>]")
         var ink = try #require(InkFromPDF(file, isOn: true))
@@ -124,7 +124,7 @@ nonisolated struct InkFromPDFTests {
 
     /// Round letters of a font, the same ones again and again, as shapes and as lines; and lines that a program worked out.
     @Test(arguments: [false, true]) func whatAProgramDrewIsNotWriting(asLines: Bool) throws {
-        let letters = Hand.font(lines: 6)
+        let letters = MadeHand.font(lines: 6)
         let coils = (0..<20).map { k in
             (0...60).map { i -> CGPoint in
                 let (turn, far) = (Double(i) / 6 + Double(k), 4 + Double(i) * (0.3 + 0.01 * Double(k)))
@@ -144,7 +144,7 @@ nonisolated struct InkFromPDFTests {
 
     /// Without the ink the page is what it was before anyone wrote on it: its text, its pictures, its chart and its highlighted line.
     @Test func thePageUnderTheInkIsWhole() throws {
-        var hand = Hand(7)
+        var hand = MadeHand(7)
         let lines = hand.writing(lines: 5)
         let clean = Paper.pdf { Paper.slide($0); Paper.chart($0) }
         let written = Paper.pdf { Paper.slide($0); Paper.chart($0); Paper.ink(lines, on: $0) }
@@ -159,7 +159,7 @@ nonisolated struct InkFromPDFTests {
     }
 
     @Test func aStreamOfTwoPagesIsLeftAlone() throws {
-        var hand = Hand(8)
+        var hand = MadeHand(8)
         let file = Paper.raw([hand.writing(lines: 3).map(Paper.orders).joined(), hand.writing(lines: 3).map(Paper.orders).joined()], pages: [[0], [0, 1]])
         var ink = try #require(InkFromPDF(file, isOn: true))
         isLeft(0, by: &ink)
@@ -172,7 +172,7 @@ nonisolated struct InkFromPDFTests {
 
     /// Two pages with the same writing, each in a stream of its own: only the page that was asked for changes.
     @Test func theSameStreamTwiceInAFileChangesInOnePage() throws {
-        var hand = Hand(9)
+        var hand = MadeHand(9)
         let lines = hand.writing(lines: 3), orders = lines.map(Paper.orders).joined(), file = Paper.raw([orders, orders], pages: [[0], [1]])
         let empty = Paper.raw(["", ""], pages: [[0], [1]])
         var ink = try #require(InkFromPDF(file, isOn: true))
@@ -185,7 +185,7 @@ nonisolated struct InkFromPDFTests {
     }
 
     @Test func aStreamThatAPageDrawsInTwoPlacesGivesBoth() throws {
-        var hand = Hand(10)
+        var hand = MadeHand(10)
         let lines = hand.writing(lines: 3), few = Array(lines.prefix(5))
         let file = Paper.raw([lines.dropFirst(5).map(Paper.orders).joined(), few.map(Paper.orders).joined(), "1 0 0 1 0 -120 cm\n"], pages: [[0, 1, 2, 1]])
         let taken = try take(file)
@@ -195,7 +195,7 @@ nonisolated struct InkFromPDFTests {
     // MARK: Files that are not as they should be
 
     @Test func aFileThatCannotBeReadOrWrittenIsLeft() throws {
-        var hand = Hand(10)
+        var hand = MadeHand(10)
         let lines = hand.writing(lines: 3), whole = Paper.pdf { Paper.ink(lines, on: $0) }
         for about in [[kCGPDFContextUserPassword: "1234", kCGPDFContextOwnerPassword: "5678"], [kCGPDFContextOwnerPassword: "1234"]] {
             let locked = Paper.pdf(about: about) { Paper.ink(lines, on: $0) }
@@ -207,7 +207,7 @@ nonisolated struct InkFromPDFTests {
             isLeft(0, by: &ink)
         }
         // Bytes that are wrong inside the page's orders: whatever comes of it, the file is whole or as it was.
-        var random = Hand(11)
+        var random = MadeHand(11)
         for _ in 0..<20 {
             var hurt = whole
             for _ in 0..<8 { hurt[200 + Int(random.next() * Double(whole.count - 400))] = UInt8(random.next() * 255) }
@@ -224,7 +224,7 @@ nonisolated struct InkFromPDFTests {
 
     /// Files made to hold whoever reads them: each is let go in a moment, and stays as it was.
     @Test(arguments: Trap.allCases) func aTrapIsLetGo(_ trap: Trap) throws {
-        var hand = Hand(12)
+        var hand = MadeHand(12)
         let writing = hand.writing(lines: 3).map(Paper.orders).joined()
         let nested = { (n: Int, times: Int) in (0..<n).map { Paper.Form(orders: String(repeating: "/F\($0 + 1) Do ", count: times) + writing) } }
         let file = switch trap {
@@ -249,7 +249,7 @@ nonisolated struct InkFromPDFTests {
     }
 
     @Test func aPageThatTakesTooLongIsLeft() throws {
-        var hand = Hand(13)
+        var hand = MadeHand(13)
         let lines = hand.writing(lines: 3), file = Paper.pdf { Paper.ink(lines, on: $0) }
         #expect(InkFromPDF(file, isOn: true, within: .zero) == nil)
         var ink = try #require(InkFromPDF(file, isOn: true))
@@ -261,7 +261,7 @@ nonisolated struct InkFromPDFTests {
     }
 
     @Test func itIsOff() {
-        var hand = Hand(14)
+        var hand = MadeHand(14)
         let lines = hand.writing(lines: 3)
         #expect(InkFromPDF(Paper.pdf { Paper.ink(lines, on: $0) }) == nil)
     }
@@ -283,7 +283,7 @@ nonisolated struct InkFromPDFTests {
 }
 
 /// Writing that is nobody's: the same each time it is asked for with the same number.
-private nonisolated struct Hand {
+private nonisolated struct MadeHand {
     private var random: UInt64
     init(_ seed: UInt64) { random = seed }
 
