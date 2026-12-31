@@ -360,14 +360,14 @@ shoot 368-file-failed-large-words 12 platform-course
 shoot 369-file-failed-home-large-words 12 platform-home
 xcrun simctl ui "$UDID" content_size large
 unset SIMCTL_CHILD_SEDER_FAILED
-# The pen: the row that chooses between three, and letters by each of them.
+# The pen: the row with its three feels, and letters by each of them.
 shoot 371-pen-choice 7 settings-writing
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 372-pen-choice-large-words 7 settings-writing
 xcrun simctl ui "$UDID" content_size large
-shoot 374-pens-last 8 pens -input.penCurve last
-shoot 375-pens-new 8 pens -input.penCurve new
-shoot 376-pens-strong 8 pens -input.penCurve strong
+shoot 374-pens-calm 8 pens -input.penCurve last
+shoot 375-pens-balanced 8 pens -input.penCurve new
+shoot 376-pens-bold 8 pens -input.penCurve strong
 xcrun simctl ui "$UDID" appearance dark
 shoot 373-pen-choice-dark 7 settings-writing
 shoot 377-pens-dark 8 pens

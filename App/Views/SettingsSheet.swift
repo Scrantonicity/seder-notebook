@@ -43,7 +43,7 @@ struct SettingsSheet: View {
     @AppStorage(Feel.key) private var feel = true
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
-    @AppStorage(PenPressure.Curve.key) private var penCurve = PenPressure.Curve.new
+    @AppStorage(PenPressure.Curve.key) private var penCurve = PenPressure.Curve.balanced
     @State private var arranging = ["order", "ruler-order"].contains(Launch.sample)
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
@@ -244,15 +244,13 @@ struct SettingsSheet: View {
                     ? "כשכלי הטקסט נבחר, האותיות שכותבים בעט הופכות למוקלדות. ה-iPad לא קורא כתב יד בעברית." : "כשכלי הטקסט נבחר, העט רק מציב תיבות.")
             }
         }
-        if !systemTools, PenPressure.Curve.isAsked {
+        if !systemTools {
             Section {
                 Picker(selection: $penCurve) {
                     ForEach(PenPressure.Curve.allCases, id: \.self) { Text(PenChoiceWords.name(of: $0)).tag($0) }
                 } label: { SettingRow(icon: "pencil.tip", title: PenChoiceWords.title, text: PenChoiceWords.text) }
                     .accessibilityIdentifier("settings.penChoice")
             }
-        }
-        if !systemTools {
             Section("קווים וצורות") {
                 Picker(selection: Binding(get: { steadying }, set: { level in
                     if tools.hasOwnSteadying { asksSteadying = level } else { steady(level, resets: false) }

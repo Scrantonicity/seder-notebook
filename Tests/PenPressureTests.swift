@@ -66,28 +66,34 @@ nonisolated struct PenPressureTests {
         #expect(part(2)[0] == part(2)[1] && part(2)[1] < part(2)[2])
     }
 
-    /// The curve chosen in the settings of a trial build writes the next line, and is still chosen the next time. A build that
-    /// everyone has, and a choice that this build does not know, write with the new one.
+    /// The feel chosen in the settings writes the next line, and is still chosen the next time. With no choice, and with one
+    /// that this build does not know, the balanced one writes.
     @Test func theChosenCurveWrites() throws {
         let name = "pen-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        #expect(PenPressure.Curve.chosen(in: defaults, isAsked: true) == .new)
+        #expect(PenPressure.Curve.chosen(in: defaults) == .balanced)
         for curve in PenPressure.Curve.allCases {
             defaults.set(curve.rawValue, forKey: PenPressure.Curve.key)
-            #expect(PenPressure.Curve.chosen(in: try #require(UserDefaults(suiteName: name)), isAsked: true) == curve)
-            #expect(PenPressure.Curve.chosen(in: defaults, isAsked: false) == .new)
+            #expect(PenPressure.Curve.chosen(in: try #require(UserDefaults(suiteName: name))) == curve)
             let hand: [PenPressure.Mark] = (0..<60).map { (CGPoint(x: 2 * CGFloat($0), y: 0), Double($0) / 60, $0 < 30 ? 0.55 : 2) }
             let line = try #require(PenPressure.widths(hand, pen: 1, by: curve))
             #expect(abs(line[29] - PenPressure.width(force: 0.55, pen: 1, by: curve)) < 0.01 && abs(line[59] - PenPressure.width(force: 2, pen: 1, by: curve)) < 0.01)
         }
         defaults.set("before", forKey: PenPressure.Curve.key)
-        #expect(PenPressure.Curve.chosen(in: defaults, isAsked: true) == .new)
+        #expect(PenPressure.Curve.chosen(in: defaults) == .balanced)
+    }
+
+    /// What was chosen before the three had names is still the choice.
+    @Test(arguments: [("last", PenPressure.Curve.calm), ("new", .balanced), ("strong", .bold)]) func aChoiceFromBeforeTheNamesIsKept(_ stored: String, _ curve: PenPressure.Curve) throws {
+        let name = "pen-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(stored, forKey: PenPressure.Curve.key)
+        #expect(PenPressure.Curve.chosen(in: defaults) == curve)
     }
 
     /// Nobody tells the pen of the choice: each line asks for it where the settings' row keeps it. Here that is a place of
     /// this test's own, so lines that other tests write at the same time are not changed.
-    /// The simulator's build always asks; one that does not is not on trial, and is not tested here.
-    @Test(.enabled(if: PenPressure.Curve.isAsked)) func thePenAsksForTheChosenCurve() throws {
+    @Test func thePenAsksForTheChosenCurve() throws {
         #expect(PenPressure.Curve.settings === UserDefaults.standard)
         let name = "pen-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

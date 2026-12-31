@@ -12,18 +12,19 @@ nonisolated enum PenPressure {
     // ponytail: set on filmed handwriting, whose forces were worked out from the widths; tune with a real Pencil.
 
     enum Curve: String, CaseIterable, Sendable {
-        /// A straight line, as it was.
-        case last
+        // The stored values are older than the names, and stay: what a student chose is kept.
+        /// A straight line: the width changes the least.
+        case calm = "last"
         /// The same from the middle up. A lighter hand comes down to its thin at once: within a letter it is
         /// never far from the middle, and a straight line hardly shows that.
-        case new
+        case balanced = "new"
         /// Thinner under a hand that hardly touches, and thicker under a firm one.
-        case strong
+        case bold = "strong"
 
         /// How many times the middle's width the line is under this force. At 1.1 it is as wide as PencilKit's.
         func part(_ force: CGFloat) -> CGFloat {
-            if self == .strong { return min(2.2, max(0.45, 1 + 0.95 * (force - 1.1))) }
-            guard self == .new, force < 1.1 else { return max(0.5, 1 + 0.625 * (min(force, 3) - 1.1)) }
+            if self == .bold { return min(2.2, max(0.45, 1 + 0.95 * (force - 1.1))) }
+            guard self == .balanced, force < 1.1 else { return max(0.5, 1 + 0.625 * (min(force, 3) - 1.1)) }
             if force > 0.7 { return 0.6 + (force - 0.7) }
             if force > 0.5 { return 0.58 + (force - 0.5) * 0.1 }
             return 0.5 + max(0, force - 0.3) * 0.4
@@ -36,7 +37,7 @@ nonisolated enum PenPressure {
     /// How wide PencilKit draws a line with a pen of this width, in the middle of what a hand presses.
     static func middle(_ pen: CGFloat) -> CGFloat { 0.24 + 0.7 * pen }
 
-    static func width(force: CGFloat, pen: CGFloat, by curve: Curve = .new) -> CGFloat { middle(pen) * curve.part(force) }
+    static func width(force: CGFloat, pen: CGFloat, by curve: Curve = .balanced) -> CGFloat { middle(pen) * curve.part(force) }
 
     /// The size of a point that PencilKit draws `width` wide in the pen's inks. One of 2 or less is not seen.
     static func size(ofWidth width: CGFloat) -> CGFloat { width / 2 + 2 }
