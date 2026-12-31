@@ -50,8 +50,9 @@ struct LockScreen: View {
                 VStack(spacing: Space.s5) {
                     Image(icon: "lock").font(.largeTitle).foregroundStyle(Color.text2).accessibilityHidden(true)
                     Text(title).font(.appTitle(.title)).foregroundStyle(Color.text).multilineTextAlignment(.center)
-                    // The seconds until another try, when there were many wrong ones.
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    // The seconds until another try, when there were many wrong ones. With none to count there is
+                    // nothing to draw again.
+                    TimelineView(.animation(minimumInterval: 1, paused: locks.wait == nil)) { _ in
                         let wait = locks.wait
                         VStack(spacing: Space.s4) {
                             SecureField("סיסמה", text: $password)
