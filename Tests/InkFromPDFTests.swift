@@ -106,6 +106,18 @@ nonisolated struct InkFromPDFTests {
         #expect(ink.file.elementsEqual(file))
     }
 
+    /// A highlighter that a note lays over text in full colour, darkening it: ours lies flat on the page, and must not hide the text.
+    @Test func aHighlighterInANoteDoesNotHideTheText() throws {
+        var hand = MadeHand(12)
+        let bar = "0.1 g 380 442 300 8 re f\n", form = Paper.Form(orders: "/M gs 1 0.9 0.2 rg " + Paper.orders(hand.mark(line: 0), width: 16))
+        let taken = try take(Paper.raw([bar], page: "/Annots [<< /Type /Annot /Subtype /Ink /Rect [0 0 960 540] /AP << /N 5 0 R >> >>]", forms: [form]))
+        #expect(taken.hidesNotes)
+        #expect(taken.strokes.map(\.ink.inkType) == [.marker])
+        #expect(taken.strokes.allSatisfy { $0.ink.color.cgColor.alpha <= 0.51 })
+        let after = Paper.picture { try? Paper.page(Paper.raw([bar]), on: $0); Paper.draw(taken.strokes, on: $0) }
+        #expect(Paper.brightness(after, in: CGRect(x: 400, y: 91, width: 250, height: 6)).lightest < 0.55)
+    }
+
     // MARK: What stays
 
     /// Slides, a table, a chart, a highlighted line, and text whose letters are shapes: byte for byte as they came.
@@ -168,6 +180,19 @@ nonisolated struct InkFromPDFTests {
         let own = try take(from: &ink, page: 1)
         #expect(!own.strokes.isEmpty)
         #expect(Paper.lookAlike(file, ink.file, page: 0))
+    }
+
+    /// The second page calls the shared form by a name that is also a word for a way out of a page.
+    @Test func aFormThatAnotherPageCallsByAnotherNameIsLeft() throws {
+        var hand = MadeHand(13)
+        var file = Paper.raw(["/F0 Do", "/A Do"], pages: [[0], [1]], forms: [.init(orders: hand.writing(lines: 3).map(Paper.orders).joined())])
+        let first = try #require(file.range(of: Data("<< /F0 ".utf8)))
+        let second = try #require(file.range(of: Data("<< /F0 ".utf8), in: first.upperBound..<file.count))
+        file.replaceSubrange(second, with: Data("<< /A  ".utf8))
+        var ink = try #require(InkFromPDF(file, isOn: true))
+        for page in [0, 1] { isLeft(page, by: &ink) }
+        #expect(ink.file.elementsEqual(file))
+        #expect(!Paper.lookAlike(file, Paper.raw([""]), page: 0))
     }
 
     /// Two pages with the same writing, each in a stream of its own: only the page that was asked for changes.
@@ -360,7 +385,7 @@ private nonisolated enum Paper {
     static func raw(_ streams: [String], pages: [[Int]] = [[0]], page: String = "", forms: [Form] = [], isPacked: Bool = false) -> Data {
         // The catalogue, the list of pages, the pages, the streams, the forms.
         let firstStream = 3 + pages.count, firstForm = firstStream + streams.count
-        let resources = "/Resources << /XObject << " + forms.indices.map { "/F\($0) \(firstForm + $0) 0 R " }.joined() + ">> >>"
+        let resources = "/Resources << /XObject << " + forms.indices.map { "/F\($0) \(firstForm + $0) 0 R " }.joined() + ">> /ExtGState << /M << /BM /Multiply >> >> >>"
         let kids = pages.indices.map { "\(3 + $0) 0 R" }.joined(separator: " ")
         var objects = [Data("<< /Type /Catalog /Pages 2 0 R >>".utf8), Data("<< /Type /Pages /Count \(pages.count) /Kids [\(kids)] >>".utf8)]
         for one in pages {
@@ -426,11 +451,13 @@ private nonisolated enum Paper {
         for line in lines { ctx.addPath(smooth(line)); ctx.strokePath() }
     }
 
+    static func orders(_ line: [CGPoint]) -> String { orders(line, width: 2.4) }
+
     /// The same shape in a page's own words.
-    static func orders(_ line: [CGPoint]) -> String {
+    static func orders(_ line: [CGPoint], width: CGFloat) -> String {
         var out = ""
         func at(_ p: CGPoint) -> String { "\(Double((p.x * 100).rounded()) / 100) \(Double(((540 - p.y) * 100).rounded()) / 100) " }
-        edge(line).applyWithBlock { element in
+        edge(line, width: width).applyWithBlock { element in
             let p = element.pointee.points
             switch element.pointee.type {
             case .moveToPoint: out += at(p[0]) + "m "

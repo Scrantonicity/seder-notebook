@@ -43,34 +43,37 @@ nonisolated struct InkFromPDF: Sendable {
               let ref = page.pageRef, let (size, place) = Self.seen(ref) else { return nil }
         // A page does not keep its document.
         defer { withExtendedLifetime(document) {} }
-        // Every stroke has a time of its own, long before any that is written here.
+        // Every stroke of the file has a time of its own, long before any that is written here.
         var made = 0
         func stroke(_ shape: InkShape) throws -> PKStroke? {
             made += 1
-            return try InkBuild.stroke(shape, place: place, date: Date(timeIntervalSince1970: 1_600_000_000 + Double(made) * 0.001), limit)
+            return try InkBuild.stroke(shape, place: place, date: Date(timeIntervalSince1970: 1_600_000_000 + Double(index) * 100 + Double(made) * 0.001), limit)
         }
         let read = try PDFInk(page: ref, in: streams, limit), box = ref.getBoxRect(.cropBox)
         let shapes = try InkRules.ink(in: read, page: box, limit)
         var found = try (shapes.filter(\.isUnder) + shapes.filter { !$0.isUnder }).compactMap { shape in try stroke(shape).map { Found(shape, $0) } }
         // Notes are taken whole, and all of them or none: they are hidden together.
-        let noted = try InkNotes.shapes(on: ref, in: streams, box, limit) ?? [], notes = try noted.compactMap(stroke)
-        let hidesNotes = !notes.isEmpty && notes.count == noted.count
-        if hidesNotes { Self.hideNotes(of: page) }
+        let noted = try InkNotes.shapes(on: ref, in: streams, box, limit) ?? []
+        var notes = try noted.compactMap { shape in try stroke(shape).map { Found(shape, $0) } }
+        if notes.count < noted.count { notes = [] }
 
         // What cannot be taken out of the file stays in the page, and what does not look as it did goes back to it.
         var left = streams
         for turn in 1... {
             left = try without(&found, read, on: index, limit)
-            if found.isEmpty { break }
+            if found.isEmpty, notes.isEmpty { break }
             guard let changed = PDFStreams.open(left.file), let after = changed.page(at: index) else { return nil }
-            if hidesNotes { Self.hideNotes(of: after) }
-            let unlike = try withExtendedLifetime(changed) { try InkLook.unlike(page, after, &found, size: size, limit) }
+            if !notes.isEmpty { Self.hideNotes(of: after) }
+            var all = found + notes
+            let unlike = try withExtendedLifetime(changed) { try InkLook.unlike(page, after, &all, size: size, limit) }
+            (found, notes) = (Array(all[..<found.count]), Array(all[found.count...]))
             if unlike.isEmpty { break }
-            guard turn < 3 else { return nil }
+            guard turn < 4 else { return nil }
+            if unlike.contains(where: { $0 >= found.count }) { notes = [] }
             found = found.indices.filter { !unlike.contains($0) }.map { found[$0] }
         }
-        let strokes = found.map(\.stroke) + (hidesNotes ? notes : [])
-        return strokes.isEmpty ? nil : (Taken(strokes: strokes, hidesNotes: hidesNotes), left)
+        let strokes = InkLook.strokes(found + notes)
+        return strokes.isEmpty ? nil : (Taken(strokes: strokes, hidesNotes: !notes.isEmpty), left)
     }
 
     /// The file without what was found, and only what could be taken out of it left in `found`.
@@ -163,6 +166,11 @@ nonisolated enum InkLook {
     /// By how much a pixel may differ, of 255, before it is another.
     private static let far = 64
 
+    /// The strokes in the order they lie on each other: a highlighter that darkens goes under the pens, from a note too.
+    static func strokes(_ found: [(shape: InkShape, stroke: PKStroke)]) -> [PKStroke] {
+        (found.filter(\.shape.isUnder) + found.filter { !$0.shape.isUnder }).map(\.stroke)
+    }
+
     /// What does not look as it did, of what was found: by the pixels in each that are of another colour and are no soft edge.
     /// Throws when it is not the ink alone that changed.
     static func unlike(_ page: PDFPage, _ rest: PDFPage, _ found: inout [(shape: InkShape, stroke: PKStroke)], size: CGSize, _ limit: InkLimit) throws -> Set<Int> {
@@ -186,7 +194,7 @@ nonisolated enum InkLook {
         }
         // Black ink turns white in the dark: always the light look.
         UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
-            let ink = PKDrawing(strokes: found.map(\.stroke)).image(from: CGRect(origin: .zero, size: size), scale: scale)
+            let ink = PKDrawing(strokes: strokes(found)).image(from: CGRect(origin: .zero, size: size), scale: scale)
             if let image = ink.cgImage { after.ctx.draw(image, in: CGRect(x: 0, y: 0, width: after.width, height: after.height)) }
         }
         try limit.check()

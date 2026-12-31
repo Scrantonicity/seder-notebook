@@ -132,8 +132,8 @@ nonisolated struct PDFStreams: Sendable {
                 }
             } else if let next = left.popLast() {
                 CGPDFDictionaryApplyBlock(next, { key, object, _ in
-                    // Ways out of the page, to others.
-                    if !["Parent", "P", "Dest", "A", "AA", "B", "Popup", "IRT"].contains(String(cString: key)) { look(at: object) }
+                    // Ways out of the page, to others. None is a stream: a form can have such a name too, and may be another page's as well.
+                    if CGPDFObjectGetType(object) == .stream || !["Parent", "P", "Dest", "A", "AA", "B", "Popup", "IRT"].contains(String(cString: key)) { look(at: object) }
                     return true
                 }, nil)
             }
