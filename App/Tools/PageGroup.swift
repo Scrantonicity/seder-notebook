@@ -87,6 +87,14 @@ nonisolated struct PageGroup: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated extension PKStroke {
+    #if canImport(UIKit)
+    typealias Mask = UIBezierPath
+    #else
+    typealias Mask = NSBezierPath
+    #endif
+}
+
 /// How chosen ink is made to look otherwise.
 nonisolated enum InkRestyle {
     /// Another colour; a highlighter stays as clear as it is.
@@ -102,17 +110,30 @@ nonisolated enum InkRestyle {
         return stroke
     }
 
-    /// `width` wide in the middle of it; where the hand pressed more or less it stays so.
-    static func wide(_ stroke: PKStroke, _ width: CGFloat) -> PKStroke {
-        let now = InkPick.width(of: stroke)
-        guard now > 0, width > 0 else { return stroke }
-        let by = width / now
-        let points = stroke.path.map {
-            PKStrokePoint(location: $0.location, timeOffset: $0.timeOffset, size: CGSize(width: $0.size.width * by, height: $0.size.height * by), opacity: $0.opacity,
-                          force: $0.force, azimuth: $0.azimuth, altitude: $0.altitude, secondaryScale: $0.secondaryScale)
+    /// `by` times as thick at each of its points. Of a point that is as large as `unseen` nothing is seen.
+    static func wide(_ stroke: PKStroke, by: CGFloat, over unseen: CGFloat) -> PKStroke {
+        func size(_ now: CGFloat) -> CGFloat { now > unseen ? unseen + (now - unseen) * by : now }
+        let points = stroke.path.map { $0.with(location: $0.location, size: CGSize(width: size($0.size.width), height: size($0.size.height))) }
+        let path = PKStrokePath(controlPoints: points, creationDate: stroke.path.creationDate)
+        return PKStroke(ink: stroke.ink, path: path, transform: stroke.transform, mask: by > 1 ? room(for: path, of: stroke) : stroke.mask, randomSeed: stroke.randomSeed)
+    }
+
+    /// What an eraser left of a stroke is a little larger than the line was, and would cut a thicker one flat. So there is room
+    /// for that along the parts that are left, and none where the eraser went.
+    // ponytail: a thick line's round end is flat past the old room; it needs to be told from an end the eraser made.
+    private static func room(for path: PKStrokePath, of stroke: PKStroke) -> PKStroke.Mask? {
+        guard let mask = stroke.mask?.cgPath, !path.isEmpty else { return stroke.mask }
+        let left = CGMutablePath(), box = mask.boundingBoxOfPath, seen = PKStroke(ink: stroke.ink, path: path).renderBounds
+        for part in stroke.maskedPathRanges {
+            left.addLines(between: path.interpolatedPoints(in: part, by: .distance(InkPick.spacing)).map(\.location) + [path.interpolatedLocation(at: part.upperBound)])
         }
-        return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: stroke.path.creationDate), transform: stroke.transform,
-                        mask: stroke.mask, randomSeed: stroke.randomSeed)
+        let line = Track.bounds(path.map(\.location)) ?? seen
+        let wide = left.copy(strokingWithWidth: max(seen.width - line.width, seen.height - line.height, 0), lineCap: .butt, lineJoin: .round, miterLimit: 1)
+        // The two have nothing in common, so the one is only added to the other: that is quicker than to join them.
+        let all = CGMutablePath()
+        all.addPath(mask)
+        all.addPath(wide.subtracting(CGPath(rect: box, transform: nil), using: .winding))
+        return PKStroke.Mask(cgPath: all)
     }
 
     /// The pieces of one line, or a whole stroke, as a line of another kind. A stroke that an eraser

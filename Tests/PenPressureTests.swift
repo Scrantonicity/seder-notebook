@@ -33,6 +33,80 @@ nonisolated struct PenPressureTests {
         #expect(abs(PenPressure.width(force: 1.1, pen: pen) - own) < 0.03 * own)
     }
 
+    /// What a hand really does in a letter is less than from 0.5 to 2: it comes down with 0.7, presses 1.6 and leaves with
+    /// 0.7, in a quarter of a second. The thick of the letter is twice as wide as its thin.
+    @Test(arguments: [CGFloat(1.3), 2.7, 5.4]) func aLetterHasAThickAndAThin(pen: CGFloat) throws {
+        let forces = (0...42).map { 0.7 + 0.9 * sin(.pi * min(1, max(0, CGFloat($0 - 6) / 30))) }
+        let line = widths(PenPressure.shaped(stroke(forces), pen: pen)), middle = PenPressure.middle(pen)
+        try #require(line.count == 43)
+        #expect((line.max() ?? 0) / (line.min() ?? 1) > 2)
+        #expect(zip(line, line.dropFirst()).allSatisfy { abs($0 - $1) < 0.12 * middle }) // and there is no step on the way
+    }
+
+    /// From its middle up the pen is the one that is liked, and it is nowhere heavier.
+    @Test(arguments: [CGFloat(1.3), 2.7, 5.4]) func aHandThatPressesWritesAsItDid(pen: CGFloat) {
+        for force in stride(from: CGFloat(0), through: 6, by: 0.05) {
+            let was = PenPressure.middle(pen) * max(0.5, 1 + 0.625 * (min(force, 3) - 1.1)), now = PenPressure.width(force: force, pen: pen)
+            #expect(force < 1.1 ? now < was + 0.001 : abs(now - was) < 0.001, "\(force): \(now), was \(was)")
+        }
+    }
+
+    /// Whichever curve is chosen: no step on the way, never thinner under more force, PencilKit's width in the middle, and always seen.
+    @Test(arguments: PenPressure.Curve.allCases) func everyCurveIsWhole(_ curve: PenPressure.Curve) {
+        let all = stride(from: CGFloat(0), through: 6, by: 0.01).map { PenPressure.width(force: $0, pen: 1, by: curve) }, middle = PenPressure.middle(1)
+        #expect(zip(all, all.dropFirst()).allSatisfy { $0 <= $1 && $1 - $0 < 0.011 * middle })
+        #expect(all[0] >= 0.45 * middle && all[600] <= 2.2 * middle)
+        #expect(abs(PenPressure.width(force: 1.1, pen: 1, by: curve) - middle) < 0.0001)
+    }
+
+    /// The stronger one has a thinner thin and a thicker thick than the new one, and the new one a thinner thin than the last.
+    @Test func eachCurveIsStrongerThanTheOneBefore() {
+        func part(_ force: CGFloat) -> [CGFloat] { PenPressure.Curve.allCases.map { PenPressure.width(force: force, pen: 1, by: $0) } }
+        #expect(part(0.7)[0] > part(0.7)[1] && part(0.55)[1] > part(0.55)[2])
+        #expect(part(2)[0] == part(2)[1] && part(2)[1] < part(2)[2])
+    }
+
+    /// The curve chosen in the settings of a trial build writes the next line, and is still chosen the next time. A build that
+    /// everyone has, and a choice that this build does not know, write with the new one.
+    @Test func theChosenCurveWrites() throws {
+        let name = "pen-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(PenPressure.Curve.chosen(in: defaults, isAsked: true) == .new)
+        for curve in PenPressure.Curve.allCases {
+            defaults.set(curve.rawValue, forKey: PenPressure.Curve.key)
+            #expect(PenPressure.Curve.chosen(in: try #require(UserDefaults(suiteName: name)), isAsked: true) == curve)
+            #expect(PenPressure.Curve.chosen(in: defaults, isAsked: false) == .new)
+            let hand: [PenPressure.Mark] = (0..<60).map { (CGPoint(x: 2 * CGFloat($0), y: 0), Double($0) / 60, $0 < 30 ? 0.55 : 2) }
+            let line = try #require(PenPressure.widths(hand, pen: 1, by: curve))
+            #expect(abs(line[29] - PenPressure.width(force: 0.55, pen: 1, by: curve)) < 0.01 && abs(line[59] - PenPressure.width(force: 2, pen: 1, by: curve)) < 0.01)
+        }
+        defaults.set("before", forKey: PenPressure.Curve.key)
+        #expect(PenPressure.Curve.chosen(in: defaults, isAsked: true) == .new)
+    }
+
+    /// Nobody tells the pen of the choice: each line asks for it where the settings' row keeps it. Here that is a place of
+    /// this test's own, so lines that other tests write at the same time are not changed.
+    /// The simulator's build always asks; one that does not is not on trial, and is not tested here.
+    @Test(.enabled(if: PenPressure.Curve.isAsked)) func thePenAsksForTheChosenCurve() throws {
+        #expect(PenPressure.Curve.settings === UserDefaults.standard)
+        let name = "pen-\(UUID().uuidString)", defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let hand: [PenPressure.Mark] = (0..<60).map { (CGPoint(x: 2 * CGFloat($0), y: 0), Double($0) / 60, $0 < 30 ? 0.55 : 2) }
+        var seen: Set<CGFloat> = []
+        for curve in PenPressure.Curve.allCases {
+            defaults.set(curve.rawValue, forKey: PenPressure.Curve.key)
+            let light = PenPressure.width(force: 0.55, pen: 5, by: curve), firm = PenPressure.width(force: 2, pen: 5, by: curve)
+            seen.insert(light)
+            PenPressure.Curve.$suite.withValue(name) {
+                // While it is written, and once it lands.
+                let spots = PenPressure.spots(hand, pen: 5, zoom: 1), landed = widths(PenPressure.shaped(stroke(hand.map { $0.force }), pen: 5))
+                #expect(spots.contains { abs($0.width - light) < 0.01 } && abs((spots.last?.width ?? 0) - firm) < 0.01, "\(curve)")
+                #expect(landed.contains { abs($0 - light) < 0.01 } && landed.contains { abs($0 - firm) < 0.01 }, "\(curve) \(landed)")
+            }
+        }
+        #expect(seen.count == PenPressure.Curve.allCases.count)
+    }
+
     // MARK: The end of a line
 
     /// A line of 30 points and then the way off the glass: 240 places a second, one point from each to the next.

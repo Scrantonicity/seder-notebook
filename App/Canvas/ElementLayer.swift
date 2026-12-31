@@ -87,6 +87,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var windowIsOpen: () -> Bool = { false }
     /// A stroke is under way, or a tool has ink in its hand.
     var isBusy: () -> Bool = { false }
+    /// The lasso or the eraser has part of the ink off the canvas.
+    var inkIsOut: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
     var pasteboard: UIPasteboard = .general
     /// Where the letters that lead somewhere are opened; a test only listens.
@@ -169,6 +171,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return carrying
     }()
     private var drag: Drag?
+    /// A thing is being moved, for the other files of this layer.
+    var isDragging: Bool { drag != nil }
     var riding: Riding?
     private var typing: Typing?
     /// The text that is open, for the pencil that writes into it.
@@ -245,6 +249,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         underlay.onPicture = { [weak self] in self?.settle($0) }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        for name in [Notification.Name.NSUndoManagerWillUndoChange, .NSUndoManagerWillRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(willStep), name: name, object: nil)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
@@ -854,6 +861,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         guard var chosen, let held else { return }
         if drag == nil {
+            // It would go without the ink that is out, and the ink it took would be put back a second time. It waits for all of it.
+            guard !inkIsOut() else { return }
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
             if crop == nil, rule == nil { takeInk(held.grip) }
@@ -923,6 +932,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         showGuides(lines, on: chosen.page)
     }
 
+    /// A step back is made on the whole of the ink: a thing that is in the hand with some of it is let go of first. Not when
+    /// the eraser has its own step taken back: PencilKit does nothing for that once the drawing is set.
+    @objc private func willStep(_ note: Notification) {
+        guard let steps = history(), note.object as AnyObject? === steps, (steps as? InkSteps)?.isSwapping != true else { return }
+        gatherInk()
+    }
+
     /// The finger lifted, or (`keeps` false) something took the touch from it.
     func drop(keeps: Bool = true) {
         (held, rule) = (nil, nil)
@@ -944,9 +960,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         if !keeps { chosen?.element = drag.before ?? drag.element }
         if !landInk() {
-            // A line of a table that moved, or a table made wider: its ink goes with the cells.
+            // A line of a table that moved, or a table made wider: its ink goes with the cells. Not when nothing is kept: the
+            // ink was not taken along, and what is dropped is no longer where the finger found it.
             let now = chosen
-            if let now, withCells(drag.element, to: now.element, on: now.page, and: { [self] in keepChosen() }) {} else { keepChosen() }
+            if keeps, let now, withCells(drag.element, to: now.element, on: now.page, and: { [self] in keepChosen() }) {} else { keepChosen() }
         }
         settleDown()
     }

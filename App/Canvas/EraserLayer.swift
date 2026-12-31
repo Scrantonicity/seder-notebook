@@ -118,6 +118,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     /// The eraser is at `places` of the canvas, the newest last.
     func go(on places: [CGPoint]) {
         if pass == nil {
+            things.gatherInk()
             let all = canvas.drawing, strokes = all.strokes
             pass = Pass(all: all, strokes: strokes)
             whole = all

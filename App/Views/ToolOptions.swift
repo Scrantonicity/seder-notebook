@@ -1,4 +1,3 @@
-import PencilKit
 import SwiftUI
 
 /// The choices of the tool in hand that its row has no room for, in the panel the last key of the row
@@ -234,17 +233,7 @@ struct WidthSlider: View {
     /// the slider and the line beside it are both as thick as that. What is thicker than their place is
     /// shown as thick as the place allows.
     static func shown(_ style: ToolStyle, of kind: ToolKind, zoom: CGFloat) -> CGFloat {
-        min(drawn(style, of: kind) * (kind == .eraser ? 1 : zoom), Size.widthShown) // the eraser is as large on the screen at every zoom
-    }
-
-    /// And on the paper, under a hand that presses neither lightly nor firmly.
-    static func drawn(_ style: ToolStyle, of kind: ToolKind) -> CGFloat {
-        let width = style.width(of: kind)
-        return switch style.ink(for: kind) {
-        case .pen: PenPressure.middle(width)
-        case .monoline: 2 * width
-        default: width
-        }
+        min(style.drawn(of: kind) * (kind == .eraser ? 1 : zoom), Size.widthShown) // the eraser is as large on the screen at every zoom
     }
 }
 

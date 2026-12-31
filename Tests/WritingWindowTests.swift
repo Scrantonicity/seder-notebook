@@ -459,6 +459,19 @@ struct WritingWindowTests {
         #expect(desk.page.count == 1 && kept() == 1)
     }
 
+    /// The page has the copy of a stroke, and PencilKit brings the stroke to the strip all the same, over that copy or under it.
+    @Test(arguments: [false, true]) func aStrokeThatComesWhenItsCopyIsThereIsThereOnce(under: Bool) async throws {
+        let (desk, hand) = try finger()
+        hand.write(at: 500, finger: true)
+        hand.land()
+        hand.write(at: 300, finger: true)
+        desk.view.left()
+        try await until { desk.page.count == 2 && desk.agree }
+        hand.land(anyway: true, under: under)
+        try await until { desk.agree }
+        #expect(desk.page.count == 2)
+    }
+
     /// The window's strip goes from the screen under the hand. As on the page: the touch is taken away while it goes, or after.
     @Test(arguments: [true, false]) func aStrokeStaysWhenTheStripGoesFromTheScreen(first: Bool) throws {
         let (desk, hand) = try finger(), window = UIWindow(frame: desk.view.frame), going = Going()

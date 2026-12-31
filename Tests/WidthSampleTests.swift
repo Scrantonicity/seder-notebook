@@ -26,13 +26,15 @@ struct WidthSampleTests {
         return ((0..<w * h).map { CGFloat(pixels[$0 * 4 + 3]) / 255 }, w, h)
     }
 
-    /// How wide the page has a level line of this tool, under a hand that presses evenly.
-    private func written(_ kind: ToolKind) throws -> CGFloat {
+    /// How wide the page has a level line of this tool, under a hand that presses evenly, over a part `long` of it.
+    private func written(_ kind: ToolKind, long: CGFloat = 1) throws -> CGFloat {
         let scale: CGFloat = 8, nib = Nib(try #require(ToolState.canvasTool(kind, tools.style) as? PKInkingTool), width: tools.style.width(of: kind))
         let steps = (0...60).map { HeldFigure.Step(place: CGPoint(x: 20 + 4 * CGFloat($0), y: 100), time: Double($0) / 60, force: 1, altitude: .pi / 3) }
         let stroke = try #require(HeldFigure.stroke(steps, tool: nib))
-        let image = try #require(PKDrawing(strokes: [stroke]).image(from: CGRect(x: 140, y: 60, width: 1, height: 80), scale: scale).cgImage)
-        let (ink, w, h) = try alpha(image), column = (0..<h).map { ink[$0 * w + w / 2] }
+        let image = try #require(PKDrawing(strokes: [stroke]).image(from: CGRect(x: 140, y: 60, width: long, height: 80), scale: scale).cgImage)
+        let (ink, w, h) = try alpha(image)
+        guard long == 1 else { return ink.reduce(0, +) / max(ink.max() ?? 1, 0.01) / CGFloat(w) / scale } // the pencil has a grain
+        let column = (0..<h).map { ink[$0 * w + w / 2] }
         return column.reduce(0, +) / max(column.max() ?? 1, 0.01) / scale
     }
 
@@ -72,16 +74,33 @@ struct WidthSampleTests {
         }
     }
 
-    /// Its strokes are made here, of points as large as the tool's number. How large PencilKit makes them under
-    /// a hand is not known, and the inks draw them from half as thick to nearly twice: it proves nothing yet.
-    @Test(.disabled("to be measured on lines that were written by hand"), arguments: [ToolKind.fountainPen, .calligraphy, .pencil, .highlighter])
+    /// The same of the inks whose width is one whichever way the line goes.
+    @Test(arguments: [ToolKind.pencil, .highlighter])
     func aWidthOfTheOtherInksIsShownAsThickAsItWrites(_ kind: ToolKind) throws {
         tools.tap(kind)
         for stop in kind.allWidths {
             tools.setWidth(stop)
-            let real = min(try written(kind), Size.widthShown), shown = WidthSlider.shown(tools.style, of: kind, zoom: 1)
+            let real = min(try written(kind, long: 60), Size.widthShown), shown = WidthSlider.shown(tools.style, of: kind, zoom: 1)
+            print("MEASURE slider, \(kind) \(stop): shown \(shown), written \(real)")
             #expect(abs(shown - real) < max(0.4, 0.12 * real), "\(kind) \(stop): \(shown) for \(real)")
         }
+    }
+
+    private nonisolated static let byHand: [(ToolKind, CGFloat, CGFloat, CGFloat)] = [
+        (.fountainPen, 2, 1.55, 4), (.fountainPen, 4, 1.22, 8), (.fountainPen, 8, 2.31, 16),
+        (.calligraphy, 5, 1, 8.17), (.calligraphy, 8, 1.99, 14.06), (.calligraphy, 14, 3, 22.71),
+        (.pencil, 2.5, 0.78, 0.74), (.pencil, 4, 1.39, 1.32), (.pencil, 7, 3.21, 3.14),
+        (.highlighter, 12, 10.03, 10.03), (.highlighter, 20, 16.9, 16.9), (.highlighter, 32, 27.52, 27.52),
+    ]
+
+    /// And as thick as PencilKit's own line under a finger, measured on the screen of an iPad: `across` the page and `down` it.
+    /// The fountain pen and the calligraphy pen are thin one way and thick the other, and the dot is between the two.
+    @Test(arguments: WidthSampleTests.byHand)
+    func theDotIsAsThickAsALineWrittenByHand(_ kind: ToolKind, _ width: CGFloat, across: CGFloat, down: CGFloat) {
+        tools.tap(kind)
+        tools.setWidth(width)
+        let shown = WidthSlider.shown(tools.style, of: kind, zoom: 1), slack = max(0.4, 0.12 * min(across, down))
+        #expect(shown > min(across, down) - slack && shown < max(across, down) + slack, "\(kind) \(width): \(shown) for \(across) and \(down)")
     }
 
     /// The thicker stop never looks thinner, and the page's zoom changes the line and not the eraser.

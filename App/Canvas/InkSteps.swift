@@ -16,18 +16,22 @@ struct ComingInk {
         /// It went further than a tap.
         var isLine = false
         var copy: StrokeCopy?
+        /// It is among these. One the app has no copy of is known by its time alone.
+        func isIn(_ ink: [PKStroke]) -> Bool { copy?.isIn(ink) ?? ink.contains { $0.path.creationDate > begun } }
     }
     private var strokes: [Stroke] = []
     /// The one under the hand was begun then. Nil when there is none, or it is in the drawing.
     var under: Date?
     /// The app was told that it leaves while this stroke was under the hand.
     var isLeaving = false
-    /// When the strokes were begun whose copies are in the drawing, since the last stroke began.
-    private var kept: [Date] = []
+    /// The copies that are in the drawing. PencilKit brings its strokes in their order, so once it brings a newer one these are done.
+    private var kept: [StrokeCopy] = []
     /// The last stroke whose touch was taken away with nobody leaving, as by a palm, and when that was.
     private var taken: (copy: StrokeCopy, at: Date)?
 
     var isEmpty: Bool { strokes.isEmpty }
+    /// PencilKit may still bring a stroke whose copy is in the drawing.
+    var hasKept: Bool { !kept.isEmpty }
     private var isAwaited: Bool {
         let now = Date()
         return strokes.contains { now < $0.until }
@@ -50,10 +54,9 @@ struct ComingInk {
 
     /// `lifted`: when the one before it did. That one was begun before then, and this one after.
     mutating func began(after lifted: Date) {
-        beganByApp()
         let begun = max(Date().addingTimeInterval(-NotebookCanvasView.early), lifted)
         strokes.append(Stroke(begun: begun))
-        under = begun
+        (under, isLeaving, taken) = (begun, false, nil)
     }
 
     /// A stroke of the app's own began, or another tool: those that lifted before it are still to come.
@@ -83,23 +86,29 @@ struct ComingInk {
         let all = copies + (last.map { [$0] } ?? [])
         guard !all.isEmpty else { return [] }
         (strokes, under, taken) = ([], nil, nil)
-        kept += all.map(\.begun)
+        kept += all
         return all
     }
 
-    /// PencilKit put a stroke in the drawing whose copy is there already: when that one was begun. `made`: when PencilKit
-    /// says that it was made, which is a moment later.
-    mutating func cameAfterAll(_ made: @autoclosure () -> Date?) -> Date? {
-        guard !kept.isEmpty, let date = made(), let at = kept.lastIndex(where: { $0 < date && date.timeIntervalSince($0) < 1 }) else { return nil }
-        return kept.remove(at: at)
+    /// PencilKit put a stroke in the drawing whose copy is there already: where in `ink` it is, which may be under that copy,
+    /// and when the copy was begun.
+    mutating func cameAfterAll(in ink: @autoclosure () -> [PKStroke]) -> (at: Int, begun: Date)? {
+        guard !kept.isEmpty else { return nil }
+        let ink = ink()
+        for i in kept.indices.reversed() {
+            if let at = ink.lastIndex(where: kept[i].isSame) { return (at, kept.remove(at: i).begun) }
+        }
+        return nil
     }
 
     /// PencilKit put a stroke in the drawing, the last one of `ink`: when that one was begun. Those before it were given up,
-    /// and of them only the ones the app has a copy of are still to go there.
+    /// and of them only the ones the app has a copy of are still to go there. None when it was begun before all of these.
     mutating func landed(in ink: () -> [PKStroke]) -> Date? {
         guard !isEmpty else { return nil }
-        let there = strokes.count > 1 ? ink() : [], date = there.last?.path.creationDate ?? .distantPast
-        let at = strokes.lastIndex { $0.begun < date } ?? 0
+        let there = strokes.count > 1 || hasKept ? ink() : [], date = there.last?.path.creationDate ?? .distantPast
+        // One whose copy is there may come so changed that the copy does not know it. It is none of these, which still come.
+        guard let at = strokes.lastIndex(where: { $0.begun < date }) ?? (hasKept ? strokes.lastIndex { $0.isIn(there) } : 0) else { return nil }
+        kept = []
         let begun = strokes[at].begun
         if under == begun { under = nil }
         strokes = strokes[..<at].filter { $0.copy?.isIn(there) == false } + strokes[(at + 1)...]
@@ -114,8 +123,13 @@ struct ComingInk {
     /// The drawing was set, or changed with no step of PencilKit's, and `ink` is in it now. What is not there comes from its copy.
     mutating func giveUp(in ink: [PKStroke]) {
         giveUp()
-        let last = ink.last?.path.creationDate ?? .distantPast, under = under
-        strokes.removeAll { $0.begun < last && $0.copy?.isIn(ink) != false && $0.begun != under }
+        came(in: ink)
+    }
+
+    /// Those that lifted and are in `ink` are not on their way any more.
+    mutating func came(in ink: [PKStroke]) {
+        let under = under
+        strokes.removeAll { $0.begun != under && $0.isIn(ink) }
     }
 }
 
@@ -125,13 +139,43 @@ struct StrokeCopy {
     let steps: [HeldFigure.Step], pen: Nib, begun: Date
     var strokes: [PKStroke] { HeldFigure.stroke(steps, tool: pen, begun: begun).map { pen.cut($0) } ?? [] }
 
-    /// PencilKit's own stroke is among these: made when this one was, which it says to a moment, and begun at the same place.
-    func isIn(_ ink: [PKStroke]) -> Bool {
-        guard let place = steps.first?.place else { return true }
-        return ink.contains { stroke in
-            let after = stroke.path.creationDate.timeIntervalSince(begun)
-            guard after > 0, after < 0.3, let first = stroke.path.first?.location.applying(stroke.transform) else { return false }
-            return hypot(first.x - place.x, first.y - place.y) < 4
+    /// When it was made: at the lift, or before it. What PencilKit made later is another stroke.
+    private let seen = Date()
+
+    init(steps: [HeldFigure.Step], pen: Nib, begun: Date) { (self.steps, self.pen, self.begun) = (steps, pen, begun) }
+
+    /// PencilKit's own stroke is among these.
+    func isIn(_ ink: [PKStroke]) -> Bool { ink.contains(where: isSame) }
+
+    /// This is PencilKit's own of the same touch, and not the copy itself: made while that touch was down, and it went the same
+    /// way, from its first place to its last and no further. When in doubt it is another one, and both stay.
+    func isSame(as stroke: PKStroke) -> Bool {
+        let made = stroke.path.creationDate
+        guard made > begun, made < seen, made.timeIntervalSince(begun) < 1 else { return false }
+        let its = Way(stroke.path.map { $0.location.applying(stroke.transform) }), all = steps.map(\.place)
+        // PencilKit may leave out where the touch lifted.
+        return its.isWithin(Way(all)) || its.isWithin(Way(all.dropLast()))
+    }
+
+    /// Where a touch went, as far as two tellings of it agree.
+    private struct Way {
+        var first = CGPoint.zero, last = CGPoint.zero, box = CGRect.null, length: CGFloat = 0
+        init(_ places: some Collection<CGPoint>) {
+            guard let start = places.first else { return }
+            (first, last) = (start, start)
+            for place in places {
+                length += hypot(place.x - last.x, place.y - last.y)
+                box = box.union(CGRect(origin: place, size: .zero))
+                last = place
+            }
+        }
+
+        /// The two were at most half a point apart when measured.
+        func isWithin(_ other: Way) -> Bool {
+            guard !box.isNull, !other.box.isNull else { return false }
+            let off = [first.x - other.first.x, first.y - other.first.y, last.x - other.last.x, last.y - other.last.y,
+                       box.minX - other.box.minX, box.minY - other.box.minY, box.maxX - other.box.maxX, box.maxY - other.box.maxY]
+            return off.allSatisfy { abs($0) < 4 } && length <= other.length * 1.1 + 4
         }
     }
 }
@@ -150,18 +194,32 @@ final class InkSteps: UndoManager {
     override var canUndo: Bool { !rest && super.canUndo }
     override var canRedo: Bool { !rest && super.canRedo }
     override func undo() {
-        let swaps = isSwapping
-        isSwapping = false
-        guard canUndo, swaps || isClear(or: { $0.undo() }) else { return }
-        if !swaps { onUndo() }
-        super.undo()
+        defer { isSwapping = false }
+        guard canUndo, isSwapping || isClear(or: { $0.undo() }) else { return }
+        if !isSwapping { onUndo() }
+        repeat {
+            isSpent = false
+            super.undo()
+        } while isSpent && canUndo
     }
     /// At once when only a copy is still to go in the drawing: that is a new step, and leaves nothing to put back.
     override func redo() { if canRedo, !isDown && coming.isOverdue || isClear(or: { $0.redo() }) { super.redo() } }
 
+    /// The step that was just taken back had nothing left to take. One press takes the step before it, too.
+    private var isSpent = false
+    /// For the step that put `copy` in the drawing. When PencilKit brings the stroke all the same it has a newer step,
+    /// which takes the copy.
+    // ponytail: when no step is before this one the button is still on, for one press that does nothing.
+    func mayBeSpent(_ copy: StrokeCopy) {
+        registerUndo(withTarget: self) { steps in
+            steps.isSpent = steps.canvas.map { !$0.drawing.strokes.contains { abs($0.path.creationDate.timeIntervalSince(copy.begun)) < 0.001 } } ?? false
+        }
+    }
+
     /// Told before a step is taken back, and not when another only takes its place.
     var onUndo: () -> Void = {}
-    private var isSwapping = false
+    /// The newest step is taken back for another to take its place.
+    private(set) var isSwapping = false
 
     /// The canvas whose steps these are.
     weak var canvas: PKCanvasView?
@@ -216,6 +274,7 @@ final class InkSteps: UndoManager {
     /// the app's to write, and comes with a step of the app's.
     func began(pencil: Bool, byApp: Bool = false) {
         (isDown, isPencil) = (true, pencil)
+        if coming.hasKept { open = nil }
         if !byApp, canvas?.tool is PKInkingTool { return coming.began(after: liftedAt) }
         coming.beganByApp()
         if !byApp { before = canvas?.drawing }
@@ -245,9 +304,14 @@ final class InkSteps: UndoManager {
             if !coming.isEmpty { coming.giveUp(in: canvas?.drawing.strokes ?? []) }
             return
         }
-        if let begun = coming.cameAfterAll(canvas.drawing.strokes.last?.path.creationDate) {
+        if let late = coming.cameAfterAll(in: canvas.drawing.strokes) {
+            var strokes = canvas.drawing.strokes
+            // While the next one is on its way both stay: setting the drawing now would lose that.
+            let stays = isBusy, begun = stays ? strokes[late.at].path.creationDate : late.begun
             own.back = { Self.drawn(after: begun - 0.001, until: begun + 0.001, at: nil, in: $0) }
-            canvas.drawing = PKDrawing(strokes: canvas.drawing.strokes.dropLast())
+            guard !stays else { return coming.came(in: strokes) }
+            strokes.remove(at: late.at)
+            canvas.drawing = PKDrawing(strokes: strokes)
             return
         }
         if let was {
@@ -259,7 +323,11 @@ final class InkSteps: UndoManager {
                 return
             }
         }
-        guard let begun = coming.landed(in: { canvas.drawing.strokes }) else { return }
+        guard let begun = coming.landed(in: { canvas.drawing.strokes }) else {
+            // This was the app putting its copy there after PencilKit had made the step: that one is still to tell of its ink.
+            if coming.hasKept { open = own }
+            return
+        }
         let until = Date()
         own.back = { Self.drawn(after: begun, until: until, at: place, in: $0) }
     }
@@ -269,7 +337,7 @@ final class InkSteps: UndoManager {
     /// for this knows that no stroke is under way.
     func leaveNewestToPencilKit() {
         newest?.back = nil
-        isSwapping = true
+        isSwapping = canUndo
         gaveUp()
     }
 

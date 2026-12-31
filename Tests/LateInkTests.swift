@@ -182,6 +182,211 @@ struct LateInkTests {
         #expect(kept(page).count == 2)
     }
 
+    // MARK: A stroke that comes when its copy is there
+
+    private var strokes: [PKStroke] { view.paper.drawing.strokes }
+
+    /// A tap or a line that nobody waits for any longer has its copy on the page. PencilKit brings it all the same, and may
+    /// put it under that copy. It is there once, on the page and in the files.
+    @Test(arguments: [false, true], [false, true]) func aStrokeThatComesWhenItsCopyIsThereIsThereOnce(line: Bool, under: Bool) async throws {
+        let finger = take(.ballPen)
+        hand.write(at: 500, finger: finger)
+        hand.land()
+        if line { hand.write(at: 300, finger: finger) } else { _ = tap(at: dot, finger: finger) }
+        try await until { strokes.count == 2 }
+        hand.land(anyway: true, under: under)
+        #expect(strokes.count == 2)
+        view.leave()
+        #expect(kept(page).count == 2)
+    }
+
+    /// One step back takes it, whichever of the two stayed, and leaves what was there before; the step again brings it.
+    @Test(arguments: LateInkTests.kinds, [false, true]) func aStepBackTakesTheStrokeThatCameToItsCopy(_ kind: ToolKind, under: Bool) async throws {
+        let finger = take(kind)
+        hand.write(at: 500, finger: finger)
+        hand.land()
+        hand.write(at: 300, finger: finger)
+        view.left() // nobody waits
+        #expect(strokes.count == 2)
+        hand.land(anyway: true, under: under)
+        #expect(strokes.count == 2)
+        view.undo()
+        try await until { strokes.count == 1 }
+        #expect(abs(start(strokes[0]).x - 500) < 5)
+        view.redo()
+        try await until { strokes.count == 2 }
+        view.leave()
+        #expect(kept(page).count == 2)
+        view.undo()
+        try await until { strokes.count == 1 }
+        view.leave()
+        #expect(kept(page).count == 1)
+    }
+
+    /// Each step back takes one stroke, and each step again brings one, also when the copy of the last one had a step of its own.
+    @Test(arguments: [false, true]) func theStepsBackAfterALateStrokeTakeOneEach(under: Bool) async throws {
+        let finger = take(.highlighter)
+        hand.write(at: 500, finger: finger)
+        hand.land()
+        hand.write(at: 300, finger: finger)
+        view.left()
+        hand.land(anyway: true, under: under)
+        for _ in 1...2 {
+            view.undo()
+            try await until { strokes.count == 1 }
+            #expect(abs(start(strokes[0]).x - 500) < 5)
+            view.undo()
+            try await until { strokes.isEmpty }
+            view.leave()
+            #expect(kept(page).isEmpty)
+            view.redo()
+            try await until { strokes.count == 1 }
+            #expect(abs(start(strokes[0]).x - 500) < 5)
+            view.redo()
+            try await until { strokes.count == 2 }
+            view.leave()
+            #expect(kept(page).count == 2)
+        }
+    }
+
+    /// The copy of a line in dashes is many strokes. The whole line that comes late is none of them, and one step takes them all.
+    @Test(arguments: [(ToolKind.highlighter, 5), (.fountainPen, 4), (.pencil, 4)] as [(kind: ToolKind, width: CGFloat)], [false, true])
+    func aDashedLineWhoseCopyIsThereIsThereOnce(_ pen: (kind: ToolKind, width: CGFloat), under: Bool) async throws {
+        tools.tap(pen.kind)
+        (tools.style.customWidth, tools.style.line) = (pen.width, .dashed)
+        (view.tools, view.tools) = (nil, tools)
+        hand.write(at: 300)
+        try #require(hand.isPencilKits)
+        view.left()
+        let dashes = strokes.count
+        try #require(dashes > 1)
+        hand.land(anyway: true, under: under)
+        #expect(strokes.count == dashes)
+        view.leave()
+        #expect(kept(page).count == dashes)
+        view.undo()
+        try await until { strokes.isEmpty }
+        view.redo()
+        try await until { strokes.count == dashes }
+        view.leave()
+        #expect(kept(page).count == dashes)
+    }
+
+    /// The copy is put there after PencilKit made its step and before it tells of the ink: that step is the stroke's all the same.
+    @Test(arguments: [false, true]) func aStrokeWhoseStepCameBeforeItsCopyIsThereOnce(under: Bool) async throws {
+        hand.write(at: 300, finger: take(.highlighter))
+        hand.land(anyway: true, under: under) { view.left() }
+        #expect(strokes.count == 1)
+        view.leave()
+        #expect(kept(page).count == 1)
+        view.undo()
+        try await until { strokes.isEmpty }
+    }
+
+    /// Two dots at one place, written fast, are two: PencilKit brings both of them late, or one, or the second while the
+    /// first is given up before there is a copy.
+    @Test(arguments: ["both", "first", "second", "none", "second before the copies"]) func twoDotsAtOnePlaceAreTwo(_ comes: String) async throws {
+        let finger = take(.highlighter), first = tap(at: dot, finger: finger), second = tap(at: dot, finger: finger)
+        if comes == "second before the copies" { hand.land(second) }
+        view.left()
+        #expect(strokes.count == 2)
+        if ["both", "first"].contains(comes) { hand.land(first, anyway: true, under: true) }
+        if ["both", "second"].contains(comes) { hand.land(second, anyway: true, under: true) }
+        #expect(strokes.count == 2)
+        view.leave()
+        #expect(kept(page).count == 2)
+    }
+
+    /// The same line drawn twice, as short as a dash or down the page, is two: PencilKit brings both of them late, or the first
+    /// one never and the second one in time.
+    @Test(arguments: [8, 120] as [CGFloat], [true, false]) func aLineOverTheSameLineIsTwo(long: CGFloat, late: Bool) async throws {
+        let finger = take(.highlighter)
+        func draw() -> PKStroke {
+            hand.down(dot, force: 1, finger: finger)
+            for i in 1...8 { hand.move(to: CGPoint(x: dot.x, y: dot.y + long * CGFloat(i) / 8), force: 1) }
+            hand.up()
+            return hand.stroke
+        }
+        let first = draw()
+        if !late { view.left() }
+        let second = draw()
+        if late {
+            view.left()
+            hand.land(first, anyway: true, under: true)
+            hand.land(second, anyway: true, under: true)
+        } else {
+            hand.land(second)
+        }
+        #expect(strokes.count == 2)
+        view.leave()
+        #expect(kept(page).count == 2)
+        view.undo()
+        try await until { strokes.count == 1 }
+    }
+
+    /// The other half of the screen brings a stroke that was written there at the same time, elsewhere or the very same way.
+    @Test(arguments: [300, 500] as [CGFloat], [false, true]) func aStrokeOfTheOtherHalfStaysBesideTheCopy(x: CGFloat, under: Bool) async throws {
+        let finger = take(.highlighter), half = Self.open(store, notebook, defaults, tools), there = Writer(half.paper)
+        defer { half.close() }
+        hand.write(at: 300, finger: finger) { hand in
+            there.write(at: x, finger: finger)
+            there.land()
+            hand.up()
+        }
+        view.left()
+        half.leave()
+        try await until { strokes.count == 2 }
+        hand.land(anyway: true, under: under)
+        #expect(strokes.count == 2)
+        #expect(strokes.contains { abs(start($0).x - x) < 5 } && strokes.contains { abs(start($0).x - 300) < 5 })
+        view.leave()
+        #expect(kept(page).count == 2)
+    }
+
+    /// The hand wrote on after the copy was made of what there was: all of the line stays.
+    @Test func aLineThatWentOnAfterItsCopyIsAllThere() async throws {
+        hand.write(at: 300, finger: take(.highlighter)) { hand in
+            view.left()
+            for i in 1...20 { hand.move(to: CGPoint(x: 300 + CGFloat(i) * 5, y: 320), force: 1) }
+            hand.up()
+        }
+        hand.land(anyway: true)
+        #expect(strokes.count == 2) // which of them is the whole line is not for the app to say
+        #expect(strokes.contains { $0.path.contains { $0.location.x > 390 } })
+    }
+
+    /// Such a line comes while the next one is still on its way: it is not taken for that one, which is there too.
+    @Test(arguments: [false, true]) func aLineItsCopyDoesNotKnowLosesNotTheNextOne(under: Bool) async throws {
+        let finger = take(.highlighter)
+        hand.write(at: 300, finger: finger) { hand in
+            view.left()
+            for i in 1...20 { hand.move(to: CGPoint(x: 300 + CGFloat(i) * 5, y: 320), force: 1) }
+            hand.up()
+        }
+        let late = hand.stroke
+        hand.write(at: 500, finger: finger)
+        hand.land(late, anyway: true, under: under)
+        view.leave()
+        let places = kept(page).map { start($0).x + view.layout.slots[0].origin.x }
+        #expect(places.filter { abs($0 - 500) < 5 }.count == 1 && places.contains { abs($0 - 300) < 5 })
+    }
+
+    /// PencilKit brings the stroke while the next one is under the hand, which it would lose were the drawing set now. So both
+    /// stay, and the one under the hand is still known to be on its way: who leaves before it lands finds it.
+    @Test(arguments: [false, true]) func aStrokeThatComesUnderTheNextOneHoldsNothingBack(under: Bool) async throws {
+        let finger = take(.highlighter)
+        hand.write(at: 300, finger: finger)
+        view.left()
+        let late = hand.stroke
+        hand.write(at: 500, finger: finger) { hand in
+            hand.land(late, anyway: true, under: under)
+            hand.up()
+        }
+        view.leave()
+        let places = kept(page).map { start($0).x + view.layout.slots[0].origin.x }
+        #expect(places.contains { abs($0 - 500) < 5 } && places.contains { abs($0 - 300) < 5 })
+    }
+
     // MARK: Leaving
 
     /// The stroke lifted and is not in the drawing. It is in the files at once, because the app may be

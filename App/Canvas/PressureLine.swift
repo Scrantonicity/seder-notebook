@@ -12,14 +12,65 @@ struct Nib {
     init(_ tool: PKInkingTool, width: CGFloat? = nil, line: LineStyle = .solid) { (self.tool, self.width, self.line) = (tool, width ?? tool.width, line) }
 
     /// What the app writes of a stroke with this pen: the stroke, or its dashes or dots, without the first `known`.
+    /// The ballpoint's are cut while it writes. A line of another ink is cut once it is whole (`StrokeProcessor.finish`).
     func cut(_ stroke: PKStroke, known: Int = 0) -> [PKStroke] {
-        StrokeProcessor.dashed(stroke, line: line, steady: PenPressure.size(ofWidth: PenPressure.middle(width)), known: known) ?? [stroke]
+        StrokeProcessor.dashed(stroke, line: line, steady: inkType == .pen ? PenPressure.size(ofWidth: PenPressure.middle(width)) : nil, known: known) ?? [stroke]
     }
 
     var inkType: PKInkingTool.InkType { tool.inkType }
     var color: UIColor { tool.color }
+
+    /// How large the points of its line are, how dark, and how thick the line is on the page (`PKInk.InkType`).
+    var pointSize: CGFloat { inkType.pointSize(width) }
+    var pointOpacity: CGFloat { inkType == .pencil ? 0.433 : 1 }
+    var drawn: CGFloat { inkType.drawn(width) }
+
     /// Finer than PencilKit can write: each stroke has to get its width from the app, a finger's too.
     var isFine: Bool { inkType == .pen && width < PKInk.InkType.pen.validWidthRange.lowerBound }
+
+    // MARK: The pen that wrote a line
+
+    /// Up to this size nothing is seen of a point.
+    private var unseen: CGFloat { [.pen, .monoline, .fountainPen].contains(inkType) ? 2 : 0 }
+
+    /// Of the points of `line`, read once: what is seen of the size of each, all together, and how the hand made them.
+    private func read(_ line: [PKStroke]) -> (seen: CGFloat, marks: [PenPressure.Mark]) {
+        let unseen = unseen // not told anew for each of the points: that is the slowest of all here
+        var (seen, marks): (CGFloat, [PenPressure.Mark]) = (0, [])
+        for piece in line {
+            let scale = InkPick.scale(of: piece.transform)
+            for point in piece.path {
+                seen += scale * max(0, point.size.width - unseen)
+                marks.append((point.location, point.timeOffset, point.force))
+            }
+        }
+        return (seen, marks)
+    }
+
+    /// What would be seen of them, were this the pen under the same hand.
+    private func own(_ marks: [PenPressure.Mark]) -> CGFloat {
+        guard inkType == .pen else { return CGFloat(marks.count) * (pointSize - unseen) }
+        let unseen = unseen, widths = PenPressure.widths(marks, pen: width) ?? marks.map { _ in PenPressure.middle(width) }
+        return widths.reduce(0) { $0 + PenPressure.size(ofWidth: $1) - unseen }
+    }
+
+    private static func like(_ stroke: PKStroke, width: CGFloat) -> Nib { Nib(PKInkingTool(stroke.ink.inkType, color: stroke.ink.color, width: width), width: width) }
+
+    /// Which of its tool's widths wrote a line, given by all its pieces: the one whose points are nearest to
+    /// what it has. The size of a point is not the pen's width, and in no two inks is it the same part of it.
+    static func width(of line: [PKStroke]) -> CGFloat {
+        guard let first = line.first else { return 0 }
+        let (seen, marks) = like(first, width: 0).read(line)
+        return ToolKind(inkType: first.ink.inkType.rawValue).allWidths.map { ($0, off: abs(seen - like(first, width: $0).own(marks))) }.min { $0.off < $1.off }?.0 ?? 0
+    }
+
+    /// The line as a pen of this width writes it: where the hand pressed more or less it stays so.
+    static func wide(_ line: [PKStroke], _ width: CGFloat) -> [PKStroke] {
+        guard let first = line.first else { return line }
+        let nib = like(first, width: width), (seen, marks) = nib.read(line), own = nib.own(marks)
+        guard seen > 0, own > 0 else { return line }
+        return line.map { InkRestyle.wide($0, by: own / seen, over: nib.unseen) }
+    }
 }
 
 /// The pen's line while the app writes it (`PenPressure`): what is seen from the first touch until the

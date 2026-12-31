@@ -80,10 +80,12 @@ final class DurabilityTests: XCTestCase {
         waitForStrokes(1, in: again)
     }
 
-    /// Forty slides are coming in, a few every half second, and the app is killed a second or
-    /// two in. The next launch offers to go on, and then the notebook has every slide once.
+    /// Slides are coming in, some every half second, and the app is killed in the middle. The next
+    /// launch offers to go on, and then the notebook has every slide once. At that rate this many
+    /// take over twenty seconds: a slow machine can need eleven from the app's opening to its end.
     @MainActor func testImportSurvivesAKill() {
-        let app = launch(["-uiTestImport", "40"])
+        let slides = 1500
+        let app = launch(["-uiTestImport", "\(slides)"])
         XCTAssertTrue(element("library.notebook", in: app).waitForExistence(timeout: 10), "the import did not start")
         Thread.sleep(forTimeInterval: 1)
         app.terminate()
@@ -91,19 +93,19 @@ final class DurabilityTests: XCTestCase {
         let again = launch()
         tap("library.notebook", in: again)
         XCTAssertTrue(element("canvas", in: again).waitForExistence(timeout: 10))
-        XCTAssertLessThan(pageCount(in: again), 40, "the import had finished before the app was killed")
+        XCTAssertLessThan(pageCount(in: again), slides, "the import had finished before the app was killed")
         tap("import.action", in: again) // "להמשיך את הייבוא"
         // The offer gives way to the line that counts the slides as they come in, and that line goes with the last.
         let coming = again.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier == 'import.action' OR label BEGINSWITH %@", "מייבא עמודים")).firstMatch
-        XCTAssertTrue(coming.waitForNonExistence(timeout: 30), "the slides are still coming in")
-        XCTAssertEqual(pageCount(in: again), 40)
+        XCTAssertTrue(coming.waitForNonExistence(timeout: 120), "the slides are still coming in")
+        XCTAssertEqual(pageCount(in: again), slides)
 
         // And it stays whole: nothing is offered and nothing is added at the launch after.
         again.terminate()
         let third = launch()
         tap("library.notebook", in: third)
-        XCTAssertEqual(pageCount(in: third), 40)
+        XCTAssertEqual(pageCount(in: third), slides)
         XCTAssertFalse(element("import.action", in: third).exists)
     }
 }

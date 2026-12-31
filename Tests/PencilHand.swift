@@ -56,10 +56,15 @@ final class Landing: UIView, PKCanvasViewDelegate {
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
-    func land(_ stroke: PKStroke) {
+    /// `under`: it lies under the last stroke of the drawing. `between`: what the app does after PencilKit made its step
+    /// and before it tells of the ink.
+    func land(_ stroke: PKStroke, under: Bool = false, between: () -> Void = {}) {
         let steps = canvas.undoManager
         steps?.asOneStep { steps?.registerUndo(withTarget: self, selector: #selector(goBack), object: Command(canvas.drawing, sets)) }
-        set(PKDrawing(strokes: canvas.drawing.strokes + [stroke]))
+        between()
+        var strokes = canvas.drawing.strokes
+        strokes.insert(stroke, at: max(0, strokes.count - (under ? 1 : 0)))
+        set(PKDrawing(strokes: strokes))
     }
 
     @objc private func goBack(to command: Command) {
@@ -207,12 +212,13 @@ final class Writer {
     }
 
     /// It comes to the drawing; nothing does when PencilKit had no part in it, nor when the app has set the drawing since
-    /// the touch came down: PencilKit drops the stroke by that. `anyway`: as if it did not.
-    func land(_ made: PKStroke? = nil, anyway: Bool = false) {
+    /// the touch came down: PencilKit drops the stroke by that. `anyway`: as if it did not. Then it lies over or `under` what
+    /// the app put there meanwhile: both were seen, and which of them it is differs from one time to the next.
+    func land(_ made: PKStroke? = nil, anyway: Bool = false, under: Bool = false, between: () -> Void = {}) {
         guard isPencilKits else { return }
         let stroke = made ?? stroke, date = stroke.path.creationDate
         let sets = downs.last { abs($0.begun.timeIntervalSince(date)) < 0.001 }?.sets ?? landing.sets
-        if anyway || sets == landing.sets { landing.land(stroke) }
+        if anyway || sets == landing.sets { landing.land(stroke, under: under, between: between) }
     }
 
     /// A line down the page, 30 steps long.

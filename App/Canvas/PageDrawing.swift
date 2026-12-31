@@ -106,6 +106,7 @@ final class PageDrawing: UIView, UIGestureRecognizerDelegate {
     // MARK: Drawing
 
     func start(_ places: [CGPoint]) {
+        things.gatherInk()
         if touch.isPencil { things.penCameDown() } else { things.letGo() }
         guard let first = places.first, let spot = things.spot(here(first)) else { return }
         if kind == .laser { return shine(places, isNew: true) }

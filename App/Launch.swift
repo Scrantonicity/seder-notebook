@@ -73,7 +73,7 @@ enum Launch {
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
     /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
     /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet,
-    /// "pressure" the pen's line under a light hand, a firm one, and one that grows firm.
+    /// "pressure" the pen's line under a light hand, a firm one, and one that grows firm, and "pens" letters by such hands and the lines the app makes.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
@@ -266,6 +266,7 @@ enum Launch {
         if sample?.hasPrefix("media") == true { return seedMedia(store) }
         if sample?.hasPrefix("ruler-measure") == true { return seedRuler(store) }
         if let sample, sample.hasPrefix("typed") { return seedTyping(store, for: sample) }
+        if sample == "pens" { return seedPens(store) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
@@ -773,5 +774,94 @@ extension Launch {
         try? FileManager.default.copyItem(at: first, to: folder.appending(path: "הרצאה 1 עותק.pdf"))
         if let closed = files(for: "import-refused").first { try? FileManager.default.moveItem(at: closed, to: folder.appending(path: "מבחן.docx")) }
         return folder
+    }
+}
+
+// MARK: Letters
+
+extension Launch {
+    /// Each letter as the strokes of a hand: places in a box one high, with the line it stands on at 1.
+    private static let letters: [Character: [[(CGFloat, CGFloat)]]] = [
+        "ש": [[(1, 0), (0.95, 0.65), (0.6, 1), (0.15, 0.8), (0, 0)], [(0.52, 0), (0.5, 0.35), (0.3, 0.6)]],
+        "ל": [[(0.25, -0.6), (0.22, -0.02), (0.75, 0), (0.7, 0.45), (0.3, 1)]],
+        "ו": [[(0.1, 0.02), (0.35, 0), (0.36, 0.5), (0.34, 1)]],
+        "ם": [[(0, 0.05), (0.75, 0), (0.8, 0.95), (0.1, 1), (0.08, 0.08)]],
+        "י": [[(0.1, 0), (0.35, 0.04), (0.3, 0.42)]],
+        "3": [[(0, 0.1), (0.35, -0.02), (0.55, 0.2), (0.2, 0.46), (0.6, 0.7), (0.35, 1), (0, 0.9)]],
+        ".": [[(0.1, 0.98), (0.12, 1)]],
+        "1": [[(0, 0.25), (0.3, 0), (0.3, 0.5), (0.3, 1)]],
+        "4": [[(0.4, 0), (0, 0.65), (0.7, 0.65)], [(0.5, 0.4), (0.5, 1)]],
+        "s": [[(0.5, 0.42), (0.2, 0.35), (0.05, 0.52), (0.45, 0.75), (0.4, 0.97), (0, 0.95)]],
+        "i": [[(0.1, 0.4), (0.1, 0.7), (0.12, 1)], [(0.1, 0.1), (0.12, 0.12)]],
+        "z": [[(0, 0.4), (0.5, 0.4), (0, 1), (0.55, 1)]],
+        "e": [[(0.05, 0.7), (0.55, 0.65), (0.35, 0.38), (0.02, 0.65), (0.15, 0.97), (0.55, 0.9)]],
+    ]
+
+    /// A stroke through `corners`, round at each, by a hand whose force goes from `thin` to `thick` and back: 120 places a second.
+    static func hand(_ corners: [CGPoint], thin: CGFloat, thick: CGFloat) -> PKStroke {
+        var places = [corners[0]]
+        for i in 1..<corners.count {
+            let (a, b) = (corners[i - 1], corners[i]), before = corners[max(i - 2, 0)], after = corners[min(i + 1, corners.count - 1)]
+            let count = max(2, Int(hypot(b.x - a.x, b.y - a.y) / 1.2))
+            func at(_ t: CGFloat, _ p: CGFloat, _ a: CGFloat, _ b: CGFloat, _ n: CGFloat) -> CGFloat {
+                0.5 * (2 * a + (b - p) * t + (2 * p - 5 * a + 4 * b - n) * t * t + (3 * a - p - 3 * b + n) * t * t * t)
+            }
+            for step in 1...count {
+                let t = CGFloat(step) / CGFloat(count)
+                places.append(CGPoint(x: at(t, before.x, a.x, b.x, after.x), y: at(t, before.y, a.y, b.y, after.y)))
+            }
+        }
+        let points = places.enumerated().map { i, place in
+            PKStrokePoint(location: place, timeOffset: Double(i) / 120, size: CGSize(width: 3, height: 3), opacity: 1,
+                          force: thin + (thick - thin) * sin(.pi * CGFloat(i) / CGFloat(places.count - 1)), azimuth: 0, altitude: 1)
+        }
+        return PKStroke(ink: PKInk(.pen, color: blue), path: PKStrokePath(controlPoints: points, creationDate: .now))
+    }
+
+    /// Words of `letters`, in the order they stand on the page from the left.
+    static func written(_ words: String, at start: CGPoint, size: CGFloat, pen: CGFloat, thin: CGFloat, thick: CGFloat) -> [PKStroke] {
+        var (ink, x) = ([PKStroke](), start.x)
+        for letter in words {
+            guard let strokes = letters[letter] else { x += 0.6 * size; continue }
+            for stroke in strokes {
+                let drawn = hand(stroke.map { CGPoint(x: x + $0.0 * size, y: start.y + ($0.1 - 1) * size) }, thin: thin, thick: thick)
+                ink.append(PenPressure.shaped(drawn, pen: pen) ?? drawn)
+            }
+            x += ((strokes.joined().map(\.0).max() ?? 0) + 0.3) * size
+        }
+        return ink
+    }
+
+    /// The same words in three pens, each by a light hand, a usual one and a firm one; large ones; a line in dashes and one in dots;
+    /// and of every other ink the line the app makes, across the page and down it.
+    static func seedPens(_ store: NotebookStore) -> UUID {
+        let notebook = store.create(title: "הרצאה 6")
+        let hands: [(thin: CGFloat, thick: CGFloat)] = [(0.45, 1), (0.7, 1.6), (1.1, 2.4)]
+        var ink: [PKStroke] = []
+        for (row, pen) in ([1.3, 3, 5] as [CGFloat]).enumerated() {
+            for (column, hand) in hands.enumerated() {
+                ink += written("3.14 size םולש", at: CGPoint(x: 60 + 220 * CGFloat(column), y: 130 + 60 * CGFloat(row)), size: 18, pen: pen, thin: hand.thin, thick: hand.thick)
+            }
+        }
+        ink += written("םולש", at: CGPoint(x: 80, y: 400), size: 60, pen: 5, thin: 0.7, thick: 1.6)
+        ink += written("3.14", at: CGPoint(x: 420, y: 400), size: 60, pen: 5, thin: 0.7, thick: 1.6)
+        for (row, line) in [LineStyle.dashed, .dotted].enumerated() {
+            let y = 470 + 40 * CGFloat(row), pen = Nib(PKInkingTool(.pen, color: blue, width: 3), width: 3, line: line)
+            let drawn = hand([CGPoint(x: 60, y: y), CGPoint(x: 260, y: y - 8), CGPoint(x: 460, y: y + 8), CGPoint(x: 700, y: y)], thin: 0.5, thick: 2)
+            ink += pen.cut(PenPressure.shaped(drawn, pen: pen.width) ?? drawn)
+        }
+        for (row, kind) in [ToolKind.fountainPen, .calligraphy, .pencil, .highlighter].enumerated() {
+            for (column, width) in kind.widths.enumerated() {
+                guard let type = kind.inkType else { continue }
+                let nib = Nib(PKInkingTool(type, color: blue, width: width), width: width), at = CGPoint(x: 60 + 220 * CGFloat(column), y: 560 + 75 * CGFloat(row))
+                for way in [CGVector(dx: 3, dy: 0), CGVector(dx: 0, dy: 1)] {
+                    let from = CGPoint(x: at.x + (way.dx == 0 ? 160 : 0), y: at.y + (way.dx == 0 ? 0 : 25))
+                    let steps = (0...45).map { HeldFigure.Step(place: CGPoint(x: from.x + way.dx * CGFloat($0), y: from.y + way.dy * CGFloat($0)), time: Double($0) / 60) }
+                    if let made = HeldFigure.stroke(steps, tool: nib) { ink.append(made) }
+                }
+            }
+        }
+        store.save(PKDrawing(strokes: ink), notebook: notebook.id, page: notebook.pages[0].id)
+        return notebook.id
     }
 }
