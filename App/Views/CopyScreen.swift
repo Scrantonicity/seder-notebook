@@ -416,6 +416,7 @@ struct KeepsCopy: ViewModifier {
                     return made.unread.isEmpty ? made.urls.first.map { CopyExtra.Made.file($0) } ?? .nothing : .unread
                 }
                 desk.takeOut.pdf = { try await Self.pdf(of: $0, in: store, wrote: $1) }
+                desk.takeOut.notebookFile = { try await Self.notebookFile(of: $0, in: store) }
                 desk.takeOut.sound = { try await SoundExport.writeWhole($0, files: $1, to: $2) }
                 desk.takeOut.settle = { NotebookCanvasView.flushAll() } // a page is read from its file
                 await desk.run()
@@ -434,6 +435,18 @@ struct KeepsCopy: ViewModifier {
         guard job.count > 0 else { return nil }
         let made = try await job.files(wrote: wrote)
         return made.urls.first.map { TakeOut.Made(file: $0, unread: Set(made.unread + made.bare).sorted()) }
+    }
+
+    /// A notebook as a file to go on writing in, with its recordings. Nil when it has no page.
+    static func notebookFile(of notebook: Notebook, in store: NotebookStore) async throws -> URL? {
+        func make() async throws -> URL? {
+            // The PDF before it took a while, and the student may be writing.
+            NotebookCanvasView.flushAll()
+            let job = ExportJob([store.notebook(notebook.id) ?? notebook], options: ExportOptions(kind: .notebook, recordings: true), store: store)
+            return job.count == 0 ? nil : try await job.files().urls.first
+        }
+        // A page that was saved while it was read stops it, and the next try finds it at rest.
+        do { return try await make() } catch CocoaError.fileReadUnknown { return try await make() }
     }
 }
 

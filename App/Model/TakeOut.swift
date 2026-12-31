@@ -3,6 +3,7 @@ import Foundation
 /// Where each notebook goes when everything is taken out of the app as files:
 ///
 ///     <subject>/<subject inside it>/<notebook>.pdf
+///                                   <notebook>.sedernotebook   the notebook itself, to go on writing in
 ///                                   <notebook>.m4a             its recording
 ///                                   <notebook> - <title>.m4a   each of them, when there are several
 ///
@@ -34,7 +35,7 @@ nonisolated struct TakeOutPlan: Sendable {
                 place = places[subject.id] ?? place
             }
             items.append(Item(notebook: notebook.id, folders: place,
-                              name: free(Self.name(notebook.title, else: "מחברת"), endings: [".pdf", ".m4a"], in: place)))
+                              name: free(Self.name(notebook.title, else: "מחברת"), endings: [".pdf", ".\(NotebookFile.ending)", ".m4a"], in: place)))
         }
         subjects = places.count
     }
@@ -71,8 +72,8 @@ nonisolated struct TakeOutPlan: Sendable {
 
 /// Everything the student has, as files for any other app, in a new folder inside one they picked. One
 /// notebook at a time is made, put in its place whole and cleared from the iPad, so a full disk, a folder
-/// that went or a stop in the middle leave only whole files there. Nothing comes back from it: that is
-/// what the copies are for (`CopyDesk`).
+/// that went or a stop in the middle leave only whole files there. A notebook comes back from its own file,
+/// one at a time and in no subject: all of them as they were is what the copies are for (`CopyDesk`).
 @Observable
 final class TakeOut {
     nonisolated struct Progress: Equatable, Sendable {
@@ -121,6 +122,8 @@ final class TakeOut {
 
     /// A notebook's PDF, and nil when no page of it has anything; it tells how many pages are drawn.
     @ObservationIgnored var pdf: (Notebook, @escaping @Sendable (Int) -> Void) async throws -> Made? = { _, _ in nil }
+    /// A notebook as a file this app opens to write in, with its recordings, in a folder of its own.
+    @ObservationIgnored var notebookFile: (Notebook) async throws -> URL? = { _ in nil }
     /// Writes a recording to a file, from the files of its sounds. False when a part of it did not read
     /// and is silent there; it throws when none of it reads.
     @ObservationIgnored var sound: ([RecordingBook.Clip], [UUID: URL], URL) async throws -> Bool = { _, _, _ in throw CocoaError(.fileReadCorruptFile) }
@@ -150,11 +153,12 @@ final class TakeOut {
     }
 
     /// Begins, and goes on also when the screen it was asked for on is closed. `locked`: how many stay here.
-    func start(_ notebooks: [Notebook], locked: Int = 0, to picked: URL) {
+    /// `editable`: each goes also as a file to write in.
+    func start(_ notebooks: [Notebook], locked: Int = 0, editable: Bool = true, to picked: URL) {
         guard progress == nil else { return }
         outcome = nil
         progress = Progress(of: notebooks.count, ofPages: notebooks.reduce(0) { $0 + $1.pageCount })
-        run = Task { await take(notebooks, locked: locked, to: picked) }
+        run = Task { await take(notebooks, locked: locked, editable: editable, to: picked) }
     }
 
     func stop() {
@@ -172,7 +176,7 @@ final class TakeOut {
         defaults.removeObject(forKey: Self.key)
     }
 
-    private func take(_ notebooks: [Notebook], locked: Int, to picked: URL) async {
+    private func take(_ notebooks: [Notebook], locked: Int, editable: Bool, to picked: URL) async {
         let inside = picked.startAccessingSecurityScopedResource()
         defer { if inside { picked.stopAccessingSecurityScopedResource() } }
         store.retryFailedSaves()
@@ -196,22 +200,37 @@ final class TakeOut {
                 // Its import was cut or failed in the middle: what it needs to go on is still there.
                 let isPartial = PDFImportJob.Marker(at: store.importMarker(notebook.id)) != nil
                 let before = progress?.pages ?? 0
+                var isDrawn = false, isEmpty = false
                 do {
-                    let made = try await pdf(notebook) { page in Task { @MainActor in self.drew(before + page) } }
-                    if let made {
+                    if let made = try await pdf(notebook, { page in Task { @MainActor in self.drew(before + page) } }) {
                         defer { try? FileManager.default.removeItem(at: made.file.deletingLastPathComponent()) }
                         try await put { try await self.add(made.file, item.folders + ["\(item.name).pdf"], root) }
+                        isDrawn = true
                         if !made.unread.isEmpty { result.notes.append(Self.unread(made.unread, in: notebook.title)) }
-                        if isPartial {
-                            result.notes.append("חלק מהעמודים של „\(notebook.title)” עוד לא נכנסו לאפליקציה, והם חסרים בקובץ.")
-                        }
-                    } else { empty.append(notebook.title) }
-                    try await takeSound(of: notebook, item, &plan, to: root, &result)
-                    if made != nil { result.saved += 1 }
-                } catch where !Task.isCancelled && !(error is Halt) && !NotebookStore.isOutOfSpace(error) {
+                    } else {
+                        isEmpty = true
+                        empty.append(notebook.title)
+                    }
+                } catch where isOfOneFile(error) {
                     // One that cannot be made does not keep the others here.
-                    result.notes.append("המחברת „\(notebook.title)” לא נשמרה.")
                     Troubles.shared.note(.backupFailed, error)
+                }
+                // Also when no PDF of it can be made: then this is all that goes out of it.
+                let isWhole = editable && !isEmpty ? try await takeWhole(notebook, item, to: root, &result) : nil
+                if isPartial, isDrawn || isWhole == true {
+                    result.notes.append("חלק מהעמודים של „\(notebook.title)” עוד לא נכנסו לאפליקציה, והם חסרים בקובץ.")
+                }
+                if isDrawn || isEmpty {
+                    if isWhole == false { result.notes.append(Self.notEditable(notebook.title)) }
+                    do {
+                        try await takeSound(of: notebook, item, &plan, to: root, &result)
+                        if isDrawn { result.saved += 1 }
+                    } catch where isOfOneFile(error) {
+                        result.notes.append("ההקלטות של „\(notebook.title)” לא נשמרו.")
+                        Troubles.shared.note(.backupFailed, error)
+                    }
+                } else {
+                    result.notes.append(isWhole == true ? "ה־PDF של „\(notebook.title)” לא נשמר. הקובץ לעריכה שלה נשמר." : "המחברת „\(notebook.title)” לא נשמרה.")
                 }
                 progress?.saved = result.saved
                 progress?.pages = before + notebook.pageCount
@@ -227,6 +246,29 @@ final class TakeOut {
         }
         defaults.removeObject(forKey: Self.key)
         (progress, outcome) = (nil, result)
+    }
+
+    /// The notebook as a file to write in. False when it could not be made or put there.
+    private func takeWhole(_ notebook: Notebook, _ item: TakeOutPlan.Item, to root: URL, _ result: inout Outcome) async throws -> Bool? {
+        do {
+            try Task.checkCancellation()
+            guard let made = try await notebookFile(notebook) else { return nil }
+            defer { try? FileManager.default.removeItem(at: made.deletingLastPathComponent()) }
+            try await put { try await self.add(made, item.folders + ["\(item.name).\(NotebookFile.ending)"], root) }
+            return true
+        } catch where isOfOneFile(error) {
+            Troubles.shared.note(.backupFailed, error)
+            return false
+        } catch {
+            // The PDF may be there by now, and without this it would look like all of the notebook.
+            result.notes.append(Self.notEditable(notebook.title))
+            throw error
+        }
+    }
+
+    /// Whether what went wrong is of one file, and the rest can still go out.
+    private func isOfOneFile(_ error: any Error) -> Bool {
+        !Task.isCancelled && !(error is Halt) && !NotebookStore.isOutOfSpace(error)
     }
 
     /// The recordings go one by one: one that does not read keeps neither the others here nor the PDF.
@@ -254,7 +296,7 @@ final class TakeOut {
                 try Task.checkCancellation()
                 try await put { try await self.add(made, item.folders + ["\(name).m4a"], root) }
                 if !isWhole { result.notes.append("„\(recording.title)” של „\(notebook.title)” נשמרה עם שקט במקום חלק שלא נקרא.") }
-            } catch where !Task.isCancelled && !(error is Halt) && !NotebookStore.isOutOfSpace(error) {
+            } catch where isOfOneFile(error) {
                 result.notes.append("„\(recording.title)” של „\(notebook.title)” \(isMade ? "לא נשמרה" : "לא נקראה ולא נשמרה").")
             } catch {
                 // The PDF may be there by now, and without this it would look like all of the notebook.
@@ -309,9 +351,11 @@ extension TakeOut {
             : "עמודים \(pages.map(String.init).joined(separator: ", ")) של „\(title)” לא נקראו במלואם, ובקובץ חסר מה שלא נקרא."
     }
 
+    fileprivate static func notEditable(_ title: String) -> String { "הקובץ לעריכה של „\(title)” לא נשמר." }
+
     fileprivate static func empty(_ titles: [String]) -> String {
-        titles.count == 1 ? "אין עמודים במחברת „\(titles[0])”, ולכן אין לה PDF."
-            : "אין עמודים במחברות \(titles.map { "„\($0)”" }.joined(separator: ", ")), ולכן אין להן PDF."
+        titles.count == 1 ? "אין עמודים במחברת „\(titles[0])”, ולכן אין לה קובץ."
+            : "אין עמודים במחברות \(titles.map { "„\($0)”" }.joined(separator: ", ")), ולכן אין להן קבצים."
     }
 }
 
