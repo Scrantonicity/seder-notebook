@@ -12,15 +12,13 @@ struct HoverTests {
 
     @Test func eachToolShowsWhatItWillDo() {
         var style = ToolStyle()
-        // The canvas shows the tips of its own inks; without it the app does.
-        #expect(HoverMark.of(.fountainPen, style, canvasShows: true) == nil)
-        #expect(HoverMark.of(.fountainPen, style, canvasShows: false) == .tip(style.width(of: .fountainPen), broad: true))
-        #expect(HoverMark.of(.shapes, style, canvasShows: true) == .tip(style.width(of: .shapes), broad: false))
+        #expect(HoverMark.of(.fountainPen, style) == .tip(style.width(of: .fountainPen), broad: true))
+        #expect(HoverMark.of(.shapes, style) == .tip(style.width(of: .shapes), broad: false))
         style.eraser = .part
-        #expect(HoverMark.of(.eraser, style, canvasShows: true) == .ring(style.width(of: .eraser)))
+        #expect(HoverMark.of(.eraser, style) == .ring(style.width(of: .eraser)))
         style.eraser = .whole
-        #expect(HoverMark.of(.eraser, style, canvasShows: true) == .taken && HoverMark.of(.lasso, style, canvasShows: true) == .taken)
-        #expect(HoverMark.of(.hand, style, canvasShows: false) == nil)
+        #expect(HoverMark.of(.eraser, style) == .taken && HoverMark.of(.lasso, style) == .taken)
+        #expect(HoverMark.of(.hand, style) == nil)
     }
 
     /// The tip is as wide as the line that would land, which is not the number on the slider. The figures, the tape and the
@@ -29,7 +27,7 @@ struct HoverTests {
     func theTipIsAsWideAsTheLine(_ tool: (kind: ToolKind, width: CGFloat, thick: CGFloat)) throws {
         var style = ToolStyle()
         style.customWidth = tool.width
-        guard case .tip(let width, _) = HoverMark.of(tool.kind, style, canvasShows: false) else { Issue.record("no tip"); return }
+        guard case .tip(let width, _) = HoverMark.of(tool.kind, style) else { Issue.record("no tip"); return }
         #expect(abs(width - tool.thick) < 0.01, "\(width)")
     }
 
@@ -88,7 +86,8 @@ struct HoverLayerTests {
         let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id, name = "hover-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
-        let view = NotebookCanvasView(store: store, notebookID: id, settings: defaults), tools = ToolState(defaults: defaults)
+        let view = NotebookCanvasView(store: store, notebookID: id, settings: defaults), tools = ToolState(defaults: defaults), handle = CanvasHandle(), objects = handle.objects
+        view.handle = handle
         let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
         // PencilKit makes its own only where a pencil can hover; this one stands where it lies.
         let inside = UIView(), theirs = UIHoverGestureRecognizer()
@@ -113,6 +112,11 @@ struct HoverLayerTests {
                 #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - thick) < 0.01, "\(kind), \(width)")
             }
         }
+        // With the objects in hand the pencil writes nothing.
+        objects.mode = .objects
+        view.hover.show(at: at, angle: 0, asOnTheIPad: true)
+        #expect(view.hover.shown == nil && !theirs.isEnabled)
+        objects.mode = .ink
         defaults.set(true, forKey: InputSettings.systemTools)
         view.showTools()
         #expect(theirs.isEnabled)

@@ -9,7 +9,8 @@ final class HoverLayer: UIView {
     private let canvas: PKCanvasView
     private let settings: UserDefaults
     private let mark = CAShapeLayer()
-    weak var tools: ToolState?
+    /// Nil with Apple's tray, whose pens PencilKit shows as wide as they write.
+    weak var tools: ToolState? { didSet { quietCanvas() } }
     /// The pencil is on the page: what hovers then is not shown.
     var isBusy: () -> Bool = { false }
 
@@ -42,7 +43,13 @@ final class HoverLayer: UIView {
 
     func inkChanged() { (near, looked) = (nil, nil) }
 
+    /// PencilKit shows a tip and a shadow of its own, as wide as its own pen: it knows neither the app's finer widths
+    /// nor its curve (`PenPressure`). There is no switch for it, but what it follows is a hover recogniser in the
+    /// views inside the canvas. It makes that one when it likes, so it is looked for whenever a pencil comes near.
+    private func quietCanvas() { canvas.ownHovers.forEach { $0.isEnabled = tools == nil } }
+
     @objc private func hovered(_ hover: UIHoverGestureRecognizer) {
+        if hover.state == .began { quietCanvas() }
         guard hover.state == .began || hover.state == .changed else { return leave() }
         var roll: CGFloat = 0, iPad = true
         if #available(iOS 17.5, *) { (roll, iPad) = (hover.rollAngle, UIPencilInteraction.prefersHoverToolPreview) }
@@ -55,13 +62,13 @@ final class HoverLayer: UIView {
     }
 
     func show(at place: CGPoint, angle: CGFloat, asOnTheIPad iPad: Bool) {
-        guard let tools, !isBusy(), HoverChoice.chosen(in: settings).isOn(asOnTheIPad: iPad),
-              let what = HoverMark.of(tools.tool, tools.style, canvasShows: iPad) else { return mark.isHidden = true }
+        guard let tools, !isBusy(), things.mode == .ink, HoverChoice.chosen(in: settings).isOn(asOnTheIPad: iPad),
+              let what = HoverMark.of(tools.tool, tools.style) else { return mark.isHidden = true }
         let quiet = UIColor.secondaryLabel.resolvedColor(with: traitCollection).cgColor
         switch what {
         case .tip(let width, let broad):
             let ink = tools.shown(tools.style.ink(of: tools.tool))
-            mark.path = HoverMark.nib(max(width * things.zoom, 2), at: place, angle: broad ? angle : nil)
+            mark.path = HoverMark.nib(max(width * things.zoom, 1), at: place, angle: broad ? angle : nil)
             (mark.fillColor, mark.strokeColor, mark.lineWidth) = (UIColor(red: ink[0], green: ink[1], blue: ink[2], alpha: ink[3]).cgColor, nil, 0)
         case .ring(let width):
             mark.path = HoverMark.nib(width, at: place, angle: nil)
