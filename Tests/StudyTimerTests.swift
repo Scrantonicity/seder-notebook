@@ -305,6 +305,20 @@ import Testing
         #expect(place.inset(card: 90, top: false, right: false, taken: true) == CGSize(width: 24, height: 24 + 44 + 8))
     }
 
+    /// The box grows by a row when the choices of a tool open in it, and only at the side it stands.
+    @Test func itMakesRoomForTheChoicesOfATool() {
+        for dock in [ToolBarDock.left, .right, .bottom, .top] {
+            let place = StudyCardPlace(width: 820, dock: dock, below: 60)
+            var thick = place
+            thick.isThick = true
+            for right in [true, false] {
+                let (before, after) = (place.inset(card: 200, top: false, right: right), thick.inset(card: 200, top: false, right: right))
+                #expect(after.width - before.width == (dock == (right ? .right : .left) ? ToolBarLayout.stripHeight : 0))
+                #expect(after.height - before.height == (dock == .bottom ? ToolBarLayout.stripHeight : 0))
+            }
+        }
+    }
+
     @Test func itStandsOnTheWritingWindow() {
         let place = StudyCardPlace(width: 820, dock: .bottom, below: 300)
         #expect(place.inset(card: 200, top: false, right: true).height == 308)

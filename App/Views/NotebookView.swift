@@ -31,6 +31,8 @@ struct NotebookView: View {
     @State private var focused = false
     @State private var renaming = Renaming()
     @State private var settingsOpen = false
+    @State private var timerOpen = false
+    @State private var studyRoom = StudyCardRoom()
     /// The writing tools as this notebook left them.
     @State private var tools: ToolState
     /// What stands open in the box of tools.
@@ -195,6 +197,9 @@ struct NotebookView: View {
             .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
                 SettingsSheet(tools: tools).presented(with: store, thumbnails)
             }
+            .sheet(isPresented: $timerOpen, onDismiss: { canvas.view?.showTools() }) {
+                StudySheet(isNarrow: width < 600).presented(with: store, thumbnails)
+            }
             .fullScreenCover(isPresented: $managing, onDismiss: { canvas.view?.showTools() }) {
                 // The screenshot script shows it with two pages chosen.
                 PageManager(notebookID: notebook.id, canvas: canvas,
@@ -250,7 +255,7 @@ struct NotebookView: View {
         let boxShown = toolsShown && !(typing && dock == .bottom)
         // Another screen over the page puts Apple's tray away: it floats over every
         // screen, and would lie on that screen's own keys.
-        let trayAway = managing || historyOpen || settingsOpen || export != nil || recordings.list
+        let trayAway = managing || historyOpen || settingsOpen || timerOpen || export != nil || recordings.list
         let fresh = toolsShown && !typing && canvas.objects.mode == .ink && !canvas.writing.isOpen
             && FreshPage.isFresh(notebook, wrote: canvas.canUndo, in: store)
         return ZStack {
@@ -294,6 +299,9 @@ struct NotebookView: View {
                 }
                 .padding(.top, focused ? 0 : ToolBarLayout.top)
             }
+            // Under everything else that lies over the page: the tools are never covered by it.
+            StudyCard(place: studyPlace(notebook, dock: boxShown ? dock : nil, typing: typing, fresh: fresh, tries: toolsShown && trying > (fresh ? 1 : 0)),
+                      room: studyRoom, isHere: place.isActive)
             if boxShown, dock != .top {
                 toolBox(notebook, dock: dock, area: area)
                     .padding(ToolBarLayout.margin)
@@ -311,6 +319,7 @@ struct NotebookView: View {
                 notices(notebook, pages: pages)
             }
             .padding(.top, ToolBarLayout.margin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { studyRoom.above = $0 }
             .frame(maxHeight: .infinity, alignment: .top)
             if typing {
                 TextBar(objects: canvas.objects)
@@ -509,6 +518,7 @@ struct NotebookView: View {
             } else {
                 ViewMenu(notebook: notebook, canvas: canvas, night: night) { focused = true }
             }
+            Button("שעון לימוד", icon: "timer") { showTimer() }
             Menu("עוד", icon: "ellipsis") { rare(notebook, page: page, reads: reads) }
         }
         Section { Button("הגדרות", icon: "gearshape") { settingsOpen = true } }
@@ -632,6 +642,36 @@ struct NotebookView: View {
         return !focused && atBottom && writes ? ToolBarLayout.top - ToolBarLayout.margin : 0
     }
 
+    /// What lies over the page, for the card of the study timer to keep clear of.
+    private func studyPlace(_ notebook: Notebook, dock: ToolBarDock?, typing: Bool, fresh: Bool, tries: Bool) -> StudyCardPlace {
+        var room = StudyCardPlace(width: 0, dock: dock, isThick: open.options != nil, focused: focused)
+        let standing = dock == .bottom ? ToolBarLayout.top : 0
+        if typing {
+            room.below = TextBar.height + 2 * TextBar.margin
+        } else if canvas.writing.isOpen {
+            room.below = canvas.writing.height + Size.field + standing
+        } else if canvas.objects.mode == .objects {
+            room.below = TextBar.height + 2 * ToolBarLayout.margin + standing
+        } else {
+            room.below = Space.s4 + foot(notebook) - StudyCardPlace.gap
+            if systemTools, !focused, notebook.readOnly != true, notebook.textOnly != true { room.below = Size.appleTray }
+            if tries {
+                room.middle = Size.triesRoom
+            } else if fresh {
+                room.middle = Size.freshRoom
+            } else if countsPages, !notebook.isBoard, !focused, notebook.textOnly != true {
+                room.middle = Size.counterRoom // also while the number is hidden: the card does not move with it
+            }
+        }
+        return room
+    }
+
+    /// Asked only here, on a tap: the screen of the notebook does not follow the time.
+    private func showTimer() {
+        let clock = StudyClock.shared
+        if clock.timer == nil { timerOpen = true } else { clock.isOpen = true }
+    }
+
     private func isNight(_ notebook: Notebook) -> Bool { notebook.night ?? followedNight }
     private var followedNight: Bool { pageNight && look == .dark }
 
@@ -650,7 +690,7 @@ struct NotebookView: View {
     // MARK: The keyboard
 
     /// Something stands over the notebook, and the keys are its own.
-    private var covered: Bool { managing || historyOpen || settingsOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
+    private var covered: Bool { managing || historyOpen || settingsOpen || timerOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
 
     private func answer(_ key: KeyAsk) {
         guard let notebook = store.notebook(notebookID) else { return }
@@ -748,6 +788,8 @@ struct NotebookView: View {
         case "contents": contentsOpen = true
         case "paper": paperOpen = true
         case "focus": focused = true
+        case "timer-setup": timerOpen = true
+        case "timer-open", "timer-break": StudyClock.shared.isOpen = true
         case "showing": Showing.shared.begin(on: Launch.audience)
         case "night": store.setNight(true, in: notebookID)
         case "reading": store.setReadOnly(true, in: notebookID)

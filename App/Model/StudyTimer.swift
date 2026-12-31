@@ -316,6 +316,8 @@ struct StudyCardPlace: Equatable {
     var width: CGFloat
     /// The side the box of tools stands at, if it does.
     var dock: ToolBarDock?
+    /// The choices of the tool in hand are open, and the box is that much thicker.
+    var isThick = false
     /// Only the page is on the screen.
     var focused = false
     /// How far down the bar and what is said under it reach.
@@ -331,11 +333,12 @@ struct StudyCardPlace: Equatable {
     /// `taken` is a corner that a key of focus lies in.
     func inset(card: CGFloat, top: Bool, right: Bool, taken: Bool = false) -> CGSize {
         let edge: CGFloat = focused ? 24 : ToolBarLayout.edge
-        let side = dock == (right ? .right : .left) ? ToolBarLayout.top : edge
+        let thick = isThick ? ToolBarLayout.stripHeight : 0
+        let side = dock == (right ? .right : .left) ? ToolBarLayout.top + thick : edge
         let key: CGFloat = taken ? ToolBarLayout.height + Self.gap : 0
         if top { return CGSize(width: side, height: max(edge + key, above + Self.gap)) }
         let reaches = side + card + Self.gap > (width - middle.width) / 2
         let over: CGFloat = reaches && middle.height > 0 ? middle.height + Self.gap : 0
-        return CGSize(width: side, height: max(edge + key, below + Self.gap + over))
+        return CGSize(width: side, height: max(edge + key, below + (dock == .bottom ? thick : 0) + Self.gap + over))
     }
 }

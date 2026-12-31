@@ -146,6 +146,15 @@ nonisolated enum Size {
     static let sticker: CGFloat = 80
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
+    /// What the study timer says when a round ends, before it goes on to another line.
+    static let studyLine: CGFloat = 200
+    static let studyLineLarge: CGFloat = 320
+    // Room that its card leaves at the foot of the page for what may lie there.
+    // ponytail: measured by eye, with the ordinary letters; measure the things themselves if one of them grows.
+    static let counterRoom = CGSize(width: 190, height: 44)
+    static let freshRoom = CGSize(width: 480, height: 60)
+    static let triesRoom = CGSize(width: 704, height: 96)
+    static let appleTray: CGFloat = 96
 }
 
 /// What was not yet written at the second that is heard, under the page's own paper.
