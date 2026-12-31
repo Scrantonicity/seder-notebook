@@ -346,6 +346,7 @@ xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 316-opening-large-start 7 platform-opening
 shoot 317-opening-large-courses 7 opening-courses
 xcrun simctl ui "$UDID" content_size large
+shoot 370-course-site 9 course-site
 export SIMCTL_CHILD_SEDER_FAILED=files
 shoot 361-file-failed 12 platform-course
 shoot 362-file-failed-home 12 platform-home

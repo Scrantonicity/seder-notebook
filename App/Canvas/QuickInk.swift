@@ -12,7 +12,13 @@ final class QuickInk {
     /// A build on trial, on an iPad that has the link.
     nonisolated static let isAsked: Bool = {
         #if !targetEnvironment(macCatalyst)
-        if #available(iOS 18, *) { return PenPressure.Curve.isAsked }
+        if #available(iOS 18, *) {
+            #if DEBUG || targetEnvironment(simulator)
+            return true
+            #else
+            return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+            #endif
+        }
         #endif
         return false
     }()
