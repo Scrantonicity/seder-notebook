@@ -82,6 +82,44 @@ struct HoverLayerTests {
         #expect(view.hover.shown == nil)
     }
 
+    /// PencilKit has a tip of its own under a hovering pencil, as wide as its own pen. The app's pen has other widths, so
+    /// with its bar only the app's tip is shown, as thick as the line that would land; with Apple's tray PencilKit's stays.
+    @Test func aPenShowsItsOwnWidthAndNoOther() throws {
+        let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id, name = "hover-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let view = NotebookCanvasView(store: store, notebookID: id, settings: defaults), tools = ToolState(defaults: defaults)
+        let canvas = try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first)
+        // PencilKit makes its own only where a pencil can hover; this one stands where it lies.
+        let inside = UIView(), theirs = UIHoverGestureRecognizer()
+        inside.addGestureRecognizer(theirs)
+        canvas.addSubview(inside)
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.tools = tools
+        view.layoutIfNeeded()
+        let at = CGPoint(x: 300, y: 300)
+        for kind in [ToolKind.ballPen, .pencil, .highlighter] {
+            if tools.tool != kind { tools.tap(kind) }
+            // A tool that leaves no ink holds the canvas' own gestures, and gives them back after it.
+            for writes in [false, true] {
+                view.things.toolWrites = writes
+                view.things.gate()
+            }
+            #expect(!theirs.isEnabled, "\(kind)")
+            for width in [0.5, 3, 8] as [CGFloat] {
+                tools.style.customWidth = width
+                view.hover.show(at: at, angle: 0, asOnTheIPad: true)
+                let thick = max(tools.style.drawn(of: kind) * view.things.zoom, 1)
+                #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - thick) < 0.01, "\(kind), \(width)")
+            }
+        }
+        defaults.set(true, forKey: InputSettings.systemTools)
+        view.showTools()
+        #expect(theirs.isEnabled)
+        view.hover.show(at: at, angle: 0, asOnTheIPad: true)
+        #expect(view.hover.shown == nil)
+    }
+
     /// Whatever the tool shows over the page is gone the moment the page is touched: it does not
     /// stay behind while the pencil goes on.
     @Test(arguments: ToolKind.allCases.filter { $0 != .hand && $0.isHere }) func nothingStaysWhereThePencilCameDown(_ kind: ToolKind) throws {
