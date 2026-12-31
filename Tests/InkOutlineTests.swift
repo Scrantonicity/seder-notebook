@@ -71,15 +71,24 @@ struct InkOutlineTests {
 
     // MARK: As it was on the page
 
-    @Test(arguments: [(PKInk.InkType.pen, 2.8), (.pen, 5), (.monoline, 3), (.fountainPen, 5), (.marker, 10), (.marker, 24)], [PaperColor.white, .dark])
-    func everyPenLooksAsPencilKitDrawsIt(_ pen: (PKInk.InkType, Double), _ paper: PaperColor) throws {
-        let (ink, size) = pen
+    nonisolated enum Pen: CaseIterable { case fine, broad, even, fountain, marker, broadMarker }
+
+    @Test(arguments: Pen.allCases, [PaperColor.white, .dark])
+    func everyPenLooksAsPencilKitDrawsIt(_ pen: Pen, _ paper: PaperColor) throws {
+        let (ink, size): (PKInk.InkType, CGFloat) = switch pen {
+        case .fine: (.pen, 2.8)
+        case .broad: (.pen, 5)
+        case .even: (.monoline, 3)
+        case .fountain: (.fountainPen, 5)
+        case .marker: (.marker, 10)
+        case .broadMarker: (.marker, 24)
+        }
         let colour: UIColor = ink == .marker ? UIColor(red: 1, green: 0.8, blue: 0, alpha: 0.4) : .black
         let strokes = [wave(ink, colour, size: size)], ground = try page([], paper, asShapes: true).at(5, 5)
         let picture = try page(strokes, paper, asShapes: false).ink(on: ground), shapes = try page(strokes, paper, asShapes: true).ink(on: ground)
         let most = try #require(picture.max())
         #expect(most > 100_000)
-        print("MEASURE \(ink.rawValue) \(size) on \(paper): shape to picture \(zip(shapes, picture).map { $1 > 0 ? ($0 / $1 * 1000).rounded() / 1000 : 0 })")
+        print("MEASURE \(pen) on \(paper): shape to picture \(zip(shapes, picture).map { $1 > 0 ? ($0 / $1 * 1000).rounded() / 1000 : 0 })")
         for (shape, picture) in zip(shapes, picture) { #expect(abs(shape - picture) < 0.06 * most, "\(shapes) \(picture)") }
     }
 
