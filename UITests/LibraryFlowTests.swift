@@ -303,7 +303,8 @@ final class LibraryFlowTests: XCTestCase {
         let key = row.switches.firstMatch
         (key.exists ? key : row).tap()
         let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: row)
-        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "the switch did not turn")
+        // On a slow machine one look at the switch takes over four seconds.
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 30), .completed, "the switch did not turn")
         pick.tap()
         let password = app.secureTextFields["lock.password"].firstMatch
         XCTAssertTrue(password.waitForExistence(timeout: 10), "the password was not asked for")
