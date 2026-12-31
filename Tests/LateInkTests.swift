@@ -286,32 +286,6 @@ struct LateInkTests {
         #expect(strokes.count == 1)
     }
 
-    /// TEMPORARY, a measurement: how long before the copy's moment the first line was begun, and whether the second step back did nothing.
-    @Test func measureTheHand() async throws {
-        let finger = take(.highlighter), steps = try #require(view.paper.undoManager as? InkSteps)
-        var told: [String] = []
-        for _ in 1...40 {
-            hand.write(at: 500, finger: finger)
-            hand.land()
-            let first = hand.stroke.path.creationDate
-            var moment = Date.distantPast
-            hand.write(at: 300, finger: finger) { hand in
-                moment = steps.coming.under ?? .distantPast
-                hand.up()
-            }
-            view.left()
-            hand.land(anyway: true)
-            #expect(strokes.count == 2 && !steps.isBusy)
-            view.undo()
-            #expect(strokes.count == 1)
-            view.undo()
-            told.append(String(format: "%.3f ms %@", moment.timeIntervalSince(first) * 1000, strokes.isEmpty ? "taken" : "NOTHING"))
-            if !strokes.isEmpty { view.undo() }
-            try #require(strokes.isEmpty)
-        }
-        Issue.record("measured: \(told.joined(separator: ", "))")
-    }
-
     /// The copy of a line in dashes is many strokes. The whole line that comes late is none of them, and one step takes them all.
     @Test(arguments: [(ToolKind.highlighter, 5), (.fountainPen, 4), (.pencil, 4)] as [(kind: ToolKind, width: CGFloat)], [false, true])
     func aDashedLineWhoseCopyIsThereIsThereOnce(_ pen: (kind: ToolKind, width: CGFloat), under: Bool) async throws {
