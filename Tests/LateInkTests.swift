@@ -249,6 +249,69 @@ struct LateInkTests {
         }
     }
 
+    /// A line whose copy is there, after one that was begun `before` that copy's moment, which is when that one lifted.
+    private func lineAndCopy(before: TimeInterval) throws {
+        let finger = take(.highlighter), steps = try #require(view.paper.undoManager as? InkSteps)
+        hand.write(at: 500, finger: finger)
+        let first = hand.stroke
+        var moment: Date?
+        hand.write(at: 300, finger: finger) { hand in
+            moment = steps.coming.under
+            hand.up()
+        }
+        let copied = try #require(moment), late = hand.stroke
+        hand.land(PKStroke(ink: first.ink, path: PKStrokePath(controlPoints: first.path.map { $0 }, creationDate: copied.addingTimeInterval(-before))))
+        view.left()
+        hand.land(late, anyway: true)
+        let dates = strokes.map(\.path.creationDate)
+        try #require(dates.count == 2 && dates[1] == copied && abs(copied.timeIntervalSince(dates[0]) - before) < 0.0001)
+        #expect(!steps.isBusy)
+    }
+
+    /// The step of the copy has nothing left to take, however close to its moment the line before it was begun.
+    @Test(arguments: [0.0005, 0.02]) func aLineBegunJustBeforeItsCopyIsNotTakenForTheCopy(before: TimeInterval) async throws {
+        try lineAndCopy(before: before)
+        view.undo()
+        try await until { strokes.count == 1 }
+        #expect(abs(start(strokes[0]).x - 500) < 5)
+        view.undo()
+        try await until { strokes.isEmpty }
+    }
+
+    /// The line was erased in the other half of the screen: the step back for it does not take the one before it.
+    @Test(arguments: [0.0005, 0.02]) func aStepBackForALineThatIsGoneLeavesTheOneBeforeIt(before: TimeInterval) throws {
+        try lineAndCopy(before: before)
+        view.paper.drawing = PKDrawing(strokes: [strokes[0]])
+        view.undo()
+        #expect(strokes.count == 1)
+    }
+
+    /// TEMPORARY, a measurement: how long before the copy's moment the first line was begun, and whether the second step back did nothing.
+    @Test func measureTheHand() async throws {
+        let finger = take(.highlighter), steps = try #require(view.paper.undoManager as? InkSteps)
+        var told: [String] = []
+        for _ in 1...40 {
+            hand.write(at: 500, finger: finger)
+            hand.land()
+            let first = hand.stroke.path.creationDate
+            var moment = Date.distantPast
+            hand.write(at: 300, finger: finger) { hand in
+                moment = steps.coming.under ?? .distantPast
+                hand.up()
+            }
+            view.left()
+            hand.land(anyway: true)
+            #expect(strokes.count == 2 && !steps.isBusy)
+            view.undo()
+            #expect(strokes.count == 1)
+            view.undo()
+            told.append(String(format: "%.3f ms %@", moment.timeIntervalSince(first) * 1000, strokes.isEmpty ? "taken" : "NOTHING"))
+            if !strokes.isEmpty { view.undo() }
+            try #require(strokes.isEmpty)
+        }
+        Issue.record("measured: \(told.joined(separator: ", "))")
+    }
+
     /// The copy of a line in dashes is many strokes. The whole line that comes late is none of them, and one step takes them all.
     @Test(arguments: [(ToolKind.highlighter, 5), (.fountainPen, 4), (.pencil, 4)] as [(kind: ToolKind, width: CGFloat)], [false, true])
     func aDashedLineWhoseCopyIsThereIsThereOnce(_ pen: (kind: ToolKind, width: CGFloat), under: Bool) async throws {
