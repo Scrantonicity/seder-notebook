@@ -225,6 +225,11 @@ struct UnlockAsk: Identifiable {
     let title: String
     let locks: [UUID]
     let then: () -> Void
+
+    /// Before locked notebooks go where nothing locks them. Here they stay locked.
+    static func toLetOut(_ then: @escaping () -> Void) -> Self {
+        Self(title: "מחברות נעולות יוצאות בלי נעילה", locks: [], then: then)
+    }
 }
 
 /// Something to put a lock on.

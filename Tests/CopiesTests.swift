@@ -181,6 +181,23 @@ struct CopiesTests {
         #expect(now.record.notebook.livePages[0].revision > kept.record.notebook.livePages[0].revision)
     }
 
+    /// A new place waits for the password only when locked notebooks would go there, and it is asked for each time.
+    @Test func aPlaceForLockedNotebooksWaitsForThePassword() throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        desk.takesLocked = true
+        #expect(!desk.asksFirst) // no password, and nothing is locked
+        try store.locks.setPassword("א", hint: "", face: false)
+        let notebook = store.create(title: "יומן")
+        try store.locks.lock(notebooks: [notebook.id])
+        #expect(desk.asksFirst)
+        store.locks.open([notebook.id])
+        #expect(desk.asksFirst) // one that is open on the screen is still not open in a folder
+        desk.takesLocked = false
+        #expect(!desk.asksFirst && desk.going(locked: false).isEmpty)
+    }
+
     @Test func theTextAndTheRecordingsGoAlongWhereThereAreAny() async throws {
         let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

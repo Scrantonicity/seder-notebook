@@ -12,6 +12,7 @@ struct TakeOutScreen: View {
     @State private var picking = false
     /// Begins as the backup's choice, and changes for this time only: the backup runs by itself.
     @State private var takesLocked: Bool
+    @State private var asked: UnlockAsk?
     @State private var sums = Sums()
     /// Whether the screen was kept on before this began.
     @State private var wasAwake = false
@@ -44,7 +45,10 @@ struct TakeOutScreen: View {
                 LabeledContent("גודל משוער") { Text(sums.bytes.map(Words.weight) ?? "מחשבים…").monospacedDigit() }
                     .accessibilityElement(children: .combine)
                 if let progress = out.progress { going(progress) } else {
-                    Button { picking = true } label: { Text("בחירת מקום ושמירה") }
+                    Button {
+                        // Asked here and not at the switch, which may be on from the backup's choice.
+                        if takesLocked, locked > 0 { asked = .toLetOut { picking = true } } else { picking = true }
+                    } label: { Text("בחירת מקום ושמירה") }
                         .buttonStyle(KeyStyle(filled: true, wide: true))
                         .disabled(sums.notebooks == 0)
                         .padding(.vertical, Space.s2)
@@ -67,6 +71,7 @@ struct TakeOutScreen: View {
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: takesLocked) { await count() }
+        .modifier(AsksToUnlock(asked: $asked))
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             guard case .success(let folder) = result else { return }
             out.start(copies.going(locked: takesLocked), locked: takesLocked ? 0 : locked, to: folder)

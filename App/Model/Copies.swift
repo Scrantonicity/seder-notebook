@@ -448,6 +448,10 @@ final class CopyDesk {
     /// Locked notebooks go to the copies too, where nothing hides them.
     var takesLocked: Bool { didSet { defaults.set(takesLocked, forKey: "copy.locked") } }
 
+    /// Whether a new place for the copies waits for the password: the locked notebooks go there too. The automatic
+    /// copy itself never waits, since it runs with nobody there to type it.
+    var asksFirst: Bool { takesLocked && store.locks.hasPassword }
+
     /// The subjects the automatic copy leaves out, each with all that is inside it. Those are
     /// written down and not the others: a new subject is copied without being asked about.
     var leaving: Set<UUID> { didSet { defaults.set(leaving.map(\.uuidString), forKey: "copy.without") } }

@@ -121,6 +121,7 @@ struct CopyScreen: View {
     /// What the folder that is being chosen is for.
     @State private var purpose = Purpose.keep
     @State private var found: Found?
+    @State private var asked: UnlockAsk?
     /// What came of the last thing asked for here.
     @State private var said: String?
     @State private var working = false
@@ -157,14 +158,14 @@ struct CopyScreen: View {
                         .accessibilityIdentifier("copies.subjects")
                     }
                     Button("לגבות עכשיו") { Task { await desk.run() } }.disabled(desk.progress != nil)
-                    Button("בחירת תיקייה אחרת") { pick(.keep) }
+                    Button("בחירת תיקייה אחרת") { letOut { pick(.keep) } }
                     Button("להפסיק את הגיבוי", role: .destructive) { desk.stop() }
                 } else {
                     if desk.hasCloud {
-                        Button("גיבוי ל־iCloud") { Task { await desk.keepInCloud() } }
+                        Button("גיבוי ל־iCloud") { letOut { Task { await desk.keepInCloud() } } }
                             .accessibilityIdentifier("copies.keepInCloud")
                     }
-                    Button("בחירת תיקייה לגיבוי") { pick(.keep) }
+                    Button("בחירת תיקייה לגיבוי") { letOut { pick(.keep) } }
                         .accessibilityIdentifier("copies.keep")
                     if let failure = desk.failure { Text(failure).foregroundStyle(Color.caution) }
                 }
@@ -174,7 +175,7 @@ struct CopyScreen: View {
                 Text("כל מחברת שהשתנתה מועתקת לגיבוי כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. כשהאייפד מחובר ל־iCloud, הגיבוי נשמר בחשבון ה־iCloud שלך, ותופס בו מקום. הוא נשאר שם גם אם האפליקציה נמחקת. אפשר לבחור תיקייה אחרת, באייפד או ב־iCloud Drive. עננים אחרים לרוב לא נותנים לאפליקציה לבחור בהם תיקייה. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
             }
             Section {
-                Button("עותק של כל המחברות") { pick(.copy) }
+                Button("עותק של כל המחברות") { letOut { pick(.copy) } }
                     .disabled(working || store.liveNotebooks.isEmpty)
                     .accessibilityIdentifier("copies.copy")
             } footer: {
@@ -204,7 +205,10 @@ struct CopyScreen: View {
             }
             if store.locks.hasPassword {
                 Section {
-                    Toggle("גם מחברות נעולות", isOn: Binding(get: { desk.takesLocked }, set: { desk.takesLocked = $0 }))
+                    Toggle("גם מחברות נעולות", isOn: Binding(get: { desk.takesLocked }, set: { on in
+                        if on { asked = .toLetOut { desk.takesLocked = true } } else { desk.takesLocked = false }
+                    }))
+                    .accessibilityIdentifier("copies.locked")
                 } footer: {
                     Text(desk.takesLocked ? "בתיקייה שבחרת הן לא נעולות." : "נשארות בחוץ: \(Words.notebooks(desk.leftOut)). בתיקייה שמחוץ לאפליקציה אין להן נעילה.")
                 }
@@ -218,6 +222,7 @@ struct CopyScreen: View {
             if let said { Text(said).accessibilityIdentifier("copies.said") }
         }
         .task { await desk.lookForCloud() }
+        .modifier(AsksToUnlock(asked: $asked))
         .formStyle(.grouped)
         .navigationTitle("גיבוי ועותקים")
         .navigationBarTitleDisplayMode(.inline)
@@ -250,6 +255,11 @@ struct CopyScreen: View {
         } catch {
             said = error.localizedDescription
         }
+    }
+
+    /// Does it at once, or after the password when locked notebooks go along.
+    private func letOut(_ act: @escaping () -> Void) {
+        if desk.asksFirst { asked = .toLetOut(act) } else { act() }
     }
 
     private func pick(_ purpose: Purpose) {

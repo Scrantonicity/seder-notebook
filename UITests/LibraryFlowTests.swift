@@ -289,4 +289,31 @@ final class LibraryFlowTests: XCTestCase {
         let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == false"), object: pick)
         XCTAssertEqual(XCTWaiter.wait(for: [covered], timeout: 15), .completed, "the choice of a folder did not open")
     }
+
+    /// Locked notebooks go out only after the password: a wrong one opens nothing, the right one goes on to the choice of a folder.
+    @MainActor func testLockedNotebooksGoOutOnlyWithThePassword() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["SEDER_SAMPLE"] = "settings"
+        app.launchEnvironment["SEDER_TAKE_OUT"] = "start"
+        app.launchArguments = ["-uiTestDir"]
+        app.launch()
+        let pick = element("takeOut.pick", in: app), row = app.switches["takeOut.locked"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "nothing is said of the locked notebooks")
+        let key = row.switches.firstMatch
+        (key.exists ? key : row).tap()
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [on], timeout: 5), .completed, "the switch did not turn")
+        pick.tap()
+        let password = app.secureTextFields["lock.password"].firstMatch
+        XCTAssertTrue(password.waitForExistence(timeout: 10), "the password was not asked for")
+        password.tap()
+        password.typeText("9999\n")
+        XCTAssertTrue(element("lock.wrong", in: app).waitForExistence(timeout: 10), "a wrong password was taken")
+        password.tap()
+        password.typeText("1234\n")
+        XCTAssertTrue(password.waitForNonExistence(timeout: 10), "the right password was not taken")
+        let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == false"), object: pick)
+        XCTAssertEqual(XCTWaiter.wait(for: [covered], timeout: 15), .completed, "the choice of a folder did not open")
+    }
 }
