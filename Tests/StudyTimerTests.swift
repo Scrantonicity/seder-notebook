@@ -243,6 +243,20 @@ import Testing
         #expect(desk.open().timer == nil)
     }
 
+    /// The iPad shows its line as the part ends, at the moment the app sees it too. To set the lines
+    /// anew then would take that one away before it was shown.
+    @Test func aPartThatEndsTakesNoLineAway() {
+        let desk = Desk(start)
+        let clock = desk.open()
+        clock.start(StudyPlan())
+        let rung = desk.rung.count
+        for part in [45.0, 15, 45] {
+            desk.pass(part)
+            clock.catchUp()
+        }
+        #expect(clock.timer == nil && clock.said == .over(rounds: 2) && desk.rung.count == rung)
+    }
+
     /// The sleep to the end of a part ends by itself, with nobody asking.
     @Test func aPartEndsByItself() async throws {
         let defaults = try #require(UserDefaults(suiteName: "study.\(UUID().uuidString)"))

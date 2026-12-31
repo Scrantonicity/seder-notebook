@@ -243,14 +243,17 @@ final class StudyClock {
         var next = timer
         if abs(moved) > 2 { next.shift(by: moved) }
         next.fit(at: time)
+        // A part that ended leaves the lines that wait as they are: the iPad may be about to show its own,
+        // and that is the only word of it where no card is on the screen.
+        let isMoved = next != timer
         if next.advance(to: time) {
             let began = next.part == timer.part ? nil : time.addingTimeInterval(next.left(at: time) - next.length)
-            if next == timer { wait() } else { change(to: next) }
+            if next == timer { wait() } else { change(to: next, rings: isMoved) }
             if let began { tell(next.turn(after: next.part - 1), at: began) }
         } else {
             guard case .runs(let end) = next.clock else { return }
             isOpen = false
-            change(to: nil)
+            change(to: nil, rings: false)
             tell(next.turn(after: next.part), at: end)
         }
     }
@@ -269,10 +272,10 @@ final class StudyClock {
         self.change(to: next)
     }
 
-    private func change(to next: StudyTimer?) {
+    private func change(to next: StudyTimer?, rings: Bool = true) {
         timer = next
         keep(next, Self.timerKey)
-        ring()
+        if rings { ring() }
         wait()
     }
 
