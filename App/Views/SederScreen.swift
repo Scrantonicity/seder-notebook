@@ -124,7 +124,7 @@ struct SederAgain: View {
 }
 
 extension Words {
-    static let unseen = "Seder לא רואה מה שכותבים במחברת."
+    static let unseen = "\u{200F}Seder לא רואה מה שכותבים במחברת." // the mark keeps a line that begins in Latin letters right to left
 
     /// Why connecting did not work, and what to do.
     static func connecting(_ error: any Error) -> String {
