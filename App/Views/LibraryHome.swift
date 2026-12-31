@@ -10,7 +10,8 @@ struct LibraryHome<Lessons: View, Latest: View>: View {
     @Binding var naming: SubjectNaming
     let acts: SubjectActs
     let open: (LibraryPlace) -> Void
-    let create: () -> Void
+    /// Chooses files or a folder to bring in.
+    let bring: () -> Void
     @ViewBuilder let lessons: Lessons
     /// The notebooks open last, as cards side by side.
     @ViewBuilder let latest: Latest
@@ -32,13 +33,14 @@ struct LibraryHome<Lessons: View, Latest: View>: View {
                 }
                 .padding(.top, Space.s4)
                 .padding(.bottom, Space.s6)
+                if store.liveNotebooks.isEmpty {
+                    EmptyLibrary(width: width, bring: bring).padding(.bottom, Space.s5)
+                }
                 ways
                     .padding(.horizontal, LibraryView.margin)
                     .padding(.bottom, Space.steps(11))
                 lessons
-                if store.liveNotebooks.isEmpty {
-                    EmptyLibrary(create: create) { quick.first { $0.id == "import" }?.act() }.padding(.bottom, Space.steps(11))
-                } else {
+                if !store.liveNotebooks.isEmpty {
                     HomeHeading(title: "אחרונות") {
                         Button { open(.notebooks) } label: { Text("לכל המחברות").modifier(LinkLook()) }
                             .buttonStyle(PressStyle())
@@ -81,7 +83,7 @@ struct LibraryHome<Lessons: View, Latest: View>: View {
         }
         .buttonStyle(PressStyle())
         .disabled(way.isOff)
-        .accessibilityIdentifier("home.\(way.id)")
+        .accessibilityIdentifier(way.id)
     }
 
     private var folders: some View {

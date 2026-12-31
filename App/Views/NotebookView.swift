@@ -106,7 +106,7 @@ struct NotebookView: View {
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half", "beside-half"].contains(Launch.sample) ? 590 : .infinity)
             // What shows between two pages, and past the last.
             .background(Color.desk.ignoresSafeArea())
             .overlay {
@@ -360,7 +360,11 @@ struct NotebookView: View {
 
     /// The way back in a circle, the box of tools, and the capsule with the rest.
     private func topRow(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, dock: ToolBarDock, area: CGSize, boxShown: Bool, writes: Bool) -> some View {
-        HStack(alignment: .top, spacing: ToolBarLayout.edge) {
+        // Where the key to a second notebook has no room it is in the menu.
+        let boxAtTop = boxShown && dock == .top
+        let beside = OpenNotebooks.keyFits(in: area, box: boxAtTop ? (tools.shown().count, adding(to: notebook).count) : nil) ? place.beside : nil
+        let room = beside == nil ? area : OpenNotebooks.beside(theKeyIn: area)
+        return HStack(alignment: .top, spacing: ToolBarLayout.edge) {
             HStack(spacing: 0) {
                 Button { dismiss() } label: {
                     Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.icon)
@@ -370,9 +374,14 @@ struct NotebookView: View {
                 .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel("הספרייה")
                 .accessibilityIdentifier("notebook.home")
+                if let beside {
+                    BarKey(NotebookPlace.Beside.title, beside.icon, action: beside.ask)
+                        .accessibilityHint("בחירת המחברת השנייה")
+                        .accessibilityIdentifier("notebook.beside")
+                }
                 // On a board, and with one page at a time, there is no head of the first page for the name:
                 // it stands here where there is room, and a tap gives the notebook another.
-                if !isNamed(notebook), ToolBarLayout.named(in: area.width, beside: boxShown && dock == .top ? boxLayout(notebook, dock: dock, area: area).length : 0) {
+                if !isNamed(notebook), ToolBarLayout.named(in: room.width, beside: boxAtTop ? boxLayout(notebook, dock: dock, area: room).length : 0) {
                     Button { renaming = Renaming(notebook) } label: {
                         Text(notebook.title)
                             .font(.app(.label, .medium))
@@ -388,8 +397,8 @@ struct NotebookView: View {
                 }
             }
             .modifier(FloatBox(corner: ToolBarLayout.height / 2))
-            if boxShown, dock == .top {
-                toolBox(notebook, dock: dock, area: area)
+            if boxAtTop {
+                toolBox(notebook, dock: dock, area: area, room: room)
             } else if !writes {
                 NotWriting(title: notebook.textOnly == true ? "רק טקסט" : "קריאה בלבד", icon: notebook.textOnly == true ? "text.alignright" : "book") {
                     store.setTextOnly(false, in: notebook.id)
@@ -397,14 +406,15 @@ struct NotebookView: View {
                 }
             }
             Spacer(minLength: 0)
-            capsule(notebook, pages: pages, index: index, page: page, whole: area.width >= ToolBarLayout.narrow)
+            capsule(notebook, pages: pages, index: index, page: page, whole: area.width >= ToolBarLayout.narrow, beside: beside == nil ? place.beside : nil)
         }
         .padding(.horizontal, ToolBarLayout.edge)
     }
 
-    private func toolBox(_ notebook: Notebook, dock: ToolBarDock, area: CGSize) -> some View {
+    /// `room`: what of the area the keys beside the box leave it, when it is less.
+    private func toolBox(_ notebook: Notebook, dock: ToolBarDock, area: CGSize, room: CGSize? = nil) -> some View {
         let adding = adding(to: notebook)
-        return ToolBar(tools: tools, canvas: canvas, layout: boxLayout(notebook, dock: dock, area: area),
+        return ToolBar(tools: tools, canvas: canvas, layout: boxLayout(notebook, dock: dock, area: room ?? area),
                        dock: Binding(get: { dock }, set: { kept = $0 }), open: $open, area: area, notebookID: notebook.id, adding: adding, sound: sound) { recordings.list = true }
     }
 
@@ -419,8 +429,9 @@ struct NotebookView: View {
         return [.text, .insert, .record] + (plays ? [.play] : [])
     }
 
-    /// Undo and redo, everything that is asked for less behind one key, and the pages.
-    private func capsule(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
+    /// Undo and redo, everything that is asked for less behind one key, and the pages. `beside`: the
+    /// way to a second notebook, when it has no key of its own.
+    private func capsule(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool, beside: NotebookPlace.Beside?) -> some View {
         HStack(spacing: 0) {
             GlyphKey(ToolWords.undo, .undo) {
                 canvas.view?.undo()
@@ -433,7 +444,7 @@ struct NotebookView: View {
                     .disabled(!canvas.canRedo)
                     .accessibilityIdentifier("tools.redo")
             }
-            Menu { more(notebook, pages: pages, index: index, page: page, whole: whole) } label: {
+            Menu { more(notebook, pages: pages, index: index, page: page, whole: whole, beside: beside) } label: {
                 GlyphView(glyph: .more).modifier(BarPlace())
             }
             .menuOrder(.fixed)
@@ -476,7 +487,7 @@ struct NotebookView: View {
 
     /// What is asked for less, under the notebook's own name: sending and finding, the page on
     /// screen, how the notebook is shown, and behind "עוד" what is needed once in a while.
-    @ViewBuilder private func more(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
+    @ViewBuilder private func more(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool, beside: NotebookPlace.Beside?) -> some View {
         let reads = notebook.readOnly == true
         Section(notebook.title) {
             if !whole {
@@ -489,6 +500,8 @@ struct NotebookView: View {
         }
         if !notebook.isBoard { Section { ofPages(notebook, page: page, reads: reads) } } // a board is one page with no edge
         Section {
+            if let beside { Button(NotebookPlace.Beside.title, icon: beside.icon, action: beside.ask) }
+            if let close = place.onClose { Button("סגירת המחברת הזאת", icon: "xmark", action: close) }
             Button("מעבר למחברת אחרת", icon: "rectangle.on.rectangle", action: place.onList)
             let night = Binding(get: { isNight(notebook) }, set: { setNight($0, notebook) })
             if notebook.isBoard {
@@ -528,6 +541,23 @@ struct NotebookView: View {
             }
         }
         .disabled(reads)
+        // Last, and by itself: not where a hand that meant something else lands.
+        Section {
+            let trash = Library.CardAction.trash
+            Button(trash.title, icon: trash.icon, role: .destructive) { Self.trash(notebook.id, canvas: canvas, sound: sound, in: store) }
+        }
+    }
+
+    /// To the trash from inside the notebook. What was written goes to disk first, a recording that
+    /// is under way in it ends and is kept, and one that is heard falls silent. Where the window goes
+    /// then is for what shows the notebooks: they are only the ones that are not in the trash.
+    static func trash(_ id: UUID, canvas: CanvasHandle, sound: SoundDesk?, in store: NotebookStore) {
+        canvas.view?.flush()
+        if let sound {
+            if sound.recorder.isOn, sound.recorder.notebook == id { sound.recorder.stop() }
+            if sound.player.notebook == id { sound.player.close() }
+        }
+        store.trashNotebook(id)
     }
 
     /// What only a notebook of pages has.

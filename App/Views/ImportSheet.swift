@@ -10,10 +10,19 @@ struct ImportSheet: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    /// How many files stay out, and a line for each reason; and each by itself, for the end.
     let unread: Int
-    /// Called once the pages are on their way: with the notebooks that were made, and with the
-    /// one to open, if there is one to open.
-    let onImport: (_ made: [UUID], _ open: UUID?) -> Void
+    let reasons: [String]
+    private let refused: [ImportNote]
+    /// The subject new notebooks go in, and their folders.
+    private let subject: UUID?
+    /// What the key at the end of an import of many says.
+    private let way: String
+    /// Whether files are coming in one after the other, for whoever would close the sheet.
+    @Binding private var isBusy: Bool
+    /// Called once the pages are on their way, and in their place: with the notebook to open, if there is one to open.
+    let onImport: (_ open: UUID?) -> Void
 
     @State private var files: [PickedFile]
     @State private var previews: [Margin: UIImage]
@@ -33,15 +42,26 @@ struct ImportSheet: View {
     /// What is seldom changed: which pages, the room beside them, and a blank page after each.
     @State private var showsMore: Bool
     @State private var working: Task<Void, Never>?
+    /// The file that is coming in, from 1, when each is a notebook; and whether it is the last by the student's wish.
+    @State private var at: Int
+    @State private var stopping = false
+    /// Whether the screen was kept on before they began to come in.
+    @State private var wasAwake = false
+    /// What came of that, once it is over.
+    @State private var ended: ImportEnd?
     @State private var failure: String?
     /// Whether all the files are listed, when there are many.
     @State private var listsAll = false
 
     private static let names: [Margin: String] = [.none: "בלי", .right: "מימין", .left: "משמאל", .both: "משני הצדדים"]
 
-    init(picked: PickedFiles, target: Target = .one, after page: UUID? = nil, partly: Bool = false, onImport: @escaping (_ made: [UUID], _ open: UUID?) -> Void) {
-        unread = picked.unread
-        self.onImport = onImport
+    init(picked: PickedFiles, target: Target = .one, after page: UUID? = nil, under subject: UUID? = nil, partly: Bool = false, way: String = "למחברות שלי",
+         isBusy: Binding<Bool> = .constant(false), onImport: @escaping (_ open: UUID?) -> Void) {
+        (unread, reasons, refused) = (picked.unread, picked.reasons, picked.refused)
+        (self.subject, self.way, self.onImport) = (subject, way, onImport)
+        _isBusy = isBusy
+        _ended = State(initialValue: Launch.importEnd)
+        _at = State(initialValue: Launch.sample == "import-going" ? 2 : 0)
         _files = State(initialValue: picked.files)
         // A folder comes in as it is, a notebook for each file, and as one it has the folder's name.
         let folder = picked.files.count > 1 ? picked.files[0].folders.first : nil
@@ -60,7 +80,8 @@ struct ImportSheet: View {
     }
 
     private var isReady: Bool {
-        guard working == nil, !files.isEmpty, !files.contains(where: \.isLocked) else { return false }
+        // Of files that are each a notebook, one that stays locked is only left out.
+        guard working == nil, target == .each ? files.contains(where: { !$0.isLocked }) : !files.isEmpty && !files.contains(where: \.isLocked) else { return false }
         if files.count == 1, partly, places == nil { return false }
         return target != .existing || joinedNotebook != nil
     }
@@ -73,28 +94,75 @@ struct ImportSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetBar(title: files.count == 1 ? "ייבוא קובץ" : "ייבוא \(files.count) קבצים") {
-                RoundKey("ביטול", "xmark") { dismiss() }
-            } trailing: {
-                HStack(spacing: Space.s3) {
-                    if working != nil { ProgressView().accessibilityLabel("מכינים את העמודים") }
-                    RoundKey("ייבוא", "checkmark", filled: true, action: start)
-                        .disabled(!isReady)
-                        .accessibilityIdentifier("import.start")
+            if let ended {
+                SheetBar(title: ended.isStopped ? "הייבוא הופסק" : "הייבוא הסתיים") {
+                    RoundKey("סגירה", "xmark") { dismiss() }
+                } trailing: {}
+                ScrollView {
+                    ImportEndView(end: ended, way: way) {
+                        dismiss()
+                        onImport(nil)
+                    }
                 }
+            } else {
+                SheetBar(title: title(of: files.count)) {
+                    RoundKey("ביטול", "xmark", action: stop)
+                } trailing: {
+                    HStack(spacing: Space.s3) {
+                        if working != nil { ProgressView().accessibilityLabel("מכינים את העמודים") }
+                        RoundKey("ייבוא", "checkmark", filled: true, action: start)
+                            .disabled(!isReady)
+                            .accessibilityIdentifier("import.start")
+                    }
+                }
+                if at > 0 {
+                    Text("האפליקציה צריכה להישאר פתוחה.")
+                        .font(.app(.label))
+                        .foregroundStyle(Color.text2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Space.s7)
+                        .accessibilityIdentifier("import.stayOpen")
+                }
+                ScrollView { form.disabled(at > 0) }
             }
-            ScrollView { form }
         }
         .frame(idealWidth: 620)
         .background(Color.box)
         .fittedSheet(vertical: false)
+        .interactiveDismissDisabled(isRunning)
+        .onChange(of: isRunning) {
+            // An iPad that sleeps stops it.
+            if isRunning { wasAwake = UIApplication.shared.isIdleTimerDisabled }
+            UIApplication.shared.isIdleTimerDisabled = isRunning || wasAwake
+        }
+        .onChange(of: phase) {
+            if phase == .background, isRunning, let working { beforeLeaving("import") { await working.value } }
+        }
         .onDisappear {
+            if isRunning { UIApplication.shared.isIdleTimerDisabled = wasAwake }
             working?.cancel()
             files.forEach { $0.release() }
+            isBusy = false // only now: what came of the files was read
         }
         .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("הבנתי", role: .cancel) {}
         }
+    }
+
+    /// Whether files are coming in one after the other.
+    private var isRunning: Bool { at > 0 && ended == nil }
+
+    private func title(of count: Int) -> String {
+        if at > 0 { return stopping ? "עוצרים אחרי הקובץ הזה" : "קובץ \(at) מתוך \(count)" }
+        return count == 1 ? "ייבוא קובץ" : "ייבוא \(count) קבצים"
+    }
+
+    /// Closes the sheet. While files come in one after the other, the one on its way comes in
+    /// whole first, and then it is said how many did.
+    private func stop() {
+        guard at > 0 else { return dismiss() }
+        stopping = true
+        working?.cancel()
     }
 
     var form: some View {
@@ -112,6 +180,7 @@ struct ImportSheet: View {
                     Text(unread == 1 ? "קובץ אחד לא נפתח ולא ייכנס." : "\(unread) קבצים לא נפתחו ולא ייכנסו.")
                         .font(.app(.note))
                         .foregroundStyle(Color.caution)
+                    ForEach(reasons, id: \.self) { Text($0).font(.app(.note)).foregroundStyle(Color.text2) }
                 }
             }
             VStack(alignment: .leading, spacing: Space.s4) {
@@ -122,6 +191,9 @@ struct ImportSheet: View {
                 case .each:
                     if files.contains(where: { !$0.folders.isEmpty }) {
                         Text("כל תיקייה תהיה נושא, עם התיקיות שבתוכה.").font(.app(.note)).foregroundStyle(Color.text2)
+                    }
+                    if files.contains(where: \.isLocked) {
+                        Text("קובץ שיישאר נעול לא ייכנס, והשאר ייכנסו.").font(.app(.note)).foregroundStyle(Color.text2)
                     }
                 }
             }
@@ -278,53 +350,54 @@ struct ImportSheet: View {
 
     private func start() {
         working = Task {
-            do {
-                let (made, open) = try await bringIn()
-                // The library puts them where it is, and from there they go in as their folders were.
-                let folders = target == .each || files.count == 1 ? files.map(\.folders) : []
-                dismiss()
-                onImport(made, open)
-                for (id, folders) in zip(made, folders) { store.goInside(folders, notebook: id) }
-            } catch is CancellationError {
-                // The sheet was closed. Nothing was made.
-            } catch {
-                failure = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription
-            }
+            if target == .each { await bringEach() } else { await bringOne() }
             working = nil
         }
     }
 
-    private func bringIn() async throws -> (made: [UUID], open: UUID?) {
-        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        func named(_ title: String) -> ImportOptions { ImportOptions(title: title, margin: margin, blankAfterEach: blankAfterEach) }
-        switch target {
-        case .one:
-            let options = named(typed.isEmpty ? files[0].name : typed)
-            let made = try await take(files) { try store.importPDF(at: $0, name: $1, options: options).notebookID }
-            return ([made], made)
-        case .each:
-            var made: [UUID] = []
-            for file in files {
-                do {
-                    let options = named(file.name)
-                    made.append(try await take([file]) { try store.importPDF(at: $0, name: $1, options: options).notebookID })
-                } catch where !made.isEmpty && !(error is CancellationError) {
-                    // What came in is there; the library says what did not.
-                    store.lastError = "נכנסו \(made.count) מתוך \(files.count) קבצים. \(error.localizedDescription)"
-                    break
-                }
-            }
-            return (made, nil)
-        case .existing:
+    /// Each file as a notebook. What came of it takes the place of the questions, here in the sheet.
+    private func bringEach() async {
+        (at, isBusy) = (1, true)
+        let options = ImportOptions(title: "", margin: margin, blankAfterEach: blankAfterEach)
+        let end = await store.importEach(files.map(\.coming), options: options, under: subject, out: refused, defaults: Launch.toolDefaults) { at = $0 }
+        // Closed before anything happened: there is nothing to say.
+        if end.isStopped, !end.hasNews(after: refused.count) { return dismiss() }
+        withAnimation(Motion.calm) { ended = end }
+        AccessibilityNotification.ScreenChanged().post()
+    }
+
+    private func bringOne() async {
+        do {
+            let open = try await bringIn()
+            dismiss()
+            onImport(open)
+        } catch is CancellationError {
+            // The sheet was closed. Nothing was made.
+        } catch {
+            failure = NotebookStore.isOutOfSpace(error) ? NotebookStore.noSpace : error.localizedDescription
+        }
+    }
+
+    /// Brings the files into one notebook, new or not, and returns it.
+    private func bringIn() async throws -> UUID {
+        if target == .existing {
             guard let id = joinedNotebook?.id else { throw ImportError.unreadable }
-            let options = named(joinedNotebook?.title ?? ""), page = page
+            let options = ImportOptions(title: joinedNotebook?.title ?? "", margin: margin, blankAfterEach: blankAfterEach), page = page
             try await take(files) { url, name in
                 let had = Set(store.notebook(id)?.pages.map(\.id) ?? [])
                 try store.importPDF(at: url, name: name, joining: id, after: page, options: options)
                 // It opens on the first page that came in.
                 if let first = store.notebook(id)?.livePages.first(where: { !had.contains($0.id) }) { store.setLastPage(first.id, in: id) }
             }
-            return ([], id)
+            return id
+        }
+        let typed = title.trimmingCharacters(in: .whitespacesAndNewlines), alone = files.count == 1 ? files[0] : nil
+        let options = ImportOptions(title: typed.isEmpty ? files[0].name : typed, margin: margin, blankAfterEach: blankAfterEach)
+        // The whole of one file is known when its folder is brought again, also by pages made from it.
+        let isMade = alone.map { places == nil && ($0.pdf != $0.url || $0.password != nil) } ?? false
+        let original = isMade ? try await NotebookStore.sourceName(of: files[0].url) : nil
+        return try await take(files) {
+            try store.importPDF(at: $0, name: $1, options: options, under: subject, folders: alone?.folders ?? [], original: original).notebookID
         }
     }
 

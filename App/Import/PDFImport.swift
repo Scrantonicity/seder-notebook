@@ -13,23 +13,50 @@ struct ImportOptions: Codable, Equatable {
     var isSample = false
 }
 
-/// Why an import did not start, in the words the student is shown.
+/// Why an import did not start, in the words the student is shown. They hold for one file, and
+/// after the names of several.
 nonisolated enum ImportError: LocalizedError {
     /// Not a PDF, damaged, locked with a password, or without pages.
     case unreadable
+    /// An office file that is closed with a password, for certain.
+    case locked
+    /// An office file over `OfficeFile.mostBytes`.
+    case tooLarge
+    /// An office file that was not read within `OfficeFile.patience`.
+    case tooSlow
+    /// A file of a kind the app does not read.
+    case notTaken
+    /// Past the `FolderFile.most` files of a folder.
+    case tooMany
+    /// Said of a folder: there is no file in it, or in the folders in it.
+    case emptyFolder
     case noSpace
     /// Pages are still coming into the notebook that was to be joined.
     case busy
     /// The chosen pages could not be written as one file.
     case notPrepared
+    /// The student closed the import before this file's turn.
+    case stopped
 
     var errorDescription: String? {
         switch self {
         case .unreadable: "הקובץ לא נפתח"
+        case .locked: "יש סיסמה על הקובץ. אפשר לשמור עותק בלי סיסמה באפליקציה שבה הוא נוצר, ולייבא את העותק."
+        case .tooLarge: "הקובץ גדול מ-\(OfficeFile.mostBytes / 1_000_000) מ״ב, הגבול לקובצי Word, PowerPoint ו-Excel. אפשר לשמור אותו כ-PDF, או לחלק אותו לכמה קבצים."
+        case .tooSlow: "פתיחת הקובץ ארכה יותר מדי זמן. אפשר לשמור אותו כ-PDF באפליקציה שבה הוא נוצר, ולייבא את ה-PDF."
+        case .notTaken: "קובץ מהסוג הזה לא נפתח כאן. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel."
+        case .tooMany: "מתיקייה אחת נכנסים עד \(FolderFile.most) קבצים. אפשר להעביר את השאר לתיקייה אחרת ולייבא גם אותה."
+        case .emptyFolder: "לא נמצאו קבצים בתיקייה."
         case .noSpace: NotebookStore.noSpace
         case .busy: "עוד נכנסים עמודים למחברת הזאת. אפשר לייבא אליה שוב כשהם יגיעו כולם."
         case .notPrepared: "הקובץ לא מוכן לייבוא. כדאי לבדוק שיש מקום פנוי באייפד ולנסות שוב."
+        case .stopped: "הייבוא הופסק לפני הקובץ הזה."
         }
+    }
+
+    /// The old office formats do not say for certain that they are locked, so it is only a guess here.
+    var recoverySuggestion: String? {
+        self == .unreadable ? "אולי הוא ריק, פגום או נעול בסיסמה. כדאי לפתוח אותו באפליקציה שבה הוא נוצר, ולשמור עותק חדש." : nil
     }
 }
 
@@ -252,9 +279,11 @@ extension NotebookStore {
     /// read (not a PDF, damaged, locked with a password, no pages) or cannot be copied, and then
     /// nothing was created. Otherwise the notebook is there with its first slide, and the job
     /// tells how the rest is coming along.
-    /// `name`: what `sourceName` says of the file, when it was asked before.
+    /// `name`: what `sourceName` says of the file, when it was asked before; `original`: what it says of
+    /// the file the student picked, when this one was made from it.
+    /// The notebook is in its place from its first moment: in `subject`, or in one for each of `folders` there.
     @discardableResult
-    func importPDF(at url: URL, name: String? = nil, options: ImportOptions) throws -> PDFImportJob {
+    func importPDF(at url: URL, name: String? = nil, options: ImportOptions, under subject: UUID? = nil, folders: [String] = [], original: String? = nil) throws -> PDFImportJob {
         _ = try PDFImportJob.open(url)
         let id = UUID()
         let marker: PDFImportJob.Marker
@@ -268,7 +297,9 @@ extension NotebookStore {
             try? FileManager.default.removeItem(at: folder(id)) // of a notebook that never was
             throw Self.isOutOfSpace(error) ? ImportError.noSpace : ImportError.unreadable
         }
-        createEmpty(id: id, title: options.title, isSample: options.isSample)
+        // Asked only now: a file that did not come in leaves no empty subject behind.
+        createEmpty(id: id, title: options.title, isSample: options.isSample, subject: place(of: folders, in: subject),
+                    originals: original.flatMap { $0 == marker.source ? nil : [marker.source: $0] })
         // Registered before it starts: a job that has nothing left to say takes itself out.
         return start(PDFImportJob(store: self, notebookID: id, marker: marker, document: document))
     }

@@ -8,6 +8,8 @@ struct SplitNotebooks: View {
     @Environment(NotebookStore.self) private var store
     @Environment(\.layoutDirection) private var direction
     @Binding var open: OpenNotebooks
+    /// What was on the screen last, for when the last notebook goes from under it.
+    @State private var last = OpenNotebooks()
     /// The words of the search in the library.
     let finding: String
     /// Makes a notebook, and opens it in the side in use.
@@ -22,19 +24,24 @@ struct SplitNotebooks: View {
     @State private var edge: OpenNotebooks.Edge?
     /// How many times a notebook was let go there.
     @State private var landed = 0
-    @State private var listed = Launch.sample == "switcher"
+    @State private var listed = ["switcher", "beside", "beside-half"].contains(Launch.sample)
+    /// The list asks what to open beside the notebook in use.
+    @State private var beside = ["beside", "beside-half"].contains(Launch.sample)
     /// The sides that show only their page.
     @State private var bare: Set<UUID> = []
 
     /// The ground between the two.
     private static let gap = Space.s3
 
+    /// What is drawn. With no notebook left it is what was there, until the library has come.
+    private var seen: OpenNotebooks { open.shown.isEmpty ? last : open }
+
     var body: some View {
-        let arrangement = open.arrangement(in: size)
+        let arrangement = seen.arrangement(in: size)
         VStack(spacing: 0) {
             // With one at a time, the row is also the way to the other side.
             let hidden = arrangement == .one && open.isSplit
-            if open.front.map(bare.contains) != true, (showsTabs || Launch.sample == "tabs") && open.tabs.count > 1 || hidden {
+            if seen.front.map(bare.contains) != true, (showsTabs || Launch.sample == "tabs") && open.tabs.count > 1 || hidden {
                 NotebookTabs(open: $open, listed: $listed, otherSide: hidden)
             }
             sides(arrangement)
@@ -46,7 +53,10 @@ struct SplitNotebooks: View {
                 }
         }
         .background(Color.desk.ignoresSafeArea())
-        .overlay { NotebookSwitcher(open: $open, isOpen: $listed, size: size) }
+        .overlay { NotebookSwitcher(open: $open, isOpen: $listed, beside: beside, size: size) }
+        .onChange(of: open, initial: true) { if !open.shown.isEmpty { last = open } }
+        // However it was closed: opened from the edge or from a menu, it goes to a notebook.
+        .onChange(of: listed) { if !listed { beside = false } }
         // Around the list too: a notebook is dragged from it onto the pages.
         .onDrop(of: [NotebookDrag.type], delegate: EdgeDrop(size: size, edge: $edge) { notebook, edge in
             listed = false
@@ -68,14 +78,15 @@ struct SplitNotebooks: View {
         case .column: AnyLayout(VStackLayout(spacing: Self.gap))
         }
         let length = (arrangement == .column ? size.height : size.width) - Self.gap
-        let first = open.share(of: length)
+        let first = seen.share(of: length)
         return layout {
-            ForEach(open.shown) { side in
-                let long = side.id == open.shown.first?.id ? first : length - first
-                let isActive = side.id == open.front, shown = arrangement != .one || isActive
+            ForEach(seen.shown) { side in
+                let long = side.id == seen.shown.first?.id ? first : length - first
+                let isActive = side.id == seen.front, shown = arrangement != .one || isActive
                 LockGate(notebook: side.notebook, cancel: open.isSplit ? { open.close(side.id) } : nil) {
                     NotebookView(notebookID: side.notebook, finding: finding,
                                  place: NotebookPlace(side: side.id, page: side.page, sight: side.sight, isActive: isActive, onList: { listed = true },
+                                                      beside: offer, onClose: open.isSplit ? { open.close(side.id) } : nil,
                                                       onSight: { open.looked(at: $0, in: side.id) }) { open.turned(to: $0, in: side.id) },
                                  onFocus: { if $0 { bare.insert(side.id) } else { bare.remove(side.id) } },
                                  newNotebook: newNotebook) { open.open($0, at: $1) }
@@ -91,6 +102,12 @@ struct SplitNotebooks: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    /// The way to a second notebook, while there is one and the window has room for two.
+    private var offer: NotebookPlace.Beside? {
+        guard !open.isSplit, OpenNotebooks.hasRoom(in: size) else { return nil }
+        return .init(icon: OpenNotebooks.beside(in: size).splitIcon) { (beside, listed) = (true, true) }
+    }
+
     // MARK: The line between them
 
     /// The line follows the finger, and the pages take their new sizes when it is let go: a page
@@ -100,7 +117,7 @@ struct SplitNotebooks: View {
         let length = (row ? size.width : size.height) - Self.gap
         // A finger that goes right makes the first side, the right one, shorter.
         let way: CGFloat = row && direction == .rightToLeft ? -1 : 1
-        let long = min(max(open.share(of: length) + pull * way, 0), length)
+        let long = min(max(seen.share(of: length) + pull * way, 0), length)
         let layout = row ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         // The place to hold is wider than the line, over a little of the pages beside it.
         let before = max(0, long - (Size.control - Self.gap) / 2)
@@ -164,8 +181,20 @@ struct NotebookPlace {
     var isActive = true
     /// Opens the list of notebooks.
     var onList: () -> Void = {}
+    /// The way to a second notebook beside this one. Nil when there are two, or no room for them.
+    var beside: Beside?
+    /// Closes this one of two, and the other has the screen. Nil when it is alone.
+    var onClose: (() -> Void)?
     var onSight: (Sight?) -> Void = { _ in }
     var onPage: (UUID) -> Void = { _ in }
+
+    struct Beside {
+        static let title = "שתי מחברות"
+        /// The two as they will lie.
+        let icon: String
+        /// Opens the list that asks which one.
+        let ask: () -> Void
+    }
 }
 
 /// A notebook held over the open ones opens at the edge it is nearest to.

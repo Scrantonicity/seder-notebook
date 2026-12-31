@@ -27,6 +27,8 @@ enum Launch {
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
     /// "import-files" asks about the files whose paths are in `SEDER_FILES`, with colons between.
+    /// "import-refused" brings a file closed with a password to the library, "import-refused-here" to
+    /// the open lecture, and "import-refused-sent" from another app while the lecture is open.
     /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
     /// one that is not, "find-kinds" for one that is also typed and said, "find-heard" only where it
     /// was said (`LaunchLessons.swift`), "contents" opens its contents, and "one-page" shows one page at a time.
@@ -82,8 +84,8 @@ enum Launch {
     /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
     /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
     /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
-    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
-    /// and "switcher".
+    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs",
+    /// "switcher", "beside" and "beside-half".
     /// The ruler turned on the page, "ruler-on", and measuring an angle, "ruler-angle"; measuring to
     /// scale, "ruler-measure" and "ruler-measure-half"; the arc around the pencil's tip, "ruler-arc";
     /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
@@ -143,6 +145,7 @@ enum Launch {
         case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
+        case "import-cut": toolDefaults.set([12, 44], forKey: CutImport.key)
         case "lesson-new", "lessons-link", "dates": seedTimetable()
         case _ where isPlatform || isOpening: try? FileManager.default.removeItem(at: platformLibrary)
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
@@ -421,7 +424,7 @@ enum Launch {
     }
 
     /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
-    /// or the deck locked with a password.
+    /// the deck locked with a password, or a document that is.
     static func files(for screen: String) -> [URL] {
         guard let deck = try? slides() else { return [] }
         let folder = FileManager.default.temporaryDirectory
@@ -435,6 +438,13 @@ enum Launch {
             let locked = folder.appending(path: "מבחן לדוגמה 2025.pdf")
             PDFDocument(url: deck)?.write(to: locked, withOptions: [.userPasswordOption: "1234", .ownerPasswordOption: "1234"])
             return [locked]
+        case "import-refused", "import-refused-here", "import-refused-sent":
+            // As far as it is looked at: the header of the old form, and the name of the stream that is closed.
+            let closed = folder.appending(path: "מבחן.docx")
+            let name = Data("EncryptedPackage\0".utf16.flatMap { [UInt8($0), 0] })
+            try? (Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) + Data(count: 504) + name).write(to: closed)
+            return [closed]
+        case "import-folder", "import-going": return [folderOfFiles(deck)]
         case "import-files":
             // Real files, copied as another app would hand them over.
             return (ProcessInfo.processInfo.environment["SEDER_FILES"] ?? "").split(separator: ":").compactMap { path in
@@ -684,6 +694,86 @@ enum Launch {
             }
         }
         return url
+    }
+}
+
+// MARK: Everything out
+
+extension Launch {
+    /// SEDER_TAKE_OUT, for the screenshot script: how the screen that saves everything stands, over the
+    /// settings: "start", "narrow", "going", or "done" with what did not go out.
+    static let takeOut = sample == "settings" ? ProcessInfo.processInfo.environment["SEDER_TAKE_OUT"] : nil
+
+    /// Subjects, a locked notebook, a page that does not read and a recording whose sound is gone. For
+    /// "going" and "done" it is saved for real, into a folder of its own.
+    static func seedTakeOut(_ copies: CopyDesk, _ state: String) {
+        let store = copies.store
+        _ = seedInnerSubjects(store)
+        let titles = ["נוסחאות", "אבחון", "תרגיל 5"]
+        if !store.liveNotebooks.contains(where: { $0.title == titles[0] }) {
+            let made = titles.map { store.create(title: $0) }
+            store.setSubject(store.subjects.first { $0.parent != nil }?.id, notebooks: [made[0].id])
+            try? FileManager.default.createDirectory(at: store.folder(made[0].id), withIntermediateDirectories: true)
+            try? Data("not ink".utf8).write(to: store.files(notebook: made[0].id, page: made[0].pages[0].id).url(.ink))
+            seedLock(store, on: made[1].id)
+            var book = RecordingBook()
+            let sound = UUID(), audio = store.audioFolder(made[2].id)
+            book.sounds = [.init(id: sound, file: "\(sound.uuidString).aac", seconds: 600)]
+            book.recordings = [.init(title: "ההרצאה", made: .now, clips: [.init(sound: sound, from: 0, to: 600)])]
+            try? FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+            try? JSONEncoder().encode(book).write(to: audio.appending(path: "recordings.json"))
+        }
+        guard ["going", "done"].contains(state) else { return }
+        if state == "going" {
+            // It stays in the middle for as long as the picture takes.
+            let make = copies.takeOut.pdf
+            copies.takeOut.pdf = { [unowned out = copies.takeOut] notebook, wrote in
+                if (out.progress?.saved ?? 0) == 3 { try await Task.sleep(for: .seconds(600)) }
+                return try await make(notebook, wrote)
+            }
+        }
+        let going = copies.going(locked: false)
+        copies.takeOut.start(going, locked: store.liveNotebooks.count - going.count, to: FileManager.default.temporaryDirectory)
+    }
+}
+
+/// An empty library and the end of an import, for the pictures and the tests: "none-820" and
+/// "none-590" an empty library in a window that wide, "import-folder" asks about a folder with two
+/// decks, one of them twice, and a closed document, "import-going" is the same sheet while they come in,
+/// "import-end" shows what came of many files and "import-end-one" of files that all came in, and
+/// "import-cut" is a library that opens after the app was closed in the middle.
+extension Launch {
+    /// The library's width in a picture of a narrow window. Nil: all there is.
+    static let windowWidth: CGFloat? = switch sample {
+    case "home-half": 410
+    case "platform-half", "none-590": 590
+    case "none-820": 820
+    default: nil
+    }
+
+    static let importEnd: ImportEnd? = switch sample {
+    case "import-end":
+        ImportEnd(made: (0..<44).map { _ in UUID() }, subjects: Set((0..<5).map { _ in UUID() }),
+                  here: [ImportNote("מבוא לכלכלה", ""), ImportNote("Lecture 3", ""), ImportNote("הרצאה 1", Words.pickedTwice)],
+                  out: [ImportNote("מבחן 2025.docx", ImportError.locked), ImportNote("Lecture 7 - final.pdf", ImportError.unreadable)])
+    case "import-end-one": ImportEnd(made: (0..<12).map { _ in UUID() }, subjects: [UUID()])
+    default: nil
+    }
+
+    private static func folderOfFiles(_ deck: URL) -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "כלכלה")
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = folder.appending(path: "הרצאה 1.pdf")
+        // Neither is the deck itself, which is among the sample notebooks.
+        for (file, page) in [(first, 2), (folder.appending(path: "הרצאה 2.pdf"), 0)] {
+            let deck = PDFDocument(url: deck)
+            deck?.removePage(at: page)
+            deck?.write(to: file)
+        }
+        try? FileManager.default.copyItem(at: first, to: folder.appending(path: "הרצאה 1 עותק.pdf"))
+        if let closed = files(for: "import-refused").first { try? FileManager.default.moveItem(at: closed, to: folder.appending(path: "מבחן.docx")) }
+        return folder
     }
 }
 

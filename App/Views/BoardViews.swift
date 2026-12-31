@@ -63,13 +63,22 @@ struct OnBoard: ViewModifier {
     let canvas: CanvasHandle
     /// Another screen stands over the notebook, which is not left.
     let covered: Bool
+    /// The notebooks on the screens of the app, each once for every place it is shown in.
+    private static let shown = NSCountedSet()
+    /// It went to the trash from under this screen, which may be seen until after it was taken back.
+    @State private var trashed = false
 
     func body(content: Content) -> some View {
         content
             .onChange(of: notebook.isBoard, initial: true) { _, on in tools.stand(onBoard: on) }
+            .onChange(of: notebook.deletedAt) { _, date in if date != nil { trashed = true } }
+            .onAppear { Self.shown.add(notebook.id) }
             .onDisappear {
-                guard notebook.isBoard, !covered else { return }
-                canvas.view?.flush() // the first stroke may not be on disk yet
+                Self.shown.remove(notebook.id)
+                guard notebook.isBoard else { return }
+                canvas.view?.flush() // the first stroke may not be on disk yet, and the other half may go with this one
+                // While the other half or another window shows it, it is not left.
+                guard !covered, !trashed, !Self.shown.contains(notebook.id) else { return }
                 store.dropEmptyBoard(notebook.id)
             }
     }

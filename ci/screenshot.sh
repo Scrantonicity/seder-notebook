@@ -48,6 +48,8 @@
 # with its slider of widths, and with the pages of colours open.
 # Pictures 300 to 319 are of the first opening: its screens with and without a platform, the courses of a
 # school, long names and fourteen notebooks; also in the dark, a third of an iPad wide and with very large words.
+# Pictures 340 to 349 are of the way to a second notebook: the key at the top, the list that asks which one, also
+# in the dark and with very large words, the two of them, and the list in a window half an iPad wide.
 # Pictures 361 to 369 are of a course's file that has no PDF: what each file that did not open says, in the
 # course, on the first screen and beside a date. The pages made of one are written by Tests/CoursePagesTests.swift.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
@@ -370,3 +372,73 @@ xcrun simctl ui "$UDID" appearance dark
 shoot 373-pen-choice-dark 7 settings-writing
 shoot 377-pens-dark 8 pens
 xcrun simctl ui "$UDID" appearance light
+# The way to a second notebook.
+shoot 340-beside-key 7 notebook
+shoot 341-beside-list 8 beside
+shoot 342-beside-two 9 split-column
+shoot 343-beside-half-width 8 beside-half
+xcrun simctl ui "$UDID" appearance dark
+shoot 344-beside-dark 8 beside
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 345-beside-large 8 beside
+xcrun simctl ui "$UDID" content_size large
+# Files that stay out, each with its reason: beside good ones in a folder, and alone. The waits are long: a slow machine opens three office files in more than fifteen seconds.
+mix="$(mktemp -d)/סטטיסטיקה"
+mkdir -p "$mix"
+cp Tests/Files/lecture.docx "$mix/הרצאה 1.docx"
+cp Tests/Files/slides.pptx "$mix/הרצאה 2.pptx"
+cp Tests/Files/notes.rtf "$mix/תרגול 1.rtf"
+{ printf '\320\317\021\340'; head -c 508 /dev/zero; printf EncryptedPackage | iconv -f ascii -t utf-16le; head -c 480 /dev/zero; } > "$mix/מבחן 2025 final.docx"
+cp "$mix/מבחן 2025 final.docx" "$mix/נוסחאות.xlsx"
+dd if=/dev/null of="$mix/ספר הקורס.pptx" bs=1 seek=300000001 2>/dev/null # its size, and no room taken
+printf x > "$mix/Lecture 3.mp4"
+export SIMCTL_CHILD_SEDER_FILES="$mix"
+shoot 350-files-that-stay-out 45 import-files
+xcrun simctl ui "$UDID" appearance dark
+shoot 352-files-that-stay-out-dark 45 import-files
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 353-files-that-stay-out-large 45 import-files
+xcrun simctl ui "$UDID" content_size large
+export SIMCTL_CHILD_SEDER_FILES="$mix/מבחן 2025 final.docx"
+shoot 351-one-locked-file 30 import-files
+rm "$mix"/הרצאה* "$mix"/תרגול*
+export SIMCTL_CHILD_SEDER_FILES="$mix"
+shoot 354-none-came-in 45 import-files
+unset SIMCTL_CHILD_SEDER_FILES
+# Everything as files for other apps: its row in the settings, the screen, the middle, and an end with what did not go out.
+shoot 382-take-out-row 8 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=start
+shoot 383-take-out 9 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=narrow
+shoot 384-take-out-narrow 9 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=going
+shoot 386-take-out-going 14 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=done
+shoot 387-take-out-done 20 settings
+export SIMCTL_CHILD_SEDER_TAKE_OUT=start
+xcrun simctl ui "$UDID" appearance dark
+shoot 385-take-out-dark 9 settings
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 388-take-out-large 9 settings
+xcrun simctl ui "$UDID" content_size large
+unset SIMCTL_CHILD_SEDER_TAKE_OUT
+# An empty library with the card that brings notebooks in, on a new install, and what is said at the end of an import.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 355-empty-library 7 none
+shoot 356-empty-library-820 7 none-820
+shoot 357-empty-library-590 7 none-590
+xcrun simctl ui "$UDID" appearance dark
+shoot 358-empty-library-dark 7 none
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 381-empty-library-large 7 none
+xcrun simctl ui "$UDID" content_size large
+shoot 359-import-end 12 import-end
+shoot 360-import-end-one-row 12 import-end-one
+# The sheet while many files come in, and the library after the app was closed in the middle of that.
+shoot 389-import-going 12 import-going
+shoot 390-import-cut 12 import-cut
