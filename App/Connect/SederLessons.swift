@@ -193,7 +193,7 @@ extension SederDesk {
         case _ where NotebookStore.isOutOfSpace(error): NotebookStore.noSpace
         case ImportError.unreadable: Words.didNotOpen
         // Its own line is for a file of the student's, who can part it.
-        case MarkdownFile.Failure.tooLong: "הקובץ ארוך מדי לאייפד. אפשר לפתוח אותו בסדר במחשב."
+        case MarkdownFile.Failure.tooLong: "הקובץ ארוך מדי לאייפד. אפשר לפתוח אותו ב-Seder במחשב."
         default: (error as? any LocalizedError)?.errorDescription ?? Words.didNotOpen
         }
     }
@@ -282,7 +282,7 @@ extension SederDesk {
 
 extension Words {
     /// A file with nothing to open here, or that gave no pages.
-    static let didNotOpen = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
+    static let didNotOpen = "הקובץ לא נפתח. אפשר לפתוח אותו ב-Seder במחשב."
 
     /// "הרצאה 6, רווחי סמך לתוחלת"
     static func about(_ lesson: PenToday.Lesson) -> String {

@@ -283,7 +283,7 @@ private struct OpeningStart: View {
                         .accessibilityIdentifier("opening.trouble")
                 }
                 if canConnect {
-                    way("יש לי חשבון בסדר", "הקורסים, השיעורים והמצגות כבר יהיו בפנים.", filled: true, "opening.connect", connect)
+                    way("יש לי חשבון ב-Seder", "הקורסים, השיעורים והמצגות כבר יהיו בפנים.", filled: true, "opening.connect", connect)
                         .disabled(isConnecting)
                 }
                 way(canConnect ? "להתחיל בלי חשבון" : "להתחיל", "שלוש שאלות קצרות, והמחברות מוכנות.", filled: !canConnect, "opening.begin", begin)

@@ -37,9 +37,9 @@ struct PrivacyManifestTests {
 
     #if canImport(UIKit)
     @Test func theScreenSpeaksOfThePlatformOnlyWhereTheAppCanConnectToIt() {
-        #expect(!AboutScreen.privacy(connects: false).contains("סדר"))
+        #expect(!AboutScreen.privacy(connects: false).contains("Seder"))
         #expect(AboutScreen.privacy(connects: false).contains("אין לנו גישה אליהם."))
-        #expect(AboutScreen.privacy(connects: true).contains("שום דבר ממה שכתבת לא נשלח לסדר"))
+        #expect(AboutScreen.privacy(connects: true).contains("שום דבר ממה שכתבת לא נשלח ל-Seder"))
         #expect(AboutScreen.privacy(connects: true).contains("שם האייפד"))
     }
     #endif
