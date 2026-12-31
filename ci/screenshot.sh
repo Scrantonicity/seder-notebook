@@ -449,8 +449,8 @@ xcrun simctl uninstall "$UDID" "$BUNDLE"
 xcrun simctl install "$UDID" "$APP"
 shoot 400-timer-setup 8 timer-setup
 shoot 401-timer-card 8 timer-card
-shoot 402-timer-open 8 timer-open
-shoot 403-timer-break 10 timer-break
+shoot 402-timer-open 14 timer-open
+shoot 403-timer-break 14 timer-break
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 404-timer-large 10 timer-break
 xcrun simctl ui "$UDID" content_size large

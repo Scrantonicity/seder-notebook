@@ -265,7 +265,8 @@ struct StudyCard: View {
             StudyRounds(timer: timer)
             keys {
                 if timer.isRest {
-                    Button("לסבב הבא") { clock.endRest() }
+                    // The longer of the two keeps to one line, and the other gives way.
+                    Button { clock.endRest() } label: { Text("לסבב הבא").fixedSize() }
                         .buttonStyle(KeyStyle(wide: true))
                         .accessibilityHint("ההפסקה נגמרת עכשיו")
                         .accessibilityIdentifier("timer.endRest")
