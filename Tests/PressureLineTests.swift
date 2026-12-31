@@ -866,21 +866,32 @@ struct PressureLineTests {
         #expect(last[120] < 8 * pace)
     }
 
-    /// The same of a line in dashes or dots, told of in parts: what lies still is not made again.
+    /// The same of a line in dashes or dots, told of in parts: what lies still is not made again. That is asked of the
+    /// layers and not of the clock: most of a step goes into finding the way along the whole line, which all of it
+    /// anew does once as well, so for dots the two take nearly as long.
     @Test(arguments: [LineStyle.dashed, .dotted]) func aLongLineOfDashesIsNoSlowerAtItsEnd(_ style: LineStyle) throws {
         let pen = Nib(try #require(view.paper.tool as? PKInkingTool), width: 1, line: style), line = PressureLine(), clock = ContinuousClock()
         let steps = (0...2400).map { (i: Int) -> HeldFigure.Step in
             let part = CGFloat(i), place = CGPoint(x: 200 + part / 4, y: 260 + 40 * sin(part / 12))
             return HeldFigure.Step(place: place, time: Double(i) / 240, force: 0.4 + CGFloat(i % 60) / 40)
         }
+        /// The layers of the line under the pencil: those that lie still, and last the one that is drawn anew with each step.
+        func layers() -> [CALayer] { line.layer.sublayers?.first?.sublayers?.first?.sublayers ?? [] }
         for i in stride(from: 40, to: 2360, by: 40) { line.go(Array(steps[...i]), with: pen, smoothing: .off, on: view.paper) }
+        let still = layers().dropLast()
         let last = (2360...2400).map { (i: Int) -> Double in
             let took: Duration = clock.measure { line.go(Array(steps[...i]), with: pen, smoothing: .off, on: view.paper) }
             return took / .milliseconds(1)
         }.sorted()
         let anew = clock.measure { PressureLine().go(steps, with: pen, smoothing: .off, on: view.paper) } / .milliseconds(1)
         print("MEASURE a line of 2400 steps, \(style): a step at its end \(last[20]) ms, at most \(last[40]), all of it \(anew)")
-        #expect(last[20] < 0.8 * anew && last[20] < 8 * pace)
+        #expect(last[20] < 8 * pace)
+        // A line that is cut anew from its start has other layers from then on.
+        let now = layers(), kept = now.starts(with: still) { $0 === $1 }
+        #expect(!still.isEmpty && kept, "\(still.count) layers lay still, of \(now.count) now")
+        // The line goes from 200 to 800. What a step draws is in its last quarter, however long it is.
+        let tail = try #require((now.last as? CAShapeLayer)?.path).boundingBoxOfPath
+        #expect(tail.minX > 650, "a step draws from \(tail.minX) on")
     }
 }
 #endif
