@@ -127,9 +127,17 @@ extension PKCanvasView {
 
     /// Those of them that are on. They are switched off while the app writes a stroke itself, or a tool of
     /// its own is in the hand: a pencil that rests on ink, or dots it twice, would choose it.
+    /// What it follows a hovering pencil with is not among them (`HoverLayer`).
     var ownGestures: [UIGestureRecognizer] {
+        gesturesInside.filter { $0.isEnabled && $0 !== drawingGestureRecognizer && !($0 is UIHoverGestureRecognizer) }
+    }
+
+    /// What PencilKit shows its own tip under a hovering pencil by, on or off.
+    var ownHovers: [UIGestureRecognizer] { gesturesInside.filter { $0 is UIHoverGestureRecognizer } }
+
+    private var gesturesInside: [UIGestureRecognizer] {
         func inside(_ view: UIView) -> [UIGestureRecognizer] { view.subviews.flatMap { ($0.gestureRecognizers ?? []) + inside($0) } }
-        return inside(self).filter { $0.isEnabled && $0 !== drawingGestureRecognizer }
+        return inside(self)
     }
 }
 
