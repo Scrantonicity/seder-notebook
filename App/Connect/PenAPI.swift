@@ -107,10 +107,12 @@ nonisolated struct PenAPI: Sendable {
         request.allowsConstrainedNetworkAccess = !isQuiet
     }
 
-    /// No answer at all is `.offline`; a call that was cancelled says so and is no failure.
+    /// No answer at all is `.offline`; a call that was cancelled says so and is no failure. A
+    /// download that found no room on the iPad is not a matter of the network.
     private func reached<T>(_ call: () async throws -> T) async throws -> T {
         do { return try await call() } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if let code = (error as? URLError)?.code, [.cannotWriteToFile, .cannotCreateFile, .cannotMoveFile].contains(code) { throw ImportError.noSpace }
             throw PenError.offline
         }
     }

@@ -93,7 +93,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         canvas.showsVerticalScrollIndicator = false
         canvas.showsHorizontalScrollIndicator = false
         if #available(iOS 17.5, *) { canvas.maximumSupportedContentVersion = .ours }
-        canvas.addGestureRecognizer(rest)
+        rest.follow(canvas)
         for (fingers, action) in [(2, #selector(twoFingerTap)), (3, #selector(threeFingerTap))] {
             let tap = UITapGestureRecognizer(target: self, action: action)
             tap.numberOfTouchesRequired = fingers
@@ -158,6 +158,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
     /// The window closed: the paper's pictures go, and the ink is the page's.
     func end() {
         liftOwn()
+        keep()
         pausing?.cancel()
         page = nil
         shown = nil
@@ -306,6 +307,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
         if press == nil {
             line.clear()
             coming.began(after: liftedAt)
+        } else {
+            coming.beganByApp()
         }
         fine = press == nil ? page.pressurePen.flatMap { $0.isFine ? $0 : nil } : nil
         begun = Date()
@@ -321,7 +324,8 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
         if erasing {
-            (erased, coming) = (true, ComingInk()) // all that is here goes to the page with it
+            erased = true
+            coming.giveUp(in: canvas.drawing.strokes) // all that is here goes to the page with it
             if !down { takeErased() }
         } else if !down || coming.isLanding {
             take()
@@ -340,7 +344,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
             page?.liftedAfterErasing()
         } else {
             liftedAt = Date()
-            coming.lifted(landsBy: rest.landsBy, pencil: rest.isPencil)
+            coming.lifted(rest.lift, pencil: rest.isPencil, copy: rest.isInk ? underHand : nil)
             take()
         }
         clear()
@@ -355,9 +359,9 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
             if strokes.count < count { stale = true } // strokes went, and no eraser took them
             return
         }
-        let new = strokes[count...]
+        let new = strokes[count...].filter { coming.cameAfterAll($0.path.creationDate) == nil } // else the page has its copy
         count = strokes.count
-        _ = coming.landed { new.last?.path.creationDate }
+        if !new.isEmpty { _ = coming.landed { new } }
         for stroke in new { put(stroke, on: page) }
         if page.paper.drawing.strokes.count != count { stale = true }
     }
@@ -379,6 +383,38 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
             if clean.held { page.paper.swapStroke(at: at, for: clean.strokes, undoManager: page.history(page.paper)) }
         }
         if let zone = shown?.zoneRect, stroke.renderBounds.intersects(zone) { reached = true }
+    }
+
+    /// The stroke under the hand as the app saw it, when it is PencilKit's to write.
+    private var underHand: StrokeCopy? {
+        guard press == nil, let page, let begun = coming.under, let tool = canvas.tool as? PKInkingTool else { return nil }
+        return rest.seen(by: page.pressurePen ?? Nib(tool, line: style?.line ?? .solid), begun: begun)
+    }
+
+    /// The strokes that neither this drawing nor the page's has yet, for the file.
+    var unlanded: [StrokeCopy] {
+        var all = coming.copies
+        if coming.isLeaving, let underHand { all.append(underHand) }
+        return all
+    }
+
+    /// The app may lose the screen.
+    func leave() {
+        coming.isLeaving = underHand != nil && !rest.isFromEdge
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil, let last = underHand ?? coming.justTaken { keep(last) }
+    }
+
+    /// As on the page (`NotebookCanvasView.keep`): the app's copies of what PencilKit has not put here yet are on the page.
+    func keep(_ last: StrokeCopy? = nil) {
+        guard let page else { return }
+        for copy in coming.take(and: last ?? underHand) {
+            change([], for: copy.strokes, at: page.paper.drawing.strokes.count, on: page)
+            stale = true
+        }
     }
 
     /// What the eraser left is the page's drawing, as one step. If the page's drawing changed
@@ -425,6 +461,7 @@ final class WritingWindowStrip: UIView, PKCanvasViewDelegate {
 
     private func settled() {
         guard !down else { return }
+        if coming.isOverdue { keep() }
         guard !isBusy else { return settle() }
         clear()
         guard reached else { return }

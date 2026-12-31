@@ -16,6 +16,7 @@ extension SederDesk {
             repeat {
                 let part = try await connection.ask { [next] in try await $0.material(course: course, after: next) }
                 found += part.items
+                for file in part.items where gone.remove(file.id) != nil { bare[file.id] = nil } // it is there again
                 next = found.count < 2000 ? part.next : nil // a list that never ends is not followed
                 // The newest are shown as soon as they are here, when there were none to show.
                 if isFirst || next == nil {
@@ -25,13 +26,6 @@ extension SederDesk {
         } catch PenError.notFound {
             change { $0.files[course] = nil }
         } catch {} // no network, or a refusal the connection learned from: what was known stays
-    }
-
-    /// A file the platform no longer has.
-    func drop(_ file: UUID) {
-        change { kept in
-            for course in kept.files.keys { kept.files[course]?.files.removeAll { $0.id == file } }
-        }
     }
 
     /// The notebook of each file of the course that has one.

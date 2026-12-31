@@ -44,7 +44,8 @@ final class Landing: UIView, PKCanvasViewDelegate {
     private unowned let canvas: PKCanvasView
     /// The view around the canvas, which holds the canvas and so this one.
     private weak var owner: (any PKCanvasViewDelegate)?
-    private var sets = 0, mine = false
+    private(set) var sets = 0
+    private var mine = false
 
     init(_ canvas: PKCanvasView) {
         (self.canvas, owner) = (canvas, canvas.delegate)
@@ -83,6 +84,18 @@ final class Landing: UIView, PKCanvasViewDelegate {
     }
 }
 
+/// A view inside another one that tells as the two leave the window, before the outer one is told that it left: that is
+/// when the system takes the touch away from a canvas that goes.
+final class Going: UIView {
+    var onGo: (() -> Void)?
+    override func willMove(toWindow window: UIWindow?) {
+        super.willMove(toWindow: window)
+        guard window == nil, let go = onGo else { return }
+        onGo = nil
+        go()
+    }
+}
+
 /// The hand on one canvas: its touches, and what PencilKit makes of them.
 @MainActor
 final class Writer {
@@ -91,6 +104,8 @@ final class Writer {
     private(set) var touch = Pencil()
     private var steps: [(place: CGPoint, force: CGFloat)] = []
     private var begun = Date()
+    /// When each touch came down, and how many times the app had set the drawing by then.
+    private var downs: [(begun: Date, sets: Int)] = []
     /// PencilKit has the stroke: its own drawing was on when the touch came down.
     private(set) var isPencilKits = true
 
@@ -115,6 +130,7 @@ final class Writer {
         touchDown(at, force: force, finger: finger, time: time)
         if !early, isPencilKits { canvas.delegate?.canvasViewDidBeginUsingTool?(canvas) }
         begun = Date()
+        downs.append((begun, landing.sets))
     }
 
     private func touchDown(_ at: CGPoint, force: CGFloat, finger: Bool = false, time: TimeInterval? = nil) {
@@ -170,7 +186,9 @@ final class Writer {
     func up(told: Bool = true) {
         touch.stage = .ended
         watcher.touchesEnded([touch], with: UIEvent())
-        if told, isPencilKits { canvas.delegate?.canvasViewDidEndUsingTool?(canvas) }
+        guard told, isPencilKits else { return }
+        watcher.drew() // its gesture ends first
+        canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
     }
 
     func cancel() {
@@ -188,8 +206,14 @@ final class Writer {
         return PKStroke(ink: tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
     }
 
-    /// It comes to the drawing; nothing does when PencilKit had no part in it.
-    func land(_ made: PKStroke? = nil) { if isPencilKits { landing.land(made ?? stroke) } }
+    /// It comes to the drawing; nothing does when PencilKit had no part in it, nor when the app has set the drawing since
+    /// the touch came down: PencilKit drops the stroke by that. `anyway`: as if it did not.
+    func land(_ made: PKStroke? = nil, anyway: Bool = false) {
+        guard isPencilKits else { return }
+        let stroke = made ?? stroke, date = stroke.path.creationDate
+        let sets = downs.last { abs($0.begun.timeIntervalSince(date)) < 0.001 }?.sets ?? landing.sets
+        if anyway || sets == landing.sets { landing.land(stroke) }
+    }
 
     /// A line down the page, 30 steps long.
     func write(at x: CGFloat, as press: Press = .rising, finger: Bool = false, then lift: (Writer) -> Void = { $0.up() }) {

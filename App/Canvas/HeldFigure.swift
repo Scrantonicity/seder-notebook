@@ -138,7 +138,7 @@ final class HeldFigure {
     /// from the ink around it on an iPad, take the size from a stroke of the same tool.
     static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? { stroke(steps, tool: Nib(tool)) }
 
-    static func stroke(_ steps: [Step], tool: Nib) -> PKStroke? {
+    static func stroke(_ steps: [Step], tool: Nib, begun: Date = Date()) -> PKStroke? {
         guard let first = steps.first else { return nil }
         var before: CGPoint?
         // Of these inks PencilKit draws a line as wide as `PenPressure.width(ofSize:)`, and none of 2 or less.
@@ -150,7 +150,7 @@ final class HeldFigure {
             return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: size, height: size), opacity: 1,
                                  force: step.force, azimuth: step.azimuth, altitude: step.altitude)
         }
-        let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
         return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width) ?? stroke : stroke
     }
 }
