@@ -58,21 +58,16 @@ struct PencilArcView: View {
             }
             // From the touch itself, beside the tap of the key it came down on.
             .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.place))
-                .onChanged { drag in
-                    if slides || state.more == .slider && !plan.takes(drag.startLocation) {
-                        slides = true
-                        state.slide(to: drag.location)
-                    } else { follow(drag.location) }
-                }
-                .onEnded { _ in
-                    slides = false
-                    follow(nil)
+                .onChanged(moved)
+                .onEnded { _ in lifted() }, including: state.more == .pages ? .subviews : .all)
+            // One that moves on along the band is no tap on the key it started from. Once it is that, the one above may hear no more.
+            .highPriorityGesture(DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.place))
+                .onChanged(moved)
+                .onEnded { drag in
+                    lifted()
+                    if isSlide(drag) { return }
+                    if let key = state.key(at: drag.location) { state.choose(key) } else if !state.takes(drag.location) { close() }
                 }, including: state.more == .pages ? .subviews : .all)
-            // One that moves on along the band is no tap on the key it started from.
-            .highPriorityGesture(DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.place)).onEnded { drag in
-                if state.more == .slider, !plan.takes(drag.startLocation) { return }
-                if let key = state.key(at: drag.location) { state.choose(key) } else if !state.takes(drag.location) { close() }
-            }, including: state.more == .pages ? .subviews : .all)
             // Out of the pencil's tip.
             .scaleEffect(isOpen ? 1 : Motion.seed, anchor: centre)
             .opacity(isOpen ? 1 : 0)
@@ -91,6 +86,20 @@ struct PencilArcView: View {
     }
 
     private func unit(_ point: CGPoint, in size: CGSize) -> UnitPoint { UnitPoint(x: point.x / max(size.width, 1), y: point.y / max(size.height, 1)) }
+
+    /// It came down on the slider, and slides it wherever it goes from there.
+    private func isSlide(_ drag: DragGesture.Value) -> Bool { state.more == .slider && !plan.takes(drag.startLocation) }
+
+    private func moved(_ drag: DragGesture.Value) {
+        guard isSlide(drag) else { return follow(drag.location) }
+        slides = true
+        state.slide(to: drag.location)
+    }
+
+    private func lifted() {
+        slides = false
+        follow(nil)
+    }
 
     private func follow(_ tip: CGPoint?) {
         let key = tip.flatMap { state.key(at: $0) }

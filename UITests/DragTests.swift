@@ -138,4 +138,40 @@ final class DragTests: XCTestCase {
         sleep(1)
         XCTAssertTrue(element("notebook.home", in: app).isHittable)
     }
+
+    /// The arc around the pencil's tip under a real touch: the tools are alone until one is tapped, its choices open around
+    /// them and stay open through each choice, the slider of widths runs along its arc, and a touch that slides from a tool
+    /// lifts on another. A hand that is back on the page closes it.
+    @MainActor func testTheArcAroundThePencil() {
+        continueAfterFailure = false
+        let app = launch(sample: "tools-palette", "-uiTestDir")
+        func key(_ id: String) -> XCUIElement { element("arc.\(id)", in: app) }
+        XCTAssertTrue(key("highlighter").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(key("width.1").exists, "the choices were open before a tool was tapped")
+        key("highlighter").tap()
+        XCTAssertTrue(key("colour.2").waitForExistence(timeout: 5), "a tap on the tool did not open its choices")
+        XCTAssertTrue(key("highlighter").isSelected)
+        key("colour.2").tap()
+        key("width.2").tap()
+        XCTAssertTrue(key("colour.2").isSelected && key("width.2").isSelected, "a choice was not taken, or closed the arc")
+        key("width.2").tap()
+        let slider = key("slider")
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "the slider did not open")
+        // It is as wide as its marks: from its thick end, at the left, to its middle and on past its thin end.
+        let before = slider.value as? String
+        let box = slider.frame, page = app.coordinate(withNormalizedOffset: .zero)
+        page.withOffset(CGVector(dx: box.midX, dy: box.minY + 4)).press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: box.maxX + 30, dy: box.maxY)))
+        XCTAssertNotEqual(slider.value as? String, before, "the width did not follow the touch: \(box)")
+        XCTAssertEqual(slider.value as? String, "5")
+        key("eraser").tap()
+        XCTAssertTrue(key("eraser.part").waitForExistence(timeout: 5))
+        XCTAssertFalse(key("width.0").isEnabled)
+        key("eraser.part").tap()
+        XCTAssertTrue(key("width.0").isEnabled)
+        // From the eraser to the pencil along the band.
+        key("eraser").press(forDuration: 0.05, thenDragTo: key("pencil"))
+        XCTAssertTrue(key("pencil").isSelected, "where the touch lifted was not taken")
+        page.withOffset(CGVector(dx: app.frame.midX, dy: app.frame.height * 0.7)).press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: app.frame.midX + 120, dy: app.frame.height * 0.8)))
+        XCTAssertTrue(key("pencil").waitForNonExistence(timeout: 5), "the arc stayed over a page that is written on")
+    }
 }
