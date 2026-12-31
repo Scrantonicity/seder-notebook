@@ -44,7 +44,7 @@ struct TakeOutScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, Space.s1)
                 row("folder", "תיקייה לכל נושא", Words.subjects(sums.subjects))
-                row("doc", "PDF לכל מחברת", sums.notebooks == 0 ? Words.notebooks(0) : "\(Words.notebooks(sums.notebooks)), \(Words.pages(sums.pages))\nלקריאה ולהדפסה, בכל מכשיר")
+                row("doc", "\u{200F}PDF לכל מחברת", sums.notebooks == 0 ? Words.notebooks(0) : "\(Words.notebooks(sums.notebooks)), \(Words.pages(sums.pages))\nלקריאה ולהדפסה, בכל מכשיר")
                 Toggle(isOn: $takesEditable) {
                     row("square.and.pencil", "קובץ לעריכה לכל מחברת", "נפתח באפליקציה הזאת\(sums.recordings > 0 ? " עם ההקלטות" : ""), ואפשר להמשיך לכתוב בו")
                 }
