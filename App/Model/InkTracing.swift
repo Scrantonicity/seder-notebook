@@ -80,46 +80,51 @@ nonisolated enum InkTracing {
         return ink
     }
 
-    /// How deep each pixel lies in the ink: 0 outside it, 1 on its edge.
-    private static func distances(_ ink: [UInt8], width: Int, height: Int) -> [UInt16] {
-        var far = ink.map { $0 == 0 ? UInt16(0) : 9999 }
+    /// How deep each pixel lies in the ink: 0 outside it, `step` on its edge and as much more with each
+    /// pixel further in. `slope`: the same for one that lies aslant; a pixel is as deep as its shortest way out.
+    static func distances(_ ink: [UInt8], width: Int, height: Int, step: UInt16 = 1, slope: UInt16 = 1) -> [UInt16] {
+        var far = ink.map { $0 == 0 ? UInt16(0) : 60_000 }
         // The picture's own edge counts as outside.
         for x in 0..<width { (far[x], far[(height - 1) * width + x]) = (0, 0) }
         for y in 0..<height { (far[y * width], far[y * width + width - 1]) = (0, 0) }
         let inside = far.indices.filter { far[$0] > 0 }
-        let (before, after) = ([-1, -width, -width - 1, -width + 1], [1, width, width + 1, width - 1])
-        for at in inside { for step in before { far[at] = min(far[at], far[at + step] + 1) } }
-        for at in inside.reversed() { for step in after { far[at] = min(far[at], far[at + step] + 1) } }
+        far.withUnsafeMutableBufferPointer { far in
+            for at in inside { far[at] = min(far[at], min(far[at - 1], far[at - width]) + step, min(far[at - width - 1], far[at - width + 1]) + slope) }
+            for at in inside.reversed() { far[at] = min(far[at], min(far[at + 1], far[at + width]) + step, min(far[at + width + 1], far[at + width - 1]) + slope) }
+        }
         return far
     }
 
     /// The ink made one pixel wide, its ends and crossings where they were (Zhang and Suen's way).
-    private static func thinned(_ far: [UInt16], width: Int) -> [UInt8] {
+    static func thinned(_ far: [UInt16], width: Int) -> [UInt8] {
         var on = far.map { $0 == 0 ? UInt8(0) : 1 }
         var left = on.indices.filter { on[$0] == 1 }
         // Around a pixel, clockwise from the one over it.
         let around = [-width, -width + 1, 1, width + 1, width, width - 1, -1, -width - 1]
-        /// Whether what is around a pixel holds together without it.
-        func isSpare(_ at: Int) -> Bool {
-            var count = 0, turns = 0
-            for i in 0..<8 where on[at + around[i]] == 1 {
-                count += 1
-                if on[at + around[(i + 7) % 8]] == 0 { turns += 1 }
-            }
-            return (2...6).contains(count) && turns == 1
-        }
-        var changed = true
-        while changed {
-            changed = false
-            for second in [false, true] {
-                let gone = left.filter { at in
-                    guard isSpare(at) else { return false }
-                    let (n, e, s, w) = (on[at + around[0]], on[at + around[2]], on[at + around[4]], on[at + around[6]])
-                    return second ? n * e * w == 0 && n * s * w == 0 : n * e * s == 0 && e * s * w == 0
+        on.withUnsafeMutableBufferPointer { on in
+            /// Whether what is around a pixel holds together without it.
+            func isSpare(_ at: Int) -> Bool {
+                var count = 0, turns = 0, before = on[at + around[7]]
+                for step in around {
+                    let now = on[at + step]
+                    if now == 1 { count += 1; if before == 0 { turns += 1 } }
+                    before = now
                 }
-                // Asked again as the others go: a dot of four pixels would else go whole.
-                for at in gone where isSpare(at) { (on[at], changed) = (0, true) }
-                left.removeAll { on[$0] == 0 }
+                return (2...6).contains(count) && turns == 1
+            }
+            var changed = true
+            while changed {
+                changed = false
+                for second in [false, true] {
+                    let gone = left.filter { at in
+                        guard isSpare(at) else { return false }
+                        let (n, e, s, w) = (on[at + around[0]], on[at + around[2]], on[at + around[4]], on[at + around[6]])
+                        return second ? n * e * w == 0 && n * s * w == 0 : n * e * s == 0 && e * s * w == 0
+                    }
+                    // Asked again as the others go: a dot of four pixels would else go whole.
+                    for at in gone where isSpare(at) { (on[at], changed) = (0, true) }
+                    left.removeAll { on[$0] == 0 }
+                }
             }
         }
         return on
