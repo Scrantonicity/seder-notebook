@@ -485,6 +485,43 @@ struct LassoLayerTests {
         #expect(canvas.drawing.strokes.count == 3 && store.elements(notebook: notebook, page: other).isEmpty)
     }
 
+    /// Another app that writes gets the ink itself, and its ink is ink here.
+    @Test func inkGoesToAnotherAppAsInkAndComesFromItAsInk() throws {
+        chooseAll()
+        #expect(lasso.copy())
+        let type = PKAppleDrawingTypeIdentifier as String, board = things.pasteboard
+        let ink = try PKDrawing(data: try #require(board.data(forPasteboardType: type)))
+        #expect(ink.strokes.count == 2 && ink.strokes.allSatisfy { $0.ink.inkType == .pen })
+        // As that app would put it there: nothing of ours beside it, and a picture of it for those that take no ink.
+        board.setItems([[type: ink.dataRepresentation(), "public.png": try #require(UIImage(systemName: "star")?.pngData())]])
+        #expect(lasso.canPaste)
+        let other = things.layout.ids[1], spot = ElementLayer.Spot(page: other, at: CGPoint(x: 300, y: 400)), count = saved().count
+        things.paste(at: spot)
+        view.flush()
+        #expect(store.drawing(notebook: notebook, page: other).strokes.count == 2 && store.elements(notebook: notebook, page: other).isEmpty)
+        let box = try #require(lasso.selection?.box.frame)
+        #expect(near(CGPoint(x: box.midX, y: box.midY), spot.at, 2) && saved().count == count)
+        manager.undo()
+        view.flush()
+        #expect(store.drawing(notebook: notebook, page: other).strokes.isEmpty)
+    }
+
+    /// What says it is ink and is none, or none that is written, is not pasted and takes nothing away.
+    @Test func whatIsNoInkIsLeftToTheOthers() {
+        let type = PKAppleDrawingTypeIdentifier as String, count = saved().count
+        for data in [Data(repeating: 7, count: 300), PKDrawing().dataRepresentation()] {
+            things.pasteboard.setItems([[type: data]])
+            #expect(!lasso.paste() && saved().count == count)
+        }
+    }
+
+    /// Things without writing are no ink to another app.
+    @Test func thingsAloneAreNoInk() {
+        put(PageElement(frame: CGRect(x: 100, y: 220, width: 80, height: 60), kind: .shape(ShapeBody(form: .rectangle))))
+        around(CGRect(x: 60, y: 180, width: 200, height: 160))
+        #expect(lasso.copy() && !things.pasteboard.contains(pasteboardTypes: [PKAppleDrawingTypeIdentifier as String]))
+    }
+
     @Test func aCutOfAPictureThatIsNotThereDeletesNothing() {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)))
         put(PageElement(frame: CGRect(x: 100, y: 220, width: 80, height: 60), kind: .picture(PictureBody(file: "gone.jpg"))))
