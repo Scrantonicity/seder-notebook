@@ -5,9 +5,9 @@ import SwiftUI
 
 extension Motion {
     /// A box opens out of the key that was pressed, and goes back into it a little faster. It can be
-    /// turned on its way in both directions.
-    static func opens(from key: UnitPoint) -> AnyTransition {
-        let out = AnyTransition.modifier(active: Opening(key: key, isOpen: false), identity: Opening(key: key, isOpen: true))
+    /// turned on its way in both directions. `seed`: how small it starts.
+    static func opens(from key: UnitPoint, seed: CGFloat = 0.96) -> AnyTransition {
+        let out = AnyTransition.modifier(active: Opening(key: key, seed: seed, isOpen: false), identity: Opening(key: key, seed: seed, isOpen: true))
         return .asymmetric(insertion: out.animation(box(0.15)), removal: out.animation(box(0.12)))
     }
 
@@ -31,13 +31,14 @@ extension Motion {
 /// A box on its way out of a key. The key's place counts from the left, whatever the language.
 private struct Opening: ViewModifier {
     let key: UnitPoint
+    let seed: CGFloat
     let isOpen: Bool
     @Environment(\.layoutDirection) private var direction
 
     func body(content: Content) -> some View {
         content
             .environment(\.layoutDirection, direction)
-            .scaleEffect(isOpen || Motion.isStill ? 1 : 0.96, anchor: key)
+            .scaleEffect(isOpen || Motion.isStill ? 1 : seed, anchor: key)
             .environment(\.layoutDirection, .leftToRight)
             .opacity(isOpen ? 1 : 0)
             .modifier(Leaving(isGone: !isOpen))
