@@ -223,6 +223,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     /// The places are in the canvas's content, as the touch gives them.
     func start(_ places: [CGPoint], pair: (CGPoint, CGPoint)? = nil) {
         guard let first = places.first else { return }
+        things.gatherInk()
         if touch.isPencil { things.penCameDown() }
         if let grip = grip(at: here(first)) {
             pickUp(grip, at: here(first), pair: pair)
@@ -299,6 +300,7 @@ final class LassoLayer: UIView, UIGestureRecognizerDelegate {
     func tap(at place: CGPoint) {
         let at = here(place)
         guard grip(at: at) == nil else { return }
+        things.gatherInk()
         letGo()
         guard let spot = things.spot(at) else { return things.letGo() }
         if things.toggleTape(at: spot) { return }

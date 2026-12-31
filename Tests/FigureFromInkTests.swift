@@ -52,6 +52,24 @@ nonisolated struct FigureFromInkTests {
         #expect(body.end.head == .arrow && body.start.head == .none && body.end.x > body.start.x)
     }
 
+    /// The number on the slider is the pen's, and no ink draws just that wide: the figure is as thick as the line it was drawn
+    /// with, and so are its dashes and its head.
+    @Test(arguments: [(ToolKind.pencil, 10, false, 3.95), (.ballPen, 5, false, 3.74), (.ballPen, 5, true, 10), (.fountainPen, 8, false, 8), (.calligraphy, 8, false, 8)] as [(kind: ToolKind, width: CGFloat, even: Bool, thick: CGFloat)])
+    func itIsAsThickAsItsInk(_ ink: (kind: ToolKind, width: CGFloat, even: Bool, thick: CGFloat)) throws {
+        var style = ToolStyle()
+        (style.customWidth, style.even) = (ink.width, ink.even)
+        for (shape, form, _) in Self.cases {
+            let width = try #require(shape.element(style: style, of: ink.kind)?.shape).width
+            #expect(abs(width - ink.thick) < 0.01, "\(form) \(width)")
+        }
+        let head = try #require(RecognizedShape.arrow(CGPoint(x: 100, y: 100), CGPoint(x: 260, y: 100)).element(style: style, of: ink.kind)?.shape).headSize
+        #expect(abs(head - max(9, 3.5 * ink.thick)) < 0.05)
+        // In dashes the ballpoint writes with the pressed pen's ink, also when it is even.
+        style.line = .dashed
+        let dashed = try #require(Self.cases[0].0.element(style: style, of: ink.kind)?.shape)
+        #expect(dashed.line == .dashed && abs(dashed.width - (ink.kind == .ballPen ? 3.74 : ink.thick)) < 0.01, "\(dashed.width)")
+    }
+
     @Test func cornersThatAreNoPlacesAreLeftOut() throws {
         let element = try #require(Self.cases[7].0.element(style: ToolStyle(), of: .ballPen))
         let text = String(decoding: try PageElements.encode([element]), as: UTF8.self)

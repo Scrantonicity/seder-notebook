@@ -42,10 +42,16 @@ struct TextMarksTests {
         #expect(TextMarks.joined([turned, CGRect(x: 0, y: 55, width: 20, height: 50)], upright: false) == [CGRect(x: 0, y: 0, width: 20, height: 105)])
     }
 
-    @Test func aMarkIsAsHighAsItsLine() throws {
-        let mark = try #require(TextMarks.mark(CGRect(x: 50, y: 100, width: 200, height: 24), tool: PKInkingTool(.marker, color: .yellow, width: 12)))
-        #expect(mark.ink.inkType == .marker && InkPick.width(of: mark) == 24)
-        #expect(abs(mark.path[0].location.x - 50) < 1 && InkPick.places(of: mark).allSatisfy { abs($0.y - 112) < 1 })
+    /// As high as it is seen in a picture, and as wide over a line that goes down the page.
+    @Test(arguments: [8, 12, 24, 40, 70] as [CGFloat], [true, false]) func aMarkIsAsHighAsItsLine(_ high: CGFloat, upright: Bool) throws {
+        let line = upright ? CGRect(x: 50, y: 100 - high / 2, width: 200, height: high) : CGRect(x: 100 - high / 2, y: 50, width: high, height: 200)
+        let mark = try #require(TextMarks.mark(line, tool: PKInkingTool(.marker, color: .yellow, width: 12), upright: upright))
+        let first = mark.path[0].location, begins = upright ? first.x : first.y
+        #expect(mark.ink.inkType == .marker && abs(begins - 50) < 1)
+        #expect(InkPick.places(of: mark).allSatisfy { abs((upright ? $0.y : $0.x) - 100) < 1 })
+        let seen = try MadeInkTests.seen(mark, down: !upright).thick
+        print("MEASURE mark over a line of \(high), \(upright ? "across" : "down"): \(seen)")
+        #expect(abs(seen - high) < max(0.5, 0.05 * high), "\(seen) for \(high)")
     }
 
     /// Writing stays dark under a marker, whichever of them came first.

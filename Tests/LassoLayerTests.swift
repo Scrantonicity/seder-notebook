@@ -262,7 +262,8 @@ struct LassoLayerTests {
         case .colour:
             let red = after[0].ink.color.cgColor.components ?? []
             #expect(red.first.map { $0 > 0.6 } == true && left[0].shape?.colour == [0.8, 0.1, 0.1, 1] && after[0].path.creationDate == before[0].path.creationDate)
-        case .width: #expect(after[0].path[10].size.width > 4.5 && left[0].shape?.width == 4, "\(before[0].path[10].size) \(after[0].path[10].size) \(after[0].path.count) \(String(describing: left[0].shape?.width))")
+        // A ballpoint of 5 under an even hand, as it writes: its line is 3.74 wide.
+        case .width: #expect(abs(after[0].path[10].size.width - PenPressure.size(ofWidth: PenPressure.middle(5))) < 0.02 && left[0].shape?.width == 4, "\(before[0].path[10].size) \(after[0].path[10].size) \(after[0].path.count) \(String(describing: left[0].shape?.width))")
         case .line: #expect(after.count > 5 && left[0].shape?.line == .dashed && after.last?.path.creationDate == before[2].path.creationDate)
         case .flipAcross: #expect(near(start(after[0]), CGPoint(x: 280, y: 200), 8) && left[0].frame.minX < 110)
         case .flipDown: #expect(near(start(after[0]), CGPoint(x: 100, y: 320), 8) && left[0].frame.minY < 210)
@@ -277,6 +278,120 @@ struct LassoLayerTests {
         #expect(!manager.canUndo) // it was one step
         manager.redo()
         #expect(saved().count == after.count && elements().count == left.count)
+    }
+
+    // MARK: How thick a line is
+
+    /// The sizes that PencilKit gives the points of a line of this ink, measured on an iPad, and for the
+    /// ballpoint those that the app gives them, under `forces`.
+    private func written(_ width: CGFloat, _ type: PKInk.InkType, forces: [CGFloat] = [1], at moment: Double = 1000) -> PKStroke {
+        let size: CGFloat = switch type {
+        case .monoline: 2 + width
+        case .fountainPen: 2 + 0.8 * width
+        case .marker: width * 2 / 3
+        case .pencil: (12 + 3.5 * width) / 17
+        default: width
+        }
+        let points = (0...40).map { step in
+            PKStrokePoint(location: CGPoint(x: 100 + CGFloat(step) * 4, y: 200), timeOffset: Double(step) / 40, size: CGSize(width: size, height: size), opacity: 1,
+                          force: forces[step * forces.count / 41], azimuth: 0, altitude: .pi / 2)
+        }
+        let stroke = PKStroke(ink: PKInk(type, color: .black), path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSinceReferenceDate: moment)))
+        return type == .pen ? PenPressure.shaped(stroke, pen: width) ?? stroke : stroke
+    }
+
+    private func hold(_ strokes: [PKStroke]) {
+        lasso.letGo()
+        canvas.drawing = PKDrawing(strokes: strokes)
+        view.flush()
+        manager.removeAllActions()
+        around(CGRect(x: 80, y: 180, width: 200, height: 40))
+    }
+
+    private var sizes: [CGFloat] { canvas.drawing.strokes.flatMap { $0.path.map(\.size.width) } }
+
+    @Test(arguments: [ToolKind.ballPen, .fountainPen, .calligraphy, .pencil, .highlighter])
+    func aLineShowsTheWidthOfThePenThatWroteIt(_ kind: ToolKind) throws {
+        guard let own = kind.inkType else { return }
+        for type in kind == .ballPen ? [own, .monoline] : [own] {
+            for (width, other) in zip(kind.allWidths, kind.allWidths.reversed()) where width != other {
+                hold([written(width, type)])
+                let before = sizes
+                #expect(lasso.menu.width == kind.share(of: width), "\(type) \(width)")
+                // What it has already changes nothing, and leaves nothing to take back.
+                lasso.perform(.width(kind.share(of: width)))
+                #expect(sizes == before && !manager.canUndo, "\(type) \(width)")
+                // Another is what that pen writes.
+                lasso.perform(.width(kind.share(of: other)))
+                #expect(zip(sizes, written(other, type).path.map(\.size.width)).allSatisfy { abs($0 - $1) < 0.05 }, "\(type) \(width) \(other) \(sizes[20])")
+                #expect(lasso.menu.width == kind.share(of: other), "\(type) \(width) \(other)")
+                manager.undo()
+                #expect(zip(sizes, before).allSatisfy { abs($0 - $1) < 0.01 } && !manager.canUndo)
+            }
+        }
+    }
+
+    /// The ballpoint is as thick as the hand presses: what is shown is the pen, and another pen has the same hand.
+    @Test(arguments: [[0.2, 0.35, 0.5], [0.4, 1.1, 2], [1.6, 2.4, 2]] as [[CGFloat]], [false, true])
+    func aLineTheHandPressedShowsItsPenAndKeepsItsHand(_ forces: [CGFloat], dashed: Bool) throws {
+        let kind = ToolKind.ballPen
+        func line(_ width: CGFloat) -> [PKStroke] {
+            let whole = written(width, .pen, forces: forces)
+            return dashed ? Nib(PKInkingTool(.pen, color: .black, width: width), width: width, line: .dashed).cut(whole) : [whole]
+        }
+        for width in [1, 3, 5, 10] as [CGFloat] {
+            hold(line(width))
+            let before = sizes
+            #expect(lasso.menu.width == kind.share(of: width), "\(width) \(lasso.menu.width)")
+            lasso.perform(.width(kind.share(of: width)))
+            #expect(sizes == before && !manager.canUndo)
+            lasso.perform(.width(kind.share(of: 15)))
+            let by = PenPressure.middle(15) / PenPressure.middle(width)
+            #expect(sizes.count == before.count && zip(sizes, before).allSatisfy { abs(($0 - 2) - ($1 - 2) * by) < 0.02 * by + 0.05 }, "\(width)")
+        }
+    }
+
+    /// A line that an eraser went through shows its pen too. Thicker, each part of it is as thick as that pen writes, and
+    /// nothing comes back where the eraser was. `halves`: as the canvas' own eraser leaves it, one line under two masks.
+    @Test(arguments: [ToolKind.ballPen, .fountainPen, .calligraphy, .pencil, .highlighter], [false, true])
+    func aLineAnEraserWentThroughIsWholeInAnotherWidth(_ kind: ToolKind, halves: Bool) throws {
+        let type = try #require(kind.inkType)
+        for (width, other) in zip(kind.allWidths, kind.allWidths.reversed()) where width != other {
+            let whole = written(width, type), box = whole.renderBounds.insetBy(dx: -4, dy: -4), new = written(other, type)
+            let sides = [box.divided(atDistance: 170 - box.minX, from: .minXEdge).slice, box.divided(atDistance: 190 - box.minX, from: .minXEdge).remainder]
+            if halves {
+                hold(sides.map { PKStroke(ink: whole.ink, path: whole.path, transform: .identity, mask: UIBezierPath(rect: $0), randomSeed: 1) })
+            } else {
+                hold(try #require(InkErase.cut(whole, by: InkEraseTests.across(180))))
+            }
+            let before = sizes
+            #expect(canvas.drawing.strokes.count == 2 && lasso.menu.width == kind.share(of: width), "\(width)")
+            lasso.perform(.width(kind.share(of: other)))
+            let now = canvas.drawing.strokes
+            #expect(now.count == 2 && sizes.allSatisfy { abs($0 - new.path[20].size.width) < 0.05 }, "\(width) \(other)")
+            func shows(_ x: CGFloat, _ y: CGFloat) -> Bool {
+                now.contains { $0.mask?.contains(CGPoint(x: x, y: y).applying($0.transform.inverted())) ?? true }
+            }
+            for y in [-0.4, 0, 0.4].map({ 200 + $0 * new.renderBounds.height }) {
+                #expect(shows(130, y) && shows(230, y) && !shows(180, y), "\(width) \(other) \(y)")
+            }
+            #expect(lasso.menu.width == kind.share(of: other), "\(width) \(other)")
+            manager.undo()
+            #expect(zip(sizes, before).allSatisfy { abs($0 - $1) < 0.01 } && !manager.canUndo)
+        }
+    }
+
+    /// Of two lines the first one's width is shown. Set, it changes the other alone.
+    @Test func onlyTheLinesOfAnotherWidthChange() throws {
+        var other = written(5, .marker, at: 2000)
+        other.transform = CGAffineTransform(translationX: 0, y: 6)
+        hold([written(20, .marker), other])
+        let first = canvas.drawing.strokes[0].path.map(\.size.width)
+        lasso.perform(.width(lasso.menu.width))
+        let now = canvas.drawing.strokes
+        #expect(now[0].path.map(\.size.width) == first && now[1].path.allSatisfy { abs($0.size.width - 40 / 3) < 0.05 })
+        manager.undo()
+        #expect(!manager.canUndo && abs(canvas.drawing.strokes[1].path[10].size.width - 10 / 3) < 0.05)
     }
 
     @Test func theKeysOfAKeyboardDoWhatTheBarDoes() throws {
@@ -483,6 +598,56 @@ struct LassoLayerTests {
         #expect(saved().count == 2 && elements().first?.shape?.cuts?.count == 1)
         manager.undo()
         #expect(saved().count == 1 && elements() == [figure] && !manager.canUndo)
+    }
+
+    /// The canvas' own eraser goes from one place of the page to another. Its work on the ink is
+    /// PencilKit's, which has no touch here: the same cut is made as its step, before it tells that it lifted.
+    private func rubOnCanvas(_ from: CGPoint, _ to: CGPoint) {
+        let zoom = canvas.zoomScale
+        let way = (0...30).map { step -> CGPoint in
+            let part = CGFloat(step) / 30
+            let at = content(CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+            return CGPoint(x: at.x / zoom, y: at.y / zoom)
+        }
+        view.eraser.canvasBegan()
+        let all = canvas.drawing.strokes
+        let left = InkErase.pass(Track.swath(way, width: tools.style.width(of: .eraser) / zoom), over: all, at: all.indices, whole: false).pieces
+        if !left.isEmpty { canvas.change(InkChange.recut(left, of: all), undoManager: manager) }
+        view.eraser.canvasLifted(way) { false }
+    }
+
+    @Test(arguments: [false, true])
+    func aFigureOpensUnderTheCanvasEraserInOneStep(inkOverIt: Bool) async throws {
+        if inkOverIt { write((CGPoint(x: 100, y: 275), CGPoint(x: 300, y: 275))) }
+        put(figure)
+        try await take(.eraser)
+        tools.style.eraser = .part
+        rubOnCanvas(CGPoint(x: 240, y: 230), CGPoint(x: 240, y: 290))
+        try await until { elements().first?.shape?.cuts != nil }
+        #expect(elements().count == 1 && elements()[0].id == figure.id && elements()[0].shape?.cuts?.count == 1)
+        #expect(things.shown(on: page) == elements() && saved().count == (inkOverIt ? 2 : 0))
+        manager.undo()
+        #expect(elements() == [figure] && saved().count == (inkOverIt ? 1 : 0) && !manager.canUndo)
+        manager.redo()
+        #expect(elements().first?.shape?.cuts?.count == 1 && saved().count == (inkOverIt ? 2 : 0))
+    }
+
+    /// A line held until it is straight is a thing on the page, though the hand drew it as ink.
+    @Test func aHeldLineOpensUnderTheCanvasEraserInOneStep() async throws {
+        try await take(.ballPen)
+        let drawn = Hand.wobbly(Hand.path([CGPoint(x: 100, y: 300), CGPoint(x: 340, y: 360)]), by: 2)
+        #expect(view.held.make(drawn.enumerated().map { HeldFigure.Step(place: $1, time: Double($0) / 120) }, pages: view.layout.slots.map(\.frame)))
+        view.held.finish()
+        let line = try #require(elements().first)
+        #expect(line.shape?.isLine == true && elements().count == 1 && saved().isEmpty)
+        manager.removeAllActions()
+        try await take(.eraser)
+        tools.style.eraser = .part
+        rubOnCanvas(CGPoint(x: line.frame.midX, y: line.frame.midY - 40), CGPoint(x: line.frame.midX, y: line.frame.midY + 40))
+        try await until { elements().first?.shape?.cuts != nil }
+        #expect(elements().count == 1 && elements()[0].shape?.cuts?.count == 1 && elements()[0].frame == line.frame)
+        manager.undo()
+        #expect(elements() == [line] && saved().isEmpty && !manager.canUndo)
     }
 
     /// The canvas' own eraser did more than was asked: its step gives way to the right one.

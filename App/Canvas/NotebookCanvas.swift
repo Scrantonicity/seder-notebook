@@ -747,6 +747,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         things.history = { [weak self] in self.flatMap { $0.history($0.canvas) } }
         things.appWrites = { [weak self] in self.map { $0.ours || $0.canvas.drawingPolicy == .pencilOnly && $0.ownPen != nil && !$0.steps.isLineLanding } ?? false }
         things.isBusy = { [weak self] in self.map { $0.isBusy || $0.inHand != nil } ?? false }
+        things.inkIsOut = { [weak self] in self.map { $0.lasso.whole != nil || $0.eraser.whole != nil } ?? false }
         things.windowIsOpen = { [weak self] in self?.handle?.writing.isOpen ?? false }
         things.onWrite = { [weak self] page, old, new in self?.others.forEach { $0.things.changedElsewhere(on: page, from: old, to: new) } }
         things.pagesCame = { [weak self] in self?.reload() }
@@ -1337,7 +1338,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     }
 
     /// All the ink while a tool has some of it in its hand, off the canvas; nil when the canvas has it all.
-    private var inHand: PKDrawing? { lasso.whole ?? eraser.whole ?? things.wholeInk }
+    private var inHand: PKDrawing? { lasso.whole ?? eraser.whole ?? things.wholeInk?.ink }
 
     /// All the ink, for the file. The app may be ended before the strokes that are on their way are in the drawing: the file
     /// has them as the app saw them, until the drawing does.
@@ -1574,7 +1575,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     private func keep(_ last: StrokeCopy? = nil) {
         for copy in steps.coming.take(and: last) {
             penStroke = false // it is as it was seen, and is not finished
-            canvas.change(InkChange(put: copy.strokes.map { (Int.max, $0) }), undoManager: history(canvas))
+            let steps = history(canvas)
+            canvas.change(InkChange(put: copy.strokes.map { (Int.max, $0) }), undoManager: steps) { (steps as? InkSteps)?.mayBeSpent(copy) }
         }
     }
 
