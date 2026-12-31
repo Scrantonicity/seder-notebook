@@ -271,7 +271,7 @@ struct ExportSheet: View {
     /// What the kind of file that is chosen is good for.
     private var about: String {
         switch kind {
-        case .pdf where single?.isBoard == true: "PDF של עמוד אחד, בגודל של מה שעל הלוח. טקסט מוקלד נשאר טקסט."
+        case .pdf where single?.isBoard == true: "\u{200F}PDF של עמוד אחד, בגודל של מה שעל הלוח. טקסט מוקלד נשאר טקסט."
         case .pdf: "קובץ אחד עם כל העמודים. טקסט מוקלד נשאר טקסט."
         case .notebook: "אפשר להמשיך לערוך ולכתוב בה. נפתחת רק באפליקציה הזאת, כמחברת חדשה."
         case .text: "רק מה שהוקלד, לעריכה בתוכנת מסמכים (קובץ RTF). כתב יד ותמונות לא נכללים."
