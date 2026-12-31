@@ -157,11 +157,13 @@ final class DragTests: XCTestCase {
         key("width.2").tap()
         let slider = key("slider")
         XCTAssertTrue(slider.waitForExistence(timeout: 5), "the slider did not open")
-        // It is as wide as its marks: from its thick end, at the left, to its middle and on past its thin end.
+        // Along the arc from its knob to past the thin end, at the right. The marker is the arc's top key, straight over its middle.
         let before = slider.value as? String
-        let box = slider.frame, page = app.coordinate(withNormalizedOffset: .zero)
-        page.withOffset(CGVector(dx: box.midX, dy: box.minY + 4)).press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: box.maxX + 30, dy: box.maxY)))
-        XCTAssertNotEqual(slider.value as? String, before, "the width did not follow the touch: \(box)")
+        let knob = slider.frame, top = key("highlighter").frame, page = app.coordinate(withNormalizedOffset: .zero)
+        XCTAssertLessThan(knob.width, 60, "the slider is more than its knob to VoiceOver")
+        page.withOffset(CGVector(dx: knob.midX, dy: knob.midY))
+            .press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: top.midX + 150, dy: top.midY + 92 - 60)))
+        XCTAssertNotEqual(slider.value as? String, before, "the width did not follow the touch: \(knob)")
         XCTAssertEqual(slider.value as? String, "5")
         key("eraser").tap()
         XCTAssertTrue(key("eraser.part").waitForExistence(timeout: 5))

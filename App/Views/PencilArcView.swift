@@ -367,16 +367,17 @@ private struct ArcSlider: View {
                         .frame(width: dot, height: dot)
                 }
                 .frame(width: Size.control - Space.s2, height: Size.control - Space.s2)
+                // The knob is the slider to VoiceOver: the marks around it fill the whole page.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
+                .accessibilityValue(PencilArcView.number(width))
+                .accessibilityAdjustableAction { tools.setWidth(kind.stop(after: width, up: $0 == .increment)) }
+                .accessibilityIdentifier("arc.slider")
                 .scaleEffect(slides && !Motion.isStill ? 1.15 : 1)
                 .position(plan.place(at: kind.sliding(width)))
                 .animation(Motion.quick, value: slides)
                 .animation(Motion.quick, value: width)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
-        .accessibilityValue(PencilArcView.number(width))
-        .accessibilityAdjustableAction { tools.setWidth(kind.stop(after: width, up: $0 == .increment)) }
-        .accessibilityIdentifier("arc.slider")
     }
 }
 
