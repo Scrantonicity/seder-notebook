@@ -15,35 +15,43 @@ import Testing
     @Test func aRoundThenABreakThenARound() {
         var timer = StudyTimer(StudyPlan(study: 45, rest: 15, rounds: 2), at: start)
         #expect(timer.left(at: start) == minutes(45) && !timer.isRest && timer.round == 1)
-        #expect(timer.advance(to: start + minutes(45)))
+        var goesOn = timer.advance(to: start + minutes(45))
+        #expect(goesOn)
         #expect(timer.isRest && timer.round == 1 && timer.left(at: start + minutes(50)) == minutes(10))
-        #expect(timer.advance(to: start + minutes(60)))
+        goesOn = timer.advance(to: start + minutes(60))
+        #expect(goesOn)
         #expect(!timer.isRest && timer.round == 2)
-        #expect(!timer.advance(to: start + minutes(105)))
+        goesOn = timer.advance(to: start + minutes(105))
+        #expect(!goesOn)
     }
 
     /// It keeps the moment a part ends, so a night in the drawer is only a later time.
     @Test func partsThatPassedUnseenAreCounted() {
         var timer = StudyTimer(StudyPlan(study: 30, rest: 10, rounds: 4), at: start)
-        #expect(timer.advance(to: start + minutes(30 + 10 + 30 + 4)))
+        var goesOn = timer.advance(to: start + minutes(30 + 10 + 30 + 4))
+        #expect(goesOn)
         #expect(timer.isRest && timer.round == 2)
         #expect(timer.left(at: start + minutes(74)) == minutes(6))
-        #expect(!timer.advance(to: start + minutes(24 * 60)))
+        goesOn = timer.advance(to: start + minutes(24 * 60))
+        #expect(!goesOn)
     }
 
     @Test func oneRoundOfFourHoursHasNoBreak() {
         var timer = StudyTimer(StudyPlan(study: 240, rest: 15, rounds: 1), at: start)
         #expect(timer.left(at: start) == minutes(240))
         #expect(timer.coming.map { $0.turn } == [.over(rounds: 1)])
-        #expect(timer.advance(to: start + minutes(239)))
-        #expect(!timer.advance(to: start + minutes(240)))
+        var goesOn = timer.advance(to: start + minutes(239))
+        #expect(goesOn)
+        goesOn = timer.advance(to: start + minutes(240))
+        #expect(!goesOn)
     }
 
     @Test func heldTimeDoesNotPass() {
         var timer = StudyTimer(StudyPlan(), at: start)
         timer.hold(at: start + minutes(20))
         #expect(timer.isHeld && timer.coming.isEmpty)
-        #expect(timer.advance(to: start + minutes(900)))
+        let goesOn = timer.advance(to: start + minutes(900))
+        #expect(goesOn)
         #expect(timer.left(at: start + minutes(900)) == minutes(25))
         timer.go(at: start + minutes(900))
         #expect(timer.left(at: start + minutes(905)) == minutes(20))
