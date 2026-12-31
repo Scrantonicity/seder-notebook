@@ -127,7 +127,7 @@ nonisolated enum InkRestyle {
         for part in stroke.maskedPathRanges {
             left.addLines(between: path.interpolatedPoints(in: part, by: .distance(InkPick.spacing)).map(\.location) + [path.interpolatedLocation(at: part.upperBound)])
         }
-        let line = InkPick.bounds(path.map(\.location)) ?? seen
+        let line = Track.bounds(path.map(\.location)) ?? seen
         let wide = left.copy(strokingWithWidth: max(seen.width - line.width, seen.height - line.height, 0), lineCap: .butt, lineJoin: .round, miterLimit: 1)
         // The two have nothing in common, so the one is only added to the other: that is quicker than to join them.
         let all = CGMutablePath()

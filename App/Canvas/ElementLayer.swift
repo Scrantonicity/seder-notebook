@@ -171,6 +171,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return carrying
     }()
     private var drag: Drag?
+    /// A thing is being moved, for the other files of this layer.
+    var isDragging: Bool { drag != nil }
     var riding: Riding?
     private var typing: Typing?
     /// The text that is open, for the pencil that writes into it.
