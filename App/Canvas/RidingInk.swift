@@ -72,7 +72,7 @@ extension ElementLayer {
     /// app's own that is about to read it. The thing in the hand is let go of.
     func gatherInk() {
         guard riding != nil else { return }
-        if drag != nil { drop(keeps: false) }
+        if isDragging { drop(keeps: false) }
         putInkBack(now: true)
     }
 
