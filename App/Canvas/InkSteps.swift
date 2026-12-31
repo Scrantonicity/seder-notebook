@@ -212,7 +212,7 @@ final class InkSteps: UndoManager {
     // ponytail: when no step is before this one the button is still on, for one press that does nothing.
     func mayBeSpent(_ copy: StrokeCopy) {
         registerUndo(withTarget: self) { steps in
-            steps.isSpent = steps.canvas.map { !$0.drawing.strokes.contains { abs($0.path.creationDate.timeIntervalSince(copy.begun)) < 0.001 } } ?? false
+            steps.isSpent = steps.canvas.map { Self.made(copy.begun, in: $0.drawing.strokes).isEmpty } ?? false
         }
     }
 
@@ -308,7 +308,7 @@ final class InkSteps: UndoManager {
             var strokes = canvas.drawing.strokes
             // While the next one is on its way both stay: setting the drawing now would lose that.
             let stays = isBusy, begun = stays ? strokes[late.at].path.creationDate : late.begun
-            own.back = { Self.drawn(after: begun - 0.001, until: begun + 0.001, at: nil, in: $0) }
+            own.back = { Self.made(begun, in: $0) }
             guard !stays else { return coming.came(in: strokes) }
             strokes.remove(at: late.at)
             canvas.drawing = PKDrawing(strokes: strokes)
@@ -339,6 +339,12 @@ final class InkSteps: UndoManager {
         newest?.back = nil
         isSwapping = canUndo
         gaveUp()
+    }
+
+    /// Takes off what was begun at that very moment: a stroke, or the dashes of one. A drawing gives a date back as it got it, and
+    /// with any room around it this may be the line before, which was begun just before it lifted: the moment of a copy may be that lift.
+    private static func made(_ begun: Date, in strokes: [PKStroke]) -> InkChange {
+        InkChange(out: strokes.enumerated().filter { $1.path.creationDate == begun }.map { ($0, $1) })
     }
 
     /// Takes off the last stroke begun in that time: what was drawn after it has gone before it.
