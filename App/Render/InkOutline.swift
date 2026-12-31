@@ -12,17 +12,20 @@ nonisolated struct InkOutline {
     private struct Nib {
         let across: CGAffineTransform
         let long: CGFloat
+        /// How deep a marker's colour lies where its nib is at its broadest.
+        let depth: CGFloat
 
         init?(_ ink: PKInk.InkType, _ point: PKStrokePoint) {
             let size = point.size.width
             let (long, short): (CGFloat, CGFloat) = switch ink {
             case .pen, .monoline: (size - 2, size - 2)
             case .fountainPen: (size - 2, (size - 2) / 4)
-            case .marker: (size * 0.63, size * 0.235)
+            case .marker: (size * 0.63 * (1 + 0.00008 * size * size), size * 0.235 * (1 + 0.00008 * size * size))
             default: (0, 0)
             }
             guard long > 0.02, long.isFinite else { return nil }
             self.long = long
+            depth = 1.17 + 0.0017 * size * size
             across = CGAffineTransform(rotationAngle: point.azimuth).scaledBy(x: long, y: short)
         }
 
@@ -164,23 +167,25 @@ nonisolated struct InkOutline {
         path.addCurve(to: place(0, -1), control1: place(1, -round), control2: place(round, -1))
     }
 
-    /// A marker's line is nearly as strong as its colour along its nib, and weaker across it, the
-    /// more so the smaller the nib. The pencil's lightness takes from that again.
+    /// A marker's colour is laid down by its nib again and again as it goes, so it is the deeper the
+    /// longer the nib is along the way it goes. The pencil's lightness takes from that.
     private static func strength(_ knots: [Knot]) -> CGFloat {
-        func strength(_ knot: Knot, _ way: CGVector) -> CGFloat {
-            let edge = knot.nib.edge(knot.nib.side(way)), broad = abs(edge.dx * -way.dy + edge.dy * way.dx) / knot.nib.long
-            let across = min(0.95, 0.66 + 0.0093 * knot.nib.long / 0.63)
-            let whole = 0.98 - (0.98 - across) * min(max((broad - 0.373) / 0.627, 0), 1)
-            return 1 - pow(1 - whole, min(max(knot.opacity, 0), 1))
+        func broad(_ knot: Knot, _ way: CGVector) -> CGFloat {
+            let edge = knot.nib.edge(knot.nib.side(way))
+            return abs(edge.dx * -way.dy + edge.dy * way.dx)
         }
-        var (sum, length): (CGFloat, CGFloat) = (0, 0)
+        func strength(_ knot: Knot, _ broad: CGFloat) -> CGFloat {
+            1 - exp(-knot.nib.depth * knot.nib.long / max(broad, 0.001) * min(max(knot.opacity, 0), 1))
+        }
+        // One colour for all of it: each part counts by how much of the paper it covers.
+        var (sum, covered): (CGFloat, CGFloat) = (0, 0)
         for (a, b) in zip(knots, knots.dropFirst()) {
             guard let way = direction(a.at, b.at) else { continue }
-            let step = hypot(b.at.x - a.at.x, b.at.y - a.at.y)
-            sum += step * strength(b, way)
-            length += step
+            let broad = broad(b, way), part = hypot(b.at.x - a.at.x, b.at.y - a.at.y) * broad
+            sum += part * strength(b, broad)
+            covered += part
         }
-        return length > 0 ? sum / length : strength(knots[0], CGVector(dx: 1, dy: 0))
+        return covered > 0 ? sum / covered : strength(knots[0], broad(knots[0], CGVector(dx: 1, dy: 0)))
     }
 }
 
