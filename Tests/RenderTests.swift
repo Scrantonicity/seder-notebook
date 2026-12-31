@@ -294,6 +294,13 @@ struct RenderTests {
             c = try colour(of: image, at: CGPoint(x: 20, y: y))
             #expect(c.b > 0.9 && c.r < 0.1)
         }
+
+        // And in a file, with what was written on it where it was written.
+        store.save(testInk(at: CGPoint(x: 500, y: 600)), notebook: notebook.id, page: page)
+        let written = try #require(store.notebook(notebook.id)), url = try PDFExport.write(written, store: store)
+        let file = try #require(PDFDocument(url: url)?.page(at: 0)).thumbnail(of: CGSize(width: 768, height: 1086), for: .mediaBox)
+        #expect(try colour(of: file, at: CGPoint(x: 748, y: 1004)).r > 0.9 && colour(of: file, at: CGPoint(x: 20, y: 1004)).b > 0.9)
+        #expect(try darkest(in: file, near: CGPoint(x: 600, y: 620)) < 0.3)
     }
 }
 #endif

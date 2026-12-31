@@ -9,13 +9,13 @@ import UIKit
 /// `elements` are the page's text and pictures and `media` the folder its pictures are in
 /// (`NotebookStore.mediaFolder`). A page that has none is drawn as it was before there were any.
 nonisolated enum PageImage {
-    /// Paper, slide, elements and ink; of a board, its `part(of:)` alone. The ink is a picture at twice the page's size; text is
-    /// drawn as text, so in a PDF it can be selected and searched.
-    /// ponytail: raster ink. Draw the strokes as paths if an exported PDF is zoomed or printed large.
+    /// Paper, slide, elements and ink; of a board, its `part(of:)` alone. Text is drawn as text, so in a
+    /// PDF it can be selected and searched. With `strokes` the ink is drawn stroke by stroke, for a file
+    /// (`draw(strokesOf:)`); without, it is one picture at twice the page's size.
     /// `packing` is for a file that has to be light: how its pictures are packed.
     static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement] = [], media: URL? = nil,
-                     packing: Packing? = nil, in ctx: CGContext) {
-        draw(page, ink: ink, source: source, elements: elements, media: media, packing: packing, in: ctx, inkScale: 2,
+                     packing: Packing? = nil, strokes: Bool, in ctx: CGContext) {
+        draw(page, ink: ink, source: source, elements: elements, media: media, packing: packing, strokes: strokes, in: ctx, inkScale: 2,
              part: part(of: page, ink: ink, elements: elements))
     }
 
@@ -194,25 +194,73 @@ nonisolated enum PageImage {
     }
 
     private static func draw(_ page: Page, ink: PKDrawing, source: PDFDocument?, elements: [PageElement], media: URL?,
-                             packing: Packing? = nil, in ctx: CGContext, inkScale: CGFloat, part: CGRect) {
+                             packing: Packing? = nil, strokes: Bool = false, in ctx: CGContext, inkScale: CGFloat, part: CGRect) {
         ctx.translateBy(x: -part.minX, y: -part.minY)
         drawBackground(page, source: source, elements: elements, media: media, packing: packing, in: ctx, part: part)
         // A strip that covers part of the page covers the writing too.
         defer { for tape in PageElements.pile(elements) where tape.tape != nil { draw(tape, on: page.paperColor, media: nil, in: ctx) } }
         guard !ink.strokes.isEmpty else { return }
+        let dark = page.paperColor.isDark
+        if strokes { return draw(strokesOf: ink, in: part, dark: dark, on: ctx) }
         for (rect, ink) in page.isBoard ? squares(of: ink, in: part, scale: inkScale) : [(part, ink)] {
-            autoreleasepool {
-                var picture = UIImage()
-                // On dark paper PencilKit turns black ink white, as on screen.
-                UITraitCollection(userInterfaceStyle: page.paperColor.isDark ? .dark : .light).performAsCurrent {
-                    picture = ink.image(from: rect, scale: inkScale)
-                }
-                UIGraphicsPushContext(ctx)
-                picture.draw(in: rect)
-                UIGraphicsPopContext()
-            }
+            draw(pictureOf: ink, in: rect, scale: inkScale, dark: dark, on: ctx)
         }
     }
+
+    private static func draw(pictureOf ink: PKDrawing, in rect: CGRect, scale: CGFloat, dark: Bool, on ctx: CGContext) {
+        autoreleasepool {
+            var picture = UIImage()
+            // On dark paper PencilKit turns black ink white, as on screen.
+            UITraitCollection(userInterfaceStyle: dark ? .dark : .light).performAsCurrent {
+                picture = ink.image(from: rect, scale: scale)
+            }
+            UIGraphicsPushContext(ctx)
+            picture.draw(in: rect)
+            UIGraphicsPopContext()
+        }
+    }
+
+    /// Each stroke a shape of its own, in the order it was written, sharp at any size. They are what the
+    /// page is made of and no notes laid on it: programs that take a page out of a PDF, as those that
+    /// hand work in for marking do, leave such notes behind, and the writing with them.
+    /// An ink that is a texture and no shape is a picture still, of the strokes that follow each other in it.
+    private static func draw(strokesOf ink: PKDrawing, in part: CGRect, dark: Bool, on ctx: CGContext) {
+        var textured: [PKStroke] = []
+        func drawTextured() {
+            defer { textured = [] }
+            let box = textured.reduce(CGRect.null) { $0.union($1.renderBounds) }.insetBy(dx: -1, dy: -1).integral.intersection(part)
+            guard !box.isEmpty else { return }
+            for (rect, ink) in squares(of: PKDrawing(strokes: textured), in: box, scale: textureScale) {
+                draw(pictureOf: ink, in: rect, scale: textureScale, dark: dark, on: ctx)
+            }
+        }
+        // A marker darkens the ink it goes over, and not the paper or the slide under them: the ink is
+        // put together by itself first.
+        let isMarked = ink.strokes.contains { $0.ink.inkType == .marker }
+        ctx.saveGState()
+        // Without the name of a colour space a PDF puts it together in an older, smaller one, where red turns orange.
+        // The name of the key is in no document: where it is not known the colours are as without it.
+        if isMarked { ctx.beginTransparencyLayer(in: part, auxiliaryInfo: ["kCGContextColorSpace": CGColorSpace(name: CGColorSpace.sRGB)!] as CFDictionary) }
+        for stroke in ink.strokes {
+            guard let outline = InkOutline(stroke) else {
+                textured.append(stroke)
+                continue
+            }
+            drawTextured()
+            let colour = dark ? PKInkingTool.convertColor(stroke.ink.color, from: .light, to: .dark) : stroke.ink.color
+            ctx.setBlendMode(stroke.ink.inkType == .marker ? .multiply : .normal)
+            ctx.setFillColor(colour.cgColor.copy(alpha: colour.cgColor.alpha * outline.strength) ?? colour.cgColor)
+            ctx.addPath(outline.path)
+            ctx.fillPath()
+        }
+        ctx.setBlendMode(.normal)
+        drawTextured()
+        if isMarked { ctx.endTransparencyLayer() }
+        ctx.restoreGState()
+    }
+
+    /// Pixels for each point in the picture of a textured ink: as many as a page has that goes out as a picture.
+    private static let textureScale: CGFloat = 3
 
     /// The ink of a board in squares, each with the strokes that reach into it: a picture of all
     /// of it would take more memory than there is. Where nothing is written there is no square.
