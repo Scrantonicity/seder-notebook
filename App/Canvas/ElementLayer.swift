@@ -87,8 +87,6 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var windowIsOpen: () -> Bool = { false }
     /// A stroke is under way, or a tool has ink in its hand.
     var isBusy: () -> Bool = { false }
-    /// The lasso or the eraser has part of the ink off the canvas.
-    var inkIsOut: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
     var pasteboard: UIPasteboard = .general
     /// Where the letters that lead somewhere are opened; a test only listens.
@@ -861,8 +859,6 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         guard var chosen, let held else { return }
         if drag == nil {
-            // It would go without the ink that is out, and the ink it took would be put back a second time. It waits for all of it.
-            guard !inkIsOut() else { return }
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
             if crop == nil, rule == nil { takeInk(held.grip) }
