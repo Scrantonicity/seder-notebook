@@ -127,7 +127,7 @@ final class LibraryFlowTests: XCTestCase {
         openSideBar("settings", in: app)
         XCTAssertTrue(element("settings.lessons", in: app).waitForExistence(timeout: 10))
         XCTAssertFalse(element("settings.seder", in: app).exists)
-        XCTAssertFalse(app.staticTexts["סדר"].exists)
+        XCTAssertFalse(app.staticTexts["Seder"].exists)
     }
 
     @MainActor func testCreateWriteAddPageTrashRestore() {
