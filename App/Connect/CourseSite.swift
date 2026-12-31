@@ -10,14 +10,14 @@ nonisolated struct CourseSite: Equatable, Sendable {
     init(base: String) { self.base = base }
 
     /// The site any address on it is of: a safe address only, a real host name, no name or password
-    /// in it, cut at the site's own folders.
+    /// in it, cut at the site's own folders and at any page: what follows a page can be a key.
     init?(typed: String) {
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty, var parts = URLComponents(string: typed.contains("://") ? typed : "https://\(typed)"),
               parts.scheme?.lowercased() == "https", parts.user == nil, parts.password == nil,
               let host = parts.host?.lowercased(), host.contains("."), !host.hasSuffix("."), !host.contains(":"),
               !host.allSatisfy({ $0.isNumber || $0 == "." }), !host.hasSuffix(".localhost") else { return nil }
-        let own = /\/(?:(?:my|course|mod|login|user|calendar|grade|message|admin|blocks|local|auth|enrol|badges|report|question|theme|lib|webservice)(?:\/.*)?|(?:index|pluginfile)\.php(?:\/.*)?)$/
+        let own = /\/(?:(?:my|course|mod|login|user|calendar|grade|message|admin|blocks|local|auth|enrol|badges|report|question|theme|lib|webservice|rss)(?:\/.*)?|[^\/]+\.php(?:\/.*)?)$/
         (parts.scheme, parts.host, parts.query, parts.fragment) = ("https", host, nil, nil)
         parts.path = parts.path.replacing(own, with: "")
         while parts.path.hasSuffix("/") { parts.path.removeLast() }

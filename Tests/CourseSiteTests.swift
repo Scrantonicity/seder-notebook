@@ -10,6 +10,10 @@ struct CourseSiteTests {
         ("courses.example.ac", "https://courses.example.ac"),
         (" https://Courses.Example.ac/course/view.php?id=7#top ", "https://courses.example.ac"),
         ("https://courses.example.ac/site/login/index.php", "https://courses.example.ac/site"),
+        // What only a pasted link has, and what may open a file or the site to whoever holds it.
+        ("https://courses.example.ac/2027/tokenpluginfile.php/0a1b2c/7/a.pdf", "https://courses.example.ac/2027"),
+        ("https://courses.example.ac/rss/file.php/7/0a1b2c/mod_forum/1/rss.xml", "https://courses.example.ac"),
+        ("https://courses.example.ac/2027/webservice/pluginfile.php/7/a.pdf?token=0a1b2c", "https://courses.example.ac/2027"),
     ])
     func anyAddressOnASiteIsTheSite(typed: String, base: String) { #expect(CourseSite(typed: typed)?.base == base) }
 
@@ -48,6 +52,14 @@ struct CourseSiteTests {
         #expect(try site.told(at("https://courses.example.ac/2027/login/index.php?user=someone")) == "courses.example.ac/login/index.php")
         #expect(try site.told(at("https://courses.example.ac/2027/pluginfile.php/7/someone.pdf")) == "courses.example.ac/pluginfile.php")
         #expect(try site.told(at("https://sign.example/0a1b/someone?x=1")) == "sign.example")
+    }
+
+    /// The system's words for a file that does not open hold its name. The list of what happened does not.
+    @Test func whatWentWrongIsToldWithoutTheFilesName() {
+        let gone = CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "/tmp/someone.pdf", NSLocalizedDescriptionKey: "someone.pdf"])
+        #expect(gone.localizedDescription.contains("someone"))
+        #expect(CourseSiteVisit.told(gone) == "NSCocoaErrorDomain 260")
+        #expect(CourseSiteVisit.told(CourseSiteReader.Trouble.busy) == CourseSiteReader.Trouble.busy.told)
     }
 
     @Test func aNameAsksForNoFolder() throws {

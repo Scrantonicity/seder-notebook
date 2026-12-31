@@ -4,13 +4,14 @@ import WebKit
 
 /// The institution's course site inside the app, tried out: signing in, a file that becomes a
 /// notebook, and the courses by themselves. It is reached by five touches on the version in
-/// "על האפליקציה", and keeps nothing but the address that was typed.
+/// "על האפליקציה", and keeps nothing but the site's own address, as `CourseSite` cuts it.
 struct CourseSiteScreen: View {
     private enum Part: Hashable { case site, courses, happened }
 
     @Environment(NotebookStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("courseSite.address") private var typed = ""
+    @AppStorage("courseSite.address") private var kept = ""
+    @State private var typed = ""
     @State private var isWrong = false
     @State private var visit: CourseSiteVisit?
     @State private var part = Part.site
@@ -54,10 +55,16 @@ struct CourseSiteScreen: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            // An earlier build kept what was typed, whole.
+            kept = CourseSite(typed: kept)?.base ?? ""
+            if typed.isEmpty { typed = kept }
+        }
     }
 
     private func open() {
         guard let site = CourseSite(typed: typed) else { return isWrong = true }
+        (kept, typed) = (site.base, site.base)
         let visit = CourseSiteVisit(site)
         visit.arrived = { file in Task { await make(from: file, in: visit) } }
         self.visit = visit
@@ -168,7 +175,7 @@ struct CourseSiteScreen: View {
     /// Does `act`, and what goes wrong goes to the list of what happened.
     private func tell(_ visit: CourseSiteVisit, _ act: () async throws -> Void) async {
         do { try await act() } catch is CancellationError {} catch {
-            visit.note((error as? CourseSiteReader.Trouble)?.told ?? error.localizedDescription)
+            visit.note(CourseSiteVisit.told(error))
         }
     }
 
@@ -182,7 +189,7 @@ struct CourseSiteScreen: View {
             _ = try store.importPDF(at: picked.pdf, options: ImportOptions(title: picked.name, margin: .none, blankAfterEach: false))
             made.append(picked.name)
             visit.note("נוצרה מחברת, \(picked.document.pageCount) עמודים")
-        } catch { visit.note("מהקובץ לא נוצרה מחברת: \(error.localizedDescription)") }
+        } catch { visit.note("מהקובץ לא נוצרה מחברת: \(CourseSiteVisit.told(error))") }
     }
 
     // MARK: What happened

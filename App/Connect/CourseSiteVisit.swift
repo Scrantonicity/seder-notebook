@@ -64,6 +64,13 @@ final class CourseSiteVisit: NSObject {
         moments.append(Moment(id: moments.count, after: Date.now.timeIntervalSince(began), what: what))
     }
 
+    /// What went wrong, for the list of what happened. The system's own words can hold a file's name, so they stay out.
+    nonisolated static func told(_ error: any Error) -> String {
+        if let trouble = error as? CourseSiteReader.Trouble { return trouble.told }
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
+    }
+
     private func go(to url: URL?) {
         if let url { web.load(URLRequest(url: url)) }
     }
@@ -156,7 +163,7 @@ extension CourseSiteVisit: WKNavigationDelegate {
         let error = error as NSError
         // Another page was asked for meanwhile, or the answer went out as a file: no failure.
         if error.code == NSURLErrorCancelled || error.domain == "WebKitErrorDomain" && error.code == 102 { return }
-        note("דף לא נפתח: \(error.domain) \(error.code)")
+        note("דף לא נפתח: \(Self.told(error))")
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
@@ -189,6 +196,6 @@ extension CourseSiteVisit: WKDownloadDelegate {
 
     func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
         places[ObjectIdentifier(download)] = nil
-        note("קובץ לא הגיע: \((error as NSError).domain) \((error as NSError).code)")
+        note("קובץ לא הגיע: \(Self.told(error))")
     }
 }
