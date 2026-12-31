@@ -410,16 +410,16 @@ unset SIMCTL_CHILD_SEDER_FILES
 # Everything as files for other apps: its row in the settings, the screen, the middle, and an end with what did not go out.
 shoot 382-take-out-row 8 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=start
-shoot 383-take-out 9 settings
+shoot 383-take-out 20 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=narrow
-shoot 384-take-out-narrow 9 settings
+shoot 384-take-out-narrow 30 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=going
 shoot 386-take-out-going 14 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=done
 shoot 387-take-out-done 20 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=start
 xcrun simctl ui "$UDID" appearance dark
-shoot 385-take-out-dark 9 settings
+shoot 385-take-out-dark 20 settings
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 388-take-out-large 9 settings
