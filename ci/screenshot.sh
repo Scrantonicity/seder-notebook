@@ -83,6 +83,11 @@ shoot() {
     sleep 6
     xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
   done
+  # A picture of the iPad's own screen is a slow start, or an app that fell: say which.
+  if ! pgrep -x SederNotebook >/dev/null; then
+    echo "::error::$1: the app is not running"
+    cp ~/Library/Logs/DiagnosticReports/SederNotebook* screenshots/ 2>/dev/null || true
+  fi
 }
 
 shoot 1-first-launch 6
@@ -449,7 +454,7 @@ xcrun simctl uninstall "$UDID" "$BUNDLE"
 xcrun simctl install "$UDID" "$APP"
 shoot 400-timer-setup 8 timer-setup
 shoot 401-timer-card 8 timer-card
-shoot 402-timer-open 14 timer-open
+shoot 402-timer-open 30 timer-open
 shoot 403-timer-break 14 timer-break
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 404-timer-large 10 timer-break
