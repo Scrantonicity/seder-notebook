@@ -517,8 +517,9 @@ struct LassoLayerTests {
 
     /// Things without writing are no ink to another app.
     @Test func thingsAloneAreNoInk() {
-        put(PageElement(frame: CGRect(x: 100, y: 220, width: 80, height: 60), kind: .shape(ShapeBody(form: .rectangle))))
-        around(CGRect(x: 60, y: 180, width: 200, height: 160))
+        // Two of them: one alone is not the lasso's, and has its own handles.
+        put(figure, PageElement(frame: CGRect(x: 100, y: 220, width: 80, height: 60), kind: .shape(ShapeBody(form: .rectangle))))
+        around(CGRect(x: 60, y: 180, width: 280, height: 180))
         #expect(lasso.copy() && !things.pasteboard.contains(pasteboardTypes: [PKAppleDrawingTypeIdentifier as String]))
     }
 
