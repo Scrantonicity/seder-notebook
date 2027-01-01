@@ -443,9 +443,20 @@ extension SederDesk {
 
     @concurrent private nonisolated static func bytes(_ file: URL) async -> Data? { try? Data(contentsOf: file) }
 
+    /// The system's renderer of ink holds the thread it is called on until other threads have done their
+    /// part. On the shared threads a few pages at once leave none for it, and all of them stand still:
+    /// so a thread of its own, and one page at a time.
+    private nonisolated static let drawing = DispatchQueue(label: "hand.drawing", qos: .userInitiated)
+
+    private nonisolated static func make(_ from: Drawn, _ file: URL) async throws {
+        try await withCheckedThrowingContinuation { done in
+            drawing.async { done.resume(with: Result { try makeNow(from, file) }) }
+        }
+    }
+
     /// Puts the page's picture aside as `file`, with every strip of tape lifted. One of the same
     /// revision that is there already stays: a picture drawn again may differ from the first.
-    @concurrent private nonisolated static func make(_ from: Drawn, _ file: URL) async throws {
+    private nonisolated static func makeNow(_ from: Drawn, _ file: URL) throws {
         if FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) { return }
         // A page that is nothing but typed text has no file of ink. One whose file does not read, or
         // that has more beside it, written while it did not open, is not handed back without it.
