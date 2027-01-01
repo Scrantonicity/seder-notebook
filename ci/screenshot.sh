@@ -52,6 +52,8 @@
 # in the dark and with very large words, the two of them, and the list in a window half an iPad wide.
 # Pictures 361 to 369 are of a course's file that has no PDF: what each file that did not open says, in the
 # course, on the first screen and beside a date. The pages made of one are written by Tests/CoursePagesTests.swift.
+# Pictures 400 to 405 are of the study timer: setting it up, its card over the page, the card open, when a
+# round has just ended, with very large words and in the dark.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -81,6 +83,11 @@ shoot() {
     sleep 6
     xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
   done
+  # A picture of the iPad's own screen is a slow start, or an app that fell: say which.
+  if ! pgrep -x SederNotebook >/dev/null; then
+    echo "::error::$1: the app is not running"
+    cp ~/Library/Logs/DiagnosticReports/SederNotebook* screenshots/ 2>/dev/null || true
+  fi
 }
 
 shoot 1-first-launch 6
@@ -443,3 +450,16 @@ shoot 360-import-end-one-row 12 import-end-one
 # The sheet while many files come in, and the library after the app was closed in the middle of that.
 shoot 389-import-going 12 import-going
 shoot 390-import-cut 12 import-cut
+# The study timer, over the sample notebooks: they are made on a new install only.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 400-timer-setup 8 timer-setup
+shoot 401-timer-card 8 timer-card
+shoot 402-timer-open 30 timer-open
+shoot 403-timer-break 14 timer-break
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 404-timer-large 10 timer-break
+xcrun simctl ui "$UDID" content_size large
+xcrun simctl ui "$UDID" appearance dark
+shoot 405-timer-dark 8 timer-open
+xcrun simctl ui "$UDID" appearance light

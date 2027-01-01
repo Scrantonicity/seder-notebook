@@ -132,6 +132,20 @@ final class JourneyTests: XCTestCase {
         took(2, "back and forth")
     }
 
+    /// A timer for the exercises of today, and the hand goes on writing under it.
+    @MainActor func testStudyByTheClock() {
+        launch()
+        tap("library.new")
+        taps = 0
+        more("שעון לימוד")
+        tap("timer.start")
+        took(3, "a study timer")
+        XCTAssertTrue(element("timer.card").waitForExistence(timeout: 5), "the timer is not over the page")
+        write()
+        strokes(1)
+        XCTAssertTrue(element("timer.hold").exists, "the timer stopped when a line was written")
+    }
+
     /// Lines that were written, one that was erased and one written after it: all the way back, and
     /// all the way there again.
     @MainActor func testAllTheWayBackAndThere() {
