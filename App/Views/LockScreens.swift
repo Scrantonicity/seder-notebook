@@ -50,34 +50,41 @@ struct LockScreen: View {
                 VStack(spacing: Space.s5) {
                     Image(icon: "lock").font(.largeTitle).foregroundStyle(Color.text2).accessibilityHidden(true)
                     Text(title).font(.appTitle(.title)).foregroundStyle(Color.text).multilineTextAlignment(.center)
-                    // The seconds until another try, when there were many wrong ones.
-                    TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        let wait = locks.wait
-                        VStack(spacing: Space.s4) {
-                            SecureField("סיסמה", text: $password)
-                                .textContentType(.password)
-                                .focused($typing)
-                                .submitLabel(.go)
-                                .onSubmit(check)
-                                .outlined(isTyping: typing)
-                                .onTapGesture { typing = true }
-                                .accessibilityIdentifier("lock.password")
-                            if let wait {
-                                Text("אפשר לנסות שוב בעוד \(Words.wait(wait))").foregroundStyle(Color.caution).monospacedDigit()
-                            } else if wrong {
-                                Text("הסיסמה לא נכונה.").foregroundStyle(Color.caution).accessibilityIdentifier("lock.wrong")
+                    if locks.isUnopened {
+                        Text("רשימת הנעילות לא נפתחה כרגע. היא לא נמחקה, והאפליקציה מנסה שוב.\nאפשר גם לקבוע סיסמה חדשה עם הקוד של האייפד. אז כל המחברות ייפתחו, וצריך לנעול אותן שוב.")
+                            .foregroundStyle(Color.caution).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("lock.unopened")
+                    } else {
+                        // The seconds until another try, when there were many wrong ones. With none to count there is
+                        // nothing to draw again.
+                        TimelineView(.animation(minimumInterval: 1, paused: locks.wait == nil)) { _ in
+                            let wait = locks.wait
+                            VStack(spacing: Space.s4) {
+                                SecureField("סיסמה", text: $password)
+                                    .textContentType(.password)
+                                    .focused($typing)
+                                    .submitLabel(.go)
+                                    .onSubmit(check)
+                                    .outlined(isTyping: typing)
+                                    .onTapGesture { typing = true }
+                                    .accessibilityIdentifier("lock.password")
+                                if let wait {
+                                    Text("אפשר לנסות שוב בעוד \(Words.wait(wait))").foregroundStyle(Color.caution).monospacedDigit()
+                                } else if wrong {
+                                    Text("הסיסמה לא נכונה.").foregroundStyle(Color.caution).accessibilityIdentifier("lock.wrong")
+                                }
+                                if wrong, let hint = locks.kept?.hint { Text("רמז: \(hint)").foregroundStyle(Color.text2) }
+                                Button("פתיחה", action: check)
+                                    .buttonStyle(KeyStyle(filled: true, wide: true))
+                                    .disabled(password.isEmpty || wait != nil)
+                                    .accessibilityIdentifier("lock.open")
                             }
-                            if wrong, let hint = locks.kept?.hint { Text("רמז: \(hint)").foregroundStyle(Color.text2) }
-                            Button("פתיחה", action: check)
-                                .buttonStyle(KeyStyle(filled: true, wide: true))
-                                .disabled(password.isEmpty || wait != nil)
-                                .accessibilityIdentifier("lock.open")
                         }
                     }
                     if let face {
                         Button("פתיחה עם \(face)") { Task { await askFace() } }.buttonStyle(KeyStyle(wide: true))
                     }
-                    Button { Task { await forgot() } } label: { Text("שכחתי את הסיסמה").modifier(LinkLook()) }
+                    Button { Task { await forgot() } } label: { Text(locks.isUnopened ? "קביעת סיסמה חדשה" : "שכחתי את הסיסמה").modifier(LinkLook()) }
                         .accessibilityIdentifier("lock.forgot")
                     if let said { Text(said).foregroundStyle(Color.text2).multilineTextAlignment(.center) }
                 }

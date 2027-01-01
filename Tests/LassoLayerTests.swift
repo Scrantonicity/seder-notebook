@@ -485,6 +485,44 @@ struct LassoLayerTests {
         #expect(canvas.drawing.strokes.count == 3 && store.elements(notebook: notebook, page: other).isEmpty)
     }
 
+    /// Another app that writes gets the ink itself, and its ink is ink here.
+    @Test func inkGoesToAnotherAppAsInkAndComesFromItAsInk() throws {
+        chooseAll()
+        #expect(lasso.copy())
+        let type = PKAppleDrawingTypeIdentifier as String, board = things.pasteboard
+        let ink = try PKDrawing(data: try #require(board.data(forPasteboardType: type)))
+        #expect(ink.strokes.count == 2 && ink.strokes.allSatisfy { $0.ink.inkType == .pen })
+        // As that app would put it there: nothing of ours beside it, and a picture of it for those that take no ink.
+        board.setItems([[type: ink.dataRepresentation(), "public.png": try #require(UIImage(systemName: "star")?.pngData())]])
+        #expect(lasso.canPaste)
+        let other = things.layout.ids[1], spot = ElementLayer.Spot(page: other, at: CGPoint(x: 300, y: 400)), count = saved().count
+        things.paste(at: spot)
+        view.flush()
+        #expect(store.drawing(notebook: notebook, page: other).strokes.count == 2 && store.elements(notebook: notebook, page: other).isEmpty)
+        let box = try #require(lasso.selection?.box.frame)
+        #expect(near(CGPoint(x: box.midX, y: box.midY), spot.at, 2) && saved().count == count)
+        manager.undo()
+        view.flush()
+        #expect(store.drawing(notebook: notebook, page: other).strokes.isEmpty)
+    }
+
+    /// What says it is ink and is none, or none that is written, is not pasted and takes nothing away.
+    @Test func whatIsNoInkIsLeftToTheOthers() {
+        let type = PKAppleDrawingTypeIdentifier as String, count = saved().count
+        for data in [Data(repeating: 7, count: 300), PKDrawing().dataRepresentation()] {
+            things.pasteboard.setItems([[type: data]])
+            #expect(!lasso.paste() && saved().count == count)
+        }
+    }
+
+    /// Things without writing are no ink to another app.
+    @Test func thingsAloneAreNoInk() {
+        // Two of them: one alone is not the lasso's, and has its own handles.
+        put(figure, PageElement(frame: CGRect(x: 100, y: 220, width: 80, height: 60), kind: .shape(ShapeBody(form: .rectangle))))
+        around(CGRect(x: 60, y: 180, width: 280, height: 180))
+        #expect(lasso.copy() && !things.pasteboard.contains(pasteboardTypes: [PKAppleDrawingTypeIdentifier as String]))
+    }
+
     @Test func aCutOfAPictureThatIsNotThereDeletesNothing() {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)))
         put(PageElement(frame: CGRect(x: 100, y: 220, width: 80, height: 60), kind: .picture(PictureBody(file: "gone.jpg"))))
@@ -696,6 +734,34 @@ struct LassoLayerTests {
         #expect(saved().isEmpty)
         manager.undo()
         #expect(saved().count == 2)
+    }
+
+    /// The canvas closes its own step a moment after the lift, and only then the figure is cut or goes.
+    /// What came to the page meanwhile, from another window, stays there.
+    @Test(arguments: [true, false]) func whatComesToThePageAsTheEraserSettlesStays(_ isScribble: Bool) async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        put(figure)
+        try await take(isScribble ? .ballPen : .eraser)
+        if !isScribble { tools.style.eraser = .part }
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        if isScribble {
+            let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(14).map { CGPoint(x: $0.x + 100, y: $0.y + 155) }, at: 5000)
+            canvas.change(InkChange(put: [(1, scribble)]), undoManager: manager)
+            #expect(view.scribble(out: try #require(canvas.drawing.strokes.last)))
+        } else {
+            view.eraser.canvasBegan()
+            canvas.change(InkChange.recut([0: []], of: canvas.drawing.strokes), undoManager: manager)
+            view.eraser.canvasLifted([CGPoint(x: 240, y: 180), CGPoint(x: 240, y: 270)]) { false }
+        }
+        let came = PageElement(frame: CGRect(x: 400, y: 500, width: 60, height: 40), kind: .shape(ShapeBody(form: .rectangle)))
+        store.save([figure, came], notebook: notebook, page: page)
+        things.changedElsewhere(on: page, from: [figure], to: [figure, came])
+        manager.endUndoGrouping()
+        try await until { !elements().contains(figure) }
+        #expect(elements().contains(came) && elements().count == (isScribble ? 1 : 2) && saved().count == (isScribble ? 1 : 2))
+        manager.undo()
+        #expect(Set(elements().map(\.id)) == [figure.id, came.id] && elements().contains(figure) && saved().count == 1)
     }
 
     @Test func aScribbleTakesWhatItWentOverAndItselfInOneStep() throws {

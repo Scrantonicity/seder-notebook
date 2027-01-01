@@ -36,7 +36,7 @@ struct NotebookLinkSheet: View {
 
     private func row(_ notebook: Notebook) -> some View {
         HStack(spacing: Space.s3) {
-            if let page = notebook.livePages.first(where: { $0.id == notebook.opens() }) ?? notebook.livePages.first { picture(notebook, page) }
+            if let page = notebook.openPage { picture(notebook, page) }
             VStack(alignment: .leading, spacing: Space.nudge) {
                 Text(notebook.title).font(.app(.label, .medium)).foregroundStyle(Color.text).lineLimit(2)
                 Text(Words.pages(notebook.pageCount)).font(.app(.small)).foregroundStyle(Color.text3)

@@ -849,7 +849,7 @@ struct PressureLineTests {
     }
 
     /// Ten seconds without a lift, at the pencil's own pace: its last steps come within a frame as its first do.
-    @Test(arguments: [Smoothing.off, .high]) func aLongStrokeIsNoSlowerAtItsEnd(_ smoothing: Smoothing) {
+    @Test(arguments: [Smoothing.off, .low, .high]) func aLongStrokeIsNoSlowerAtItsEnd(_ smoothing: Smoothing) {
         tools.style.smoothing = smoothing
         followNow()
         let clock = ContinuousClock()

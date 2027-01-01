@@ -7,6 +7,7 @@ struct LessonsRow: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(SederDesk.self) private var seder: SederDesk?
+    @Environment(\.dynamicTypeSize) private var textSize
     let desk: LessonDesk
     /// The page a notebook made here begins with.
     let style: PageStyle
@@ -73,7 +74,8 @@ struct LessonsRow: View {
                     }
                 }
                 .padding(.bottom, Space.s1)
-                Text(lesson.title.isEmpty ? "ללא שם" : lesson.title).font(.app(.body, .medium)).foregroundStyle(isOver ? Color.text2 : Color.text).lineLimit(1)
+                Text(lesson.title.isEmpty ? "ללא שם" : lesson.title).font(.app(.body, .medium)).foregroundStyle(isOver ? Color.text2 : Color.text)
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1).multilineTextAlignment(.leading)
                 if let theirs { Text(Words.about(theirs)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(2) }
                 if case let place = Words.place(lesson.place), !place.isEmpty {
                     Label(place, icon: "mappin").font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1)
@@ -93,7 +95,7 @@ struct LessonsRow: View {
                 if let late { adding(late).padding(.trailing, canRecord ? Size.control : 0).hidden() }
             }
             .padding(Space.s4)
-            .frame(width: Space.steps(52), alignment: .leading)
+            .frame(width: Size.dayCard(textSize), alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .top)
             .background { RoundedRectangle(cornerRadius: Radius.surface, style: .continuous).fill(Color.box).modifier(Lifted(high: false)) }
             .contentShape(Rectangle())

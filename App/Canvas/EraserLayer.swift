@@ -336,12 +336,13 @@ extension ElementLayer {
     }
 
     /// What puts the pages' things as the eraser left them: those it took whole, and those it cut.
-    /// Nil when it went over none.
+    /// Nil when it went over none. Asked as soon as `cut` is made: what comes to a page from there until this is done stays.
     func leaving(_ cut: [UUID: [PageElement]]) -> (@MainActor () -> Void)? {
         guard !cut.isEmpty || !erased.isEmpty else { return nil }
+        let pages = cut.map { (page: $0, was: elements(on: $0), left: $1) }
         return { [weak self] in
             guard let self else { return }
-            for (page, elements) in cut { set(elements, on: page) }
+            for (page, was, left) in pages { set(PageElements.changed(elements(on: page), from: was, to: left), on: page) }
             eraserLifted()
             underlay.refresh()
         }

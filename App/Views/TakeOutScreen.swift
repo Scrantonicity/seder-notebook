@@ -12,6 +12,8 @@ struct TakeOutScreen: View {
     @State private var picking = false
     /// Begins as the backup's choice, and changes for this time only: the backup runs by itself.
     @State private var takesLocked: Bool
+    /// Each notebook goes also as a file to go on writing in.
+    @State private var takesEditable = true
     @State private var asked: UnlockAsk?
     @State private var sums = Sums()
     /// Whether the screen was kept on before this began.
@@ -28,6 +30,8 @@ struct TakeOutScreen: View {
     }
 
     private var out: TakeOut { copies.takeOut }
+    /// About what is in the notebooks weighs, once for each file that is made of them.
+    private var bytes: Int? { sums.bytes.map { takesEditable ? $0 * 2 : $0 } }
     private var locked: Int { store.liveNotebooks.count - copies.going(locked: false).count }
 
     var body: some View {
@@ -40,9 +44,14 @@ struct TakeOutScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, Space.s1)
                 row("folder", "תיקייה לכל נושא", Words.subjects(sums.subjects))
-                row("doc", "PDF לכל מחברת", sums.notebooks == 0 ? Words.notebooks(0) : "\(Words.notebooks(sums.notebooks)), \(Words.pages(sums.pages))")
+                row("doc", "\u{200F}PDF לכל מחברת", sums.notebooks == 0 ? Words.notebooks(0) : "\(Words.notebooks(sums.notebooks)), \(Words.pages(sums.pages))\nלקריאה ולהדפסה, בכל מכשיר")
+                Toggle(isOn: $takesEditable) {
+                    row("square.and.pencil", "קובץ לעריכה לכל מחברת", "נפתח באפליקציה הזאת\(sums.recordings > 0 ? " עם ההקלטות" : ""), ואפשר להמשיך לכתוב בו")
+                }
+                .disabled(out.progress != nil)
+                .accessibilityIdentifier("takeOut.editable")
                 if sums.recordings > 0 { row("mic", "ההקלטות ליד המחברת שלהן", Words.recordings(sums.recordings)) }
-                LabeledContent("גודל משוער") { Text(sums.bytes.map(Words.weight) ?? "מחשבים…").monospacedDigit() }
+                LabeledContent("גודל משוער") { Text(bytes.map(Words.weight) ?? "מחשבים…").monospacedDigit() }
                     .accessibilityElement(children: .combine)
                 if let progress = out.progress { going(progress) } else {
                     Button {
@@ -55,7 +64,7 @@ struct TakeOutScreen: View {
                         .accessibilityIdentifier("takeOut.pick")
                 }
             } footer: {
-                Text("בקבצים האלה הכתב הוא חלק מהדף. עותק שחוזר לאפליקציה הזאת בשלמותו עושים ב„גיבוי”. מחברות שבסל נשארות בחוץ.")
+                Text("עותק של כל המחברות שחוזר לאפליקציה עם הנושאים עושים ב„גיבוי”. מחברות שבסל נשארות בחוץ.")
             }
             if locked > 0 {
                 Section {
@@ -74,7 +83,7 @@ struct TakeOutScreen: View {
         .modifier(AsksToUnlock(asked: $asked))
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             guard case .success(let folder) = result else { return }
-            out.start(copies.going(locked: takesLocked), locked: takesLocked ? 0 : locked, to: folder)
+            out.start(copies.going(locked: takesLocked), locked: takesLocked ? 0 : locked, editable: takesEditable, to: folder)
         }
         .onChange(of: out.progress != nil, initial: true) { was, goes in
             if goes {

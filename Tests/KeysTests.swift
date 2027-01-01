@@ -30,6 +30,13 @@ struct KeysTests {
         #expect(tools.tool == ToolState.ownBar[1].kind)
         tools.answer(.width(2))
         #expect(tools.style.width == 2)
+        // The thickest, whichever of the three it is by now.
+        tools.answer(.width(0))
+        tools.setWidth(tools.tool.allWidths.last ?? 0)
+        tools.answer(.width(0))
+        #expect(tools.style.width == 1)
+        tools.answer(.width(2))
+        #expect(tools.style.width == 0)
         // From the last colour the next one is the first.
         let last = tools.tool.colours.count - 1
         tools.answer(.colour(last))

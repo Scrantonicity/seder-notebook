@@ -149,7 +149,8 @@ nonisolated enum NotebookFile {
             guard book.sounds.allSatisfy({ PageElements.isFileName($0.file) }), seconds.allSatisfy({ (0...10_000_000).contains($0) }) else { return false }
         }
         return notebook.pages.allSatisfy { page in
-            PageElements.read(PageFiles(folder: folder, page: page.id).url(.elements)).allSatisfy {
+            let files = PageFiles(folder: folder, page: page.id)
+            return (PageElements.read(files.url(.elements)) + PageElements.read(files.url(.elementsLate))).allSatisfy {
                 isSound($0.frame) && abs($0.angle) < 1_000_000 && ($0.pictureFile.map(PageElements.isFileName) ?? true)
             }
         }

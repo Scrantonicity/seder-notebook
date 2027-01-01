@@ -153,10 +153,10 @@ import Testing
         let one = file("סיכום")
         has(one)
         try await iPad.connect()
-        let general = "הקובץ לא נפתח. אפשר לפתוח אותו בסדר במחשב."
+        let general = "הקובץ לא נפתח. אפשר לפתוח אותו ב-Seder במחשב."
         let said: [(any Error, String)] = [
             (Shut(), "הקובץ נעול בסיסמה."), (ImportError.unreadable, general), (Silent(), general),
-            (MarkdownFile.Failure.tooLong, "הקובץ ארוך מדי לאייפד. אפשר לפתוח אותו בסדר במחשב."),
+            (MarkdownFile.Failure.tooLong, "הקובץ ארוך מדי לאייפד. אפשר לפתוח אותו ב-Seder במחשב."),
             (CocoaError(.fileWriteOutOfSpace), NotebookStore.noSpace), (ImportError.noSpace, NotebookStore.noSpace),
         ]
         for (error, line) in said {

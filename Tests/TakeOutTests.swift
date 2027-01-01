@@ -1,4 +1,5 @@
 import Foundation
+import PencilKit
 import Testing
 @testable import SederNotebook
 
@@ -90,6 +91,32 @@ struct TakeOutTests {
                             "\(root)/אלגברה/תרגולים/תרגול 1 - חלק א 2.m4a", "\(root)/אלגברה/תרגולים/תרגול 1 - חלק א.m4a",
                             "\(root)/אלגברה/תרגולים/תרגול 1 - חלק ב.m4a", "\(root)/אלגברה/תרגולים/תרגול 1.pdf",
                             "\(root)/בלי נושא.pdf"].sorted())
+    }
+
+    /// The same with a file to write in beside each PDF, which is its notebook's title too.
+    private func takeOutToEdit() -> TakeOut {
+        let out = takeOut()
+        out.notebookFile = { try Self.file($0.title) }
+        return out
+    }
+
+    @Test func aFileToWriteInLiesBesideEachPDF() async throws {
+        let algebra = store.createSubject(name: "אלגברה").id
+        try record(["ההרצאה"], in: notebook("הרצאה 1", in: algebra))
+        for title in ["סיכום", "סיכום"] { notebook(title) }
+        let end = try await run(takeOutToEdit()), root = TakeOut.folderName()
+        #expect(end == .init(end: .whole, folder: root, saved: 3, of: 3))
+        let names = ["אלגברה/הרצאה 1", "סיכום", "סיכום 2"].map { "\(root)/\($0)" }
+        #expect(files() == (names.flatMap { ["\($0).pdf", "\($0).sedernotebook"] } + ["\(root)/אלגברה/הרצאה 1.m4a"]).sorted())
+    }
+
+    @Test func withoutTheFilesToWriteInOnlyThePDFsGoOut() async throws {
+        notebook("הרצאה 1")
+        let out = takeOutToEdit()
+        out.start(store.liveNotebooks, editable: false, to: place)
+        await out.finish()
+        #expect(out.outcome == .init(end: .whole, folder: TakeOut.folderName(), saved: 1, of: 1))
+        #expect(files() == ["\(TakeOut.folderName())/הרצאה 1.pdf"])
     }
 
     @Test func theFolderHasItsDay() throws {
@@ -216,6 +243,44 @@ struct TakeOutTests {
         #expect(end.saved == 2 && files().count == 4)
         #expect(end.notes.count == 3)
         #expect(end.notes[0].contains("שבורה") && end.notes[1].contains("חלקית") && end.notes[2].contains("הרצאה 2"))
+    }
+
+    /// Each of the two files goes out also when the other cannot be made, and the student is told which is not there.
+    @Test func oneOfTheTwoFilesThatFailsKeepsNotTheOther() async throws {
+        for title in ["בלי PDF", "בלי עריכה", "בלי כלום", "ריקה", "טובה"] { notebook(title) }
+        let out = takeOutToEdit()
+        out.pdf = { notebook, _ in
+            if ["בלי PDF", "בלי כלום"].contains(notebook.title) { throw CocoaError(.fileReadCorruptFile) }
+            return notebook.title == "ריקה" ? nil : .init(file: try Self.file(notebook.title))
+        }
+        out.notebookFile = { notebook in
+            if ["בלי עריכה", "בלי כלום"].contains(notebook.title) { throw CocoaError(.fileReadUnknown) }
+            return try Self.file(notebook.title)
+        }
+        let end = try await run(out)
+        #expect(end.end == .whole && end.saved == 2 && end.of == 5)
+        #expect(files() == ["בלי PDF.sedernotebook", "בלי עריכה.pdf", "טובה.pdf", "טובה.sedernotebook"].map { "\(TakeOut.folderName())/\($0)" }.sorted())
+        #expect(end.notes == ["ה־PDF של „בלי PDF” לא נשמר. הקובץ לעריכה שלה נשמר.", "הקובץ לעריכה של „בלי עריכה” לא נשמר.",
+                              "המחברת „בלי כלום” לא נשמרה.", "אין עמודים במחברת „ריקה”, ולכן אין לה קובץ."])
+    }
+
+    @Test func noRoomForTheFileToWriteInEndsItAndIsSaid() async throws {
+        for i in 1...2 { notebook("הרצאה \(i)") }
+        let out = takeOutToEdit(), add = out.add
+        var made: [URL] = []
+        out.notebookFile = { notebook in
+            made.append(try Self.file(notebook.title))
+            return made.last
+        }
+        out.add = { file, path, root in
+            if path[0].hasSuffix(NotebookFile.ending) { throw CocoaError(.fileWriteOutOfSpace) }
+            try await add(file, path, root)
+        }
+        let end = try await run(out)
+        #expect(end == .init(end: .noRoomThere, folder: TakeOut.folderName(), saved: 0, of: 2, notes: ["הקובץ לעריכה של „הרצאה 1” לא נשמר."]))
+        #expect(files() == ["\(TakeOut.folderName())/הרצאה 1.pdf"])
+        // Nothing of it stays on the iPad.
+        #expect(made.count == 1 && !FileManager.default.fileExists(atPath: made[0].path(percentEncoded: false)))
     }
 
     @Test func noRoomLeftEndsItAndIsSaid() async throws {
@@ -409,6 +474,38 @@ struct TakeOutFilesTests {
         let last = try #require(made.page(at: 1)).bounds(for: .mediaBox)
         #expect(last.width > last.height)
         if isInTheApp { #expect(made.string?.contains("Central limit theorem") == true) }
+    }
+
+    /// The file beside the PDF opens as a notebook to write in, with its ink and its recordings, and what is here stays.
+    @Test func theFileBesideThePDFOpensAsANotebook() async throws {
+        let store = NotebookStore(directory: tempDirectory()), other = NotebookStore(directory: tempDirectory()), place = tempDirectory()
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let sent = store.create(title: "הרצאה 3/4: מבוא", paper: .lined), page = sent.pages[0].id
+        store.save(testInk(), notebook: sent.id, page: page)
+        let sound = RecordingBook.Sound(id: UUID(), file: "a.m4a", seconds: 5), audio = store.audioFolder(sent.id)
+        var book = RecordingBook()
+        book.sounds = [sound]
+        book.recordings = [.init(title: "שיעור", made: .now, clips: [.init(sound: sound.id, from: 0, to: 5)])]
+        try FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+        try Data("sound".utf8).write(to: audio.appending(path: "a.m4a"))
+        try JSONEncoder().encode(book).write(to: audio.appending(path: "recordings.json"))
+
+        let out = TakeOut(store: store, defaults: UserDefaults(suiteName: "take-out-\(UUID().uuidString)")!)
+        out.pdf = { try await KeepsCopy.pdf(of: $0, in: store, wrote: $1) }
+        out.notebookFile = { try await KeepsCopy.notebookFile(of: $0, in: store) }
+        out.sound = { _, _, to in try Data("sound".utf8).write(to: to); return true }
+        out.start(store.liveNotebooks, to: place)
+        await out.finish()
+        #expect(out.outcome?.end == .whole && out.outcome?.notes == [])
+
+        let root = place.appending(path: TakeOut.folderName()), name = "הרצאה 3-4 מבוא"
+        #expect(PDFDocument(url: root.appending(path: "\(name).pdf"))?.pageCount == 1)
+        let found = try await NotebookFile.open(root.appending(path: "\(name).sedernotebook"))
+        let id = try await other.take(found, with: Copier()), made = try #require(other.notebook(id))
+        #expect(made.title == sent.title)
+        #expect(other.drawing(notebook: id, page: made.pages[0].id).strokes.count == testInk().strokes.count)
+        #expect(RecordingBook.sent(from: other.audioFolder(id))?.recordings.map(\.title) == ["שיעור"])
+        #expect(store.liveNotebooks.map(\.id) == [sent.id] && store.drawing(notebook: sent.id, page: page).strokes.count == testInk().strokes.count)
     }
 
     @Test func aHundredNotebooksGoOut() async throws {

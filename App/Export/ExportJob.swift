@@ -124,6 +124,8 @@ nonisolated struct ExportJob: Sendable {
 
     var parts: [Part]
     var options = ExportOptions()
+    /// The ink of a PDF as one picture of each page: for paper, which is no file to keep.
+    var inkIsPicture = false
 
     /// Every sheet of every notebook.
     var count: Int { parts.reduce(0) { $0 + $1.sheets.count } }
@@ -178,7 +180,7 @@ nonisolated struct ExportJob: Sendable {
             // The files of the notebook's slides, each opened once.
             var open: [URL: PDFDocument] = [:]
             func draw(_ sheet: Sheet, with drawing: (Page, PKDrawing, PDFDocument?, [PageElement]) -> Void) {
-                // A page's ink is drawn as a picture of some megabytes: let go of it before the next page.
+                // A page's ink can be a picture of some megabytes: let go of it before the next page.
                 autoreleasepool {
                     let ink = Self.ink(of: sheet)
                     let elements = Self.elements(of: sheet)
@@ -222,7 +224,7 @@ nonisolated struct ExportJob: Sendable {
                                 context.cgContext.scaleBy(x: Self.insideEdges, y: Self.insideEdges)
                             }
                             PageImage.draw(page, ink: ink, source: source, elements: elements, media: part.media,
-                                           packing: options.weight.packing, in: context.cgContext)
+                                           packing: options.weight.packing, strokes: !inkIsPicture, in: context.cgContext)
                         }
                     }
                 }
@@ -287,12 +289,10 @@ nonisolated struct ExportJob: Sendable {
     /// The page's ink. Nil when its file is there and does not read, also when it holds more
     /// than it shows.
     private static func ink(of sheet: Sheet) -> PKDrawing? {
-        if let waiting = sheet.waiting { return try? PKDrawing(data: waiting.ink) }
-        let url = sheet.files.url(.ink)
-        guard let data = try? Data(contentsOf: url) else {
-            return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? nil : PKDrawing() // never written on
-        }
-        guard let drawing = try? PKDrawing(data: data), !drawing.strokes.isEmpty || data.count <= 128 else { return nil }
+        if let waiting = sheet.waiting { return PKDrawing.read(waiting.ink) }
+        guard case .success(let file) = Result(catching: { try Data.opened(at: sheet.files.url(.ink)) }) else { return nil }
+        guard let data = file else { return PKDrawing() } // never written on
+        guard let drawing = PKDrawing.read(data), !drawing.strokes.isEmpty || data.count <= 128 else { return nil }
         return drawing
     }
 

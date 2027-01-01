@@ -503,7 +503,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         letGo()
         gate()
         if mode != .text { asksBox = false } else if !asksBox { startOnPage() }
+        onMode()
     }
+
+    /// The pencil writes again, or no longer does.
+    var onMode: () -> Void = {}
 
     /// With the objects or the text in hand the pencil chooses, moves and types, and nothing writes; nor
     /// does it with a tool that leaves no ink. PencilKit writes only what the app does not (`appWrites`),
@@ -1346,7 +1350,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func typed(_ typing: Typing, _ element: PageElement) -> [PageElement] {
         if typing.flows, let page = chosen?.page {
             let isGone = Self.isBlank(element.text?.string ?? "") && goesOn(from: element.id, on: page) == nil
-            return TextStream.put(isGone ? nil : element, in: typing.before)
+            return isGone ? typing.before.filter { $0.id != element.id } : TextStream.put(element, in: typing.before)
         }
         if element.text?.staysEmpty != true, let letters = element.letters, Self.isBlank(letters.string) {
             guard element.shape != nil, var bare = typing.before.first(where: { $0.id == element.id }) else { return typing.before.filter { $0.id != element.id } }

@@ -69,6 +69,29 @@ final class EveryToolTests: XCTestCase {
     @MainActor private func byTheKey() { element("strip.pageMenu").tap(); throwOut() }
     @MainActor private func byALongPress(_ page: Int) { element("strip.page.\(page)").press(forDuration: 1.2); throwOut() }
 
+    /// The three widths in the row of a tool are a tap each, thin at the right, and the one tapped is the
+    /// chosen one; so are the sizes of an eraser that takes a part of a stroke.
+    @MainActor func testEachWidthIsATapInTheRow() {
+        open(pages: 1)
+        func tapEach(_ tool: String) {
+            let keys = (0...2).map { element("tools.width.\($0)") }
+            XCTAssertTrue(keys[0].waitForExistence(timeout: 5), "\(tool): the row is not open")
+            XCTAssertTrue(keys[0].frame.minX >= keys[1].frame.maxX - 1 && keys[1].frame.minX >= keys[2].frame.maxX - 1, "\(tool): \(keys.map(\.frame))")
+            for place in [0, 2, 1] {
+                XCTAssertTrue(keys[place].frame.width >= 40 && keys[place].frame.height >= 44, "\(tool): \(keys[place].frame)")
+                keys[place].tap()
+                XCTAssertEqual(keys.map(\.isSelected), (0...2).map { $0 == place }, tool)
+            }
+        }
+        element("tools.ballPen").tap() // in hand from the start
+        tapEach("the ball pen")
+        draw(0.5)
+        XCTAssertTrue(take("eraser"))
+        element("tools.eraser").tap()
+        app.buttons["חלקי"].firstMatch.tap()
+        tapEach("the eraser")
+    }
+
     @MainActor func testTheOnlyPageGoes() {
         open(pages: 1)
         useAll()

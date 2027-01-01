@@ -83,6 +83,8 @@ nonisolated enum Size {
     /// The folder of a subject at the head of its screen, and where a new one is made.
     static let folder: CGFloat = 92
     static let folderLarge: CGFloat = 132
+    /// The card of a lesson or of a date on the first screen. Very large words get a wider one: the hours are in one line.
+    static func dayCard(_ words: DynamicTypeSize) -> CGFloat { words.isAccessibilitySize ? 336 : 208 }
     /// A wide key with a picture and a word, one of a few under the date.
     static let quick: CGFloat = 56
     /// The one filled key of a screen and the side bar's field as they are drawn; a finger finds
@@ -146,6 +148,15 @@ nonisolated enum Size {
     static let sticker: CGFloat = 80
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
+    /// What the study timer says when a round ends, before it goes on to another line.
+    static let studyLine: CGFloat = 200
+    static let studyLineLarge: CGFloat = 320
+    // Room that its card leaves at the foot of the page for what may lie there.
+    // ponytail: measured by eye, with the ordinary letters; measure the things themselves if one of them grows.
+    static let counterRoom = CGSize(width: 190, height: 44)
+    static let freshRoom = CGSize(width: 480, height: 60)
+    static let triesRoom = CGSize(width: 704, height: 96)
+    static let appleTray: CGFloat = 96
 }
 
 /// What was not yet written at the second that is heard, under the page's own paper.

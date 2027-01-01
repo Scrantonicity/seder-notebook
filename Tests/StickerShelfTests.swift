@@ -77,15 +77,25 @@ struct StickerShelfTests {
         #expect(files.contains { $0.hasPrefix("stickers.json.corrupt-") })
     }
 
-    /// There, and not to be opened: it is not taken for one that never was, and what it holds stays.
-    @Test func aListThatDoesNotOpenIsSetAsideAndNotWrittenOver() throws {
+    /// There, and not to be opened: it is not taken for one that never was, and what it holds stays. The
+    /// stickers show with no names, nothing of them changes, and the names come back.
+    @Test func aListThatDoesNotOpenIsLeftAsItIsAndComesBack() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try StickerShelf(directory: folder).add(picture(5), title: "עץ")
         let place = folder.appending(path: "stickers"), list = place.appending(path: "stickers.json"), held = try Data(contentsOf: list)
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: list.path(percentEncoded: false))
-        try StickerShelf(directory: folder).add(picture(6), title: "בית")
-        let aside = place.appending(path: try #require(try FileManager.default.contentsOfDirectory(atPath: place.path(percentEncoded: false)).first { $0.hasPrefix("stickers.json.corrupt-") }))
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path(percentEncoded: false))
-        #expect(try Data(contentsOf: aside) == held)
+        func names() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: place.path(percentEncoded: false)).sorted() }
+        let files = try names()
+        try doesNotOpen(list)
+        let shelf = StickerShelf(directory: folder)
+        #expect(shelf.all.map(\.title) == [StickerShelf.nameless] && !shelf.openAgain())
+        #expect(throws: ListNotOpened.self) { try shelf.add(picture(6), title: "בית") }
+        #expect(throws: ListNotOpened.self) { try shelf.remove(Set(shelf.all.map(\.id))) }
+        try shelf.give("סימנים") { [("וי", try! picture(1), 40)] }
+        #expect(try names() == files)
+        try opensAgain(list)
+        #expect(try Data(contentsOf: list) == held)
+        #expect(shelf.openAgain() && shelf.all.map(\.title) == ["עץ"])
+        try shelf.add(picture(6), title: "בית")
+        #expect(StickerShelf(directory: folder).all.map(\.title) == ["בית", "עץ"])
     }
 }

@@ -162,12 +162,11 @@ nonisolated struct StrokeProcessorTests {
     }
 
     @Test func aPenThatSteadiesNeverStraightens() throws {
-        // A pen the student set to steady a little (as it comes, a pen does not steady at all).
+        // A pen as it comes: it steadies a little.
         // Whatever is written with it stays what it was: the same points, none of them moved
         // by more than half a point on the screen.
-        var pen = ToolKind.ballPen.defaultStyle
-        #expect(pen.smoothing == .off)
-        pen.smoothing = .low
+        let pen = ToolKind.ballPen.defaultStyle
+        #expect(pen.smoothing == .low)
         for (name, points) in writing.merging(Self.marks, uniquingKeysWith: { a, _ in a }) {
             for zoom in [0.42, 1, 2.5] as [CGFloat] {
                 let onPage = Hand.placed(Hand.wobbly(points, by: 0.6), scale: 1 / zoom, about: CGPoint(x: 110, y: 113))

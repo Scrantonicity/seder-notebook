@@ -586,6 +586,8 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     let held: HeldFigure
     /// The pen's line under the pencil, as wide as the hand presses.
     let line = PressureLine()
+    /// Shows it a frame sooner, where the settings of a trial build ask for that.
+    let quick = QuickInk()
     /// The stroke under way is the app's own: PencilKit knows nothing of it (`takePencil`).
     private(set) var ours = false
     /// Its pen; nil once the stroke became something else.
@@ -862,6 +864,10 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
                                                name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(sceneLeft),
                                                name: UIScene.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(slowDown),
+                                               name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(quicken),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
         _ = links
         // Opens on the page the student left, and a diary on today.
         let live = store.notebook(notebookID)?.livePages ?? []
@@ -871,6 +877,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // A diary that opens on another day than it was left on opens there.
         if startAt != nil || current == store.notebook(notebookID)?.lastPage { openOn = sight }
         Self.open.add(self)
+        store.inkOpened = { [weak store] notebook, page, now in
+            for place in Self.open.allObjects where place.store === store && place.notebookID == notebook { place.take(now, on: page) }
+        }
+        store.elementsOpened = { [weak store] notebook, page, was, now in
+            for place in Self.open.allObjects where place.store === store && place.notebookID == notebook { place.things.changedElsewhere(on: page, from: was, to: now) }
+        }
         if !others.isEmpty { flush() } // it is open in another place: its last strokes come from the store
         reload()
     }
@@ -1004,7 +1016,15 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         useSystemTools(InputSettings.isOn(InputSettings.systemTools, in: settings))
         toolPicker?.setVisible(systemTools && !toolsAway, forFirstResponder: canvas)
         canvas.becomeFirstResponder()
+        Self.open.allObjects.forEach { $0.quicken() }
     }
+
+    /// `QuickInk` runs while the page is on the screen and the app is in front, when it was chosen.
+    @objc private func quicken() {
+        quick.run(QuickInk.isChosen(in: settings) && !systemTools && window != nil && UIApplication.shared.applicationState == .active, for: self)
+    }
+
+    @objc private func slowDown() { quick.run(false, for: self) }
 
     /// The colour the pen writes in now; nil for a tool that has none (the eraser, the lasso).
     var inkColor: UIColor? {
@@ -1605,6 +1625,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
             toolPicker?.setVisible(false, forFirstResponder: canvas)
             // What is under the hand is lost with the window, and its touch may be gone by now; what lifted still lands.
             if let last = underHand ?? steps.coming.justTaken { keep(last) }
+            slowDown()
             return
         }
         Showing.shared.offer(self)
@@ -2196,9 +2217,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let under = strokes.indices.dropLast(landed ? 1 : 0).filter { InkPick.near(strokes[$0], box) && strokes[$0].renderBounds.intersects(box) && Scribble.covered(by: way, width: width, places: InkPick.places(of: strokes[$0])) }
         let gone = InkErase.lines(of: under, in: strokes) { ledger.layout.page(of: $0) }, figures = things.under(way, width: width)
         guard !gone.isEmpty || !figures.isEmpty else { return false }
-        let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: strokes.dropLast(landed ? 1 : 0))
+        let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: strokes.dropLast(landed ? 1 : 0)), more = things.leaving(figures)
         func take() {
-            canvas.change(change, undoManager: history(canvas), and: things.leaving(figures))
+            canvas.change(change, undoManager: history(canvas), and: more)
             tools?.scribbled()
             drawing.feeler.made(at: CGPoint(x: box.midX * zoom, y: box.midY * zoom))
         }
@@ -2444,6 +2465,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         guard penDown, ours, let press else { return }
         if held.isOn || filled || ruler.isDrawing { return dropLine() }
         line.go(rest.written, with: press, smoothing: strokeStyle.smoothing, on: canvas)
+        quick.count(in: self)
     }
 
     /// The stroke under the pencil has no line of ours: it was taken away, or is something else now.

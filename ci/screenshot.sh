@@ -45,13 +45,16 @@
 # page's end; tasks and bullets, on the full width and on half of it; two typed lines in a loop; a
 # box with marks in it, also on dark paper; and a table with the handles of a row and a column.
 # Picture 218 is of the question to who writes with no pencil the iPad knows; 222 and 223 of the pencil's own menu
-# with its slider of widths, and with the pages of colours open.
+# with its slider of widths, and with the pages of colours open. Pictures 224 to 227 are of the rows of the ball pen and of
+# the eraser in the dark and with very large words.
 # Pictures 300 to 319 are of the first opening: its screens with and without a platform, the courses of a
 # school, long names and fourteen notebooks; also in the dark, a third of an iPad wide and with very large words.
 # Pictures 340 to 349 are of the way to a second notebook: the key at the top, the list that asks which one, also
 # in the dark and with very large words, the two of them, and the list in a window half an iPad wide.
 # Pictures 361 to 369 are of a course's file that has no PDF: what each file that did not open says, in the
 # course, on the first screen and beside a date. The pages made of one are written by Tests/CoursePagesTests.swift.
+# Pictures 400 to 405 are of the study timer: setting it up, its card over the page, the card open, when a
+# round has just ended, with very large words and in the dark.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
 UDID=$1
@@ -81,6 +84,11 @@ shoot() {
     sleep 6
     xcrun simctl io "$UDID" screenshot "screenshots/$1.png"
   done
+  # A picture of the iPad's own screen is a slow start, or an app that fell: say which.
+  if ! pgrep -x SederNotebook >/dev/null; then
+    echo "::error::$1: the app is not running"
+    cp ~/Library/Logs/DiagnosticReports/SederNotebook* screenshots/ 2>/dev/null || true
+  fi
 }
 
 shoot 1-first-launch 6
@@ -249,12 +257,16 @@ xcrun simctl ui "$UDID" appearance dark
 shoot 182-library-full-dark 7 many
 shoot 189-home-full-dark 7 home
 shoot 183-new-subject-dark 8 new-subject
+shoot 224-tools-ball-pen-dark 8 tools-ballPen
+shoot 225-tools-eraser-dark 7 hand-eraser
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-large
 shoot 184-library-large-words 7 many
 shoot 190-home-large-words 7 home
 shoot 185-settings-large-words 7 settings
 shoot 186-new-subject-large-words 8 new-subject
+shoot 226-tools-ball-pen-large-words 8 tools-ballPen
+shoot 227-tools-eraser-large-words 7 hand-eraser
 xcrun simctl ui "$UDID" content_size large
 # A new install again, with nothing in it.
 xcrun simctl uninstall "$UDID" "$BUNDLE"
@@ -353,6 +365,7 @@ xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 316-opening-large-start 7 platform-opening
 shoot 317-opening-large-courses 7 opening-courses
 xcrun simctl ui "$UDID" content_size large
+shoot 370-course-site 9 course-site
 export SIMCTL_CHILD_SEDER_FAILED=files
 shoot 361-file-failed 12 platform-course
 shoot 362-file-failed-home 12 platform-home
@@ -417,16 +430,16 @@ unset SIMCTL_CHILD_SEDER_FILES
 # Everything as files for other apps: its row in the settings, the screen, the middle, and an end with what did not go out.
 shoot 382-take-out-row 8 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=start
-shoot 383-take-out 9 settings
+shoot 383-take-out 20 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=narrow
-shoot 384-take-out-narrow 9 settings
+shoot 384-take-out-narrow 30 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=going
 shoot 386-take-out-going 14 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=done
 shoot 387-take-out-done 20 settings
 export SIMCTL_CHILD_SEDER_TAKE_OUT=start
 xcrun simctl ui "$UDID" appearance dark
-shoot 385-take-out-dark 9 settings
+shoot 385-take-out-dark 20 settings
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 388-take-out-large 9 settings
@@ -449,3 +462,16 @@ shoot 360-import-end-one-row 12 import-end-one
 # The sheet while many files come in, and the library after the app was closed in the middle of that.
 shoot 389-import-going 12 import-going
 shoot 390-import-cut 12 import-cut
+# The study timer, over the sample notebooks: they are made on a new install only.
+xcrun simctl uninstall "$UDID" "$BUNDLE"
+xcrun simctl install "$UDID" "$APP"
+shoot 400-timer-setup 8 timer-setup
+shoot 401-timer-card 8 timer-card
+shoot 402-timer-open 30 timer-open
+shoot 403-timer-break 14 timer-break
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+shoot 404-timer-large 10 timer-break
+xcrun simctl ui "$UDID" content_size large
+xcrun simctl ui "$UDID" appearance dark
+shoot 405-timer-dark 8 timer-open
+xcrun simctl ui "$UDID" appearance light

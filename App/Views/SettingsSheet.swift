@@ -44,6 +44,7 @@ struct SettingsSheet: View {
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
     @AppStorage(PenPressure.Curve.key) private var penCurve = PenPressure.Curve.balanced
+    @AppStorage(QuickInk.key) private var quickInk = ""
     @State private var arranging = ["order", "ruler-order"].contains(Launch.sample)
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
@@ -149,7 +150,7 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "course-site", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
             .task {
                 guard let state = Launch.takeOut, let copies else { return }
                 Launch.seedTakeOut(copies, state)
@@ -163,7 +164,7 @@ struct SettingsSheet: View {
                 if screen == "settings-typing" { TypingSettings() }
                 if screen == "move-in" { MoveInScreen {} }
                 if screen == "report" { ReportScreen() }
-                if screen == "about" { AboutScreen() }
+                if screen == "about" || screen == "course-site" { AboutScreen() }
                 if screen.hasPrefix("platform"), let seder { SederScreen(desk: seder) }
             }
         }
@@ -250,6 +251,10 @@ struct SettingsSheet: View {
                     ForEach(PenPressure.Curve.allCases, id: \.self) { Text(PenChoiceWords.name(of: $0)).tag($0) }
                 } label: { SettingRow(icon: "pencil.tip", title: PenChoiceWords.title, text: PenChoiceWords.text) }
                     .accessibilityIdentifier("settings.penChoice")
+                if QuickInk.isAsked {
+                    toggle(Binding(get: { quickInk == QuickInk.on }, set: { quickInk = $0 ? QuickInk.on : "" }), "quickInk", "hare",
+                           QuickInkWords.title, QuickInkWords.text(quickInk, steps: QuickInk.steps))
+                }
             }
             Section("קווים וצורות") {
                 Picker(selection: Binding(get: { steadying }, set: { level in

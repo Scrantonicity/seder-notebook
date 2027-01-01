@@ -101,6 +101,8 @@ enum Launch {
     /// a text that went over the page's end, "typed-lists" and "typed-half" titles, tasks and
     /// bullets, "typed-lasso" two of its lines in a loop, "typed-box" a box with marks, "typed-night"
     /// it on dark paper, and "typed-table" a cell with the handles of its row and column.
+    /// The study timer: "timer-setup" its sheet, "timer-card" the card over the page, "timer-open"
+    /// the card with its rounds, and "timer-break" when a round has just ended.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -109,6 +111,14 @@ enum Launch {
     static let toolDefaults: UserDefaults = {
         let name = "sample.tools"
         guard sample != nil, let scratch = UserDefaults(suiteName: name) else { return .standard }
+        scratch.removePersistentDomain(forName: name)
+        return scratch
+    }()
+
+    /// Where the study timer is kept. A test and a picture begin with none.
+    static let studyDefaults: UserDefaults = {
+        let name = "made up.study"
+        guard !isOrdinary, let scratch = UserDefaults(suiteName: name) else { return .standard }
         scratch.removePersistentDomain(forName: name)
         return scratch
     }()
@@ -135,6 +145,12 @@ enum Launch {
                             })
     }
 
+    /// A timer that runs for so many minutes already.
+    private static func seedTimer(_ plan: StudyPlan, minutes: Double) {
+        let timer = StudyTimer(plan, at: Date().addingTimeInterval(-minutes * 60))
+        studyDefaults.set(try? JSONEncoder().encode(timer), forKey: StudyClock.timerKey)
+    }
+
     /// What a picture of the tools needs set before the first screen: where the bar is docked,
     /// Apple's tray, saved pens. For this launch only: none of it is kept on the iPad.
     static func prepareSample() {
@@ -146,6 +162,10 @@ enum Launch {
         case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
+        case "timer-card": seedTimer(StudyPlan(), minutes: 20)
+        case "timer-open": seedTimer(StudyPlan(study: 45, rest: 15, rounds: 4), minutes: 80)
+        // The round ends once the page is on the screen.
+        case "timer-break": seedTimer(StudyPlan(study: 45, rest: 15, rounds: 4), minutes: 44.94)
         case "import-cut": toolDefaults.set([12, 44], forKey: CutImport.key)
         case "lesson-new", "lessons-link", "dates": seedTimetable()
         case _ where isPlatform || isOpening: try? FileManager.default.removeItem(at: platformLibrary)

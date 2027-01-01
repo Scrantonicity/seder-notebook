@@ -4,7 +4,7 @@ import UIKit
 /// The connection to the learning platform: what comes from it, who is connected and since when it
 /// is so, and the way out. Only in a build that was given an address (`SederDesk.ofThisBuild`).
 struct SederScreen: View {
-    static let title = "סדר"
+    static let title = "Seder"
     let desk: SederDesk
     @Environment(\.openURL) private var openURL
     @State private var sheet = SignInSheet()
@@ -26,17 +26,17 @@ struct SederScreen: View {
         Form {
             switch connection.state {
             case .signedOut:
-                Section("מה יגיע מסדר") {
+                Section("מה יגיע מ-Seder") {
                     SettingRow(icon: "calendar", title: "שיעורים", text: "השיעורים של היום, עם הקובץ מוכן לכתיבה.")
                     SettingRow(icon: "clock", title: "מועדים", text: "הגשות ומבחנים, ליד המועדים שלך.")
                     SettingRow(icon: "doc.text", title: "קבצים של הקורסים", text: "כל קובץ נפתח כמחברת.")
                 }
-                Section { signIn("לחבר לסדר") } footer: { Text(Words.unseen) }
+                Section { signIn("להתחבר ל-Seder") } footer: { Text(Words.unseen) }
             case .needsSignIn:
                 Section { signIn("להתחבר שוב") } header: { Text("צריך להתחבר שוב") } footer: { Text("מה שכבר הגיע נשאר כאן. \(Words.unseen)") }
                 leaving
             case .closedByInstitution:
-                Section { Text("החיבור לסדר לא פתוח במוסד שלך. מה שכבר הגיע נשאר כאן.") }
+                Section { Text("החיבור ל-Seder לא פתוח במוסד שלך. מה שכבר הגיע נשאר כאן.") }
                 leaving
             case .connected:
                 Section {
@@ -49,9 +49,9 @@ struct SederScreen: View {
                 } footer: { Text(Words.unseen) }
                 if connection.missingConsent != nil {
                     Section {
-                        Button("לאישור באתר של סדר") { openURL(connection.address.appending(path: "privacy")) }
+                        Button("לאישור באתר של Seder") { openURL(connection.address.appending(path: "privacy")) }
                             .accessibilityIdentifier("seder.consent")
-                    } header: { Text("חסר אישור שלך") } footer: { Text("בלי האישור סדר לא יכול לשלוח לכאן את הקבצים.") }
+                    } header: { Text("חסר אישור שלך") } footer: { Text("בלי האישור Seder לא יכול לשלוח לכאן את הקבצים.") }
                 }
                 leaving
             }
@@ -105,7 +105,7 @@ struct SederAgain: View {
     var body: some View {
         VStack(spacing: 0) {
             if desk.connection.state == .needsSignIn, !told {
-                OfferLine(text: "כדי להתעדכן מסדר צריך להתחבר שוב.", way: "להתחבר", key: "library.seder") { open = true } close: { told = true }
+                OfferLine(text: "כדי להתעדכן מ-Seder צריך להתחבר שוב.", way: "להתחבר", key: "library.seder") { open = true } close: { told = true }
             }
         }
         .sheet(isPresented: $open) {
@@ -124,7 +124,7 @@ struct SederAgain: View {
 }
 
 extension Words {
-    static let unseen = "סדר לא רואה מה שכותבים במחברת."
+    static let unseen = "\u{200F}Seder לא רואה מה שכותבים במחברת." // the mark keeps a line that begins in Latin letters right to left
 
     /// Why connecting did not work, and what to do.
     static func connecting(_ error: any Error) -> String {

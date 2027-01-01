@@ -96,6 +96,23 @@ struct DiaryTests {
         #expect(store.notebook(other.id)?.opens(on: today) == other.lastPage)
     }
 
+    /// What a notebook opens on is found by going over its pages, so it is asked for once however many there are.
+    @Test func theOpeningPageIsAskedForOnce() throws {
+        let store = store, id = store.create(title: "ספר").id
+        for _ in 1..<40 { store.addPage(to: id) }
+        let book = try #require(store.notebook(id)), live = book.livePages
+        var asked = 0
+        func place(_ page: UUID?, opens: UUID?) -> Int { book.place(of: page, among: live) { _ in asked += 1; return opens } }
+        #expect(place(nil, opens: live[30].id) == 30)
+        #expect(asked == 1)
+        #expect(place(nil, opens: UUID()) == 0) // the page it was left on is gone
+        #expect(asked == 2)
+        #expect(place(live[7].id, opens: live[30].id) == 7)
+        #expect(asked == 2)
+        store.setLastPage(live[12].id, in: id)
+        #expect(store.notebook(id)?.openPage?.id == live[12].id)
+    }
+
     /// A diary has hundreds of pages in the index, which is written whole with every change.
     @Test func aDiaryTakesLittleRoomAndIsReadByAnEarlierBuild() throws {
         let store = store

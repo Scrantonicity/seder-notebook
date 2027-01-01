@@ -28,10 +28,15 @@ enum HoverMark: Equatable {
     /// The stroke or the thing that a touch would take.
     case taken
 
-    static func of(_ kind: ToolKind, _ style: ToolStyle) -> HoverMark? {
-        switch kind {
-        case .ballPen, .pencil, .fountainPen, .calligraphy, .highlighter:
-            .tip(style.drawn(of: kind), broad: kind == .fountainPen || kind == .highlighter)
+    /// PencilKit writes these itself, and only its own tip lies as their line will: a marker's line is as thick whichever
+    /// way the pencil is turned. The ballpoint's line is the app's (`PenPressure`), and so is its tip.
+    static func isCanvasOwn(_ kind: ToolKind) -> Bool { kind.inkType != nil && kind != .ballPen }
+
+    /// `canvasShows`: the iPad is set to show such tips, so PencilKit shows its own.
+    static func of(_ kind: ToolKind, _ style: ToolStyle, canvasShows: Bool) -> HoverMark? {
+        if canvasShows, isCanvasOwn(kind) { return nil }
+        return switch kind {
+        case .ballPen, .pencil, .fountainPen, .calligraphy, .highlighter: .tip(style.drawn(of: kind), broad: kind == .fountainPen)
         case .shapes, .tape, .laser: .tip(style.width(of: kind), broad: false)
         case .eraser: style.eraser == .part ? .ring(style.width(of: kind)) : .taken
         case .lasso: .taken

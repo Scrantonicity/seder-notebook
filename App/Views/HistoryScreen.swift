@@ -246,7 +246,7 @@ struct VersionPage: View {
         guard !Task.isCancelled else { return nil }
         let files = History.files(folder)
         func data(_ part: PageFiles.Part) -> Data? { leaf.files[part.rawValue].flatMap { try? Data(contentsOf: files.appending(path: $0)) } }
-        let ink = data(.ink).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
+        let ink = data(.ink).flatMap(PKDrawing.read) ?? PKDrawing()
         let source = leaf.page.background.flatMap { PDFDocument(url: files.appending(path: $0.source)) }
         return PageImage.image(leaf.page, ink: ink, source: source, elements: data(.elements).flatMap(PageElements.decode) ?? [],
                                media: files, width: 720, scale: scale)
@@ -291,7 +291,7 @@ struct VersionPart {
     init?(in loop: [CGPoint], of leaf: Version.Leaf, folder: URL) {
         let files = History.files(folder)
         func data(_ part: PageFiles.Part) -> Data? { leaf.files[part.rawValue].flatMap { try? Data(contentsOf: files.appending(path: $0)) } }
-        let all = data(.ink).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing(), laid = data(.elements).flatMap(PageElements.decode) ?? []
+        let all = data(.ink).flatMap(PKDrawing.read) ?? PKDrawing(), laid = data(.elements).flatMap(PageElements.decode) ?? []
         // What is shown of a board is the part that is written on, wherever on the board that is.
         let size = leaf.page.size, part = PageImage.part(of: leaf.page, ink: all, elements: laid, sheet: size), strokes = all.strokes
         let loop = loop.map { CGPoint(x: part.minX + $0.x / size.width * part.width, y: part.minY + $0.y / size.height * part.height) }
