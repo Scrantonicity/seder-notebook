@@ -83,6 +83,8 @@ nonisolated enum Size {
     /// The folder of a subject at the head of its screen, and where a new one is made.
     static let folder: CGFloat = 92
     static let folderLarge: CGFloat = 132
+    /// The card of a lesson or of a date on the first screen. Very large words get a wider one: the hours are in one line.
+    static func dayCard(_ words: DynamicTypeSize) -> CGFloat { words.isAccessibilitySize ? 336 : 208 }
     /// A wide key with a picture and a word, one of a few under the date.
     static let quick: CGFloat = 56
     /// The one filled key of a screen and the side bar's field as they are drawn; a finger finds

@@ -242,6 +242,7 @@ struct ComingDates: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(SederDesk.self) private var seder: SederDesk?
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var changing: OwnDate?
 
     var body: some View {
@@ -264,7 +265,7 @@ struct ComingDates: View {
     }
 
     private func card(_ ahead: DateAhead) -> some View {
-        let date = ahead.date, days = desk.days(to: date)
+        let date = ahead.date, days = desk.days(to: date), isLarge = textSize.isAccessibilitySize
         return Button { choose(ahead) } label: {
             VStack(alignment: .leading, spacing: Space.s1) {
                 HStack(spacing: Space.s3) {
@@ -276,13 +277,13 @@ struct ComingDates: View {
                         .background { if days < 2 { Capsule().fill(Color.text) } }
                 }
                 .padding(.bottom, Space.s1)
-                Text(date.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2).multilineTextAlignment(.leading)
-                if course == nil, !date.course.isEmpty { Text(date.course).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1) }
-                Text(Words.when(date)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(1)
+                Text(date.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(isLarge ? 4 : 2).multilineTextAlignment(.leading)
+                if course == nil, !date.course.isEmpty { Text(date.course).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(isLarge ? 2 : 1) }
+                Text(Words.when(date)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(isLarge ? 2 : 1)
                 if case .course(let theirs) = ahead, let file = theirs.file, let seder { wayIn(file, of: theirs.course, seder) }
             }
             .padding(Space.s4)
-            .frame(width: Space.steps(52), alignment: .leading)
+            .frame(width: Size.dayCard(textSize), alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .top)
             .background { RoundedRectangle(cornerRadius: Radius.surface, style: .continuous).fill(Color.box).modifier(Lifted(high: false)) }
             .contentShape(Rectangle())
