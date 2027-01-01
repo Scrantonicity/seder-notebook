@@ -14,6 +14,7 @@ final class ArcState {
     @ObservationIgnored private let canvas: CanvasHandle?
     let plan: ArcPlan
     private(set) var more: More?
+    var heard: [String] = []
     /// How many times a key did what it does: each is felt.
     private(set) var picked = 0
 

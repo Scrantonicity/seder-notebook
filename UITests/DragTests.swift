@@ -176,4 +176,29 @@ final class DragTests: XCTestCase {
         page.withOffset(CGVector(dx: app.frame.midX, dy: app.frame.height * 0.7)).press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: app.frame.midX + 120, dy: app.frame.height * 0.8)))
         XCTAssertTrue(key("pencil").waitForNonExistence(timeout: 5), "the arc stayed over a page that is written on")
     }
+
+    @MainActor func testWaysOfTheKeys() {
+        for way in [0, 1, 4] {
+            let app = launch(sample: "tools-palette", "-uiTestDir", "-arcTry", "\(way)")
+            func key(_ id: String) -> XCUIElement { element("arc.\(id)", in: app) }
+            guard key("eraser").waitForExistence(timeout: 30) else { print("FOUND", way, "no arc"); continue }
+            var heard = 0
+            func say(_ what: String) {
+                let all = key("heard").label.split(separator: " ")
+                print("FOUND", way, what, "eraser:", key("eraser").isSelected, "pencil:", key("pencil").isSelected, all.dropFirst(heard).joined(separator: " "))
+                heard = all.count
+            }
+            key("eraser").tap(); say("tap eraser")
+            for speed in [150, 500, 1500] as [CGFloat] {
+                key("eraser").press(forDuration: 0.05, thenDragTo: key("pencil"), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: 0); say("drag \(speed)")
+                key("eraser").tap(); say("tap eraser")
+            }
+            key("eraser").press(forDuration: 0.4, thenDragTo: key("pencil"), withVelocity: 500, thenHoldForDuration: 0.3); say("held drag")
+            let at = key("eraser").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 8, dy: 0))); say("shaky tap 8")
+            key("pencil").tap(); say("tap pencil")
+            at.press(forDuration: 0.05, thenDragTo: at.withOffset(CGVector(dx: 15, dy: 0))); say("shaky tap 15")
+            app.terminate()
+        }
+    }
 }

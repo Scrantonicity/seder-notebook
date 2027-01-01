@@ -56,18 +56,7 @@ struct PencilArcView: View {
             .onContinuousHover(coordinateSpace: .named(Self.place)) { hover in
                 if case .active(let at) = hover { follow(at) } else { follow(nil) }
             }
-            // From the touch itself, beside the tap of the key it came down on.
-            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.place))
-                .onChanged(moved)
-                .onEnded { _ in lifted() }, including: state.more == .pages ? .subviews : .all)
-            // One that moves on along the band is no tap on the key it started from. Once it is that, the one above may hear no more.
-            .highPriorityGesture(DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.place))
-                .onChanged(moved)
-                .onEnded { drag in
-                    lifted()
-                    if isSlide(drag) { return state.slide(to: drag.location) } // a quick one can end past the last place it was heard at
-                    if let key = state.key(at: drag.location) { state.choose(key) } else if !state.takes(drag.location) { close() }
-                }, including: state.more == .pages ? .subviews : .all)
+            .modifier(ArcTouch(way: Self.way, moved: { moved($0, $1) }, lifted: { ended($0, $1) }, isOff: state.more == .pages))
             // Out of the pencil's tip.
             .scaleEffect(isOpen ? 1 : Motion.seed, anchor: centre)
             .opacity(isOpen ? 1 : 0)
@@ -81,6 +70,7 @@ struct PencilArcView: View {
         .felt(.success, state.picked)
         .felt(.selection, tools.style.width(of: tools.tool)) { _, _ in slides }
         .onAppear { withAnimation(Motion.open) { isOpen = true } }
+        .overlay(alignment: .bottomLeading) { Text(state.heard.joined(separator: " ")).font(.system(size: 6)).accessibilityIdentifier("arc.heard") }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.palette")
     }
@@ -89,6 +79,25 @@ struct PencilArcView: View {
 
     /// It came down on the slider, and slides it wherever it goes from there.
     private func isSlide(_ drag: DragGesture.Value) -> Bool { state.more == .slider && !plan.takes(drag.startLocation) }
+
+    static var way: Int { UserDefaults.standard.integer(forKey: "arcTry") }
+
+    private func moved(_ which: String, _ drag: DragGesture.Value) {
+        state.heard.append("\(which)\(Int(drag.location.x))")
+        moved(drag)
+    }
+
+    private func ended(_ which: String, _ drag: DragGesture.Value) {
+        state.heard.append("\(which)END\(Int(drag.location.x))")
+        let slid = slides
+        if slides { state.slide(to: drag.location) }
+        lifted()
+        if which == "s", Self.way == 0 || slid { return }
+        if slid { return }
+        let key = state.key(at: drag.location)
+        if Self.way == 1, key == state.key(at: drag.startLocation) { return } // the button's own tap
+        if let key { state.choose(key) } else if !state.takes(drag.location) { close() }
+    }
 
     private func moved(_ drag: DragGesture.Value) {
         guard isSlide(drag) else { return follow(drag.location) }
@@ -161,7 +170,7 @@ struct PencilArcView: View {
                 .accessibilityLabel(ArcWords.empty)
         } else {
             let on = state.isOn(key), isLive = state.isLive(key)
-            Button { state.choose(key) } label: {
+            ArcPress(plain: Self.way == 4, act: { state.heard.append("TAP"); state.choose(key) }) {
                 mark(key, on: on)
                     .frame(width: min(width, Size.control), height: Size.control)
                     .background {
@@ -174,7 +183,6 @@ struct PencilArcView: View {
                     }
                     .contentShape(Circle())
             }
-            .buttonStyle(PressStyle(isKey: true))
             .disabled(!isLive)
             .opacity(isLive ? 1 : 0.38)
             .animation(Motion.quick, value: isLive)
@@ -381,6 +389,33 @@ private struct ArcSlider: View {
         }
         // Without this the page-wide stack takes the place of the knob, its one element, and a touch that asks for the slider lands beside it.
         .accessibilityElement(children: .contain)
+    }
+}
+
+struct ArcPress<L: View>: View {
+    let plain: Bool, act: () -> Void
+    @ViewBuilder let label: () -> L
+    var body: some View {
+        if plain { label().accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction(.default, act) } else {
+            Button(action: act) { label() }.buttonStyle(PressStyle(isKey: true))
+        }
+    }
+}
+
+struct ArcTouch: ViewModifier {
+    let way: Int
+    let moved: (String, DragGesture.Value) -> Void, lifted: (String, DragGesture.Value) -> Void
+    let isOff: Bool
+    private var mask: GestureMask { isOff ? .subviews : .all }
+    private func drag(_ name: String, _ least: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: least, coordinateSpace: .named("arc")).onChanged { moved(name, $0) }.onEnded { lifted(name, $0) }
+    }
+    func body(content: Content) -> some View {
+        switch way {
+        case 1: content.simultaneousGesture(drag("s", 0), including: mask)
+        case 4: content.gesture(drag("g", 0), including: mask)
+        default: content.simultaneousGesture(drag("s", 0), including: mask).highPriorityGesture(drag("h", Space.s3), including: mask)
+        }
     }
 }
 
