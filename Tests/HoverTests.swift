@@ -12,13 +12,13 @@ struct HoverTests {
 
     @Test func eachToolShowsWhatItWillDo() {
         var style = ToolStyle()
-        #expect(HoverMark.of(.fountainPen, style, canvasShows: false) == .tip(style.width(of: .fountainPen), broad: true))
-        #expect(HoverMark.of(.shapes, style, canvasShows: false) == .tip(style.width(of: .shapes), broad: false))
+        #expect(HoverMark.of(.fountainPen, style) == .tip(style.width(of: .fountainPen), broad: true))
+        #expect(HoverMark.of(.shapes, style) == .tip(style.width(of: .shapes), broad: false))
         style.eraser = .part
-        #expect(HoverMark.of(.eraser, style, canvasShows: false) == .ring(style.width(of: .eraser)))
+        #expect(HoverMark.of(.eraser, style) == .ring(style.width(of: .eraser)))
         style.eraser = .whole
-        #expect(HoverMark.of(.eraser, style, canvasShows: false) == .taken && HoverMark.of(.lasso, style, canvasShows: false) == .taken)
-        #expect(HoverMark.of(.hand, style, canvasShows: false) == nil)
+        #expect(HoverMark.of(.eraser, style) == .taken && HoverMark.of(.lasso, style) == .taken)
+        #expect(HoverMark.of(.hand, style) == nil)
     }
 
     /// The tip is as wide as the line that would land, which is not the number on the slider. The figures, the tape and the
@@ -27,16 +27,8 @@ struct HoverTests {
     func theTipIsAsWideAsTheLine(_ tool: (kind: ToolKind, width: CGFloat, thick: CGFloat)) throws {
         var style = ToolStyle()
         style.customWidth = tool.width
-        guard case .tip(let width, _) = HoverMark.of(tool.kind, style, canvasShows: false) else { Issue.record("no tip"); return }
+        guard case .tip(let width, _) = HoverMark.of(tool.kind, style) else { Issue.record("no tip"); return }
         #expect(abs(width - tool.thick) < 0.01, "\(width)")
-    }
-
-    /// What PencilKit writes it shows by itself, where the iPad lets it. Where it does not, a marker's tip is round: its line
-    /// is as thick in every direction, and a slanted nib would promise another one.
-    @Test func whoWritesTheLineShowsItsTip() {
-        for kind in [ToolKind.pencil, .fountainPen, .calligraphy, .highlighter] { #expect(HoverMark.of(kind, ToolStyle(), canvasShows: true) == nil, "\(kind)") }
-        #expect(HoverMark.of(.ballPen, ToolStyle(), canvasShows: true) == .tip(ToolStyle().drawn(of: .ballPen), broad: false))
-        #expect(HoverMark.of(.highlighter, ToolStyle(), canvasShows: false) == .tip(ToolStyle().drawn(of: .highlighter), broad: false))
     }
 
     @Test func aBroadNibTurnsWithThePencil() {
