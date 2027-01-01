@@ -78,7 +78,9 @@ extension ToolState {
         case .colour(let place): chooseColour(place)
         case .nextColour: if colours > 0 { chooseColour((style.colour + 1) % colours) }
         case .previousColour: if colours > 0 { chooseColour((style.colour + colours - 1) % colours) }
-        case .width(let place): chooseWidth(place)
+        case .width(let place):
+            let keys = style.widthKeys(of: tool)
+            if keys.indices.contains(place) { chooseWidth(keys[place]) }
         default: break
         }
     }

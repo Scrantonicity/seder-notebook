@@ -148,30 +148,25 @@ struct ToolOptions: View {
 
 /// How wide the tool in hand draws: a track that grows from thin to thick with a mark at each of its
 /// stops, a knob with a dot of the ink, as large as the width is, and the width's number beside it. The
-/// knob goes from stop to stop, each with a tick in the pencil. Thin is at the right, or at the top. For the
+/// knob goes from stop to stop, each with a tick in the pencil. Thin is at the right. For the
 /// eraser it is its size, which counts only when it takes a part of a stroke: one that takes whole strokes has none.
 struct WidthSlider: View {
     let tools: ToolState
     /// How much larger than the paper itself the page is shown.
     var zoom: CGFloat = 1
-    var upright = false
-    /// How long it is with its number; nil for all the room there is.
-    var length: CGFloat?
     /// Felt only under the finger that drags it: a width also changes with the tool.
     @State private var drags = false
 
     var body: some View {
         let kind = tools.tool, width = tools.style.width(of: kind), share = kind.sliding(width)
-        let counts = kind != .eraser || tools.style.eraser == .part
-        let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        let number = Double(width).formatted(.number.precision(.fractionLength(0...1)))
-        along {
+        let counts = tools.style.hasWidth(kind), number = Self.said(width)
+        HStack(spacing: 0) {
             track(kind, width, share)
             Text(number)
                 .font(.app(.small, .medium)).monospacedDigit()
                 .foregroundStyle(drags ? Color.text : Color.text2)
                 .lineLimit(1).fixedSize()
-                .frame(width: Self.number, height: upright ? Self.numberHeight : nil)
+                .frame(width: Self.number)
         }
         .disabled(!counts)
         .opacity(counts ? 1 : 0.35)
@@ -184,21 +179,20 @@ struct WidthSlider: View {
     }
 
     /// The room of the number: its longest, "2.5" or "80", does not move the slider.
-    static let number: CGFloat = 26
-    /// And its height, under a slider that stands upright.
-    private static let numberHeight = Space.s5
+    private static let number: CGFloat = 26
+    /// A width in figures.
+    static func said(_ width: CGFloat) -> String { Double(width).formatted(.number.precision(.fractionLength(0...1))) }
 
     private func track(_ kind: ToolKind, _ width: CGFloat, _ share: Double) -> some View {
         GeometryReader { room in
-            let size = room.size, knob = Size.widthKnob, long = max((upright ? size.height : size.width) - knob, 1)
-            let along = knob / 2 + long * (upright ? share : 1 - share)
-            WidthTrack(upright: upright).fill(Color.field)
-                .overlay { WidthTrack(upright: upright).stroke(Color.edge, lineWidth: 0.5) }
+            let size = room.size, knob = Size.widthKnob, long = max(size.width - knob, 1)
+            WidthTrack().fill(Color.field)
+                .overlay { WidthTrack().stroke(Color.edge, lineWidth: 0.5) }
             Path { marks in
                 let last = max(kind.allWidths.count - 1, 1)
                 for stop in 0...last {
                     let at = knob / 2 + long * CGFloat(stop) / CGFloat(last)
-                    marks.addEllipse(in: CGRect(x: (upright ? size.width / 2 : at) - 1, y: (upright ? at : size.height / 2) - 1, width: 2, height: 2))
+                    marks.addEllipse(in: CGRect(x: at - 1, y: size.height / 2 - 1, width: 2, height: 2))
                 }
             }
             .fill(Color.text3)
@@ -213,20 +207,19 @@ struct WidthSlider: View {
                 }
                 .frame(width: knob, height: knob)
                 .scaleEffect(drags && !Motion.isStill ? 1.15 : 1)
-                .position(x: upright ? size.width / 2 : along, y: upright ? along : size.height / 2)
+                .position(x: knob / 2 + long * (1 - share), y: size.height / 2)
                 .animation(Motion.quick, value: drags)
                 .animation(Motion.quick, value: width)
             Color.clear.contentShape(Rectangle())
                 .highPriorityGesture(DragGesture(minimumDistance: 0)
                     .onChanged { drag in
                         drags = true
-                        let share = ((upright ? drag.location.y : drag.location.x) - knob / 2) / long
-                        tools.setWidth(kind.width(at: upright ? share : 1 - share))
+                        tools.setWidth(kind.width(at: 1 - (drag.location.x - knob / 2) / long))
                     }
                     .onEnded { _ in drags = false })
         }
         .environment(\.layoutDirection, .leftToRight) // the places are the finger's: from the left
-        .frame(width: upright ? Size.control : length.map { $0 - Self.number }, height: upright ? length.map { $0 - Self.numberHeight } : Size.control)
+        .frame(height: Size.control)
     }
 
     /// How thick a line of this width is on the screen, on a page as large as it is now: the dot on
@@ -239,18 +232,15 @@ struct WidthSlider: View {
 
 /// Thin at one end and thick at the other.
 private struct WidthTrack: Shape {
-    let upright: Bool
-
     func path(in rect: CGRect) -> Path {
         let (thin, thick, inset) = (CGFloat(1.5), CGFloat(5), Size.widthKnob / 2)
         var path = Path()
-        // Lying, from its thick end at the left to its thin one at the right.
-        let long = upright ? rect.height : rect.width, middle = (upright ? rect.width : rect.height) / 2
+        // From its thick end at the left to its thin one at the right.
+        let middle = rect.height / 2
         path.addArc(center: CGPoint(x: inset, y: middle), radius: thick, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
-        path.addArc(center: CGPoint(x: long - inset, y: middle), radius: thin, startAngle: .degrees(270), endAngle: .degrees(90), clockwise: false)
+        path.addArc(center: CGPoint(x: rect.width - inset, y: middle), radius: thin, startAngle: .degrees(270), endAngle: .degrees(90), clockwise: false)
         path.closeSubpath()
-        // Standing, thin is at the top.
-        return upright ? path.applying(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: long)) : path
+        return path
     }
 }
 

@@ -152,6 +152,27 @@ extension ToolStyle {
     func usesOtherColour(of kind: ToolKind, most: Int = ToolBarLayout.stripColours.whole) -> Bool {
         customColour != nil || colour >= quickColours(of: kind, most: most)
     }
+
+    /// The keys of the three widths, from thin to thick: the place of each among them. The slider
+    /// changes the chosen one, and can leave them in any order.
+    func widthKeys(of kind: ToolKind) -> [Int] {
+        let widths = widths(of: kind)
+        return widths.indices.sorted { (widths[$0], $0) < (widths[$1], $1) }
+    }
+
+    /// The key that looks chosen: none while the tool draws with the width of a saved pen.
+    var chosenWidth: Int? { customWidth == nil ? width : nil }
+
+    /// How large the dot on each of those keys is: the thickest fills its place, and the others are smaller
+    /// by less than their lines are. As thick as on the page, 1 and 3 would be two specks; the line on
+    /// the last key and the slider show that.
+    func widthDots(of kind: ToolKind, most: CGFloat) -> [CGFloat] {
+        let widths = widths(of: kind), thickest = widths.max() ?? 1
+        return widths.map { max(most * ($0 / thickest).squareRoot(), 3) }
+    }
+
+    /// An eraser that takes whole strokes has no size.
+    func hasWidth(_ kind: ToolKind) -> Bool { kind != .eraser || eraser == .part }
 }
 
 /// What stands open in the box of tools: the choices of the tool in hand, a panel over them, and which
@@ -227,11 +248,12 @@ extension ToolState {
 
 extension ToolKind {
     /// What has keys of its own in the tool's row, and opens from them: the panel behind the last key
-    /// does not show it a second time.
+    /// does not show it a second time. The widths are in both: a key for each in the row, and in the
+    /// panel the slider that changes the chosen one.
     var inRow: [ToolOption] {
         switch self {
-        case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser: [.width, .colour]
-        case .eraser: [.eraserMode, .width]
+        case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser: [.colour]
+        case .eraser: [.eraserMode]
         case .shapes: [.figure, .fill]
         case .lasso: [.loop]
         case .hand: []
