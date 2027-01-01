@@ -45,7 +45,8 @@
 # page's end; tasks and bullets, on the full width and on half of it; two typed lines in a loop; a
 # box with marks in it, also on dark paper; and a table with the handles of a row and a column.
 # Picture 218 is of the question to who writes with no pencil the iPad knows; 222 and 223 of the pencil's own menu
-# with its slider of widths, and with the pages of colours open.
+# with its slider of widths, and with the pages of colours open. Pictures 224 to 227 are of the rows of the ball pen and of
+# the eraser in the dark and with very large words.
 # Pictures 300 to 319 are of the first opening: its screens with and without a platform, the courses of a
 # school, long names and fourteen notebooks; also in the dark, a third of an iPad wide and with very large words.
 # Pictures 340 to 349 are of the way to a second notebook: the key at the top, the list that asks which one, also
@@ -256,12 +257,16 @@ xcrun simctl ui "$UDID" appearance dark
 shoot 182-library-full-dark 7 many
 shoot 189-home-full-dark 7 home
 shoot 183-new-subject-dark 8 new-subject
+shoot 224-tools-ball-pen-dark 8 tools-ballPen
+shoot 225-tools-eraser-dark 7 hand-eraser
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-large
 shoot 184-library-large-words 7 many
 shoot 190-home-large-words 7 home
 shoot 185-settings-large-words 7 settings
 shoot 186-new-subject-large-words 8 new-subject
+shoot 226-tools-ball-pen-large-words 8 tools-ballPen
+shoot 227-tools-eraser-large-words 7 hand-eraser
 xcrun simctl ui "$UDID" content_size large
 # A new install again, with nothing in it.
 xcrun simctl uninstall "$UDID" "$BUNDLE"

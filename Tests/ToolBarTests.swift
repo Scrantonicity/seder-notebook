@@ -1,6 +1,9 @@
 import CoreGraphics
 import Foundation
 import Testing
+#if canImport(UIKit)
+import SwiftUI
+#endif
 @testable import SederNotebook
 
 /// The box of writing tools: what stands in it at each width, where it docks, how much of the
@@ -185,13 +188,63 @@ struct ToolBarTests {
         #expect(open.options == nil)
     }
 
+    /// The widths are in both: a key for each in the row, and the slider in the panel.
     @Test func whatHasAKeyInTheRowIsNotInThePanelAgain() {
-        #expect(ToolKind.ballPen.panel == [.line, .smoothing, .save])
-        #expect(ToolKind.pencil.panel == [.smoothing])
-        #expect(ToolKind.eraser.panel == [.onlyMarker, .backToPen])
+        #expect(ToolKind.ballPen.panel == [.width, .line, .smoothing, .save])
+        #expect(ToolKind.pencil.panel == [.width, .smoothing])
+        #expect(ToolKind.eraser.panel == [.width, .onlyMarker, .backToPen])
         #expect(ToolKind.shapes.panel == [.sides, .route, .heads, .width, .colour, .line])
         for kind in ToolKind.allCases { #expect(Set(kind.panel.map { "\($0)" }).isDisjoint(with: kind.inRow.map { "\($0)" })) }
     }
+
+    /// One tap takes each of the three widths, and its key is the chosen one. The slider changes the
+    /// width of that key, also to one between the others or past them, and no other key looks chosen.
+    @Test func eachWidthHasAKeyInTheRowAndTheSliderChangesTheChosenOne() throws {
+        let tools = try tools()
+        for kind in ToolKind.allCases where !kind.widths.isEmpty {
+            tools.tap(kind)
+            #expect(tools.style.widthKeys(of: kind) == [0, 1, 2] && kind.panel.contains(.width), "\(kind)")
+            for key in [2, 0, 1] {
+                tools.chooseWidth(key)
+                #expect(tools.style.chosenWidth == key && tools.style.width(of: kind) == kind.widths[key], "\(kind)")
+            }
+            let dots = tools.style.widthDots(of: kind, most: 16) // each is told from the next, and has room
+            #expect(dots[0] >= 3 && dots[1] >= dots[0] + 2 && dots[2] >= dots[1] + 2 && dots[2] <= 16.001, "\(kind): \(dots)")
+        }
+        tools.tap(.ballPen) // 1, 3 and 5, the middle one chosen
+        tools.setWidth(4)
+        #expect(tools.style.widths(of: .ballPen) == [1, 4, 5] && tools.style.chosenWidth == 1 && tools.style.widthKeys(of: .ballPen) == [0, 1, 2])
+        // Past the thickest it stands after it, and is still the one in hand.
+        tools.setWidth(8)
+        #expect(tools.style.width(of: .ballPen) == 8 && tools.style.chosenWidth == 1 && tools.style.widthKeys(of: .ballPen) == [0, 2, 1])
+
+        // A saved pen keeps a width of its own: no key is chosen until one is tapped.
+        tools.take(FavouritePen(inkType: "com.apple.ink.pen", colour: ToolKind.penColours[0], width: 2.7))
+        #expect(tools.style.chosenWidth == nil && abs(tools.style.width(of: .ballPen) - 2.7) < 0.01)
+        tools.chooseWidth(0)
+        #expect(tools.style.chosenWidth == 0 && tools.style.width(of: .ballPen) == 1)
+        #expect(!ToolKind.eraser.defaultStyle.hasWidth(.eraser) && tools.style.hasWidth(.ballPen)) // whole strokes: no size
+    }
+
+    #if canImport(UIKit)
+    /// The row stands in its box without scrolling: on the full width, half a screen wide, and at a side.
+    @Test(arguments: [ToolKind.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .tape, .laser]) func theRowOfAToolFitsItsBox(_ kind: ToolKind) throws {
+        let tools = try tools()
+        if tools.tool != kind { tools.tap(kind) }
+        for (bar, upright) in [(box(820), false), (box(590), false), (box(1180, .right), true), (box(590), true)] {
+            for text in [DynamicTypeSize.large, .accessibility5] {
+                // What fits is as long as the keys are; what does not takes all it is given, and scrolls.
+                let row = ToolStrip(tools: tools, canvas: CanvasHandle(), open: .constant(ToolBarOpen()), upright: upright, colours: bar.colours)
+                    .environment(\.dynamicTypeSize, text)
+                let host = UIHostingController(rootView: row.fixedSize())
+                let size = host.sizeThatFits(in: CGSize(width: 5000, height: 5000)), long = upright ? size.height : size.width
+                // The eraser and the lasso leave their words out where those have no room.
+                print("MEASURE row of the \(kind), \(upright ? "upright" : "lying"), \(text): \(long) of \(bar.length)")
+                if ![.eraser, .lasso].contains(kind) || upright { #expect(long <= bar.length, "\(kind), \(upright), \(text)") }
+            }
+        }
+    }
+    #endif
 
     @Test func eachToolsPanelHoldsItsOwnChoices() {
         #expect(ToolKind.ballPen.options == [.width, .colour, .line, .smoothing, .save])
