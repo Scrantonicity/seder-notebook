@@ -2211,9 +2211,9 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let under = strokes.indices.dropLast(landed ? 1 : 0).filter { InkPick.near(strokes[$0], box) && strokes[$0].renderBounds.intersects(box) && Scribble.covered(by: way, width: width, places: InkPick.places(of: strokes[$0])) }
         let gone = InkErase.lines(of: under, in: strokes) { ledger.layout.page(of: $0) }, figures = things.under(way, width: width)
         guard !gone.isEmpty || !figures.isEmpty else { return false }
-        let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: strokes.dropLast(landed ? 1 : 0))
+        let change = InkChange.recut(gone.reduce(into: [:]) { $0[$1] = [] }, of: strokes.dropLast(landed ? 1 : 0)), more = things.leaving(figures)
         func take() {
-            canvas.change(change, undoManager: history(canvas), and: things.leaving(figures))
+            canvas.change(change, undoManager: history(canvas), and: more)
             tools?.scribbled()
             drawing.feeler.made(at: CGPoint(x: box.midX * zoom, y: box.midY * zoom))
         }

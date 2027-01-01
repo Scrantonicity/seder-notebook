@@ -736,6 +736,34 @@ struct LassoLayerTests {
         #expect(saved().count == 2)
     }
 
+    /// The canvas closes its own step a moment after the lift, and only then the figure is cut or goes.
+    /// What came to the page meanwhile, from another window, stays there.
+    @Test(arguments: [true, false]) func whatComesToThePageAsTheEraserSettlesStays(_ isScribble: Bool) async throws {
+        write((CGPoint(x: 100, y: 200), CGPoint(x: 300, y: 200)))
+        put(figure)
+        try await take(isScribble ? .ballPen : .eraser)
+        if !isScribble { tools.style.eraser = .part }
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        if isScribble {
+            let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(14).map { CGPoint(x: $0.x + 100, y: $0.y + 155) }, at: 5000)
+            canvas.change(InkChange(put: [(1, scribble)]), undoManager: manager)
+            #expect(view.scribble(out: try #require(canvas.drawing.strokes.last)))
+        } else {
+            view.eraser.canvasBegan()
+            canvas.change(InkChange.recut([0: []], of: canvas.drawing.strokes), undoManager: manager)
+            view.eraser.canvasLifted([CGPoint(x: 240, y: 180), CGPoint(x: 240, y: 270)]) { false }
+        }
+        let came = PageElement(frame: CGRect(x: 400, y: 500, width: 60, height: 40), kind: .shape(ShapeBody(form: .rectangle)))
+        store.save([figure, came], notebook: notebook, page: page)
+        things.changedElsewhere(on: page, from: [figure], to: [figure, came])
+        manager.endUndoGrouping()
+        try await until { !elements().contains(figure) }
+        #expect(elements().contains(came) && elements().count == (isScribble ? 1 : 2) && saved().count == (isScribble ? 1 : 2))
+        manager.undo()
+        #expect(Set(elements().map(\.id)) == [figure.id, came.id] && elements().contains(figure) && saved().count == 1)
+    }
+
     @Test func aScribbleTakesWhatItWentOverAndItselfInOneStep() throws {
         write((CGPoint(x: 100, y: 200), CGPoint(x: 160, y: 200)), (CGPoint(x: 100, y: 500), CGPoint(x: 160, y: 500)))
         let scribble = InkEraseTests.stroke(InkEraseTests.zigzag(8).map { CGPoint(x: $0.x - 10, y: $0.y + 80) }, at: 5000)
