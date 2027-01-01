@@ -197,7 +197,7 @@ extension LassoLayer {
         let copied = board.data(forPasteboardType: Copied.type).flatMap { try? PropertyListDecoder().decode(Copied.self, from: $0) }
             // Ink that comes from another app.
             ?? board.data(forPasteboardType: Copied.drawing).map { Copied(ink: $0, things: Data(), media: [:]) }
-        guard let copied, let ink = try? PKDrawing(data: copied.ink), !ink.strokes.isEmpty || !copied.things.isEmpty, let spot = things.landing() else { return false }
+        guard let copied, let ink = PKDrawing.read(copied.ink), !ink.strokes.isEmpty || !copied.things.isEmpty, let spot = things.landing() else { return false }
         var elements = PageElements.decode(copied.things) ?? []
         do {
             // The other notebook's files become this one's.

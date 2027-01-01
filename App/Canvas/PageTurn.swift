@@ -246,7 +246,7 @@ actor PagePainter {
     private var open: (url: URL, document: PDFDocument)?
 
     func picture(_ job: Job) -> UIImage {
-        let ink = (try? Data(contentsOf: job.files.url(.ink))).flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
+        let ink = (try? Data.opened(at: job.files.url(.ink))).flatMap(PKDrawing.read) ?? PKDrawing()
         if let source = job.source, open?.url != source { open = PDFDocument(url: source).map { (source, $0) } }
         return PageImage.image(job.page, ink: ink, source: job.source == nil ? nil : open?.document,
                                elements: PageElements.read(job.files.url(.elements)), media: job.media,

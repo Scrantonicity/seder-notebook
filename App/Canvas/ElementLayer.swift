@@ -1350,7 +1350,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func typed(_ typing: Typing, _ element: PageElement) -> [PageElement] {
         if typing.flows, let page = chosen?.page {
             let isGone = Self.isBlank(element.text?.string ?? "") && goesOn(from: element.id, on: page) == nil
-            return TextStream.put(isGone ? nil : element, in: typing.before)
+            return isGone ? typing.before.filter { $0.id != element.id } : TextStream.put(element, in: typing.before)
         }
         if element.text?.staysEmpty != true, let letters = element.letters, Self.isBlank(letters.string) {
             guard element.shape != nil, var bare = typing.before.first(where: { $0.id == element.id }) else { return typing.before.filter { $0.id != element.id } }

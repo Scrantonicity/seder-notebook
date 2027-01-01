@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Network
 import Testing
+import WebKit
 @testable import SederNotebook
 
 struct CourseSiteTests {

@@ -7,31 +7,11 @@ import UIKit
 /// Two of them are one text only while the second says it goes on from the first (`TextBody.Flow`)
 /// and lies on the page right after it. When a page between them is moved or deleted, both stay as
 /// they are and nothing is pulled across; put back, they go on from one another again.
-nonisolated enum TextStream {
+nonisolated extension TextStream {
     /// Between the page's edges and the letters.
     static let margin: CGFloat = 40
 
     static func room(on page: CGSize) -> CGRect { CGRect(origin: .zero, size: page).insetBy(dx: margin, dy: margin) }
-
-    /// The page's own text. A second one that came from elsewhere is a text like any other.
-    static func text(in elements: [PageElement]) -> PageElement? { elements.first { $0.text?.flow != nil } }
-
-    /// The page with `text` as its own, under all that lies on it; nil takes it away.
-    static func put(_ text: PageElement?, in elements: [PageElement]) -> [PageElement] {
-        guard let at = elements.firstIndex(where: { $0.text?.flow != nil }) else {
-            guard var text else { return elements }
-            text.z = (elements.map(\.z).min() ?? 1) - 1
-            return [text] + elements
-        }
-        var elements = elements
-        guard var text else {
-            elements.remove(at: at)
-            return elements
-        }
-        text.z = elements[at].z
-        elements[at] = text
-        return elements
-    }
 
     // MARK: What stays, and what goes on
 

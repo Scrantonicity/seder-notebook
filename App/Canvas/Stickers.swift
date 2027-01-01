@@ -18,7 +18,7 @@ extension ElementLayer {
             objects?.stickers = .pack(StickerShelf.mine)
             return new
         } catch {
-            objects?.trouble = "המדבקה לא נשמרה. \(NotebookStore.noSpace)"
+            objects?.trouble = "המדבקה לא נשמרה. \(ListNotOpened.reason(error))"
             return nil
         }
     }

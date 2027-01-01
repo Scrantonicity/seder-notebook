@@ -111,6 +111,7 @@ struct TemplatePicker: View {
         } message: { _ in
             Text("דפים שכבר נעשו ממנה נשארים כמו שהם.")
         }
+        .onAppear { if shelf.isUnopened { trouble = ListNotOpened().localizedDescription } }
         .alert(trouble ?? "", isPresented: Binding(get: { trouble != nil }, set: { if !$0 { trouble = nil } })) {
             Button("סגירה") {}
         }

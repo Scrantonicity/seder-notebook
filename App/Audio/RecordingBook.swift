@@ -71,6 +71,15 @@ nonisolated struct RecordingBook: Codable, Equatable, Sendable {
         /// It is being recorded, or was when the app was closed on it.
         var running: Bool?
     }
+
+    /// Puts what another book of the same notebook has, and this one does not, after what is here.
+    mutating func add(_ other: RecordingBook) {
+        recordings += other.recordings
+        sounds += other.sounds
+        spans += other.spans
+        added.merge(other.added) { $1 }
+        if let new = other.stars { stars = (stars ?? []) + new }
+    }
 }
 
 // MARK: Time

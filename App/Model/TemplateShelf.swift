@@ -59,6 +59,8 @@ nonisolated extension PageStyle {
 @Observable
 final class TemplateShelf {
     private(set) var own: [OwnTemplate] = []
+    /// The list is there and does not open: the templates show with no names, and nothing of them changes.
+    private(set) var isUnopened = false
     /// The names of the marked ones, in the order they were marked.
     private(set) var stars: [String]
     /// The names of the ones used last, the newest first.
@@ -128,6 +130,7 @@ final class TemplateShelf {
     /// Keeps a PDF of one page as a template.
     @discardableResult
     func add(_ pdf: Data, title: String, color: PaperColor) throws -> OwnTemplate {
+        guard !isUnopened else { throw ListNotOpened() }
         let id = SHA256.hash(data: pdf).map { String(format: "%02x", $0) }.joined()
         guard PDFDocument(data: pdf)?.pageCount ?? 0 > 0 else { throw ImportError.unreadable }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -160,19 +163,29 @@ final class TemplateShelf {
     private static let nameless = "תבנית"
 
     private func write(_ templates: [OwnTemplate]) throws {
+        guard !isUnopened else { throw ListNotOpened() }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         try encoder.encode(templates).write(to: list, options: .atomic)
         own = templates
     }
 
+    /// Reads the list again when it did not open. False while it does not.
+    func openAgain() -> Bool {
+        if isUnopened { read() }
+        return !isUnopened
+    }
+
     /// The list, and after it every template whose file is here and the list does not name: a
-    /// list that cannot be read is set aside, and loses names and not templates.
+    /// list that cannot be read is set aside, and loses names and not templates. One that does not open stays.
     private func read() {
+        own = []
         let fm = FileManager.default
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        if let data = Data.kept(at: list) {
+        let data: Data?
+        do { (data, isUnopened) = (try Data.opened(at: list), false) } catch { (data, isUnopened) = (nil, true) }
+        if let data {
             if let read = try? decoder.decode([OwnTemplate].self, from: data) {
                 own = read.filter { fm.fileExists(atPath: file($0.id).path(percentEncoded: false)) }
             } else {

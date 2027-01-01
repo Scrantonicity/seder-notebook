@@ -75,4 +75,37 @@ struct LocksTests {
         #expect(!next.drawing(notebook: notebook.id, page: page).strokes.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)).contains { $0.hasPrefix("locks.json.corrupt-") })
     }
+
+    /// Locked stays locked: while the file does not open everything is, no password is taken for the right
+    /// one and none is set or removed. Then it is as it was.
+    @Test func locksThatDoNotOpenLeaveEverythingLockedUntilTheyDo() async throws {
+        let store = NotebookStore(directory: directory), notebook = store.create(title: "יומן"), other = store.create(title: "הרצאה")
+        try locks().setPassword("א", hint: "רמז", face: false)
+        try locks().lock(notebooks: [notebook.id])
+        let file = directory.appending(path: "locks.json"), held = try Data(contentsOf: file)
+        try doesNotOpen(file)
+        let next = NotebookStore(directory: directory, retryEvery: .milliseconds(20))
+        #expect(next.isLocked(notebook.id) && next.isLocked(other.id) && next.lastError != nil)
+        #expect(next.locks.hasPassword && !next.locks.check("א") && !next.locks.check(""))
+        #expect(throws: ListNotOpened.self) { try next.locks.unlock(notebook.id) }
+        #expect(throws: ListNotOpened.self) { try next.locks.lock(notebooks: [other.id]) }
+        #expect(throws: ListNotOpened.self) { try next.locks.remove() }
+        try opensAgain(file)
+        try await until { !next.locks.isUnopened }
+        #expect(try Data(contentsOf: file) == held)
+        #expect(next.isLocked(notebook.id) && !next.isLocked(other.id) && next.locks.check("א"))
+    }
+
+    /// Whoever knows the iPad's passcode is not kept out by a file that never opens: another password is
+    /// set, and that file is kept aside.
+    @Test func aNewPasswordIsTheWayInWhenTheLocksNeverOpen() throws {
+        let locks = locks(), notebook = UUID(), file = directory.appending(path: "locks.json")
+        try locks.setPassword("א", hint: "", face: false)
+        try locks.lock(notebooks: [notebook])
+        try doesNotOpen(file)
+        let next = self.locks()
+        try next.setPassword("ב", hint: "", face: false)
+        #expect(!next.isUnopened && !next.isOn(notebook) && next.check("ב"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false)).contains { $0.hasPrefix("locks.json.corrupt-") })
+    }
 }
