@@ -16,6 +16,10 @@ on:
         description: Only sign the app and look at what came out. Nothing is uploaded.
         type: boolean
         default: false
+      apart:
+        description: For people outside the team. No connection to the learning platform, and no trials.
+        type: boolean
+        default: false
   push:
     tags: ["v*"]
 
@@ -66,7 +70,7 @@ jobs:
       - name: Archive
         env:
           FAULTS_KEY: ${{ secrets.POSTHOG_KEY }}
-          SEDER_ADDRESS: ${{ vars.SEDER_ADDRESS }}
+          SEDER_ADDRESS: ${{ !inputs.apart && vars.SEDER_ADDRESS || '' }}
         run: |
           xcodebuild archive \
             -project SederNotebook.xcodeproj -scheme SederNotebook \

@@ -16,6 +16,12 @@ struct QuickInkTests {
         #expect(!QuickInk.isChosen(in: defaults, isAsked: true))
     }
 
+    @Test func aBuildForOutsideTheTeamHasNoTrial() {
+        #expect(QuickInk.isTrial(receipt: "sandboxReceipt", address: "https://example.org"))
+        for address in [nil, ""] { #expect(!QuickInk.isTrial(receipt: "sandboxReceipt", address: address)) }
+        #expect(!QuickInk.isTrial(receipt: "receipt", address: "https://example.org"))
+    }
+
     @Test func anAppThatEndedWithItOnBeginsWithItOff() throws {
         let defaults = try #require(UserDefaults(suiteName: "quick-\(UUID().uuidString)")), folder = tempDirectory()
         defaults.set(QuickInk.on, forKey: QuickInk.key)

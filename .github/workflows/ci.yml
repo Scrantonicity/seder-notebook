@@ -80,7 +80,7 @@ jobs:
           ( sleep 3000; sample "$(pgrep -n SederNotebook)" 5 -file stuck.txt >/dev/null 2>&1 ) &
           wait $tests
           # A suite whose name Xcode does not know is left out without a word.
-          ran=$(grep -oE 'Test run with [0-9]+ tests' test.log | tail -1 | grep -oE '[0-9]+')
+          ran=$(grep -oE 'Test run with [0-9]+ tests?' test.log | tail -1 | grep -oE '[0-9]+')
           [ -z "$count" ] || [ "$ran" = "$count" ] || { echo "::error::$ran tests ran, and $count are in this part."; exit 1; }
 
       # The log above names the tests that failed and not what they found.

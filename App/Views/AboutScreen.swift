@@ -26,7 +26,7 @@ struct AboutScreen: View {
             Section {
                 LabeledContent("גרסה", value: Troubles.version).accessibilityIdentifier("about.version")
                     .contentShape(Rectangle())
-                    .onTapGesture(count: 5) { triesSite = true }
+                    .onTapGesture(count: 5) { triesSite = seder != nil } // a trial, only in the team's build
                 LabeledContent("פועלת על", value: "אייפד עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {

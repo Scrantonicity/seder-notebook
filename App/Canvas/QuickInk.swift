@@ -9,19 +9,22 @@ final class QuickInk {
     /// What is kept under the key. `ended`: it was on, and turned off by itself.
     static let on = "on", ended = "ended"
 
-    /// A build on trial, on an iPad that has the link.
+    /// A build on trial, on an iPad that has the link. A build that goes outside the team is given no address
+    /// of the platform, and has no trials in it either.
     nonisolated static let isAsked: Bool = {
         #if !targetEnvironment(macCatalyst)
         if #available(iOS 18, *) {
             #if DEBUG || targetEnvironment(simulator)
             return true
             #else
-            return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+            return isTrial(receipt: Bundle.main.appStoreReceiptURL?.lastPathComponent, address: Bundle.main.object(forInfoDictionaryKey: "SederAddress") as? String)
             #endif
         }
         #endif
         return false
     }()
+
+    nonisolated static func isTrial(receipt: String?, address: String?) -> Bool { receipt == "sandboxReceipt" && address?.isEmpty == false }
 
     static func isChosen(in defaults: UserDefaults, isAsked: Bool = isAsked) -> Bool { isAsked && defaults.string(forKey: key) == on }
 
