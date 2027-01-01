@@ -379,6 +379,8 @@ private struct ArcSlider: View {
                 .animation(Motion.quick, value: slides)
                 .animation(Motion.quick, value: width)
         }
+        // Without this the page-wide stack takes the place of the knob, its one element, and a touch that asks for the slider lands beside it.
+        .accessibilityElement(children: .contain)
     }
 }
 
