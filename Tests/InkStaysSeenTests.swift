@@ -90,7 +90,8 @@ struct InkStaysSeenTests {
             try await Task.sleep(for: .milliseconds(300))
             canvas.drawing = time < 6 ? ink(4) : PKDrawing(strokes: [stroke(CGPoint(x: 20, y: 300), CGPoint(x: 460, y: 300))])
             // A slow machine takes its time over the first ink it draws. What is looked at is the ink once it is there.
-            try await until(seconds: 20) { let now = seen(window); return now.black > 1000 || now.white > 0 }
+            // Not too often: a look at the window holds up the drawing it waits for.
+            try await until(seconds: 20, every: 250) { let now = seen(window); return now.black > 1000 || now.white > 0 }
             try await Task.sleep(for: .seconds(2))
             let left = seen(window)
             #expect(left.black > 1000 && left.white == 0, "\(time): \(left.white) points of the ink are white")
@@ -148,9 +149,14 @@ struct InkStaysSeenTests {
         }
     }
 
-    private func until(seconds: Int = 2, _ what: () -> Bool) async throws {
-        for _ in 0..<seconds * 200 where !what() { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(what())
+    private func until(seconds: Int = 2, every pace: Int = 5, _ what: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(seconds)
+        var done = what()
+        while !done, .now < end {
+            try await Task.sleep(for: .milliseconds(pace))
+            done = what()
+        }
+        #expect(done)
     }
 }
 #endif
