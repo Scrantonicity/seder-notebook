@@ -12,13 +12,13 @@ struct HoverTests {
 
     @Test func eachToolShowsWhatItWillDo() {
         var style = ToolStyle()
-        #expect(HoverMark.of(.fountainPen, style) == .tip(style.width(of: .fountainPen), broad: true))
-        #expect(HoverMark.of(.shapes, style) == .tip(style.width(of: .shapes), broad: false))
+        #expect(HoverMark.of(.fountainPen, style, canvasShows: false) == .tip(style.width(of: .fountainPen), broad: true))
+        #expect(HoverMark.of(.shapes, style, canvasShows: false) == .tip(style.width(of: .shapes), broad: false))
         style.eraser = .part
-        #expect(HoverMark.of(.eraser, style) == .ring(style.width(of: .eraser)))
+        #expect(HoverMark.of(.eraser, style, canvasShows: false) == .ring(style.width(of: .eraser)))
         style.eraser = .whole
-        #expect(HoverMark.of(.eraser, style) == .taken && HoverMark.of(.lasso, style) == .taken)
-        #expect(HoverMark.of(.hand, style) == nil)
+        #expect(HoverMark.of(.eraser, style, canvasShows: false) == .taken && HoverMark.of(.lasso, style, canvasShows: false) == .taken)
+        #expect(HoverMark.of(.hand, style, canvasShows: false) == nil)
     }
 
     /// The tip is as wide as the line that would land, which is not the number on the slider. The figures, the tape and the
@@ -27,8 +27,16 @@ struct HoverTests {
     func theTipIsAsWideAsTheLine(_ tool: (kind: ToolKind, width: CGFloat, thick: CGFloat)) throws {
         var style = ToolStyle()
         style.customWidth = tool.width
-        guard case .tip(let width, _) = HoverMark.of(tool.kind, style) else { Issue.record("no tip"); return }
+        guard case .tip(let width, _) = HoverMark.of(tool.kind, style, canvasShows: false) else { Issue.record("no tip"); return }
         #expect(abs(width - tool.thick) < 0.01, "\(width)")
+    }
+
+    /// What PencilKit writes it shows by itself, where the iPad lets it. Where it does not, a marker's tip is round: its line
+    /// is as thick in every direction, and a slanted nib would promise another one.
+    @Test func whoWritesTheLineShowsItsTip() {
+        for kind in [ToolKind.pencil, .fountainPen, .calligraphy, .highlighter] { #expect(HoverMark.of(kind, ToolStyle(), canvasShows: true) == nil, "\(kind)") }
+        #expect(HoverMark.of(.ballPen, ToolStyle(), canvasShows: true) == .tip(ToolStyle().drawn(of: .ballPen), broad: false))
+        #expect(HoverMark.of(.highlighter, ToolStyle(), canvasShows: false) == .tip(ToolStyle().drawn(of: .highlighter), broad: false))
     }
 
     @Test func aBroadNibTurnsWithThePencil() {
@@ -163,23 +171,26 @@ struct HoverLayerTests {
         let pen = try #require(tools.canvasTool as? PKInkingTool)
         for isDown in [false, true] {
             let steps = (0...40).map { HeldFigure.Step(place: isDown ? CGPoint(x: 100, y: 20 + 4 * CGFloat($0)) : CGPoint(x: 20 + 4 * CGFloat($0), y: 100), time: Double($0) / 120, azimuth: turned) }
-            let line = try #require(HeldFigure.stroke(steps, tool: pen)), thick = try across(line, isDown: isDown)
+            // The grain is new in every line: the middle of eight.
+            let thick = try (0..<8).map { _ in try across(#require(HeldFigure.stroke(steps, tool: pen)), isDown: isDown) }.reduce(0, +) / 8
             let shown = (isDown ? tip.width : tip.height) / zoom
             #expect(abs(shown - thick) < max(1, thick / 8), "\(kind), turned \(turned), \(isDown ? "down" : "across"): \(shown) is shown, \(thick) is written")
         }
     }
 
-    /// How thick PencilKit draws a line through (100, 100): where its colour is at least half as deep as at its deepest.
+    /// How thick PencilKit draws a line through (100, 100): all its ink over a good part of its length, as deep as it is at
+    /// its deepest, as `WidthSampleTests` measures a grain. The widest pencil's is 5.8 across the page and 5.3 down it.
     private func across(_ line: PKStroke, isDown: Bool) throws -> CGFloat {
-        let scale: CGFloat = 4, part = isDown ? CGRect(x: 70, y: 100, width: 60, height: 1) : CGRect(x: 100, y: 70, width: 1, height: 60)
+        let scale: CGFloat = 4, part = isDown ? CGRect(x: 70, y: 60, width: 60, height: 80) : CGRect(x: 60, y: 70, width: 80, height: 60)
         let image = try #require(PKDrawing(strokes: [line]).image(from: part, scale: scale).cgImage), w = image.width, h = image.height
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         let context = try #require(CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let depths = isDown ? (0..<w).map { pixels[(h / 2 * w + $0) * 4 + 3] } : (0..<h).map { pixels[($0 * w + w / 2) * 4 + 3] }
-        let deepest = try #require(depths.max())
-        return CGFloat(depths.count { $0 > 0 && $0 >= deepest / 2 }) / scale
+        let depths = (0..<(isDown ? w : h)).map { place in
+            (0..<(isDown ? h : w)).reduce(0) { $0 + Int(pixels[(isDown ? $1 * w + place : place * w + $1) * 4 + 3]) }
+        }
+        return try CGFloat(depths.reduce(0, +)) / CGFloat(max(#require(depths.max()), 1)) / scale
     }
 
     /// Whatever the tool shows over the page is gone the moment the page is touched: it does not
