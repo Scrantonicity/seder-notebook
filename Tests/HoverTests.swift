@@ -80,9 +80,10 @@ struct HoverLayerTests {
         #expect(view.hover.shown == nil)
     }
 
-    /// PencilKit has a tip of its own under a hovering pencil, as wide as its own pen. The app's pen has other widths, so
-    /// with its bar only the app's tip is shown, as thick as the line that would land; with Apple's tray PencilKit's stays.
-    @Test func aPenShowsItsOwnWidthAndNoOther() throws {
+    /// PencilKit has a tip of its own under a hovering pencil, as wide as its own pen. The app's ballpoint has other widths, so
+    /// only the app's tip is shown for it, as thick as the line that would land. The marker and the others that PencilKit
+    /// writes have PencilKit's alone, and so has everything with Apple's tray.
+    @Test func aPenShowsItsOwnWidthAndNoOther() async throws {
         let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id, name = "hover-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -97,31 +98,88 @@ struct HoverLayerTests {
         view.tools = tools
         view.layoutIfNeeded()
         let at = CGPoint(x: 300, y: 300)
-        for kind in [ToolKind.ballPen, .pencil, .highlighter] {
+        /// Another tool reaches the canvas a moment later.
+        func until(theirs shows: Bool) async throws {
+            for _ in 0..<100 where theirs.isEnabled != shows { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(theirs.isEnabled == shows, "\(tools.tool)")
+        }
+        for kind in [ToolKind.ballPen, .pencil, .fountainPen, .calligraphy, .highlighter] {
+            let isOurs = kind == .ballPen
             if tools.tool != kind { tools.tap(kind) }
+            try await until(theirs: !isOurs)
             // A tool that leaves no ink holds the canvas' own gestures, and gives them back after it.
             for writes in [false, true] {
                 view.things.toolWrites = writes
                 view.things.gate()
             }
-            #expect(!theirs.isEnabled, "\(kind)")
+            #expect(theirs.isEnabled == !isOurs, "\(kind)")
             for width in [0.5, 3, 8] as [CGFloat] {
                 tools.style.customWidth = width
-                view.hover.show(at: at, angle: 0, asOnTheIPad: true)
+                view.hover.show(at: at, angle: 1, asOnTheIPad: true)
+                guard isOurs else { #expect(view.hover.shown == nil, "\(kind), \(width)"); continue }
                 let thick = max(tools.style.drawn(of: kind) * view.things.zoom, 1)
                 #expect(abs((view.hover.shown?.boundingBoxOfPath.width ?? 0) - thick) < 0.01, "\(kind), \(width)")
             }
         }
+        // Without an iPad that shows them, the marker's is the app's, and not slanted however the pencil is held.
+        view.hover.show(at: at, angle: 1, asOnTheIPad: false)
+        #expect(view.hover.shown == nil)
+        defaults.set(HoverChoice.on.rawValue, forKey: HoverChoice.key)
+        view.hover.show(at: at, angle: 1, asOnTheIPad: false)
+        let round = view.hover.shown?.boundingBoxOfPath ?? .zero
+        #expect(round.width > 1 && abs(round.width - round.height) < 0.01)
+        defaults.removeObject(forKey: HoverChoice.key)
         // With the objects in hand the pencil writes nothing.
         objects.mode = .objects
+        try await until(theirs: false)
         view.hover.show(at: at, angle: 0, asOnTheIPad: true)
-        #expect(view.hover.shown == nil && !theirs.isEnabled)
+        #expect(view.hover.shown == nil)
         objects.mode = .ink
+        try await until(theirs: true)
+        tools.tap(.ballPen)
+        try await until(theirs: false)
         defaults.set(true, forKey: InputSettings.systemTools)
         view.showTools()
         #expect(theirs.isEnabled)
         view.hover.show(at: at, angle: 0, asOnTheIPad: true)
         #expect(view.hover.shown == nil)
+    }
+
+    /// The app's own tip, where the iPad shows none, beside the line that PencilKit draws across the page and down it: the
+    /// marker's and the pencil's are as thick both ways, however the pencil is turned, and so is the tip.
+    @Test(arguments: [ToolKind.highlighter, .pencil], [0, 0.7, 1.57] as [CGFloat]) func theTipIsAsThickAsTheLineEitherWay(_ kind: ToolKind, _ turned: CGFloat) throws {
+        let store = NotebookStore(directory: tempDirectory()), id = store.create(title: "סטטיסטיקה א").id, name = "hover-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(HoverChoice.on.rawValue, forKey: HoverChoice.key)
+        let view = NotebookCanvasView(store: store, notebookID: id, settings: defaults), tools = ToolState(defaults: defaults)
+        tools.tap(kind)
+        tools.style.customWidth = 16
+        view.tools = tools
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
+        view.layoutIfNeeded()
+        view.hover.show(at: CGPoint(x: 300, y: 300), angle: turned, asOnTheIPad: false)
+        let tip = try #require(view.hover.shown).boundingBoxOfPath, zoom = view.things.zoom
+        let pen = try #require(tools.canvasTool as? PKInkingTool)
+        for isDown in [false, true] {
+            let steps = (0...40).map { HeldFigure.Step(place: isDown ? CGPoint(x: 100, y: 20 + 4 * CGFloat($0)) : CGPoint(x: 20 + 4 * CGFloat($0), y: 100), time: Double($0) / 120, azimuth: turned) }
+            let line = try #require(HeldFigure.stroke(steps, tool: pen)), thick = try across(line, isDown: isDown)
+            let shown = (isDown ? tip.width : tip.height) / zoom
+            #expect(abs(shown - thick) < max(1, thick / 8), "\(kind), turned \(turned), \(isDown ? "down" : "across"): \(shown) is shown, \(thick) is written")
+        }
+    }
+
+    /// How thick PencilKit draws a line through (100, 100): where its colour is at least half as deep as at its deepest.
+    private func across(_ line: PKStroke, isDown: Bool) throws -> CGFloat {
+        let scale: CGFloat = 4, part = isDown ? CGRect(x: 70, y: 100, width: 60, height: 1) : CGRect(x: 100, y: 70, width: 1, height: 60)
+        let image = try #require(PKDrawing(strokes: [line]).image(from: part, scale: scale).cgImage), w = image.width, h = image.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let context = try #require(CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let depths = isDown ? (0..<w).map { pixels[(h / 2 * w + $0) * 4 + 3] } : (0..<h).map { pixels[($0 * w + w / 2) * 4 + 3] }
+        let deepest = try #require(depths.max())
+        return CGFloat(depths.count { $0 > 0 && $0 >= deepest / 2 }) / scale
     }
 
     /// Whatever the tool shows over the page is gone the moment the page is touched: it does not
