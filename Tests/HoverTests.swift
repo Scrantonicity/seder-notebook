@@ -177,15 +177,18 @@ struct HoverLayerTests {
         }
     }
 
-    /// How thick PencilKit draws a line through (100, 100): where its colour is at least half as deep as at its deepest.
+    /// How thick PencilKit draws a line through (100, 100): where its colour is at least half as deep as at its deepest, over
+    /// a good part of its length. The pencil's grain is new in every line: at one place it is 5 to 7.5 wide, over this part 5.75 to 7.
     private func across(_ line: PKStroke, isDown: Bool) throws -> CGFloat {
-        let scale: CGFloat = 4, part = isDown ? CGRect(x: 70, y: 100, width: 60, height: 1) : CGRect(x: 100, y: 70, width: 1, height: 60)
+        let scale: CGFloat = 4, part = isDown ? CGRect(x: 70, y: 60, width: 60, height: 80) : CGRect(x: 60, y: 70, width: 80, height: 60)
         let image = try #require(PKDrawing(strokes: [line]).image(from: part, scale: scale).cgImage), w = image.width, h = image.height
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         let context = try #require(CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let depths = isDown ? (0..<w).map { pixels[(h / 2 * w + $0) * 4 + 3] } : (0..<h).map { pixels[($0 * w + w / 2) * 4 + 3] }
+        let depths = (0..<(isDown ? w : h)).map { place in
+            (0..<(isDown ? h : w)).reduce(0) { $0 + Int(pixels[(isDown ? $1 * w + place : place * w + $1) * 4 + 3]) }
+        }
         let deepest = try #require(depths.max())
         return CGFloat(depths.count { $0 > 0 && $0 >= deepest / 2 }) / scale
     }
