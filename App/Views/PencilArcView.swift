@@ -130,6 +130,8 @@ struct PencilArcView: View {
     private struct Shown: Hashable { let tool: ToolKind?, more: ArcState.More? }
 
     @ViewBuilder private func row(_ keys: [ArcKey], on plan: ArcPlan, banded: Bool = true) -> some View {
+        // As the tool is now. Keys on their way out keep what they were made with: the next tool may not have as many colours, or none.
+        let kind = tools.tool, style = tools.style, dots = ArcKey.dots(style, of: kind, zoom: state.zoom)
         if banded { ArcBand(plan: plan) }
         if let under, let index = keys.firstIndex(of: under) {
             Circle().fill(Color.field)
@@ -148,13 +150,13 @@ struct PencilArcView: View {
                 .accessibilityHidden(true)
         }
         ForEach(Array(zip(keys, plan.keys)), id: \.0) { key, place in
-            self.key(key, width: plan.ring.step)
+            self.key(key, of: kind, style, dots, width: plan.ring.step)
                 .modifier(UnderTip(on: under == key))
                 .position(place)
         }
     }
 
-    @ViewBuilder private func key(_ key: ArcKey, width: CGFloat) -> some View {
+    @ViewBuilder private func key(_ key: ArcKey, of kind: ToolKind, _ style: ToolStyle, _ dots: [CGFloat], width: CGFloat) -> some View {
         if case .empty(let index) = key {
             Menu { ArcToolMenu(tools: tools, index: index) } label: { ArcEmpty() }
                 .disabled(tools.arc.followsBar)
@@ -162,7 +164,7 @@ struct PencilArcView: View {
         } else {
             let on = state.isOn(key), isLive = state.isLive(key)
             Button { state.choose(key) } label: {
-                mark(key, on: on)
+                mark(key, of: kind, style, dots, on: on)
                     .frame(width: min(width, Size.control), height: Size.control)
                     .background {
                         // A colour in hand has a ring, and all else a soft ground.
@@ -178,14 +180,13 @@ struct PencilArcView: View {
             .disabled(!isLive)
             .opacity(isLive ? 1 : 0.38)
             .animation(Motion.quick, value: isLive)
-            .accessibilityLabel(name(key))
+            .accessibilityLabel(name(key, of: kind, style))
             .accessibilityAddTraits(on ? .isSelected : [])
             .accessibilityIdentifier("arc.\(key.id)")
         }
     }
 
-    @ViewBuilder private func mark(_ key: ArcKey, on: Bool) -> some View {
-        let kind = tools.tool, style = tools.style
+    @ViewBuilder private func mark(_ key: ArcKey, of kind: ToolKind, _ style: ToolStyle, _ dots: [CGFloat], on: Bool) -> some View {
         switch key {
         case .undo: GlyphView(glyph: .undo)
         case .redo: GlyphView(glyph: .redo)
@@ -206,22 +207,19 @@ struct PencilArcView: View {
     /// The colour a tool writes in now; nil for one that has none.
     private func ink(of kind: ToolKind) -> Color? { kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind))) }
 
-    /// The three widths as they are on the page. Where the thickest has no room they are all as much smaller.
-    private var dots: [CGFloat] { ArcKey.dots(tools.style, of: tools.tool, zoom: state.zoom) }
-
-    private func name(_ key: ArcKey) -> String {
+    private func name(_ key: ArcKey, of tool: ToolKind, _ style: ToolStyle) -> String {
         switch key {
         case .undo: ToolWords.undo
         case .redo: ToolWords.redo
         case .tool(let kind), .pen(let kind): kind.name
         case .empty: ArcWords.empty
-        case .width(let index): "\(tools.tool == .eraser ? ToolWords.size : ToolWords.width) \(Self.number(tools.style.widths(of: tools.tool)[index]))"
+        case .width(let index): "\(tool == .eraser ? ToolWords.size : ToolWords.width) \(Self.number(style.widths(of: tool)[index]))"
         case .colour(let index): "\(ToolWords.colour) \(index + 1)"
         case .moreColours: ToolWords.otherColour
         case .allColours: ArcWords.allColours
         case .eraser(let mode): mode.name
         case .boxed(let boxed): boxed ? ToolWords.boxLoop : ToolWords.freeLoop
-        case .line(let line): line == .pressed && tools.tool != .ballPen ? LineStyle.solid.name : line.name
+        case .line(let line): line == .pressed && tool != .ballPen ? LineStyle.solid.name : line.name
         }
     }
 
@@ -235,7 +233,7 @@ struct PencilArcView: View {
             if state.more == .slider {
                 Text(Self.number(tools.style.width(of: tools.tool))).font(.app(.small)).monospacedDigit().foregroundStyle(Color.text2)
             } else if let chosen = state.outer.first(where: { $0.isWay && state.isOn($0) }) {
-                Text(name(chosen)).font(.app(.small)).foregroundStyle(Color.text2)
+                Text(name(chosen, of: tools.tool, tools.style)).font(.app(.small)).foregroundStyle(Color.text2)
             }
         }
         .lineLimit(1).fixedSize()
