@@ -164,7 +164,7 @@ final class DragTests: XCTestCase {
         page.withOffset(CGVector(dx: knob.midX, dy: knob.midY))
             .press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: top.midX + 150, dy: top.midY + 92 - 60)))
         XCTAssertNotEqual(slider.value as? String, before, "the width did not follow the touch: \(knob)")
-        XCTAssertEqual(slider.value as? String, "5")
+        XCTAssertEqual(slider.value as? String, "8") // the thin end: the marker's ink starts at 7.5, so its stop at 5 is not on the slider
         key("eraser").tap()
         XCTAssertTrue(key("eraser.part").waitForExistence(timeout: 5))
         XCTAssertFalse(key("width.0").isEnabled)
