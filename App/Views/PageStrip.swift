@@ -203,7 +203,7 @@ struct PageStrip: View {
                     }
                     // The frame of the page on screen lies around the paper with a sliver of the
                     // ground between them, so it shows on any paper, light or dark.
-                    .overlay { if isCurrent { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
+                    .overlay { if isCurrent { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.mark, lineWidth: Size.ring).padding(-Space.s1) } }
                     // An upright page is 80 points wide; a slide may take the strip's width.
                     .frame(maxWidth: PageStrip.slide, maxHeight: PageStrip.page.height)
                 // The page on screen: the marker under its number.
@@ -240,7 +240,7 @@ struct PageStrip: View {
         .overlay(alignment: drop?.after == true ? .bottom : .top) {
             if drop != nil {
                 RoundedRectangle(cornerRadius: Space.nudge)
-                    .fill(Color.keyFill)
+                    .fill(Color.mark)
                     .frame(width: PageStrip.page.width, height: Space.s1)
                     .offset(y: drop?.after == true ? Space.s2 : -Space.s2)
             }
@@ -289,7 +289,7 @@ struct PageStrip: View {
 struct Ribbon: View {
     var body: some View {
         Tail()
-            .fill(Color.keyFill)
+            .fill(Color.mark)
             .background { Tail().stroke(Color.box, style: StrokeStyle(lineWidth: Space.nudge, lineJoin: .round)) }
             .frame(width: Space.s3, height: Space.s5)
             .accessibilityHidden(true)

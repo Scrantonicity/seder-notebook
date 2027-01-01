@@ -21,7 +21,7 @@ struct ImportBanner: View {
                     Color.field.frame(height: Space.s1)
                         .overlay(alignment: .leading) {
                             GeometryReader { bar in
-                                Color.keyFill.frame(width: bar.size.width * CGFloat(done) / CGFloat(max(total, 1)))
+                                Color.mark.frame(width: bar.size.width * CGFloat(done) / CGFloat(max(total, 1)))
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: Radius.small))

@@ -85,7 +85,7 @@ struct RecordingClip: View {
     private func edge(_ name: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ length: Double, _ room: CGFloat) -> some View {
         func set(_ second: Double) { value.wrappedValue = min(max(second, range.lowerBound), range.upperBound) }
         return RoundedRectangle(cornerRadius: Radius.small)
-            .fill(Color.keyFill)
+            .fill(Color.mark)
             .frame(width: Size.clipEdge.width, height: Size.clipEdge.height)
             .padding(.horizontal, (Size.control - Size.clipEdge.width) / 2)
             .contentShape(Rectangle())

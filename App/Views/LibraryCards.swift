@@ -134,7 +134,7 @@ struct SubjectChip: View {
             .lineLimit(1)
             .padding(.horizontal, Space.s2)
             .padding(.vertical, Space.nudge)
-            .background(Color(subject.tones.ground), in: Capsule())
+            .background(Color(subject.tones.ground), in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
     }
 }
 

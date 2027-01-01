@@ -31,7 +31,7 @@ struct PaperPicker: View {
                     }
                     .padding(.horizontal, Space.s4)
                     .frame(minHeight: Size.control)
-                    .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(style.form == nil ? Color.edge : Color.keyFill) }
+                    .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(style.form == nil ? Color.edge : Color.mark) }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
@@ -193,7 +193,7 @@ struct PaperTile: View {
                 .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color(UIColor.pageEdge)) }
                 // The frame of the chosen paper stands clear of it, so it shows on any colour.
                 .padding(Space.s1)
-                .overlay { if chosen { RoundedRectangle(cornerRadius: Radius.key + Space.s1).strokeBorder(Color.keyFill, lineWidth: Size.ring) } }
+                .overlay { if chosen { RoundedRectangle(cornerRadius: Radius.key + Space.s1).strokeBorder(Color.mark, lineWidth: Size.ring) } }
             Text(title)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

@@ -162,6 +162,7 @@ struct LibraryView: View {
                     .animation(Motion.tide, value: subject?.id)
             }
             .background { LightStatusBar(isOn: open.sides.isEmpty && opening == nil) }
+            .environment(\.keyTone, subject.map { Color($0.tones.key) } ?? .keyFill)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Notebooks.self) { _ in
                 SplitNotebooks(open: $open, finding: query, newNotebook: createAtOnce)
@@ -1040,8 +1041,8 @@ struct LibraryView: View {
         } label: {
             GlyphView(glyph: .more)
                 .frame(width: Size.control, height: Size.control)
-                .background { Circle().fill(Color.box).modifier(Lifted()) }
-                .contentShape(Circle())
+                .background { RoundedRectangle(cornerRadius: Radius.key, style: .continuous).fill(Color.box).modifier(Lifted()) }
+                .contentShape(Rectangle())
         }
         .menuStyle(.button)
         .buttonStyle(PressStyle(isKey: true))

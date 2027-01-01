@@ -324,7 +324,7 @@ private struct StudyRounds: View {
                 // The first is at the right. Laid out from left to right, so that the side it fills from is certain.
                 ForEach((1...timer.plan.rounds).reversed(), id: \.self) { round in
                     Color.field
-                        .overlay { Color.keyFill.scaleEffect(x: timer.filled(round, at: time.date), anchor: .trailing) }
+                        .overlay { Color.mark.scaleEffect(x: timer.filled(round, at: time.date), anchor: .trailing) }
                         .clipShape(Capsule())
                         .frame(maxWidth: .infinity)
                         .frame(height: Size.track)

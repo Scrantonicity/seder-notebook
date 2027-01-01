@@ -28,7 +28,7 @@ struct EmptyLibrary: View {
                                 .font(.app(.body, .medium))
                                 .foregroundStyle(Color.text)
                                 .frame(minWidth: Size.pill, minHeight: Size.pill)
-                                .background(Color.field, in: Circle())
+                                .background(Color.field, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                             VStack(alignment: .leading, spacing: Space.s1) {
                                 Text(words.title).font(.app(.body, .medium)).foregroundStyle(Color.text)
                                 Text(words.text).font(.app(.label)).foregroundStyle(Color.text2)

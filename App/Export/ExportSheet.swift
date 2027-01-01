@@ -205,7 +205,7 @@ struct ExportSheet: View {
             }
             if recorded, kind.takesRecordings {
                 Toggle(isOn: takesSound) { Text(kind == .notebook ? "עם ההקלטות" : "עם ההקלטות, בקובץ ZIP אחד").font(.app(.body, .medium)).foregroundStyle(Color.text) }
-                    .tint(Color.keyFill)
+                    .tint(Color.mark)
                     .frame(minHeight: Size.control)
                     .accessibilityIdentifier("export.recordings")
             }
@@ -220,7 +220,7 @@ struct ExportSheet: View {
             if kind == .pdf {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     Toggle(isOn: $locks) { Text("הקובץ נפתח עם סיסמה").font(.app(.body, .medium)).foregroundStyle(Color.text) }
-                        .tint(Color.keyFill)
+                        .tint(Color.mark)
                         .frame(minHeight: Size.control)
                         .accessibilityIdentifier("export.locks")
                     if locks {
@@ -244,7 +244,7 @@ struct ExportSheet: View {
             }
             if kind == .pdf {
                 Toggle(isOn: $edges) { Text("עם שוליים לבנים להדפסה ולתיוק").font(.app(.body, .medium)).foregroundStyle(Color.text) }
-                    .tint(Color.keyFill)
+                    .tint(Color.mark)
                     .frame(minHeight: Size.control)
                     .accessibilityIdentifier("export.edges")
             }
@@ -253,7 +253,7 @@ struct ExportSheet: View {
                 Toggle(isOn: $lines) {
                     Text("עם השורות והמשבצות של הדף").font(.app(.body, .medium)).foregroundStyle(Color.text)
                 }
-                .tint(Color.keyFill)
+                .tint(Color.mark)
                 .frame(minHeight: Size.control)
             }
             if taped, kind.isDrawn {
