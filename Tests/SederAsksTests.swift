@@ -42,20 +42,20 @@ import Testing
 
     @Test func itAsksEveryQuarterOfAMinuteAndEveryMinuteOnceItIsQuiet() async throws {
         #expect(await desk.lookForAsks() == 15)
-        #expect(calls == ["GET asks"] && desk.waiting.map(\.title) == ["תרגיל 5, שאלה 2"])
+        #expect(calls == ["GET asks", "GET me"] && desk.waiting.map(\.title) == ["תרגיל 5, שאלה 2"])
         #expect(await desk.lookForAsks() == 15, "a second window")
-        #expect(calls.count == 1)
+        #expect(calls.count == 2)
         iPad.wait(minutes: 0.25)
         _ = await desk.lookForAsks()
-        #expect(calls.count == 2)
+        #expect(calls.count == 3)
         iPad.wait(minutes: 10)
         #expect(await desk.lookForAsks() == 60)
         iPad.wait(minutes: 0.5)
         #expect(await desk.lookForAsks() == 30)
-        #expect(calls.count == 3)
+        #expect(calls.count == 4)
         desk.wakeAsks()
         #expect(await desk.lookForAsks() == 15)
-        #expect(calls.count == 4)
+        #expect(calls.count == 5)
     }
 
     @Test func nothingIsAskedWhileThePencilIsDown() async {
@@ -65,7 +65,7 @@ import Testing
         #expect(calls.isEmpty)
         isDown = false
         _ = await desk.lookForAsks()
-        #expect(calls == ["GET asks"])
+        #expect(calls.first == "GET asks")
     }
 
     @Test func nothingIsAskedWithNoConnectionOrWhenItIsNotOpen() async throws {
@@ -92,6 +92,28 @@ import Testing
         desk.wakeAsks()
         _ = await desk.lookForAsks()
         #expect(desk.waiting.count == 1)
+    }
+
+    /// Its course may have been added since, and handing back opened: both are known with it.
+    @Test func aQuestionThatWasNotKnownHasWhoTheStudentIsAskedAgain() async throws {
+        let one = try ask, course = PenMe.Course(id: UUID(), name: "קורס חדש", colour: 1)
+        iPad.campus.says.withLock { says in
+            says.me = PenMe(account: says.me.account, institution: says.me.institution, courses: says.me.courses + [course], can: .init(material: true, asks: true, pages: true))
+            says.asks = [PenAsk(id: one.id, at: one.at, course: course.id, title: one.title, question: nil, material: nil, state: .open, back: true)]
+        }
+        let place = try await opened()
+        let subject = try #require(iPad.subject(course.id))
+        #expect(iPad.store.notebook(place.notebook)?.subject == subject.id)
+        iPad.store.save([PageElement(frame: CGRect(x: 0, y: 500, width: 100, height: 40), kind: .text(TextBody(string: "שלי")))], notebook: place.notebook, page: try page(place).id)
+        #expect(desk.handState(one.id) == .ready)
+        #expect(calls.count { $0 == "GET me" } == 1)
+    }
+
+    /// What is asked beside it does not hold the question up.
+    @Test func aQuestionComesAlsoWhenWhoTheStudentIsGetsNoAnswer() async {
+        iPad.campus.says.withLock { $0.refuses = ("GET me", .noNetwork) }
+        _ = await desk.lookForAsks()
+        #expect(desk.waiting.count == 1 && desk.isShown)
     }
 
     // MARK: Its page

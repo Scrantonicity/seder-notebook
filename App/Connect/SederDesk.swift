@@ -144,6 +144,17 @@ final class SederDesk {
         show()
     }
 
+    /// A question came that was not known: its course, or what is open to the student, may be new
+    /// too. What was known stays where this does not get through.
+    func learnMe() async {
+        let folder = connection.accountFolder
+        guard let me = try? await connection.whoAmI(), folder == connection.accountFolder else { return show() }
+        kept.me = me
+        settleSubjects()
+        keepAnswers()
+        show()
+    }
+
     /// Hands the lessons to the desk that shows them with those of every other source.
     private func show() {
         lessons.platform = isShown ? (kept.today?.lessons ?? []).map(card) : nil

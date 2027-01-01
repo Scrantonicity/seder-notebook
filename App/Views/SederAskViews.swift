@@ -16,7 +16,7 @@ struct AskRow: View {
                 let row = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s1)) : AnyLayout(HStackLayout(spacing: Space.s3))
                 row {
                     VStack(alignment: .leading, spacing: Space.s1) {
-                        Text(waiting.count == 1 ? "מחכה לך מסדר" : "מחכה לך מסדר, ועוד \(waiting.count - 1)")
+                        Text(waiting.count == 1 ? "שאלה מחכה לך" : "שאלה מחכה לך, ועוד \(waiting.count - 1)")
                             .font(.app(.note)).foregroundStyle(Color.text2)
                         Text(ask.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(2)
                         if failed {
@@ -60,14 +60,14 @@ struct AskMark: View {
     var body: some View {
         VStack(spacing: 0) {
             if !isHidden, !desk.waiting.isEmpty, desk.handState(ask) == nil {
-                Label("מחכה לך מסדר", systemImage: "tray")
+                Label("שאלה מחכה לך", systemImage: "tray")
                     .font(.app(.note))
                     .foregroundStyle(Color.text2)
                     .padding(.horizontal, Space.s3)
                     .padding(.vertical, Space.s1)
                     .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: Radius.key, style: .continuous).strokeBorder(Color.edge) }
-                    .accessibilityLabel("מחכה לך שאלה מסדר, בספרייה")
+                    .accessibilityLabel("שאלה מחכה לך, בספרייה")
                     .transition(.opacity)
             }
         }
@@ -155,8 +155,8 @@ struct HandKey: View {
     static func line(_ state: HandState) -> String? {
         switch state {
         case .ready: nil
-        case .sending: "בדרך לסדר…"
-        case .sent(let date): "הוחזר לסדר \(Words.moment(date))"
+        case .sending: "בדרך לאתר…"
+        case .sent(let date): "הוחזר לאתר \(Words.moment(date))"
         case .changed(let date): "הדף השתנה מאז שהוחזר, \(Words.moment(date))"
         case .waits(let trouble): words(trouble ?? .later)
         case .failed(let trouble): words(trouble)
@@ -166,12 +166,12 @@ struct HandKey: View {
     private static func words(_ trouble: HandTrouble) -> String {
         switch trouble {
         case .offline: "אין רשת. יישלח לבד כשתהיה."
-        case .later: "עוד לא הגיע לסדר. יישלח לבד."
-        case .signIn: "יישלח אחרי חיבור מחדש לסדר, בהגדרות."
-        case .consent: "כדי להחזיר צריך אישור באתר של סדר."
-        case .closed: "לא נשלח. ההחזרה סגורה במוסד שלך."
-        case .gone: "לא נשלח. השאלה כבר לא מחכה בסדר."
-        case .refused: "לא נשלח. סדר לא קיבל את הדפים."
+        case .later: "עוד לא הגיע לאתר. יישלח לבד."
+        case .signIn: "יישלח אחרי חיבור מחדש, בהגדרות."
+        case .consent: "כדי להחזיר צריך אישור באתר."
+        case .closed: "לא נשלח. ההחזרה לאתר סגורה כרגע."
+        case .gone: "לא נשלח. השאלה כבר לא מחכה באתר."
+        case .refused: "לא נשלח. האתר לא קיבל את הדפים."
         case .newerThere: "לא נשלח. באתר יש גרסה אחרת של הדף. הדף כאן לא השתנה."
         case .notArrived: "לא נשלח. הדף לא הגיע לאתר."
         case .tooMany: "אפשר להחזיר עד \(SederDesk.pagesAtMost) דפים, וכאן יש יותר."

@@ -48,7 +48,10 @@ extension SederDesk {
                     } else {
                         (areAsksWanted, asksAsked) = (false, now())
                         let new = try await connection.ask { try await $0.asks() }.items.filter { $0.state == .open }
-                        if !Set(new.map(\.id)).isSubset(of: asks.map(\.id)) { asksStirred = now() }
+                        if !Set(new.map(\.id)).isSubset(of: asks.map(\.id)) {
+                            asksStirred = now()
+                            await learnMe() // before it is shown, so that it opens in its course
+                        }
                         if new != asks { asks = new }
                     }
                 }
