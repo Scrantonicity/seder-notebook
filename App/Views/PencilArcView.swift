@@ -56,18 +56,9 @@ struct PencilArcView: View {
             .onContinuousHover(coordinateSpace: .named(Self.place)) { hover in
                 if case .active(let at) = hover { follow(at) } else { follow(nil) }
             }
-            // From the touch itself, beside the tap of the key it came down on.
-            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.place))
-                .onChanged(moved)
-                .onEnded { _ in lifted() }, including: state.more == .pages ? .subviews : .all)
-            // One that moves on along the band is no tap on the key it started from. Once it is that, the one above may hear no more.
-            .highPriorityGesture(DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.place))
-                .onChanged(moved)
-                .onEnded { drag in
-                    lifted()
-                    if isSlide(drag) { return state.slide(to: drag.location) } // a quick one can end past the last place it was heard at
-                    if let key = state.key(at: drag.location) { state.choose(key) } else if !state.takes(drag.location) { close() }
-                }, including: state.more == .pages ? .subviews : .all)
+            // One gesture hears every touch on the arc, a tap too: a key that heard its own tap kept a drag that began on it from being heard.
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.place)).onChanged(moved).onEnded(lifted), including: state.more == .pages ? .subviews : .all)
             // Out of the pencil's tip.
             .scaleEffect(isOpen ? 1 : Motion.seed, anchor: centre)
             .opacity(isOpen ? 1 : 0)
@@ -91,14 +82,16 @@ struct PencilArcView: View {
     private func isSlide(_ drag: DragGesture.Value) -> Bool { state.more == .slider && !plan.takes(drag.startLocation) }
 
     private func moved(_ drag: DragGesture.Value) {
-        guard isSlide(drag) else { return follow(drag.location) }
-        slides = true
-        state.slide(to: drag.location)
+        slides = isSlide(drag)
+        if slides { state.slide(to: drag.location) } else { follow(drag.location) }
     }
 
-    private func lifted() {
+    /// The key it lifts over is taken; off the arc, it closes. A quick one can lift past the last place it was heard at.
+    private func lifted(_ drag: DragGesture.Value) {
+        let slid = slides
         slides = false
         follow(nil)
+        if slid { state.slide(to: drag.location) } else if let key = state.key(at: drag.location) { state.choose(key) } else if !state.takes(drag.location) { close() }
     }
 
     private func follow(_ tip: CGPoint?) {
@@ -177,6 +170,7 @@ struct PencilArcView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(PressStyle(isKey: true))
+            .allowsHitTesting(false) // touches are the arc's own; VoiceOver presses the key
             .disabled(!isLive)
             .opacity(isLive ? 1 : 0.38)
             .animation(Motion.quick, value: isLive)
