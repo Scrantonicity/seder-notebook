@@ -120,17 +120,19 @@ struct CanvasToolsTests {
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { view.canvasViewDidEndUsingTool(canvasView) }
     }
 
-    /// The way of writing a student starts with is PencilKit's own: with every choice of a tool
-    /// as it comes (a whole line, no steadying, the pencil lifted without resting), nothing is
-    /// put in the place of a finished stroke. The drawing is not set, and the stroke is the one
-    /// undo step PencilKit made of it.
-    @Test func withEveryChoiceAsItComesAFinishedStrokeIsLeftToPencilKit() async throws {
+    /// A tool that is not steadied is PencilKit's own: with a whole line, no steadying and the pencil
+    /// lifted without resting, nothing is put in the place of a finished stroke. The drawing is not
+    /// set, and the stroke is the one undo step PencilKit made of it. As the tools come they are
+    /// steadied a little, so the student turns that off for this.
+    @Test func withNoSteadyingAFinishedStrokeIsLeftToPencilKit() async throws {
         for kind in ToolKind.allCases {
             guard let ink = kind.inkType else { continue }
             let (view, canvas, _) = try open()
             tools.tap(kind)
             try await turn()
-            #expect(tools.style == kind.defaultStyle && tools.style.smoothing == .off && tools.style.line == .solid && !tools.style.alwaysStraight, "\(kind)")
+            #expect(tools.style == kind.defaultStyle && tools.style.smoothing == .low && tools.style.line == .solid && !tools.style.alwaysStraight, "\(kind)")
+            tools.style.smoothing = .off
+            try await turn()
             #expect((canvas.tool as? PKInkingTool)?.inkType == ink)
             let counting = Counting(view)
             canvas.delegate = counting
@@ -176,6 +178,35 @@ struct CanvasToolsTests {
             tools.style.smoothing = .off
             manager.removeAllActions()
         }
+    }
+
+    /// What steadying adds to the lift of a pen that PencilKit draws, in a long notebook: the line is on the
+    /// screen while it is drawn, as without it, and the steadied one is put in its place once the pencil is up.
+    @Test(arguments: [3_000, 30_000]) func whatSteadyingAddsToALiftInALongNotebook(_ count: Int) async throws {
+        let (view, canvas, _) = try open()
+        canvas.drawing = PKDrawing(strokes: (0..<count).map { testInk(at: CGPoint(x: 60 + CGFloat($0 % 10) * 40, y: 60 + CGFloat($0 / 10) * 28)).strokes[0] })
+        view.flush()
+        tools.tap(.fountainPen)
+        try await turn()
+        manager.groupsByEvent = false
+        var took: [Smoothing: Double] = [:]
+        for level in [Smoothing.off, .low] {
+            tools.style.smoothing = level
+            took[level] = (0..<5).map { _ in
+                view.canvasViewDidBeginUsingTool(canvas)
+                let stroke = now(drawn)
+                manager.beginUndoGrouping()
+                add(stroke, to: canvas)
+                manager.endUndoGrouping()
+                view.canvasViewDrawingDidChange(canvas)
+                let lift = ContinuousClock().measure { view.canvasViewDidEndUsingTool(canvas) } / .milliseconds(1)
+                let moved = canvas.drawing.strokes.last.map { zip($0.path, stroke.path).contains { $0.location != $1.location } }
+                #expect(moved == (level == .low), "\(level)")
+                return lift
+            }.sorted()[2]
+        }
+        #expect(canvas.drawing.strokes.count == count + 10)
+        print("MEASURE lift of a fountain pen with \(count) strokes: not steadied \(took[.off]!) ms, steadied a little \(took[.low]!) ms")
     }
 
     @Test func aStrokeOfAPenIsFinishedOnceWhicheverPencilKitTellsOfFirst() async throws {

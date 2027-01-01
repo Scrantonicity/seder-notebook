@@ -49,20 +49,22 @@ struct ToolStateTests {
         #expect(ToolKind.highlighter.colours.count == 8 && ToolKind.readyColours.count == 16 && ToolKind.ballPen.allWidths.count >= 10)
         #expect(ToolKind.eraser.colours.isEmpty && ToolKind.lasso.colours.isEmpty && ToolKind.lasso.widths.isEmpty)
 
-        // A black pen of middle width, not steadied until the student turns that on.
+        // A black pen of middle width, steadied a little.
         for pen in [ToolKind.ballPen, .fountainPen] {
             let style = tools.style(of: pen)
             #expect(style.ink(of: pen) == [0, 0, 0, 1] && style.width == 1 && style.width(of: pen) == pen.widths[1])
-            #expect(style.smoothing == .off && style.line == .solid && style.opacity == 1)
+            #expect(style.smoothing == .low && style.line == .solid && style.opacity == 1)
         }
-        // A thin graphite pencil, left rough.
+        // A thin graphite pencil.
         let pencil = tools.style(of: .pencil)
         #expect(pencil.ink(of: .pencil) == ToolKind.penColours[4] && pencil.width(of: .pencil) == ToolKind.pencil.widths[0])
-        #expect(pencil.smoothing == .off)
+        #expect(pencil.smoothing == .low)
         // A yellow highlighter that follows the hand.
         let highlighter = tools.style(of: .highlighter)
         #expect(highlighter.ink(of: .highlighter) == ToolKind.highlighterColours[0] && highlighter.width == 1)
-        #expect(!highlighter.alwaysStraight && highlighter.smoothing == .off)
+        #expect(!highlighter.alwaysStraight && highlighter.smoothing == .low)
+        // Each tool that can be steadied is, a little; what cannot be is not.
+        for kind in ToolKind.allCases { #expect(kind.defaultStyle.smoothing == (kind.options.contains(.smoothing) ? .low : .off), "\(kind)") }
         // An eraser of middle size that takes whole strokes and then gives the pen back.
         let eraser = tools.style(of: .eraser)
         #expect(eraser.eraser == .whole && eraser.width == 1 && eraser.backToPen)
@@ -102,9 +104,9 @@ struct ToolStateTests {
 
     @Test func oneSteadyingForAllThePensLeavesThoseWithTheirOwnUnlessAsked() {
         let tools = ToolState(defaults: defaults)
-        #expect(tools.steadying == .off && !tools.hasOwnSteadying)
-        tools.setSteadying(.low, resets: false)
-        #expect(tools.style(of: .ballPen).smoothing == .low && tools.style(of: .pencil).smoothing == .low)
+        #expect(tools.steadying == .low && !tools.hasOwnSteadying)
+        tools.setSteadying(.off, resets: false)
+        #expect(tools.style(of: .ballPen).smoothing == .off && tools.style(of: .pencil).smoothing == .off)
         #expect(!tools.hasOwnSteadying)
         tools.style.smoothing = .high // the ball pen is in hand
         #expect(tools.hasOwnSteadying)
@@ -115,6 +117,27 @@ struct ToolStateTests {
         // As it was left, at the next launch; what is not a pen has none.
         let again = ToolState(defaults: defaults)
         #expect(again.steadying == .medium && again.style(of: .pencil).smoothing == .medium && again.style(of: .shapes).smoothing == .off)
+    }
+
+    /// A little steadying is where a student starts. One who wrote before it was has what was kept
+    /// then: a pen that is not steadied may be the student's choice, and nothing kept tells that it is not.
+    @Test func aSteadyingThatWasKeptStaysAndOneThatNeverWasIsLow() throws {
+        try keep(["ballPen": ["smoothing": "off"], "fountainPen": ["smoothing": "high"], "pencil": ["width": 1]], under: ToolState.stylesKey)
+        let before = ToolState(defaults: defaults)
+        #expect(before.style(of: .ballPen).smoothing == .off && before.style(of: .fountainPen).smoothing == .high)
+        #expect(before.style(of: .pencil).smoothing == .low) // kept by a build that had no steadying
+        #expect(before.steadying == .off) // what all of them had then
+        before.chooseColour(3)
+        #expect(ToolState(defaults: defaults).style(of: .ballPen).smoothing == .off && ToolState(defaults: defaults).steadying == .off)
+
+        // A student who starts now, and chooses another colour: the pens are as they came.
+        for key in [ToolState.stylesKey, ToolState.copiesKey, ToolState.steadyingKey] { defaults.removeObject(forKey: key) }
+        ToolState(defaults: defaults).chooseColour(3)
+        let new = ToolState(defaults: defaults)
+        #expect(new.style.colour == 3 && new.style.smoothing == .low && new.steadying == .low && !new.hasOwnSteadying)
+        // Turned off in one pen, it stays off.
+        new.style.smoothing = .off
+        #expect(ToolState(defaults: defaults).style.smoothing == .off && ToolState(defaults: defaults).style(of: .pencil).smoothing == .low)
     }
 
     /// The slider goes from stop to stop: where the knob stands is the width it gives, each number of
@@ -463,8 +486,8 @@ struct ToolStateTests {
                  under: ToolState.stylesKey)
         let tools = ToolState(defaults: defaults)
         let pen = tools.style(of: .ballPen)
-        #expect(pen.width == 2 && pen.colour == 2 && pen.smoothing == .off && pen.line == .solid && !pen.alwaysStraight)
-        #expect(tools.style(of: .highlighter).colour == 4 && tools.style(of: .highlighter).smoothing == .off)
+        #expect(pen.width == 2 && pen.colour == 2 && pen.smoothing == .low && pen.line == .solid && !pen.alwaysStraight)
+        #expect(tools.style(of: .highlighter).colour == 4 && tools.style(of: .highlighter).smoothing == .low)
         #expect(tools.style(of: .eraser).eraser == .part && tools.style(of: .eraser).width == 1)
         #expect(tools.style(of: .pencil) == ToolKind.pencil.defaultStyle) // a tool it does not hold
     }
@@ -480,7 +503,7 @@ struct ToolStateTests {
         try keep([notebook.uuidString: ["tool": "brush", "before": "pencil", "colour": 99], UUID().uuidString: 7], under: ToolState.notebooksKey)
 
         let tools = ToolState(defaults: defaults, notebook: notebook)
-        #expect(tools.style(of: .ballPen).width == 1 && tools.style(of: .ballPen).smoothing == .off) // one choice unreadable: the tool's own
+        #expect(tools.style(of: .ballPen).width == 1 && tools.style(of: .ballPen).smoothing == .low) // one choice unreadable: the tool's own
         #expect(tools.style(of: .fountainPen).line == .dotted && tools.style(of: .fountainPen).width == 0)
         #expect(tools.style(of: .eraser) == ToolKind.eraser.defaultStyle)
         // What no tool has is brought back to what it has.
@@ -577,7 +600,7 @@ struct ToolStateTests {
         tools.tap(.highlighter)
         tools.chooseColour(2)
         tools.style.opacity = 0.5
-        tools.style.smoothing = .low // steadied by the student: no tool is until then
+        tools.style.smoothing = .low
         #expect(tools.savePen())
         let marker = FavouritePen(inkType: "com.apple.ink.marker", colour: [1, 0.5, 0.75, 0.5], width: 20, line: .solid, smoothing: .low)
         #expect(tools.savedPens == [pen, marker])
