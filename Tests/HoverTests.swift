@@ -171,14 +171,15 @@ struct HoverLayerTests {
         let pen = try #require(tools.canvasTool as? PKInkingTool)
         for isDown in [false, true] {
             let steps = (0...40).map { HeldFigure.Step(place: isDown ? CGPoint(x: 100, y: 20 + 4 * CGFloat($0)) : CGPoint(x: 20 + 4 * CGFloat($0), y: 100), time: Double($0) / 120, azimuth: turned) }
-            let line = try #require(HeldFigure.stroke(steps, tool: pen)), thick = try across(line, isDown: isDown)
+            // The grain is new in every line: the middle of eight.
+            let thick = try (0..<8).map { _ in try across(#require(HeldFigure.stroke(steps, tool: pen)), isDown: isDown) }.reduce(0, +) / 8
             let shown = (isDown ? tip.width : tip.height) / zoom
             #expect(abs(shown - thick) < max(1, thick / 8), "\(kind), turned \(turned), \(isDown ? "down" : "across"): \(shown) is shown, \(thick) is written")
         }
     }
 
-    /// How thick PencilKit draws a line through (100, 100): where its colour is at least half as deep as at its deepest, over
-    /// a good part of its length. The pencil's grain is new in every line: at one place it is 5 to 7.5 wide, over this part 5.75 to 7.
+    /// How thick PencilKit draws a line through (100, 100): all its ink over a good part of its length, as deep as it is at
+    /// its deepest, as `WidthSampleTests` measures a grain. The widest pencil's is 5.8 across the page and 5.3 down it.
     private func across(_ line: PKStroke, isDown: Bool) throws -> CGFloat {
         let scale: CGFloat = 4, part = isDown ? CGRect(x: 70, y: 60, width: 60, height: 80) : CGRect(x: 60, y: 70, width: 80, height: 60)
         let image = try #require(PKDrawing(strokes: [line]).image(from: part, scale: scale).cgImage), w = image.width, h = image.height
@@ -189,8 +190,7 @@ struct HoverLayerTests {
         let depths = (0..<(isDown ? w : h)).map { place in
             (0..<(isDown ? h : w)).reduce(0) { $0 + Int(pixels[(isDown ? $1 * w + place : place * w + $1) * 4 + 3]) }
         }
-        let deepest = try #require(depths.max())
-        return CGFloat(depths.count { $0 > 0 && $0 >= deepest / 2 }) / scale
+        return try CGFloat(depths.reduce(0, +)) / CGFloat(max(#require(depths.max()), 1)) / scale
     }
 
     /// Whatever the tool shows over the page is gone the moment the page is touched: it does not
