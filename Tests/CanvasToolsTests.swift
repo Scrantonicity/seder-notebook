@@ -679,6 +679,31 @@ struct CanvasToolsTests {
         #expect(canvas.contentOffset.y == 0)
     }
 
+    /// The bar of the search stands over no line of the first page: the page goes down under it and
+    /// back up. A page that was scrolled on stays where it is, when it opens and when it closes.
+    @Test func theFirstPageStartsUnderTheSearch() throws {
+        let (view, canvas, _) = try open()
+        (view.bars, view.bar) = (true, .top)
+        view.layoutIfNeeded()
+        view.searchHeight = 44
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset.top == 64 + 44 + Space.s2 && canvas.contentOffset.y == -canvas.contentInset.top)
+        view.searchHeight = 92 // what it was found in came under it
+        view.layoutIfNeeded()
+        #expect(canvas.contentOffset.y == -(64 + 92 + Space.s2))
+        view.searchHeight = 0
+        view.layoutIfNeeded()
+        #expect(canvas.contentInset.top == 64 && canvas.contentOffset.y == -64)
+
+        canvas.contentOffset.y = 200
+        view.searchHeight = 44
+        view.layoutIfNeeded()
+        #expect(canvas.contentOffset.y == 200)
+        view.searchHeight = 0
+        view.layoutIfNeeded()
+        #expect(canvas.contentOffset.y == 200)
+    }
+
     /// The name stands over the first page, under the keys, scrolls away with the page and takes its
     /// room with it when it goes.
     @Test func theNotebooksNameStandsAtTheHeadOfItsFirstPageAndScrollsAway() throws {
