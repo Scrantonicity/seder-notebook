@@ -564,6 +564,7 @@ struct LibraryView: View {
         if opensAgain { (opensAgain, opening) = (false, .again) }
         guard picksNext else { return }
         (picksNext, pickingFile) = (false, true)
+        UserDefaults.standard.set(true, forKey: MoveInScreen.told)
     }
 
     /// Shows what can be done with the files, or says why none of them came in.
@@ -668,7 +669,9 @@ struct LibraryView: View {
                 CrashLine()
                 if place == .home {
                     SignUpOffer(desk: seder) {
-                        if let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
+                        MoveInOffer { movingIn = true } instead: {
+                            if let lessons { CalendarOffer(desk: lessons) { lessonsOpen = true } }
+                        }
                     }
                 }
             }

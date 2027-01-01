@@ -1,9 +1,35 @@
 import SwiftUI
 
+/// On the first screen, once the student has a notebook: the way to bring the ones from another app.
+/// The card of an empty library says the same, and it is gone with the first notebook. It stands
+/// until it is put away or files were chosen that way, and until then what `instead` offers waits.
+struct MoveInOffer<Instead: View>: View {
+    @Environment(NotebookStore.self) private var store
+    @Environment(CopyDesk.self) private var copies: CopyDesk?
+    let open: () -> Void
+    @ViewBuilder let instead: Instead
+    @AppStorage(MoveInScreen.told) private var told = false
+    @AppStorage(BackupLine.key) private var backupTold = false
+    @AppStorage(BackupLine.dateKey) private var backupToldAt = 0.0
+
+    var body: some View {
+        if Launch.isOrdinary || Launch.sample == "opening-home",
+           Self.isDue(store.liveNotebooks, told: told, backupStands: BackupLine.stands(copies, store, told: backupTold, at: backupToldAt)) {
+            OfferLine(text: "יש לך מחברות באפליקציה אחרת?", way: "להביא לכאן", key: "library.bringOffer", act: open) { told = true }
+        } else { instead }
+    }
+
+    static func isDue(_ notebooks: [Notebook], told: Bool, backupStands: Bool) -> Bool {
+        !told && !backupStands && notebooks.contains { !$0.isSample }
+    }
+}
+
 /// For who comes with notebooks from another app: how they come out of it, where to put them, and
 /// the key that brings them in. What does not come along is said before, and not found out after.
 struct MoveInScreen: View {
     static let title = "מעבר מאפליקציה אחרת"
+    /// Kept once the way here was answered.
+    static let told = "told.moveIn"
 
     let pick: () -> Void
 

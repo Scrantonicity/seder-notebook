@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import SederNotebook
 
@@ -41,6 +42,15 @@ import Testing
         #expect(!CalendarOffer.isDue(store.liveNotebooks, inUse: false, backupStands: true))
         await desk.turnOn()
         #expect(desk.isInUse && !CalendarOffer.isDue(store.liveNotebooks, inUse: desk.isInUse, backupStands: false))
+    }
+
+    @Test func theWayToBringNotebooksStandsOnTheHomeUntilItIsAnswered() {
+        let store = NotebookStore(directory: tempDirectory())
+        #expect(!MoveInOffer<EmptyView>.isDue(store.liveNotebooks, told: false, backupStands: false)) // the card says it
+        store.create(title: "הרצאה 1")
+        #expect(MoveInOffer<EmptyView>.isDue(store.liveNotebooks, told: false, backupStands: false))
+        #expect(!MoveInOffer<EmptyView>.isDue(store.liveNotebooks, told: true, backupStands: false))
+        #expect(!MoveInOffer<EmptyView>.isDue(store.liveNotebooks, told: false, backupStands: true))
     }
 
     @Test func aRefusalIsSaidAndNothingIsTurnedOn() async {
