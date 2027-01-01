@@ -6,7 +6,7 @@ import Testing
 /// the app does. The app tracks nobody. It collects faults and stops, which are tied to nobody; and
 /// connecting to the platform, in a build that can, tells it two things: whose account it is, and what
 /// the iPad is called. What the student wrote goes to it only in the pages of a question they hand back:
-/// the ink, a picture of the page and the notebook's name. Of the APIs that need a stated reason
+/// a picture of each. Of the APIs that need a stated reason
 /// the app calls three: the user defaults, for the student's own choices; the room left on the iPad, to
 /// say so before there is none and to keep no earlier versions then; and the dates of files in its own
 /// folder, to put the pages of a notebook that no index lists in order.
@@ -39,9 +39,9 @@ struct PrivacyManifestTests {
 
     #if canImport(UIKit)
     @Test func theScreenSpeaksOfThePlatformOnlyWhereTheAppCanConnectToIt() {
-        #expect(!AboutScreen.privacy(connects: false).contains("סדר"))
+        #expect(!AboutScreen.privacy(connects: false).contains("Seder"))
         #expect(AboutScreen.privacy(connects: false).contains("אין לנו גישה אליהם."))
-        #expect(AboutScreen.privacy(connects: true).contains("רק כשבחרת להחזיר שאלה"))
+        #expect(AboutScreen.privacy(connects: true).contains("רק כשבחרת להחזיר אליו שאלה"))
         #expect(AboutScreen.privacy(connects: true).contains("שם האייפד"))
     }
     #endif

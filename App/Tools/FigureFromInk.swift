@@ -4,9 +4,9 @@ import Foundation
 /// A figure a stroke was meant as, as a thing on the page: the same one the figures' own tool
 /// draws, so it is held, filled, written in and joined as any of them.
 nonisolated extension RecognizedShape {
-    /// In the points the shape is given in, drawn as `kind` draws with `style`. Nil when it has no size.
+    /// In the points the shape is given in, drawn as `kind` draws with `style`, as thick as its ink. Nil when it has no size.
     func element(style: ToolStyle, of kind: ToolKind) -> PageElement? {
-        let ink = ShapeBody(form: .line, colour: style.ink(of: kind), width: style.width(of: kind), line: style.line)
+        let ink = ShapeBody(form: .line, colour: style.ink(of: kind), width: style.drawn(of: kind), line: style.line)
         switch self {
         case .line(let a, let b): return Self.line(ink, from: a, to: b)
         case .arrow(let tail, let tip):

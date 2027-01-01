@@ -65,8 +65,8 @@ struct AskMark: View {
                     .foregroundStyle(Color.text2)
                     .padding(.horizontal, Space.s3)
                     .padding(.vertical, Space.s1)
-                    .background(Color.box, in: Capsule())
-                    .overlay { Capsule().strokeBorder(Color.edge) }
+                    .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: Radius.key, style: .continuous).strokeBorder(Color.edge) }
                     .accessibilityLabel("מחכה לך שאלה מסדר, בספרייה")
                     .transition(.opacity)
             }
@@ -118,7 +118,7 @@ struct HandKey: View {
                 }
                 .padding(.horizontal, Space.s2)
                 .frame(minHeight: Size.control)
-                .modifier(FloatBox(corner: Size.control / 2))
+                .modifier(FloatBox(corner: Radius.key))
                 .frame(maxWidth: Size.sentence)
                 .padding(.horizontal, Space.s4)
                 .transition(.opacity)

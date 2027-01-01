@@ -15,7 +15,11 @@ extension LassoLayer {
         menu.groups = lines + elements.count > 1
         (menu.hasThings, menu.hasInk) = (!elements.isEmpty, !selection.ink.isEmpty)
         menu.hasTape = elements.contains { if case .tape = $0.kind { true } else { false } }
-        let ink = selection.ink.first.map { strokes[$0] }.map { ToolKind(inkType: $0.ink.inkType.rawValue).share(of: InkPick.width(of: $0)) }
+        let ink = selection.ink.first.map { strokes[$0] }.map { first in
+            // All the pieces of a line of dashes, as `InkChange.remake` takes them.
+            let line = first.mask != nil ? [first] : selection.ink.map { strokes[$0] }.filter { $0.mask == nil && $0.path.creationDate == first.path.creationDate }
+            return ToolKind(inkType: first.ink.inkType.rawValue).share(of: Nib.width(of: line))
+        }
         menu.width = ink ?? elements.lazy.compactMap(\.widthShare).first ?? 0
         menu.seen = { [weak tools] in tools?.shown($0) ?? $0 }
     }
@@ -38,7 +42,14 @@ extension LassoLayer {
             apply(.remake(ink, of: strokes) { $0.map { InkRestyle.coloured($0, colour) } }, changed { $0.colour(colour) }, box: selection.box)
         case .otherColour: pickColour()
         case .width(let share):
-            apply(.remake(ink, of: strokes) { $0.map { InkRestyle.wide($0, ToolKind(inkType: $0.ink.inkType.rawValue).width(at: share)) } }, changed { $0.widen(share) })
+            var isOther = false
+            let change = InkChange.remake(ink, of: strokes) { line in
+                let width = ToolKind(inkType: line[0].ink.inkType.rawValue).width(at: share)
+                guard width != Nib.width(of: line) else { return line }
+                isOther = true
+                return Nib.wide(line, width)
+            }
+            apply(isOther ? change : InkChange(), changed { $0.widen(share) }) // the width it has already is no step
         case .steady: apply(.remake(ink, of: strokes) { $0.map { StrokeProcessor.smoothed($0, level: .high, zoom: 1) ?? $0 } }, all)
         case .pattern(let pattern):
             apply(InkChange(), changed { element in
@@ -149,6 +160,8 @@ extension LassoLayer {
         /// The pictures' files, by name.
         var media: [String: Data]
         static let type = "study.seder.notebook.selection"
+        /// Ink alone, as every app that writes with the system's pens knows it.
+        static let drawing = PKAppleDrawingTypeIdentifier as String
     }
 
     /// False when it could not be copied: a cut then deletes nothing.
@@ -168,6 +181,8 @@ extension LassoLayer {
         guard let elements = try? PageElements.encode(look.things + groups),
               let data = try? PropertyListEncoder().encode(Copied(ink: look.ink.dataRepresentation(), things: elements, media: media)) else { return false }
         var item: [String: Any] = [Copied.type: data]
+        // For another app that writes: there it is ink still, to be written on and erased.
+        if !look.ink.strokes.isEmpty { item[Copied.drawing] = look.ink.dataRepresentation() }
         if let png = look.image().pngData() { item[UTType.png.identifier] = png }
         let words = PageElements.pile(look.things).compactMap { $0.letters?.string }.filter { !ElementLayer.isBlank($0) }
         if !words.isEmpty { item[UTType.utf8PlainText.identifier] = words.joined(separator: "\n") }
@@ -178,8 +193,11 @@ extension LassoLayer {
     /// Puts what the lasso copied on the page, where the student looks or pointed. False when the
     /// clipboard holds something else.
     func paste() -> Bool {
-        guard let data = things.pasteboard.data(forPasteboardType: Copied.type), let copied = try? PropertyListDecoder().decode(Copied.self, from: data),
-              let ink = try? PKDrawing(data: copied.ink), let spot = things.landing() else { return false }
+        let board = things.pasteboard
+        let copied = board.data(forPasteboardType: Copied.type).flatMap { try? PropertyListDecoder().decode(Copied.self, from: $0) }
+            // Ink that comes from another app.
+            ?? board.data(forPasteboardType: Copied.drawing).map { Copied(ink: $0, things: Data(), media: [:]) }
+        guard let copied, let ink = PKDrawing.read(copied.ink), !ink.strokes.isEmpty || !copied.things.isEmpty, let spot = things.landing() else { return false }
         var elements = PageElements.decode(copied.things) ?? []
         do {
             // The other notebook's files become this one's.
@@ -215,7 +233,7 @@ extension LassoLayer {
 extension LassoLayer: UIEditMenuInteractionDelegate {
     var canPaste: Bool {
         let board = things.pasteboard
-        return board.contains(pasteboardTypes: [Copied.type]) || board.holdsPicture || board.hasStrings
+        return board.contains(pasteboardTypes: [Copied.type, Copied.drawing]) || board.holdsPicture || board.hasStrings
     }
 
     /// The place is in the canvas's content.

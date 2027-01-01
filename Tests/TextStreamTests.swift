@@ -52,6 +52,18 @@ struct TextStreamTests {
         #expect(last.rest.string.isEmpty)
     }
 
+    /// The page had a text of its own, which did not open when another was begun there. Both stay.
+    @Test func aTextThatOpensLateStaysBesideTheOneThatWasTyped() throws {
+        let frame = CGRect(origin: .zero, size: Self.room)
+        let (old, new) = (PageElement(frame: frame, kind: .text(own("ממוצע"))), PageElement(frame: frame, kind: .text(own("שונות"))))
+        let both = TextStream.over([old], [new])
+        #expect(Set(both.map(\.id)) == [old.id, new.id])
+        #expect(TextStream.text(in: both)?.id == new.id && both.first { $0.id == old.id }?.text?.string == "ממוצע")
+        // And it stays when more is typed.
+        #expect(TextStream.put(new, in: both).count == 2)
+        #expect(TextStream.over([new], [new]) == [new])
+    }
+
     /// The end of a page is looked for in a part of a long text. It is where the whole text has it, also
     /// on a page of more letters than the first part, and every line keeps its side.
     @Test(arguments: [6.0, 17, 60]) func aPageOfALongTextEndsWhereTheWholeTextHasIt(size: Double) {

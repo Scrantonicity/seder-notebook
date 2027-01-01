@@ -151,6 +151,8 @@ struct GlyphView: View {
     var on = false
     /// The colour a tool in hand writes in; nil for one that has none.
     var ink: Color?
+    /// Its tip wears that colour in the case too.
+    var inked = false
 
     /// Read once: every key of the bar is drawn again with each tool that is taken.
     private static var read: [Glyph: [(path: Path, part: Glyph.Part)]] = [:]
@@ -168,7 +170,7 @@ struct GlyphView: View {
     private func draw(on: Bool) -> some View {
         let parts = Self.read[glyph] ?? glyph.parts.map { ($0.path, $0) }
         Self.read[glyph] = parts
-        let line = on ? Color.iconOn : Color.icon, soft = on ? Color.iconBody : Color.field, ink = on ? ink ?? soft : soft
+        let line = on ? Color.iconOn : Color.icon, soft = on ? Color.iconBody : Color.field, ink = on || inked ? ink ?? soft : soft
         return Canvas { context, size in
             // Lines run a little over the box at its corners.
             context.scaleBy(x: size.width / 26, y: size.height / 26)

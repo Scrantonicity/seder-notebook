@@ -23,7 +23,7 @@ nonisolated struct Lesson: Identifiable, Hashable, Sendable {
     func standing(at now: Date) -> Standing {
         if now >= end { return .over }
         if now >= start { return .now }
-        return start.timeIntervalSince(now) <= 15 * 60 ? .soon : .later
+        return start.timeIntervalSince(now) <= 60 * 60 ? .soon : .later
     }
 
     /// Whether another source has this very lesson: from the same minute, and until the same
@@ -121,6 +121,9 @@ final class LessonDesk {
     /// The notebook of a lesson, by the lesson's name (`lessons.json`, beside the index).
     private var links: [String: UUID]
     private let url: URL
+    /// The files of these two lists that were not read yet: at the start both, later one that is there and
+    /// does not open. What is added meanwhile joins what it holds when it opens (`open`).
+    @ObservationIgnored private var unopened: Set<URL> = []
     @ObservationIgnored private var read: [UUID: Timetable] = [:]
     @ObservationIgnored private var asking: Set<UUID> = []
 
@@ -143,14 +146,15 @@ final class LessonDesk {
         isOn = settings.bool(forKey: "lessons.on")
         hidden = Set(settings.stringArray(forKey: "lessons.hidden") ?? [])
         before = settings.integer(forKey: "lessons.remind")
-        // Only a convenience: one that does not read is begun again, and notebooks are found by name.
-        links = (try? JSONDecoder().decode([String: UUID].self, from: Data(contentsOf: url))) ?? [:]
-        if let data = Data.kept(at: keptURL) {
-            if let kept = try? JSONDecoder().decode(Kept.self, from: data) {
-                (own, timetables, dates) = (kept.own, kept.links, kept.dates ?? [])
-            } else {
-                // What the student wrote in is set aside, not written over.
-                try? FileManager.default.moveItem(at: keptURL, to: keptURL.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+        links = [:]
+        unopened = [url, keptURL]
+        if !open() {
+            store.lastError = "מערכת השעות לא נפתחה כרגע. היא לא נמחקה, והאפליקציה מנסה שוב."
+            store.tryAgain { [weak self] in
+                guard let self else { return true }
+                guard open() else { return false }
+                refresh()
+                return true
             }
         }
         for name in [Notification.Name.EKEventStoreChanged, .NSCalendarDayChanged] {
@@ -159,6 +163,34 @@ final class LessonDesk {
             }
         }
         refresh()
+    }
+
+    /// Reads the files that were not read yet. False when one is there and does not open.
+    private func open() -> Bool {
+        func opened(_ url: URL, _ take: (Data?) -> Void) {
+            guard unopened.contains(url), case .success(let data) = Result(catching: { try Data.opened(at: url) }) else { return }
+            unopened.remove(url)
+            take(data)
+        }
+        opened(url) { data in
+            // Only a convenience: one that does not read is begun again, and notebooks are found by name.
+            let new = links
+            links = (data.flatMap { try? JSONDecoder().decode([String: UUID].self, from: $0) } ?? [:]).merging(new) { $1 }
+            if !new.isEmpty { saveLinks() }
+        }
+        opened(keptURL) { data in
+            let isNew = !(own.isEmpty && timetables.isEmpty && dates.isEmpty)
+            if let data, let kept = try? JSONDecoder().decode(Kept.self, from: data) {
+                own = kept.own + own
+                timetables = kept.links + timetables.filter { new in !kept.links.contains { $0.url == new.url } }
+                dates = (kept.dates ?? []) + dates
+            } else if data != nil {
+                // What the student wrote in is set aside, not written over.
+                try? FileManager.default.moveItem(at: keptURL, to: keptURL.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+            }
+            if isNew { sortDates(); save() }
+        }
+        return unopened.isEmpty
     }
 
     /// Asks the iPad for its calendar, and only then shows anything of it.
@@ -246,11 +278,13 @@ final class LessonDesk {
                 dates.append(date)
             }
         }
-        dates.sort { ($0.day, $0.minute ?? 0, $0.title) < ($1.day, $1.minute ?? 0, $1.title) }
+        sortDates()
         save()
         plan()
         if new.contains(where: { $0.remind != nil }) { await askBell() }
     }
+
+    private func sortDates() { dates.sort { ($0.day, $0.minute ?? 0, $0.title) < ($1.day, $1.minute ?? 0, $1.title) } }
 
     func remove(date: UUID) {
         dates.removeAll { $0.id == date }
@@ -270,6 +304,10 @@ final class LessonDesk {
     private var keptURL: URL { store.directory.appending(path: "timetable.json") }
 
     private func save() {
+        guard !unopened.contains(keptURL) else {
+            store.lastError = "מערכת השעות לא נפתחה כרגע. מה ששינית יישמר כשהיא תיפתח."
+            return
+        }
         do {
             try JSONEncoder().encode(Kept(own: own, links: timetables, dates: dates)).write(to: keptURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
@@ -409,6 +447,11 @@ final class LessonDesk {
         let name = Library.folded(lesson.title)
         guard links[name] != notebook else { return }
         links[name] = notebook
+        saveLinks()
+    }
+
+    private func saveLinks() {
+        guard !unopened.contains(url) else { return }
         try? JSONEncoder().encode(links).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
@@ -485,10 +528,20 @@ extension Words {
     /// "10 דקות לפני"
     static func before(_ minutes: Int) -> String { minutes == 0 ? "ללא" : minutes == 60 ? "שעה לפני" : "\(minutes) דקות לפני" }
 
+    /// "בעוד 20 דקות"
+    private static func soon(_ minutes: Int) -> String {
+        switch minutes {
+        case ...1: "בעוד דקה"
+        case 2: "בעוד שתי דקות"
+        case 60...: "בעוד שעה"
+        default: "בעוד \(minutes) דקות"
+        }
+    }
+
     static func standing(_ lesson: Lesson, now: Date) -> String? {
         switch lesson.standing(at: now) {
         case .later: nil
-        case .soon: "מתחיל בקרוב"
+        case .soon: soon(Int((lesson.start.timeIntervalSince(now) / 60).rounded(.up)))
         case .now: "עכשיו"
         case .over: "הסתיים"
         }

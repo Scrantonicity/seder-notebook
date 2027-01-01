@@ -72,7 +72,8 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
 
     var isOn: Bool { tools?.tool == .eraser }
-    private var style: ToolStyle { tools?.style ?? ToolStyle() }
+    /// Its own, also when another tool came to hand in the middle of a pass.
+    private var style: ToolStyle { tools?.style(of: .eraser) ?? ToolStyle() }
     /// On the page: the canvas' own eraser is as wide on the screen at every zoom.
     private var width: CGFloat { style.width(of: .eraser) / canvas.zoomScale }
     /// How wide the way of an eraser of whole strokes is: it takes what it touches.
@@ -98,7 +99,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer || other === canvas.drawingGestureRecognizer
+        other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer || other === canvas.drawingGestureRecognizer || canvas.isOwn(other)
     }
 
     @objc private func touched() {
@@ -117,6 +118,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
     /// The eraser is at `places` of the canvas, the newest last.
     func go(on places: [CGPoint]) {
         if pass == nil {
+            things.gatherInk()
             let all = canvas.drawing, strokes = all.strokes
             pass = Pass(all: all, strokes: strokes)
             whole = all
@@ -228,7 +230,9 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
         guard let manager = things.history() else { return more?() ?? () }
         // The pencil is down again: the ink stays as the canvas left it, and is not set under the pencil.
         guard !busy() else { return more?() ?? () }
-        let still = InkErase.same(canvas.drawing.strokes, strokes)
+        // A stroke that was late may have come after them meanwhile: that is no work of the eraser's.
+        var isSame: Bool { InkErase.same(Array(canvas.drawing.strokes.prefix(strokes.count)), strokes) }
+        let still = isSame
         if manager.groupingLevel > 0 && turns > 0 || still && ContinuousClock.now < until {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(15))
@@ -241,7 +245,7 @@ final class EraserLayer: UIView, UIGestureRecognizerDelegate {
             guard manager.canUndo, !manager.isUndoing, !manager.isRedoing else { return more?() ?? () }
             (manager as? InkSteps)?.leaveNewestToPencilKit()
             manager.undo()
-            guard InkErase.same(canvas.drawing.strokes, strokes) else {
+            guard isSame else {
                 // Another step was on top: it is put back, and everything stays as it was.
                 if manager.canRedo { manager.redo() }
                 return more?() ?? ()
@@ -332,12 +336,13 @@ extension ElementLayer {
     }
 
     /// What puts the pages' things as the eraser left them: those it took whole, and those it cut.
-    /// Nil when it went over none.
+    /// Nil when it went over none. Asked as soon as `cut` is made: what comes to a page from there until this is done stays.
     func leaving(_ cut: [UUID: [PageElement]]) -> (@MainActor () -> Void)? {
         guard !cut.isEmpty || !erased.isEmpty else { return nil }
+        let pages = cut.map { (page: $0, was: elements(on: $0), left: $1) }
         return { [weak self] in
             guard let self else { return }
-            for (page, elements) in cut { set(elements, on: page) }
+            for (page, was, left) in pages { set(PageElements.changed(elements(on: page), from: was, to: left), on: page) }
             eraserLifted()
             underlay.refresh()
         }

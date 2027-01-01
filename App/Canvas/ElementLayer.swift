@@ -85,6 +85,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var turnTo: (UUID) -> Void = { _ in }
     /// While the writing window is open a tap on the page moves it there, whatever lies under it.
     var windowIsOpen: () -> Bool = { false }
+    /// A stroke is under way, or a tool has ink in its hand.
+    var isBusy: () -> Bool = { false }
+    /// The lasso or the eraser has part of the ink off the canvas.
+    var inkIsOut: () -> Bool = { false }
     /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
     var pasteboard: UIPasteboard = .general
     /// Where the letters that lead somewhere are opened; a test only listens.
@@ -167,6 +171,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return carrying
     }()
     private var drag: Drag?
+    /// A thing is being moved, for the other files of this layer.
+    var isDragging: Bool { drag != nil }
     var riding: Riding?
     private var typing: Typing?
     /// The text that is open, for the pencil that writes into it.
@@ -193,7 +199,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private var saving: Task<Void, Never>?
 
     private let tap = UITapGestureRecognizer()
-    private let pan = UIPanGestureRecognizer()
+    private let pan = HoldPan()
     /// The chosen figure is changed by its points, until something else is chosen.
     private(set) var pointing = false
     /// What the finger that just came down holds.
@@ -243,6 +249,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         underlay.onPicture = { [weak self] in self?.settle($0) }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        for name in [Notification.Name.NSUndoManagerWillUndoChange, .NSUndoManagerWillRedoChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(willStep), name: name, object: nil)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
@@ -416,8 +425,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         chosen = Chosen(page: page, element: element)
         chosenAt = ProcessInfo.processInfo.systemUptime
-        // With a tool that writes a figure is first changed by its points, with any other by its box.
-        pointing = mode == .ink && toolWrites
+        // The corners and the sides of its box size it, with every tool; its points when asked for.
+        pointing = false
         arrange()
         tell()
         UIAccessibility.post(notification: .layoutChanged, argument: bar)
@@ -494,12 +503,35 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         letGo()
         gate()
         if mode != .text { asksBox = false } else if !asksBox { startOnPage() }
+        onMode()
     }
 
-    /// With the objects in hand the pencil chooses and moves them, and nothing writes; nor does
-    /// it with a tool that leaves no ink.
+    /// The pencil writes again, or no longer does.
+    var onMode: () -> Void = {}
+
+    /// With the objects or the text in hand the pencil chooses, moves and types, and nothing writes; nor
+    /// does it with a tool that leaves no ink. PencilKit writes only what the app does not (`appWrites`),
+    /// and what it chooses ink with is off while nothing writes.
     func gate() {
-        canvas.drawingGestureRecognizer.isEnabled = !isLent && mode != .objects && toolWrites
+        let writes = !isLent && mode == .ink && toolWrites
+        canvas.drawingGestureRecognizer.isEnabled = writes && !appWrites()
+        quiet.forEach { $0.isEnabled = true }
+        quiet = writes ? [] : canvas.ownGestures
+        quiet.forEach { $0.isEnabled = false }
+    }
+
+    private var quiet: [UIGestureRecognizer] = []
+
+    /// The app writes the pen's strokes itself.
+    var appWrites: () -> Bool = { false }
+
+    /// What a pencil that comes down with a tool that writes is for.
+    enum PencilUse { case ink, tape, handle, nothing }
+
+    func pencilUse(at point: CGPoint) -> PencilUse {
+        guard !isLent, mode == .ink, toolWrites else { return .nothing }
+        if windowIsOpen() { return .ink }
+        return covers(at: point) ? .tape : pencilMayHold(at: point) ? .handle : .ink
     }
 
     /// The next tap on the page puts a box for a text there.
@@ -787,12 +819,12 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// What a finger at `point` of this view holds of the chosen element. The reach of a handle
     /// is a finger's, at every zoom.
-    private func grip(at point: CGPoint) -> ElementGeometry.Grip? {
+    private func grip(at point: CGPoint, reach: CGFloat = Thing.handleReach / 2) -> ElementGeometry.Grip? {
         guard let chosen, typing == nil, !chosen.element.locked else { return nil }
         let at = self.point(point, on: chosen.page)
         let grips = crop == nil ? handles(of: chosen.element) : ElementGeometry.corners + ElementGeometry.sides
         return ElementGeometry.grip(at: ElementGeometry.local(at, in: crop?.whole ?? chosen.element), of: crop?.part ?? chosen.element.frame,
-                                    among: grips, reach: Thing.handleReach / 2 / zoom, stem: Thing.turnStem / zoom)
+                                    among: grips, reach: reach / zoom, stem: Thing.turnStem / zoom)
     }
 
     /// The handles of the chosen element: of its box, or one for each of its points.
@@ -802,6 +834,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
 
     /// Whether a touch at `point` of this view would move or size the chosen element.
     func holdsChosen(at point: CGPoint) -> Bool { grip(at: point) != nil }
+
+    /// Whether it would move it: a handle is for sizing alone.
+    func holdsBody(at point: CGPoint) -> Bool { grip(at: point) == .body }
 
     /// A finger came down at `point`: whether it holds the chosen element. The pencil also
     /// `draws` a box for a new text, with the text in hand; a finger there scrolls the page.
@@ -830,6 +865,8 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         guard var chosen, let held else { return }
         if drag == nil {
+            // It would go without the ink that is out, and the ink it took would be put back a second time. It waits for all of it.
+            guard !inkIsOut() else { return }
             drag = Drag(grip: held.grip, start: self.point(held.at, on: chosen.page), element: chosen.element, part: crop?.part ?? .zero)
             lift()
             if crop == nil, rule == nil { takeInk(held.grip) }
@@ -870,7 +907,14 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
                 let straight = chosen.element.angle != drag.element.angle && chosen.element.angle.truncatingRemainder(dividingBy: 45) == 0
                 onSnap(straight ? AnyHashable(chosen.element.angle) : nil, point)
             case .edge(let x, let y):
-                chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && x != 0 && y != 0)
+                let isFigure = drag.element.shape != nil
+                chosen.element = ElementGeometry.sized(drag.element, edge: x, y, by: by, proportional: drag.element.text == nil && !isFigure && x != 0 && y != 0)
+                if isFigure, x != 0, y != 0 {
+                    // A corner goes both ways; nearly as high as it is wide, the figure is exactly so.
+                    let size = chosen.element.frame.size, side = max(size.width, size.height), isEven = abs(size.width - size.height) < Space.s2 / zoom
+                    if isEven { chosen.element = ElementGeometry.resized(chosen.element, to: CGSize(width: side, height: side), holding: -x, -y) }
+                    onSnap(isEven ? "even" : nil, point)
+                }
                 if var text = drag.element.text {
                     var size = chosen.element.frame.size
                     if var table = text.table {
@@ -890,6 +934,13 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         arrange()
         showGuides(lines, on: chosen.page)
+    }
+
+    /// A step back is made on the whole of the ink: a thing that is in the hand with some of it is let go of first. Not when
+    /// the eraser has its own step taken back: PencilKit does nothing for that once the drawing is set.
+    @objc private func willStep(_ note: Notification) {
+        guard let steps = history(), note.object as AnyObject? === steps, (steps as? InkSteps)?.isSwapping != true else { return }
+        gatherInk()
     }
 
     /// The finger lifted, or (`keeps` false) something took the touch from it.
@@ -913,9 +964,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         }
         if !keeps { chosen?.element = drag.before ?? drag.element }
         if !landInk() {
-            // A line of a table that moved, or a table made wider: its ink goes with the cells.
+            // A line of a table that moved, or a table made wider: its ink goes with the cells. Not when nothing is kept: the
+            // ink was not taken along, and what is dropped is no longer where the finger found it.
             let now = chosen
-            if let now, withCells(drag.element, to: now.element, on: now.page, and: { [self] in keepChosen() }) {} else { keepChosen() }
+            if keeps, let now, withCells(drag.element, to: now.element, on: now.page, and: { [self] in keepChosen() }) {} else { keepChosen() }
         }
         settleDown()
     }
@@ -987,14 +1039,19 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         return (element(at: spot) ?? ownText(at: spot)) != nil
     }
 
-    /// A pencil that writes takes hold of a handle only, never of the thing itself, and not at
-    /// once: who writes on fast beside a figure just made writes, whatever handle lies there.
+    /// A pencil that writes takes hold of a handle only, never of the thing itself. Just after a
+    /// figure was made it holds what it touches and no more: who writes on fast beside it writes.
+    /// An end of a line is held a moment later, since the next stroke often starts at it.
     func pencilMayHold(at point: CGPoint) -> Bool {
-        guard ProcessInfo.processInfo.systemUptime - chosenAt >= Self.settled, let grip = grip(at: point) else { return false }
-        return grip != .body
+        let isNew = ProcessInfo.processInfo.systemUptime - chosenAt < Self.settled
+        return switch grip(at: point, reach: isNew ? Thing.handle : Thing.handleReach / 2) {
+        case nil, .body: false
+        case .end: !isNew
+        default: true
+        }
     }
 
-    /// How long a thing is chosen before the pencil that writes can take its handles.
+    /// How long a thing is new: the next stroke may be meant for the page beside it.
     static let settled: TimeInterval = 0.8
 
     /// A hand that rests on the page while its pencil writes, or has just written, chooses and
@@ -1015,6 +1072,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     /// could write, it writes only once it is no tap and no drag of an element.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         if other === canvas.drawingGestureRecognizer { return mode != .ink || canvas.drawingPolicy == .anyInput || opensTape || pencilHolds }
+        if canvas.isOwn(other) { return !toolWrites || pencilHolds }
         return gesture === pan && (other === canvas.panGestureRecognizer || other === canvas.pinchGestureRecognizer)
     }
 
@@ -1292,7 +1350,7 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     private func typed(_ typing: Typing, _ element: PageElement) -> [PageElement] {
         if typing.flows, let page = chosen?.page {
             let isGone = Self.isBlank(element.text?.string ?? "") && goesOn(from: element.id, on: page) == nil
-            return TextStream.put(isGone ? nil : element, in: typing.before)
+            return isGone ? typing.before.filter { $0.id != element.id } : TextStream.put(element, in: typing.before)
         }
         if element.text?.staysEmpty != true, let letters = element.letters, Self.isBlank(letters.string) {
             guard element.shape != nil, var bare = typing.before.first(where: { $0.id == element.id }) else { return typing.before.filter { $0.id != element.id } }

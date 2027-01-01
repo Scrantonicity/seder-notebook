@@ -29,7 +29,9 @@ final class Locks {
     /// What was opened since the app was last on the screen.
     private(set) var opened: Set<UUID> = []
     /// Said once, when the file could not be read and nothing is locked any more.
-    let trouble: String?
+    private(set) var trouble: String?
+    /// The file is there and does not open: what is locked is not known, so everything is, until it opens.
+    private(set) var isUnopened = false
 
     private let url: URL
     private let now: () -> Date
@@ -40,25 +42,43 @@ final class Locks {
 
     init(directory: URL, now: @escaping () -> Date = Date.init, rounds: Int = 300_000) {
         (url, self.now, self.rounds) = (directory.appending(path: "locks.json"), now, rounds)
-        guard let data = Data.kept(at: url) else { trouble = nil; return }
-        if let read = try? JSONDecoder().decode(Kept.self, from: data) {
-            trouble = nil
-            kept = read
-        } else {
+        read()
+        if isUnopened { trouble = "הנעילות לא נפתחו כרגע, ולכן כל המחברות נעולות. האפליקציה מנסה שוב." }
+    }
+
+    /// Reads the locks again when they did not open. False while they do not.
+    func openAgain() -> Bool {
+        if isUnopened { read() }
+        return !isUnopened
+    }
+
+    private func read() {
+        let data: Data?
+        do { (data, isUnopened) = (try Data.opened(at: url), false) } catch { (data, isUnopened) = (nil, true) }
+        guard let data else { return }
+        kept = try? JSONDecoder().decode(Kept.self, from: data)
+        if kept == nil {
             // It is set aside and the notebooks open: what was written comes before who may see it.
-            try? FileManager.default.moveItem(at: url, to: directory.appending(path: "locks.json.corrupt-\(Int(now().timeIntervalSince1970))"))
+            try? setAside()
             trouble = "הנעילות לא נקראו, ולכן המחברות פתוחות. אפשר לקבוע סיסמה חדשה בהגדרות."
         }
     }
 
-    var hasPassword: Bool { kept != nil }
+    private func setAside() throws {
+        try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+    }
 
-    func isOn(_ id: UUID) -> Bool { kept.map { $0.notebooks.contains(id) || $0.subjects.contains(id) } ?? false }
+    var hasPassword: Bool { kept != nil || isUnopened }
+
+    func isOn(_ id: UUID) -> Bool { isUnopened || (kept.map { $0.notebooks.contains(id) || $0.subjects.contains(id) } ?? false) }
 
     // MARK: The password
 
-    /// The first password, or another in place of the one there is. What is locked stays so.
+    /// The first password, or another in place of the one there is. What is locked stays so. Where the file
+    /// does not open it is asked of whoever knows the iPad's passcode: that file is set aside, and with it
+    /// what was locked.
     func setPassword(_ password: String, hint: String, face: Bool) throws {
+        if !openAgain() { try setAside(); isUnopened = false }
         let salt = Data((0..<16).map { _ in UInt8.random(in: .min ... .max) })
         var next = kept ?? Kept(salt: salt, rounds: rounds, hash: Data())
         (next.salt, next.rounds, next.hash) = (salt, rounds, Self.hash(password, salt: salt, rounds: rounds))
@@ -68,13 +88,14 @@ final class Locks {
     }
 
     func setFace(_ face: Bool) throws {
-        guard var next = kept else { return }
+        guard var next = try known() else { return }
         next.face = face
         try write(next)
     }
 
     /// No password, and nothing locked.
     func remove() throws {
+        _ = try known()
         if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) { try FileManager.default.removeItem(at: url) }
         (kept, opened) = (nil, [])
     }
@@ -108,7 +129,7 @@ final class Locks {
     // MARK: What is locked
 
     func lock(notebooks: Set<UUID> = [], subjects: Set<UUID> = []) throws {
-        guard var next = kept else { return }
+        guard var next = try known() else { return }
         next.notebooks.formUnion(notebooks)
         next.subjects.formUnion(subjects)
         try write(next)
@@ -116,7 +137,7 @@ final class Locks {
     }
 
     func unlock(_ id: UUID) throws {
-        guard var next = kept, isOn(id) else { return }
+        guard var next = try known(), isOn(id) else { return }
         next.notebooks.remove(id)
         next.subjects.remove(id)
         try write(next)
@@ -134,6 +155,12 @@ final class Locks {
 
     /// Everything that was opened is closed again, but for what is in use in the background.
     func closeAll(except busy: Set<UUID> = []) { opened.formIntersection(busy) }
+
+    /// What is kept, to change it.
+    private func known() throws -> Kept? {
+        guard !isUnopened else { throw ListNotOpened() }
+        return kept
+    }
 
     private func write(_ next: Kept) throws {
         try JSONEncoder().encode(next).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

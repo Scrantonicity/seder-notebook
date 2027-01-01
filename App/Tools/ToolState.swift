@@ -158,13 +158,13 @@ nonisolated enum ToolKind: String, Codable, CaseIterable, Sendable {
 
     /// The tool as it is before the student changes anything: a black ball pen and a black
     /// fountain pen of middle width, a thin graphite pencil, a yellow highlighter, an eraser of
-    /// middle size that takes whole strokes and then gives the pen back. No tool is steadied until the student turns that
-    /// on in its choices: a stroke stays exactly as PencilKit drew it, and nothing is put in
-    /// its place when the pencil lifts.
+    /// middle size that takes whole strokes and then gives the pen back. What can be steadied is, a little,
+    /// until the student chooses otherwise; without it a stroke stays exactly as it was drawn.
     var defaultStyle: ToolStyle {
         switch self {
-        case .pencil: ToolStyle(width: 0, colour: 4)
-        case .ballPen, .fountainPen, .calligraphy, .highlighter, .eraser, .lasso, .shapes, .tape, .laser, .hand: ToolStyle()
+        case .pencil: ToolStyle(width: 0, colour: 4, smoothing: .low)
+        case .ballPen, .fountainPen, .calligraphy, .highlighter: ToolStyle(smoothing: .low)
+        case .eraser, .lasso, .shapes, .tape, .laser, .hand: ToolStyle()
         }
     }
 }
@@ -271,6 +271,12 @@ nonisolated struct ToolStyle: Codable, Equatable, Sendable {
 
     /// The ink the tool draws with, by PencilKit's name for it. Nil for a tool that is no pen.
     func ink(for kind: ToolKind) -> PKInk.InkType? { kind == .ballPen && even && line == .solid ? .monoline : kind.inkType }
+
+    /// How thick its line is on the paper, under a hand that presses neither lightly nor firmly.
+    func drawn(of kind: ToolKind) -> CGFloat {
+        let width = width(of: kind)
+        return ink(for: kind)?.drawn(width) ?? width
+    }
 
     /// The colour the tool draws with, its opacity in the alpha.
     func ink(of kind: ToolKind) -> [CGFloat] {
@@ -725,9 +731,11 @@ final class ToolState {
         style.row = nil
     }
 
-    /// The steadying that a pen has until the student gives it one of its own.
+    /// The steadying that a pen has until the student gives it one of its own. Where tools were kept and
+    /// this was not, a build kept them in which no pen came steadied.
     var steadying: Smoothing {
-        (Self.read(Self.steadyingKey, from: defaults) as? String).flatMap(Smoothing.init(rawValue:)) ?? .off
+        (Self.read(Self.steadyingKey, from: defaults) as? String).flatMap(Smoothing.init(rawValue:))
+            ?? (defaults.object(forKey: Self.stylesKey) == nil ? .low : .off)
     }
 
     /// A pen has a steadying of its own, which one for all of them would take away.
@@ -827,6 +835,7 @@ final class ToolState {
 
     /// The tools the student added are kept beside the others: a build that knows none reads its own.
     private func keepStyles() {
+        if defaults.object(forKey: Self.steadyingKey) == nil { Self.write(steadying.rawValue, Self.steadyingKey, to: defaults) }
         for (key, copies) in [(Self.stylesKey, false), (Self.copiesKey, true)] {
             let kept = styles.filter { ($0.key.copy > 0) == copies }.map { ($0.key.rawValue, $0.value) }
             Self.write(Self.object(Dictionary(uniqueKeysWithValues: kept)), key, to: defaults)

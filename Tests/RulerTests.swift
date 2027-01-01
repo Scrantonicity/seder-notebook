@@ -325,7 +325,7 @@ struct RulerLayerTests {
         let ruler = try #require(view.ruler.ruler), edge = ruler.half
         // It starts on the ruler and trembles; the line lies along the lower edge.
         pen((0..<60).map { ruler.place(CGFloat($0) * 3, off: -edge + 4 + CGFloat($0 % 3)) })
-        #expect(strokes.count == 1 && view.paper.drawingGestureRecognizer.isEnabled && !view.ruler.isDrawing)
+        #expect(strokes.count == 1 && view.pencilWrites && !view.ruler.isDrawing)
         let stroke = try #require(strokes.first)
         let width = (view.paper.tool as? PKInkingTool)?.width ?? 0
         for point in stroke.path { #expect(abs(ruler.read(point.location).off + edge + width / 2) < 0.6) }
@@ -334,6 +334,28 @@ struct RulerLayerTests {
         #expect(strokes.isEmpty)
         manager.redo()
         #expect(strokes.count == 1)
+    }
+
+    /// A highlighter of 20 draws a line of 17, along the ruler as anywhere: its side is on the ruler's edge.
+    @Test(arguments: [false, true]) func aHighlighterAlongItIsAsWideAsItIsWithoutIt(stamped: Bool) async throws {
+        tools.tap(.highlighter)
+        tools.setWidth(20)
+        try await Task.sleep(for: .milliseconds(30))
+        let ruler = try #require(view.ruler.ruler), shown = try #require(view.ruler.shown)
+        if stamped {
+            for time in [1.0, 1.2] {
+                view.ruler.down(1, at: CGPoint(x: shown.middle.x + 150, y: shown.middle.y), time: time)
+                view.ruler.up(1, time: time + 0.05)
+            }
+        } else {
+            pen((0..<60).map { ruler.place(CGFloat($0) * 3, off: -ruler.half + 4) })
+        }
+        let stroke = try #require(strokes.first)
+        #expect(stroke.ink.inkType == .marker && strokes.count == 1)
+        for point in stroke.path {
+            #expect(abs(point.size.height - 13.333) < 0.05)
+            #expect(abs(abs(ruler.read(point.location).off) - ruler.half - 8.5) < 0.6)
+        }
     }
 
     /// A squeeze or a tap on the pencil takes another tool before it lifts: the line was drawn all
@@ -347,7 +369,7 @@ struct RulerLayerTests {
         try await Task.sleep(for: .milliseconds(30))
         view.ruler.penLifted()
         #expect(strokes.map(\.ink.inkType) == [.pen] && !view.ruler.isDrawing)
-        #expect(view.paper.drawingGestureRecognizer.isEnabled == next.isCanvasTool)
+        #expect(view.pencilWrites == next.isCanvasTool)
     }
 
     /// The other hand puts it away before the pencil lifts: what was drawn along it is on the page.
@@ -357,7 +379,7 @@ struct RulerLayerTests {
         for end in 1...all.count { view.ruler.penWent(Array(all[..<end])) }
         view.toggleRuler()
         view.ruler.penLifted()
-        #expect(strokes.count == 1 && !view.ruler.follows && view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(strokes.count == 1 && !view.ruler.follows && view.pencilWrites)
     }
 
     /// Words written close to it, and a line far from it, are PencilKit's own.
@@ -366,7 +388,7 @@ struct RulerLayerTests {
         view.ruler.penBegan(at: HeldFigure.Step(place: ruler.place(0, off: -ruler.half - 10), time: 0))
         #expect(view.ruler.follows)
         view.ruler.penWent(steps([ruler.place(0, off: -ruler.half - 10), ruler.place(3, off: -ruler.half - 30)]))
-        #expect(!view.ruler.follows && view.paper.drawingGestureRecognizer.isEnabled)
+        #expect(!view.ruler.follows && view.pencilWrites)
         view.ruler.penBegan(at: HeldFigure.Step(place: ruler.place(0, off: -ruler.half - 100), time: 0))
         #expect(!view.ruler.follows)
     }

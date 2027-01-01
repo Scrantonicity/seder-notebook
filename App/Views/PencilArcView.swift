@@ -1,119 +1,76 @@
 import SwiftUI
 
-/// The two last keys of the arc: what they change of the tool in hand.
-enum ArcLook: CaseIterable {
-    case width, line
-
-    /// The panel that takes the arc's place while a choice is made.
-    /// With the pages of colours open (`picks`) it is higher.
-    static func size(picks: Bool) -> CGSize {
-        CGSize(width: 8 * Size.control + 2 * Space.s2, height: (picks ? 7 : 3) * Size.control + 2 * Space.s2)
-    }
-
-    /// Whether the tool has a choice of this kind.
-    func isOf(_ kind: ToolKind) -> Bool {
-        switch self {
-        case .width: !kind.widths.isEmpty || !kind.colours.isEmpty
-        case .line: kind.options.contains(.line)
-        }
-    }
-}
-
-/// The arc a squeeze of the pencil opens around its tip, one white band: undo, set apart by a line;
-/// the five tools of the student's choice; and the width, with the colour, and the kind of line of the
-/// one in hand. A tool, a colour or a line that was chosen closes it; undo leaves it open for the next one, and
-/// so do the slider of widths and the pages of colours.
-/// A tip that passes over the keys, in the air or along the band, feels each, and where it lifts is chosen;
-/// lifted off the band, the arc goes back into the tip.
+/// The arc a squeeze of the pencil opens around its tip, one white band: undo at one end, redo at the other,
+/// each set apart by a line, and between them the five tools of the student's choice. A tap on a tool takes
+/// it, and what it has to choose slides out from behind the band onto a second one (`ArcState`).
+/// A tip that passes over the keys, in the air or along the bands, feels each, and where it lifts is chosen;
+/// lifted off them, the arc goes back into the tip.
 struct PencilArcView: View {
-    @Bindable var tools: ToolState
-    let canvas: CanvasHandle?
-    let plan: ArcPlan
+    let state: ArcState
     let room: CGRect
-    let shown: ArcLayer.Shown
     let close: () -> Void
     @State private var isOpen = false
     /// The key the tip is over, when it does something.
-    @State private var under: Int?
+    @State private var under: ArcKey?
+    /// Where the pencil is when it came over that key.
+    @State private var tip: CGPoint?
+    /// The width is being slid.
+    @State private var slides = false
 
     private static let place = "arc"
-    private var slots: [ToolKind?] { tools.arc.shown(bar: tools.kinds) }
+    /// The panel that takes the arcs' place while a colour is looked for on the pages of colours.
+    static let pages = CGSize(width: 8 * Size.control + 2 * Space.s2, height: 6 * Size.control + 2 * Space.s2)
+    private var tools: ToolState { state.tools }
+    private var plan: ArcPlan { state.plan }
 
     var body: some View {
-        let slots = slots, panel = plan.panel(ArcLook.size(picks: shown.picks), in: self.room)
+        let panel = plan.panel(Self.pages, in: self.room)
         GeometryReader { room in
+            let centre = unit(plan.centre, in: room.size)
             ZStack(alignment: .topLeading) {
                 Color.clear
-                if let look = shown.look {
-                    choices(look)
+                if state.more == .pages {
+                    colours
                         .frame(width: panel.width, height: panel.height)
                         .modifier(FloatBox())
                         .environment(\.layoutDirection, .rightToLeft)
                         .position(x: panel.midX, y: panel.midY)
-                        .transition(Motion.opens(from: unit(plan.keys[slots.count + (look == .width ? 1 : 2)], in: room.size)))
+                        .transition(Motion.opens(from: centre))
                 } else {
-                    band
-                    if let under {
-                        Circle().fill(Color.field)
-                            .frame(width: Size.control, height: Size.control)
-                            .position(plan.keys[under])
-                            // It slides from key to key; with less motion it fades from one to the other.
-                            .id(Motion.isStill ? under : 0)
-                            .transition(.opacity)
-                            .accessibilityHidden(true)
+                    // Under the tools: it comes out from behind them, and goes back there.
+                    if let around = state.around {
+                        choices(around, centre)
+                            .transition(Motion.opens(from: centre, seed: 0.8))
                     }
-                    ForEach(plan.lines.indices, id: \.self) { index in
-                        Color.divide
-                            .frame(width: Space.s6, height: Size.hair)
-                            .rotationEffect(.radians(plan.lines[index].angle))
-                            .position(plan.lines[index].at)
-                            .accessibilityHidden(true)
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                        row(state.inner, on: plan)
+                        if state.more != nil {
+                            caption.position(plan.point(38)).transition(.opacity)
+                        }
                     }
-                    GlyphKey(ToolWords.undo, .undo) { choose(0) }
-                        .disabled(!isLive(0))
-                        .accessibilityIdentifier("arc.undo")
-                        .modifier(UnderTip(on: under == 0))
-                        .position(plan.keys[0])
-                    ForEach(slots.indices, id: \.self) { index in
-                        slot(slots[index], at: index)
-                            .modifier(UnderTip(on: under == index + 1))
-                            .position(plan.keys[index + 1])
-                    }
-                    ForEach(ArcLook.allCases, id: \.self) { look in
-                        let index = slots.count + (look == .width ? 1 : 2), on = isLive(index)
-                        Button { choose(index) } label: { mark(look).modifier(ArcPlace()) }
-                            .buttonStyle(PressStyle(isKey: true))
-                            .disabled(!on)
-                            .opacity(on ? 1 : 0.38)
-                            .accessibilityLabel(look == .width ? ArcWords.look : ToolWords.line)
-                            .accessibilityIdentifier(look == .width ? "arc.width" : "arc.line")
-                            .modifier(UnderTip(on: under == index))
-                            .position(plan.keys[index])
-                    }
+                    .transition(Motion.opens(from: centre))
                 }
             }
             .coordinateSpace(.named(Self.place))
             .onContinuousHover(coordinateSpace: .named(Self.place)) { hover in
                 if case .active(let at) = hover { follow(at) } else { follow(nil) }
             }
-            // From the touch itself, beside the tap of the key it came down on.
-            .simultaneousGesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.place))
-                .onChanged { follow($0.location) }
-                .onEnded { _ in follow(nil) }, including: shown.look == nil ? .all : .subviews)
-            // One that moves on along the band is no tap on the key it started from.
-            .highPriorityGesture(DragGesture(minimumDistance: Space.s3, coordinateSpace: .named(Self.place)).onEnded { drag in
-                if let key = plan.key(at: drag.location) { choose(key) } else { close() }
-            }, including: shown.look == nil ? .all : .subviews)
+            // One gesture hears every touch on the arc, a tap too: a key that heard its own tap kept a drag that began on it from being heard.
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.place)).onChanged(moved).onEnded(lifted), including: state.more == .pages ? .subviews : .all)
             // Out of the pencil's tip.
-            .scaleEffect(isOpen ? 1 : Motion.seed, anchor: unit(plan.centre, in: room.size))
+            .scaleEffect(isOpen ? 1 : Motion.seed, anchor: centre)
             .opacity(isOpen ? 1 : 0)
         }
         // The places are the screen's: from the left, whatever the language.
         .environment(\.layoutDirection, .leftToRight)
-        .animation(Motion.move, value: shown.look)
-        .animation(Motion.move, value: shown.picks)
+        .animation(Motion.move, value: state.more)
+        .animation(Motion.move, value: tools.tool)
         .animation(Motion.give, value: under)
-        .felt(.selection, under) { $1 != nil }
+        .felt(.selection, under, at: tip) { $1 != nil }
+        .felt(.success, state.picked)
+        .felt(.selection, tools.style.width(of: tools.tool)) { _, _ in slides }
         .onAppear { withAnimation(Motion.open) { isOpen = true } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.palette")
@@ -121,104 +78,301 @@ struct PencilArcView: View {
 
     private func unit(_ point: CGPoint, in size: CGSize) -> UnitPoint { UnitPoint(x: point.x / max(size.width, 1), y: point.y / max(size.height, 1)) }
 
-    // MARK: The keys, by their order along the band
+    /// It came down on the slider, and slides it wherever it goes from there.
+    private func isSlide(_ drag: DragGesture.Value) -> Bool { state.more == .slider && !plan.takes(drag.startLocation) }
+
+    private func moved(_ drag: DragGesture.Value) {
+        slides = isSlide(drag)
+        if slides { state.slide(to: drag.location) } else { follow(drag.location) }
+    }
+
+    /// The key it lifts over is taken; off the arc, it closes. A quick one can lift past the last place it was heard at.
+    private func lifted(_ drag: DragGesture.Value) {
+        let slid = slides
+        slides = false
+        follow(nil)
+        if slid { state.slide(to: drag.location) } else if let key = state.key(at: drag.location) { state.choose(key) } else if !state.takes(drag.location) { close() }
+    }
 
     private func follow(_ tip: CGPoint?) {
-        let key = shown.look == nil ? tip.flatMap { plan.key(at: $0) } : nil
-        under = key.flatMap { isLive($0) ? $0 : nil }
+        let key = tip.flatMap { state.key(at: $0) }
+        if key != under { (self.tip, under) = (tip, key) }
     }
 
-    /// The key has something to do now.
-    private func isLive(_ key: Int) -> Bool {
-        if key == 0 { return canvas?.canUndo == true }
-        if key <= slots.count { return slots[key - 1] != nil }
-        return ArcLook.allCases[key - slots.count - 1].isOf(tools.tool)
-    }
+    // MARK: The bands and their keys
 
-    private func choose(_ key: Int) {
-        guard isLive(key) else { return }
-        if key == 0 { canvas?.view?.undo() } else if key <= slots.count {
-            guard let kind = slots[key - 1] else { return }
-            tools.tap(kind)
-            close()
-        } else {
-            under = nil
-            shown.look = ArcLook.allCases[key - slots.count - 1]
+    /// What the tool in hand has to choose. The band stays, longer or shorter, and its keys change on it.
+    private func choices(_ around: ArcPlan, _ centre: UnitPoint) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ArcBand(plan: around)
+            Group {
+                if state.more == .slider { ArcSlider(state: state, plan: around, slides: slides) } else {
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                        row(state.outer, on: around, banded: false)
+                    }
+                }
+            }
+            .id(Shown(tool: state.more == .kinds ? nil : tools.tool, more: state.more))
+            .transition(Motion.opens(from: centre))
         }
     }
 
-    /// What the keys stand on: round at its ends, half a key past the first and the last.
-    private var band: some View {
-        Path { path in
-            path.addArc(center: plan.centre, radius: ArcPlan.radius, startAngle: .radians(plan.ends.from), endAngle: .radians(plan.ends.to),
-                        clockwise: plan.ends.to < plan.ends.from)
+    /// The keys of one tool, and of one of its choices, are not those of another. From pen to pen the pens stay.
+    private struct Shown: Hashable { let tool: ToolKind?, more: ArcState.More? }
+
+    @ViewBuilder private func row(_ keys: [ArcKey], on plan: ArcPlan, banded: Bool = true) -> some View {
+        // As the tool is now. Keys on their way out keep what they were made with: the next tool may not have as many colours, or none.
+        let kind = tools.tool, style = tools.style, dots = ArcKey.dots(style, of: kind, zoom: state.zoom)
+        if banded { ArcBand(plan: plan) }
+        if let under, let index = keys.firstIndex(of: under) {
+            Circle().fill(Color.field)
+                .frame(width: plan.ring.band - Space.s1, height: plan.ring.band - Space.s1)
+                .position(plan.keys[index])
+                // It slides from key to key; with less motion it fades from one to the other.
+                .id(Motion.isStill ? index : 0)
+                .transition(.opacity)
+                .accessibilityHidden(true)
         }
-        .stroke(Color.box, style: StrokeStyle(lineWidth: ArcPlan.band, lineCap: .round))
-        .modifier(Lifted())
-        .accessibilityHidden(true)
+        ForEach(plan.lines.indices, id: \.self) { index in
+            Color.divide
+                .frame(width: Space.s6, height: Size.hair)
+                .rotationEffect(.radians(plan.lines[index].angle))
+                .position(plan.lines[index].at)
+                .accessibilityHidden(true)
+        }
+        ForEach(Array(zip(keys, plan.keys)), id: \.0) { key, place in
+            self.key(key, of: kind, style, dots, width: plan.ring.step)
+                .modifier(UnderTip(on: under == key))
+                .position(place)
+        }
     }
 
-    @ViewBuilder private func slot(_ kind: ToolKind?, at index: Int) -> some View {
-        if let kind {
-            let inHand = tools.tool == kind
-            let ink = kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: ToolSlot(kind)).ink(of: kind)))
-            Button { choose(index + 1) } label: { GlyphView(glyph: kind.glyph, on: inHand, ink: ink).modifier(ArcPlace()) }
-                .buttonStyle(PressStyle(isKey: true))
-                .accessibilityLabel(kind.name)
-                .accessibilityAddTraits(inHand ? .isSelected : [])
-                .accessibilityIdentifier("arc.\(kind.rawValue)")
-        } else {
+    @ViewBuilder private func key(_ key: ArcKey, of kind: ToolKind, _ style: ToolStyle, _ dots: [CGFloat], width: CGFloat) -> some View {
+        if case .empty(let index) = key {
             Menu { ArcToolMenu(tools: tools, index: index) } label: { ArcEmpty() }
                 .disabled(tools.arc.followsBar)
                 .accessibilityLabel(ArcWords.empty)
-        }
-    }
-
-    /// The width as a dot of the ink on a soft patch, and the line as the tool draws it.
-    @ViewBuilder private func mark(_ look: ArcLook) -> some View {
-        let (kind, style) = (tools.tool, tools.style)
-        if look == .line { LineMark(line: style.line, even: style.even || !kind.thickens).scaleEffect(0.55).frame(width: Space.s7) } else {
-            Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(style.ink(of: kind))))
-                .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
-                .frame(width: dot(style), height: dot(style))
-                .frame(width: Size.swatch, height: Size.swatch)
-                .background(Color.field, in: Circle())
-        }
-    }
-
-    private func dot(_ style: ToolStyle) -> CGFloat {
-        WidthSlider.dot(style.width(of: tools.tool), of: tools.tool)
-    }
-
-    /// A colour of the row or a line closes the arc: the pencil goes on with it. A width is slid, and one of
-    /// the pages' colours is tried, so they leave it open.
-    @ViewBuilder private func choices(_ look: ArcLook) -> some View {
-        VStack(spacing: 0) {
-            if look == .line {
-                LineChoice(tools: tools)
-            } else {
-                if !tools.tool.widths.isEmpty { WidthSlider(tools: tools) }
-                if !tools.tool.colours.isEmpty {
-                    HStack(spacing: 0) {
-                        ColourKeys(tools: tools, first: 7, onAgain: { shown.picks.toggle() })
-                        Button { shown.picks.toggle() } label: { PlusMark(chosen: shown.picks) }
-                            .buttonStyle(PressStyle(isKey: true))
-                            .accessibilityLabel(ToolWords.otherColour)
-                            .accessibilityIdentifier("arc.colours")
+        } else {
+            let on = state.isOn(key), isLive = state.isLive(key)
+            Button { state.choose(key) } label: {
+                mark(key, of: kind, style, dots, on: on)
+                    .frame(width: min(width, Size.control), height: Size.control)
+                    .background {
+                        // A colour in hand has a ring, and all else a soft ground.
+                        if !key.isColour {
+                            Circle().fill(Color.field).padding(-Space.nudge / 2)
+                                .opacity(on ? 1 : 0)
+                                .animation(Motion.quick, value: on)
+                        }
                     }
-                    if shown.picks { ColourGrid(tools: tools).frame(height: 4 * Size.control, alignment: .top) }
-                }
+                    .contentShape(Circle())
             }
+            .buttonStyle(PressStyle(isKey: true))
+            .allowsHitTesting(false) // touches are the arc's own; VoiceOver presses the key
+            .disabled(!isLive)
+            .opacity(isLive ? 1 : 0.38)
+            .animation(Motion.quick, value: isLive)
+            .accessibilityLabel(name(key, of: kind, style))
+            .accessibilityAddTraits(on ? .isSelected : [])
+            .accessibilityIdentifier("arc.\(key.id)")
+        }
+    }
+
+    @ViewBuilder private func mark(_ key: ArcKey, of kind: ToolKind, _ style: ToolStyle, _ dots: [CGFloat], on: Bool) -> some View {
+        switch key {
+        case .undo: GlyphView(glyph: .undo)
+        case .redo: GlyphView(glyph: .redo)
+        case .tool(let kind), .pen(let kind): GlyphView(glyph: kind.glyph, on: on, ink: ink(of: kind), inked: true)
+        case .width(let index):
+            Circle().fill(ink(of: kind) ?? Color.icon)
+                .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
+                .frame(width: dots[index], height: dots[index])
+        case .colour(let index): Swatch(colour: Color(ink: tools.shown(style.colours(of: kind)[index])), chosen: on, cell: CGSize(width: Size.control, height: Size.control))
+        case .moreColours, .allColours: PlusMark(chosen: on)
+        case .eraser(let mode): Image(icon: mode == .whole ? "scribble" : "circle.dashed").font(.iconRow).foregroundStyle(on ? Color.iconOn : Color.icon)
+        case .boxed(let boxed): Image(icon: boxed ? "rectangle.dashed" : "lasso").font(.iconRow).foregroundStyle(on ? Color.iconOn : Color.icon)
+        case .line(let line): LineMark(line: line.style, even: line == .even || !kind.thickens).scaleEffect(0.55).frame(width: Space.s7)
+        case .empty: EmptyView()
+        }
+    }
+
+    /// The colour a tool writes in now; nil for one that has none.
+    private func ink(of kind: ToolKind) -> Color? { kind.colours.isEmpty ? nil : Color(ink: tools.shown(tools.style(of: kind).ink(of: kind))) }
+
+    private func name(_ key: ArcKey, of tool: ToolKind, _ style: ToolStyle) -> String {
+        switch key {
+        case .undo: ToolWords.undo
+        case .redo: ToolWords.redo
+        case .tool(let kind), .pen(let kind): kind.name
+        case .empty: ArcWords.empty
+        case .width(let index): "\(tool == .eraser ? ToolWords.size : ToolWords.width) \(Self.number(style.widths(of: tool)[index]))"
+        case .colour(let index): "\(ToolWords.colour) \(index + 1)"
+        case .moreColours: ToolWords.otherColour
+        case .allColours: ArcWords.allColours
+        case .eraser(let mode): mode.name
+        case .boxed(let boxed): boxed ? ToolWords.boxLoop : ToolWords.freeLoop
+        case .line(let line): line == .pressed && tool != .ballPen ? LineStyle.solid.name : line.name
+        }
+    }
+
+    static func number(_ width: CGFloat) -> String { Double(width).formatted(.number.precision(.fractionLength(0...1))) }
+
+    /// The tool in hand by its name, and under it what of it is being chosen, in the hole of the arc. The pencil
+    /// writes there as on the rest of the page.
+    private var caption: some View {
+        VStack(spacing: 0) {
+            Text(tools.tool.name).font(.app(.small, .medium)).foregroundStyle(Color.text)
+            if state.more == .slider {
+                Text(Self.number(tools.style.width(of: tools.tool))).font(.app(.small)).monospacedDigit().foregroundStyle(Color.text2)
+            } else if let chosen = state.outer.first(where: { $0.isWay && state.isOn($0) }) {
+                Text(name(chosen, of: tools.tool, tools.style)).font(.app(.small)).foregroundStyle(Color.text2)
+            }
+        }
+        .lineLimit(1).fixedSize()
+        .padding(.horizontal, Space.s2).padding(.vertical, Space.nudge)
+        .background(Color.box, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
+        .environment(\.layoutDirection, .rightToLeft)
+        .contentTransition(.opacity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: The pages of colours
+
+    /// The tool's own row, where a second tap changes nothing, and the pages under it: a tap there puts a colour in the
+    /// place of the chosen one.
+    private var colours: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ColourKeys(tools: tools, onAgain: {})
+                Spacer(minLength: 0)
+            }
+            ColourGrid(tools: tools).frame(height: 4 * Size.control, alignment: .top)
             HStack {
                 Spacer()
-                Button(shown.picks ? ArcWords.done : ArcWords.back) { if shown.picks { close() } else { shown.look = nil } }
+                Button(ArcWords.done) { state.done() }
                     .font(.app(.label, .medium)).foregroundStyle(Color.text2)
                     .frame(minWidth: Size.control, minHeight: Size.control)
-                    .accessibilityIdentifier("arc.back")
+                    .accessibilityIdentifier("arc.done")
             }
         }
         .padding(.horizontal, Space.s2)
-        .onChange(of: tools.style) { if !shown.picks, $1.sizes == $0.sizes, $1.customWidth == $0.customWidth { close() } }
+    }
+}
+
+extension ArcKey {
+    var isColour: Bool { switch self { case .colour, .moreColours, .allColours: true; default: false } }
+    /// A way the tool works, which a word says better than its picture.
+    var isWay: Bool { switch self { case .eraser, .boxed, .line: true; default: false } }
+
+    var id: String {
+        switch self {
+        case .undo: "undo"
+        case .redo: "redo"
+        case .tool(let kind): kind.rawValue
+        case .empty(let index): "empty.\(index)"
+        case .width(let index): "width.\(index)"
+        case .colour(let index): "colour.\(index)"
+        case .moreColours: "colours"
+        case .allColours: "colours.all"
+        case .eraser(let mode): "eraser.\(mode.rawValue)"
+        case .boxed(let boxed): boxed ? "lasso.box" : "lasso.free"
+        case .pen(let kind): "pen.\(kind.rawValue)"
+        case .line(let line): "line.\(line)"
+        }
+    }
+
+    /// How large the dots of the three widths are: as thick as each is on a page this large, or all of them so much
+    /// smaller that the thickest has room and they still differ.
+    static func dots(_ style: ToolStyle, of kind: ToolKind, zoom: CGFloat) -> [CGFloat] {
+        let drawn = kind.widths.indices.map { index in
+            var own = style
+            (own.width, own.customWidth) = (index, nil)
+            return own.drawn(of: kind) * (kind == .eraser ? 1 : zoom)
+        }
+        let fit = min(1, Size.swatch / max(drawn.max() ?? 1, 1))
+        // A thin pen's widths are all less than can be told apart: each has a least size of its own.
+        return drawn.enumerated().map { index, dot in max(dot * fit, 2.5 + 3.5 * CGFloat(index)) }
+    }
+}
+
+extension PenLine {
+    var style: LineStyle {
+        switch self {
+        case .pressed, .even: .solid
+        case .dashed: .dashed
+        case .dotted: .dotted
+        }
+    }
+}
+
+/// What the keys stand on: round at its ends, half a key past the first and the last. It grows and shrinks
+/// with the number of its keys.
+private struct ArcBand: View {
+    let plan: ArcPlan
+
+    var body: some View {
+        ArcLine(centre: plan.centre, radius: plan.ring.radius, from: plan.from, to: plan.to)
+            .stroke(Color.box, style: StrokeStyle(lineWidth: plan.ring.band, lineCap: .round))
+            .modifier(Lifted())
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ArcLine: Shape {
+    let centre: CGPoint, radius: CGFloat
+    var from: CGFloat, to: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(from, to) }
+        set { (from, to) = (newValue.first, newValue.second) }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path { $0.addArc(center: centre, radius: radius, startAngle: .radians(from), endAngle: .radians(to), clockwise: to < from) }
+    }
+}
+
+/// The widths along the outer arc, thin at the right: a mark at each stop, larger as the width is, and a knob with a dot
+/// of the ink. The knob goes from stop to stop under the tip, each with a tick in the pencil. The touch is the arc's own.
+private struct ArcSlider: View {
+    let state: ArcState
+    let plan: ArcPlan
+    let slides: Bool
+
+    var body: some View {
+        let tools = state.tools, kind = tools.tool, width = tools.style.width(of: kind), last = max(kind.allWidths.count - 1, 1)
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(0...last, id: \.self) { stop in
+                let share = Double(stop) / Double(last), side = 2 + 5 * share
+                Circle().fill(Color.text3).frame(width: side, height: side).position(plan.place(at: share))
+            }
+            Circle().fill(Color.box)
+                .overlay { Circle().strokeBorder(Color.edge, lineWidth: 0.5) }
+                .modifier(Lifted(high: false))
+                .overlay {
+                    let dot = min(WidthSlider.shown(tools.style, of: kind, zoom: state.zoom), Size.control - Space.s4)
+                    Circle().fill(kind.colours.isEmpty ? Color.icon : Color(ink: tools.shown(tools.style.ink(of: kind))))
+                        .overlay { if dot > 3 { Circle().strokeBorder(Color.edge, lineWidth: 0.5) } }
+                        .frame(width: dot, height: dot)
+                }
+                .frame(width: Size.control - Space.s2, height: Size.control - Space.s2)
+                // The knob is the slider to VoiceOver: the marks around it fill the whole page.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(kind == .eraser ? ToolWords.size : ToolWords.width)
+                .accessibilityValue(PencilArcView.number(width))
+                .accessibilityAdjustableAction { tools.setWidth(kind.stop(after: width, up: $0 == .increment)) }
+                .accessibilityIdentifier("arc.slider")
+                .scaleEffect(slides && !Motion.isStill ? 1.15 : 1)
+                .position(plan.place(at: kind.sliding(width)))
+                .animation(Motion.quick, value: slides)
+                .animation(Motion.quick, value: width)
+        }
+        // Without this the page-wide stack takes the place of the knob, its one element, and a touch that asks for the slider lands beside it.
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -227,13 +381,6 @@ private struct UnderTip: ViewModifier {
     let on: Bool
 
     func body(content: Content) -> some View { content.scaleEffect(on ? Motion.underTip : 1) }
-}
-
-/// A key on the band.
-private struct ArcPlace: ViewModifier {
-    func body(content: Content) -> some View {
-        content.frame(width: Size.control, height: Size.control).contentShape(Circle())
-    }
 }
 
 /// A place of the arc that holds nothing.

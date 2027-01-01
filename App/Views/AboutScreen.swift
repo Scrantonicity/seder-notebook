@@ -6,6 +6,7 @@ struct AboutScreen: View {
     @Environment(NotebookStore.self) private var store
     @Environment(SederDesk.self) private var seder: SederDesk?
     @State private var room: Int?
+    @State private var triesSite = Launch.sample == "course-site"
     @AppStorage(Troubles.sendsKey) private var sends = true
 
     /// What is kept, and what goes out of the iPad. Only a build with the platform's address can
@@ -15,8 +16,8 @@ struct AboutScreen: View {
         let hours = "אם חיברת קישור למערכת השעות, היא נקראת ישר מהאתר שלה, ושום דבר עליך לא נשלח אליו."
         guard connects else { return "\(kept) \(hours)" }
         return """
-            \(kept) אם חיברת את סדר, נשלחים אליו פרטי ההתחברות ושם האייפד, וממנו מגיעים הקורסים, השיעורים, המועדים והקבצים. \
-            מה שכתבת נשלח לסדר רק כשבחרת להחזיר שאלה: הכתב בדפים שלה, תמונה של כל דף ושם המחברת. ההקלטות לא נשלחות אף פעם. \(hours)
+            \(kept) אם חיברת את Seder, נשלחים אליו פרטי ההתחברות ושם האייפד, וממנו מגיעים הקורסים, השיעורים, המועדים והקבצים. \
+            מה שכתבת נשלח לאתר רק כשבחרת להחזיר אליו שאלה: תמונה של כל דף שלה. ההקלטות ושמות המחברות לא נשלחים אף פעם. \(hours)
             """
     }
 
@@ -24,15 +25,17 @@ struct AboutScreen: View {
         Form {
             Section {
                 LabeledContent("גרסה", value: Troubles.version).accessibilityIdentifier("about.version")
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 5) { triesSite = seder != nil } // a trial, only in the team's build
                 LabeledContent("פועלת על", value: "אייפד עם iPadOS 17 ומעלה")
             }
             Section("המידע שלך") {
                 Text(Self.privacy(connects: seder != nil))
             }
             Section {
-                Toggle("שליחת תקלות לצוות סדר", isOn: $sends).accessibilityIdentifier("about.sends")
+                Toggle("שליחת תקלות לצוות Seder", isOn: $sends).accessibilityIdentifier("about.sends")
             } footer: {
-                Text("כשמשהו משתבש נשלחים אלינו סוג התקלה, מספר השגיאה, המקום בקוד שבו האפליקציה נעצרה, הגרסה של האפליקציה ושל iPadOS ודגם האייפד. בלי שמות, בלי תוכן ובלי שום פרט שמזהה אותך.")
+                Text("כשמשהו משתבש נשלחים אלינו סוג התקלה, מספר השגיאה, המקום בקוד שבו האפליקציה נעצרה או נתקעה ולכמה זמן, הגרסה של האפליקציה ושל iPadOS ודגם האייפד. בלי שמות, בלי תוכן ובלי שום פרט שמזהה אותך.")
             }
             Section {
                 let details = Self.details(store, room: room)
@@ -64,6 +67,7 @@ struct AboutScreen: View {
         .navigationTitle("על האפליקציה")
         .navigationBarTitleDisplayMode(.inline)
         .task { room = await Storage.room(at: store.directory) }
+        .fullScreenCover(isPresented: $triesSite) { CourseSiteScreen() }
     }
 
     /// What helps to understand a fault, with no name and nothing of what is written.

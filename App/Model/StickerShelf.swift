@@ -37,6 +37,8 @@ final class StickerShelf {
     /// The names of the packs the app came with that were laid out once: one the student deleted
     /// does not come back.
     private var given: [String] = []
+    /// The list is there and does not open: the stickers show with no names, and nothing of them changes.
+    private(set) var isUnopened = false
 
     /// The first collection, where what is made goes when nothing else is said.
     nonisolated static let mine = UUID(uuidString: "5714C6E2-0000-4000-8000-000000000001")!
@@ -87,6 +89,7 @@ final class StickerShelf {
 
     @discardableResult
     func add(_ picture: PictureFile, title: String = "", width: Double? = nil, to pack: UUID? = nil) throws -> Sticker {
+        guard !isUnopened else { throw ListNotOpened() }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let new = Sticker(id: UUID(), file: picture.name, title: name.isEmpty ? Self.nameless : name, width: width)
@@ -103,7 +106,7 @@ final class StickerShelf {
 
     /// A collection the app came with, laid out once. `make` draws its pictures.
     func give(_ title: String, _ make: () -> [(title: String, picture: PictureFile, width: Double)]) throws {
-        guard !given.contains(title) else { return }
+        guard !isUnopened, !given.contains(title) else { return } // whether it was given is not known
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var pack = StickerPack(id: UUID(), title: title, stickers: [])
         for one in make() {
@@ -196,6 +199,7 @@ final class StickerShelf {
     }
 
     private func write(_ packs: [StickerPack]) throws {
+        guard !isUnopened else { throw ListNotOpened() }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -213,13 +217,22 @@ final class StickerShelf {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []).filter { !$0.hasPrefix(".") && !$0.hasPrefix("stickers.json") }
     }
 
+    /// Reads the list again when it did not open. False while it does not.
+    func openAgain() -> Bool {
+        if isUnopened { read() }
+        return !isUnopened
+    }
+
     /// The list, and after it every picture that is here and that it does not name: a list that
-    /// cannot be read is set aside, and loses names and not stickers.
+    /// cannot be read is set aside, and loses names and not stickers. One that does not open stays.
     private func read() {
+        (packs, given) = ([], [])
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let here = Set(pictures())
-        if let data = Data.kept(at: list) {
+        let data: Data?
+        do { (data, isUnopened) = (try Data.opened(at: list), false) } catch { (data, isUnopened) = (nil, true) }
+        if let data {
             if let filed = try? decoder.decode(Filed.self, from: data) {
                 given = filed.given ?? []
                 packs = filed.packs.map { pack in

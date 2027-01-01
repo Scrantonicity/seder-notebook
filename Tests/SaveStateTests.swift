@@ -69,6 +69,98 @@ struct SaveStateTests {
         #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 2)
     }
 
+    // MARK: A page file that is there and does not open
+
+    private func text(_ string: String) -> PageElement { PageElement(frame: CGRect(x: 80, y: 120, width: 400, height: 60), kind: .text(TextBody(string: string))) }
+    private func lefts(_ ink: PKDrawing) -> [Int] { ink.strokes.map { Int(($0.renderBounds.minX / 10).rounded()) * 10 } }
+
+    /// A page with a stroke at 100 and a text, whose files do not open now.
+    private func unopenedPage() throws -> (notebook: UUID, page: UUID, files: [URL], text: PageElement) {
+        let store = NotebookStore(directory: dir), notebook = store.create(title: "סטטיסטיקה א"), page = notebook.pages[0].id, old = text("ממוצע")
+        store.save(testInk(), notebook: notebook.id, page: page)
+        store.save([old], notebook: notebook.id, page: page)
+        let files = [PageFiles.Part.ink, .elements].map(store.files(notebook: notebook.id, page: page).url)
+        try files.forEach(doesNotOpen)
+        return (notebook.id, page, files, old)
+    }
+
+    /// What is written on the page meanwhile is on disk at once, beside the file, which nobody touches.
+    /// When the file opens, in this run or in a later one, the page has both.
+    @Test(arguments: [false, true]) func aPageThatDidNotOpenIsNeverWrittenOver(nextRun: Bool) throws {
+        let (notebook, page, files, old) = try unopenedPage(), new = text("שונות")
+        func sizes() throws -> [Int?] { try files.map { try $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } }
+        let before = try sizes()
+        var store = NotebookStore(directory: dir, retryEvery: .seconds(600))
+        #expect(store.drawing(notebook: notebook, page: page).strokes.isEmpty)
+        #expect(store.lastError?.contains("לא נפתח כרגע") == true)
+        #expect(store.elements(notebook: notebook, page: page).isEmpty)
+        #expect(store.save(testInk(at: CGPoint(x: 300, y: 100)), notebook: notebook, page: page))
+        #expect(store.save([new], notebook: notebook, page: page))
+        #expect(lefts(store.drawing(notebook: notebook, page: page)) == [300])
+        // A change of what was written meanwhile, with nobody having read it again.
+        let two = testInk(at: CGPoint(x: 300, y: 100)).appending(testInk(at: CGPoint(x: 500, y: 100)))
+        #expect(store.save(two, notebook: notebook, page: page))
+        #expect(store.save(testInk(at: CGPoint(x: 500, y: 100)), notebook: notebook, page: page))
+        #expect(lefts(store.drawing(notebook: notebook, page: page)) == [500]) // what was erased is erased
+        #expect(try sizes() == before)
+        #expect(!FileManager.default.subpaths(atPath: dir.path(percentEncoded: false))!.contains { $0.contains(".corrupt-") })
+        if nextRun {
+            store = NotebookStore(directory: dir, retryEvery: .seconds(600))
+            #expect(lefts(store.drawing(notebook: notebook, page: page)) == [500])
+            #expect(store.elements(notebook: notebook, page: page).map(\.id) == [new.id])
+            store = NotebookStore(directory: dir, retryEvery: .seconds(600)) // and one in which nobody looked at the page
+        }
+        try files.forEach(opensAgain)
+        if nextRun { store = NotebookStore(directory: dir, retryEvery: .seconds(600)) } else { store.retryFailedSaves() }
+        #expect(lefts(store.drawing(notebook: notebook, page: page)) == [100, 500])
+        #expect(PageElements.pile(store.elements(notebook: notebook, page: page)).map(\.id) == [old.id, new.id])
+        // Once only: from here the page is what is written on it, in its own two files.
+        #expect(store.save(testInk(at: CGPoint(x: 500, y: 100)), notebook: notebook, page: page))
+        let fresh = NotebookStore(directory: dir)
+        #expect(lefts(fresh.drawing(notebook: notebook, page: page)) == [500])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder(notebook)).sorted() == files.map(\.lastPathComponent).sorted())
+    }
+
+    /// Nobody has to write or to open the page again for it.
+    @Test func aPageThatDidNotOpenComesBackByItself() async throws {
+        let (notebook, page, files, old) = try unopenedPage()
+        let store = NotebookStore(directory: dir, retryEvery: .milliseconds(20)), revision = store.notebook(notebook)?.pages[0].revision
+        var came: (ink: PKDrawing?, things: [PageElement]?)
+        store.inkOpened = { _, _, now in came.ink = now }
+        store.elementsOpened = { _, _, _, now in came.things = now }
+        _ = (store.drawing(notebook: notebook, page: page), store.elements(notebook: notebook, page: page))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(came.ink == nil && came.things == nil)
+        try files.forEach(opensAgain)
+        try await until { came.ink != nil && came.things != nil }
+        #expect(came.ink.map(lefts) == [100] && came.things == [old])
+        #expect(store.notebook(notebook)?.pages[0].revision != revision) // its small picture is drawn again
+    }
+
+    /// The file opens, and what it holds is damaged: it is set aside as any damaged file is, and what was written meanwhile is the page.
+    @Test func whatWasWrittenBesideADamagedFileIsThePage() throws {
+        let (notebook, page, files, _) = try unopenedPage(), store = NotebookStore(directory: dir, retryEvery: .seconds(600))
+        _ = store.drawing(notebook: notebook, page: page)
+        store.save(testInk(at: CGPoint(x: 300, y: 100)), notebook: notebook, page: page)
+        try opensAgain(files[0])
+        try Data("no ink at all".utf8).write(to: files[0])
+        store.retryFailedSaves()
+        #expect(lefts(store.drawing(notebook: notebook, page: page)) == [300])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder(notebook)).contains { $0.hasPrefix(files[0].lastPathComponent + ".corrupt-") })
+    }
+
+    /// The file opens after something was written beside it, and the page is copied before anyone asked for it again.
+    @Test func aPageThatDidNotOpenIsCopiedWithWhatWasWrittenBesideIt() throws {
+        let (notebook, page, files, _) = try unopenedPage(), store = NotebookStore(directory: dir, retryEvery: .seconds(600))
+        _ = store.drawing(notebook: notebook, page: page)
+        store.save(testInk(at: CGPoint(x: 300, y: 100)), notebook: notebook, page: page)
+        try files.forEach(opensAgain)
+        store.duplicatePages([page], in: notebook)
+        let copy = try #require(store.notebook(notebook)?.livePages.last { $0.id != page }?.id)
+        #expect(lefts(store.drawing(notebook: notebook, page: copy)) == [100, 300])
+        #expect(lefts(store.drawing(notebook: notebook, page: page)) == [100, 300])
+    }
+
     @Test func theChipSaysItInWordsWithTheTime() throws {
         let time = try #require(Calendar.current.date(bySettingHour: 9, minute: 5, second: 30, of: .now))
         #expect(SaveState.saved(time).label == "נשמר · 09:05")
@@ -203,6 +295,56 @@ struct SaveStateTests {
         #expect(try Data(contentsOf: dir.appending(path: "\(notebook.id.uuidString)/\(aside)")) == odd)
         #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == 1)
         #expect(store.lastError == nil)
+    }
+
+    /// A page with this ink whose file is then damaged as a disk does it: the bytes change, the file stays.
+    /// `marked` false is a file of an earlier version, which carries nothing to tell it by.
+    private func damagedPage(_ ink: PKDrawing, marked: Bool, _ damage: (inout Data) -> Void) throws -> (notebook: UUID, page: UUID, file: URL, bytes: Data) {
+        let store = NotebookStore(directory: dir), notebook = store.create(title: "סטטיסטיקה א"), page = notebook.pages[0].id
+        #expect(store.save(ink, notebook: notebook.id, page: page))
+        let file = store.pageURL(notebook: notebook.id, page: page)
+        var bytes = try Data(contentsOf: file)
+        if !marked { try bytes.write(to: file, options: .atomic) } // another file in its place
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == ink.strokes.count)
+        damage(&bytes)
+        let open = try FileHandle(forWritingTo: file)
+        try open.write(contentsOf: bytes)
+        try open.close()
+        return (notebook.id, page, file, bytes)
+    }
+
+    private func isToldOfAndKept(_ made: (notebook: UUID, page: UUID, file: URL, bytes: Data)) throws {
+        let store = NotebookStore(directory: dir)
+        #expect(store.drawing(notebook: made.notebook, page: made.page).strokes.isEmpty)
+        #expect(store.lastError == "דף אחד לא נקרא. הקובץ שלו נשאר במקומו.")
+        #expect(try Data(contentsOf: made.file) == made.bytes)
+
+        // Writing there does not take its place either.
+        #expect(store.save(testInk(), notebook: made.notebook, page: made.page))
+        let aside = try #require(try FileManager.default.contentsOfDirectory(atPath: folder(made.notebook)).first { $0.contains(".drawing.corrupt-") })
+        #expect(try Data(contentsOf: URL(filePath: folder(made.notebook)).appending(path: aside)) == made.bytes)
+        #expect(NotebookStore(directory: dir).drawing(notebook: made.notebook, page: made.page).strokes.count == 1)
+    }
+
+    /// One wrong bit in its seventh byte, from which PencilKit throws what Swift cannot catch.
+    @Test(arguments: [true, false]) func aPageFileThatWouldCloseTheAppIsToldOfAndStaysInItsPlace(marked: Bool) throws {
+        try isToldOfAndKept(damagedPage(testInk(), marked: marked) { $0[6] ^= 2 })
+    }
+
+    /// From some wrong bits PencilKit reads the page with strokes missing, or with others, and says nothing.
+    @Test func aPageFileWithAnyWrongByteIsNeverShownAsIfItWereWhole() throws {
+        let made = try damagedPage(testInk(), marked: true) { _ in }
+        let store = NotebookStore(directory: dir)
+        for at in stride(from: 0, to: made.bytes.count, by: 7) {
+            var bytes = made.bytes
+            bytes[at] ^= 16
+            let open = try FileHandle(forWritingTo: made.file)
+            try open.write(contentsOf: bytes)
+            try open.close()
+            store.lastError = nil
+            #expect(store.drawing(notebook: made.notebook, page: made.page).strokes.isEmpty)
+            #expect(store.lastError != nil)
+        }
     }
 
     // MARK: Ink that did not reach disk
@@ -461,6 +603,33 @@ struct SaveStateTests {
         try await until { (try? revision()) == 5 }
         #expect(try bookmarks() == 3)
         #expect(store.saveState == .saved(store.lastSaved))
+    }
+
+    /// The first stroke on a page does not wait for a list of very many pages: its ink is on disk at
+    /// once and the list follows. An app that stopped in between has the page and its ink all the same.
+    @Test func theFirstStrokeOnAPageDoesNotWaitForALongList() async throws {
+        let store = NotebookStore(directory: dir)
+        let notebook = store.create(title: "סטטיסטיקה א")
+        for _ in 0..<320 { store.addPage(to: notebook.id) }
+        #expect(store.addWaitingPage(to: notebook.id))
+        let page = try #require(store.notebook(notebook.id)?.pages.last?.id)
+        store.save(testInk(), notebook: notebook.id, page: page, later: true)
+        #expect(try list()[0].pages.last?.id != page) // it is on its way
+
+        let stopped = dir.deletingLastPathComponent().appending(path: "stopped-\(UUID().uuidString)")
+        try FileManager.default.copyItem(at: dir, to: stopped)
+        defer { try? FileManager.default.removeItem(at: stopped) }
+        let next = NotebookStore(directory: stopped)
+        #expect(next.notebook(notebook.id)?.livePages.last?.id == page)
+        #expect(next.drawing(notebook: notebook.id, page: page).strokes.count == testInk().strokes.count)
+
+        try await until { (try? list()[0].pages.last)?.id == page }
+        #expect(try list()[0].pages.last?.revision == 1 && store.saveState == .saved(store.lastSaved))
+        // A save that is the last before the app goes away has the list with it.
+        #expect(store.addWaitingPage(to: notebook.id))
+        let last = try #require(store.notebook(notebook.id)?.pages.last?.id)
+        store.save(testInk(), notebook: notebook.id, page: last)
+        #expect(try list()[0].pages.last?.id == last)
     }
 
     /// A change that writes the list goes through before the next try: that settles it too.

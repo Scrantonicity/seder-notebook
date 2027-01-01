@@ -14,6 +14,8 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     /// Only where there is a screen to go back to. Over an open notebook it draws in the list of
     /// notebooks, unless the student chose that it goes back there too.
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1 && !EdgeSwipe.answered(in: view)
+        guard viewControllers.count > 1 else { return false }
+        NotebookCanvasView.letGoOfFingers(in: view)
+        return !EdgeSwipe.answered(in: view)
     }
 }

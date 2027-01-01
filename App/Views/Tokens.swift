@@ -28,8 +28,8 @@ enum Radius {
     static let small: CGFloat = 8
     /// A row of a list and the field over it.
     static let row: CGFloat = 8
-    /// A key, a field.
-    static let key: CGFloat = 12
+    /// A key, a field. The same as on the site: what is round is only what is round by nature.
+    static let key: CGFloat = 10
     /// A box that floats, a popover's card, a notebook's card.
     static let surface: CGFloat = 16
     /// A sheet, and the page of the library on its dark frame.
@@ -83,6 +83,8 @@ nonisolated enum Size {
     /// The folder of a subject at the head of its screen, and where a new one is made.
     static let folder: CGFloat = 92
     static let folderLarge: CGFloat = 132
+    /// The card of a lesson or of a date on the first screen. Very large words get a wider one: the hours are in one line.
+    static func dayCard(_ words: DynamicTypeSize) -> CGFloat { words.isAccessibilitySize ? 336 : 208 }
     /// A wide key with a picture and a word, one of a few under the date.
     static let quick: CGFloat = 56
     /// The one filled key of a screen and the side bar's field as they are drawn; a finger finds
@@ -96,9 +98,9 @@ nonisolated enum Size {
     static let swatch: CGFloat = 24
     /// The bar over the keyboard while a text is typed.
     static let toolStrip: CGFloat = 52
-    /// The dot that stands for a width of a tool, from its thinnest to its thickest.
-    static let widthDots: ClosedRange<CGFloat> = 3...18
-    /// The knob of the slider of widths: the largest dot, with a rim around it.
+    /// The thickest a dot or a line that shows a width is drawn: it stays inside its key.
+    static let widthShown: CGFloat = 36
+    /// The knob of the slider of widths. A thicker dot than that lies over it.
     static let widthKnob: CGFloat = 26
     /// The short line that what can be pulled is held by.
     static let grip = CGSize(width: 28, height: 3)
@@ -146,6 +148,15 @@ nonisolated enum Size {
     static let sticker: CGFloat = 80
     /// The writing of a page on the screen that reads it.
     static let handwriting: CGFloat = 320
+    /// What the study timer says when a round ends, before it goes on to another line.
+    static let studyLine: CGFloat = 200
+    static let studyLineLarge: CGFloat = 320
+    // Room that its card leaves at the foot of the page for what may lie there.
+    // ponytail: measured by eye, with the ordinary letters; measure the things themselves if one of them grows.
+    static let counterRoom = CGSize(width: 190, height: 44)
+    static let freshRoom = CGSize(width: 480, height: 60)
+    static let triesRoom = CGSize(width: 704, height: 96)
+    static let appleTray: CGFloat = 96
 }
 
 /// What was not yet written at the second that is heard, under the page's own paper.
@@ -176,8 +187,12 @@ extension Color {
     static let box = Color(UIColor.paper)
     /// The ground of the chosen row of a list.
     static let chosen = Color(UIColor.tint)
-    /// The ground of the one key that acts on a screen; what is written on it is white.
-    static let keyFill = Color(UIColor.pair(0x141C29, 0x4C74D9))
+    /// The ground of the one key that acts on a screen; what is written on it is white. Outside a
+    /// subject it is this blue, and inside one the subject's own (`keyTone`). Never black.
+    static let keyFill = Color(UIColor.pair(0x2E4681, 0x38569F))
+    /// What is drawn and not written on: the ring of a chosen page, a bar that fills, a switch that
+    /// is on. On a dark screen it is brighter than the key, whose edge nobody has to see.
+    static let mark = Color(UIColor.pair(0x2E4681, 0x4C74D9))
     /// For what can be taken back but is worth a second look: moving to the trash.
     static let caution = Color(UIColor.pair(0x96490B, 0xF0A865))
     /// For what cannot be undone.
@@ -220,6 +235,19 @@ extension Color {
     static let link = Color(UIColor.pair(0x22335E, 0xA9BEF2))
     /// Over what is behind a bar or a card that was opened over it.
     static let scrim = Color(UIColor.hex(0x121A28)).opacity(0.32)
+}
+
+/// Written out, because the macro for it needs Xcode, and this file is also checked without one.
+private struct KeyTone: EnvironmentKey {
+    static let defaultValue = Color.keyFill
+}
+
+extension EnvironmentValues {
+    /// The colour of the key that acts, where this view stands.
+    var keyTone: Color {
+        get { self[KeyTone.self] }
+        set { self[KeyTone.self] = newValue }
+    }
 }
 
 extension UIColor {
@@ -294,6 +322,9 @@ nonisolated struct CourseTones: Equatable {
     ]
     /// The ground behind its papers: pale, and on a dark screen its dark.
     var ground: UIColor { .pair(pale, ink) }
+    /// The one key that acts, inside the subject: nearly its dark, and a step lighter on a dark
+    /// screen. White words read on it, whatever shade was picked.
+    var key: UIColor { .pair(deep.mixed(with: main, 0.3).underWhite, deep.mixed(with: main, 0.55).underWhite) }
     /// The ground of a small sign: between the colour and its dark.
     var tile: UIColor { deep.mixed(with: main, 0.52) }
 }
@@ -306,6 +337,21 @@ nonisolated extension UIColor {
         other.getRed(&b.r, green: &b.g, blue: &b.b, alpha: nil)
         func one(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * part }
         return UIColor(red: one(a.r, b.r), green: one(a.g, b.g), blue: one(a.b, b.b), alpha: 1)
+    }
+
+    /// How far white words stand out on it, as WCAG counts: 4.5 is enough to read.
+    var contrastWithWhite: CGFloat {
+        var (r, g, b) = (CGFloat(0), CGFloat(0), CGFloat(0))
+        getRed(&r, green: &g, blue: &b, alpha: nil)
+        func linear(_ part: CGFloat) -> CGFloat { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        return 1.05 / (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) + 0.05)
+    }
+
+    /// This colour, darkened only as far as white words need.
+    var underWhite: UIColor {
+        var colour = self
+        while colour.contrastWithWhite < 4.5 { colour = colour.mixed(with: .black, 0.04) }
+        return colour
     }
 }
 
@@ -512,6 +558,10 @@ nonisolated enum Thing {
     static let barKeyWide: CGFloat = 96
     /// The line around a locked one.
     static let dash: [NSNumber] = [4, 4]
+    /// The line the lasso draws: longer, for each of its dashes is felt as it comes out behind the pencil.
+    static let loopDash: [CGFloat] = [9, 7]
+    /// The least time between two of these ticks: about 16 in a second. A fast loop skips dashes, and is a texture and no buzz.
+    static let loopTick: TimeInterval = 0.06
     /// The round of a picture's corners and the line on its edge, when they are first turned on
     /// and as far as they go, in the page's points.
     static let pictureCorner: CGFloat = 16

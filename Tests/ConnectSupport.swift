@@ -146,6 +146,10 @@ nonisolated final class Campus: Sendable {
         var pdfs: [UUID: Data] = [:]
         /// The questions that wait. One that was opened waits no longer.
         var asks: [PenAsk] = []
+        /// What the platform gives of a file that has no PDF.
+        var originals: [UUID: (mime: String, data: Data)] = [:]
+        /// Said to every download of an original.
+        var insteadOfOriginal: StubPlatform.Answer?
         /// Said to every call but signing in and out.
         var instead: StubPlatform.Answer?
         /// Said to the calls that have these words in them.
@@ -204,8 +208,12 @@ nonisolated final class Campus: Sendable {
             guard let id, let file = (says.today.lessons.flatMap(\.material) + says.files.values.joined()).first(where: { $0.id == id }) else { break }
             var answer = (try? JSONSerialization.jsonObject(with: PenAPI.encoder.encode(file))) as? [String: Any] ?? [:]
             if let pdf = says.pdfs[id] {
-                answer.merge(["url": "\(origin)/pdf/\(id)", "sha256": SHA256.hash(data: pdf).map { String(format: "%02x", $0) }.joined(),
+                answer.merge(["url": "\(origin)/pdf/\(id)", "sha256": hash(of: pdf),
                               "bytes": pdf.count, "mime": "application/pdf", "expiresAt": "2099-01-01T00:00:00Z"]) { $1 }
+            }
+            if let original = says.originals[id] {
+                answer["original"] = ["mime": original.mime, "bytes": original.data.count, "sha256": hash(of: original.data),
+                                      "url": "\(origin)/original/\(id)", "expiresAt": "2099-01-01T00:00:00Z"] as [String: any Sendable]
             }
             return .status(200, (try? JSONSerialization.data(withJSONObject: answer)) ?? Data())
         case ("PUT", "pages"):
@@ -228,16 +236,20 @@ nonisolated final class Campus: Sendable {
             guard let id, !pages.isEmpty, pages.allSatisfy({ says.pages[$0]?.isDone == true }) else { return StubPlatform.refusal(400, "SDR-PEN-007") }
             says.answers[id] = pages
             return .status(204)
+        case ("GET", "original"): if let id, let original = says.originals[id] { return says.insteadOfOriginal ?? .status(200, original.data) }
         case ("GET", "pdf"): if let id, let pdf = says.pdfs[id] { return .status(200, pdf) }
         default: break
         }
         return StubPlatform.refusal(404, "SDR-PEN-004")
     }
 
+    static func hash(of data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
     private static func json(_ value: some Encodable) -> StubPlatform.Answer { .status(200, (try? PenAPI.encoder.encode(value)) ?? Data()) }
 }
 
-/// A PDF of so many slides. No two are the same file.
+/// A PDF of so many slides, one at least: CoreGraphics gives a blank page to a PDF nothing was drawn in.
+/// No two are the same file.
 nonisolated func testPDF(_ slides: Int) throws -> Data {
     let data = NSMutableData()
     var box = CGRect(x: 0, y: 0, width: 1280, height: 720)
@@ -252,12 +264,34 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
     return data as Data
 }
 
+/// Makes the pages of an original as a test tells it to, and remembers of what.
+@MainActor final class PageMaker {
+    private(set) var asked: [String] = []
+    private(set) var made: [URL] = []
+    /// In place of a PDF of two slides.
+    var bytes: Data?
+    var fails: (any Error)?
+    /// What happens while the pages are being made.
+    var meanwhile: () async -> Void = {}
+
+    func pages(of original: URL) async throws -> URL {
+        asked.append(original.lastPathComponent)
+        await meanwhile()
+        if let fails { throw fails }
+        let url = FileManager.default.temporaryDirectory.appending(path: "made-\(UUID()).pdf")
+        try (bytes ?? testPDF(2)).write(to: url)
+        made.append(url)
+        return url
+    }
+}
+
 /// A student's iPad over a made-up platform, an hour before the first of the day's lessons.
 @MainActor final class StudentIPad {
     let campus: Campus
     let library = tempDirectory()
     let settings = UserDefaults(suiteName: "platform \(UUID())")!
     let held: Locked<PenToken?>
+    let maker = PageMaker()
     private let vault: TokenVault
     private let calendar: [Lesson]
     private let clock = Locked(Date(timeIntervalSince1970: 1_798_096_500)) // 2026-12-24, 07:15 in Greenwich
@@ -271,21 +305,21 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
         self.calendar = calendar
         (vault, held) = TokenVault.memory()
         settings.set(!calendar.isEmpty, forKey: "lessons.on")
-        (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock)
+        (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker)
     }
 
     /// The app is closed, and opened again.
-    func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock) }
+    func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker) }
 
     private static func launch(_ library: URL, _ campus: Campus, _ vault: TokenVault, _ calendar: [Lesson], _ settings: UserDefaults,
-                               _ clock: Locked<Date>) -> (NotebookStore, LessonDesk, SederDesk) {
+                               _ clock: Locked<Date>, _ maker: PageMaker) -> (NotebookStore, LessonDesk, SederDesk) {
         let now = { clock.withLock { $0 } }
         let store = NotebookStore(directory: library)
         let source = LessonSource(isAllowed: { true }, ask: { true }, calendars: { [LessonCalendar(id: "c", title: "לימודים", account: "")] },
                                   lessons: { _, _ in calendar })
         let lessons = LessonDesk(store: store, source: source, settings: settings, now: now)
         let connection = SederConnection(address: campus.platform.origin, library: library, vault: vault, session: StubPlatform.session, now: now)
-        return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now))
+        return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now, pages: { try await maker.pages(of: $0) }))
     }
 
     func wait(minutes: Double) { clock.withLock { $0 += minutes * 60 } }

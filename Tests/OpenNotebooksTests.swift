@@ -92,6 +92,15 @@ struct OpenNotebooksTests {
         #expect(open == { var none = OpenNotebooks(); none.leave(); return none }())
     }
 
+    @Test func aNotebookThatIsDeletedFromTheLibraryIsForgotten() {
+        var open = two()
+        open.leave()
+        open.keep(only: [b])
+        #expect(open.tabs == [b] && open.sides.isEmpty, "nothing opens by itself")
+        open.back(to: b)
+        #expect(open.sides.map(\.notebook) == [b])
+    }
+
     @Test func manyTabsLoseTheOldestAndNeverOneOnScreen() {
         var open = two()
         for _ in 0..<12 { open.go(to: UUID()) }
@@ -171,5 +180,137 @@ struct OpenNotebooksTests {
         """
         let side = try #require(OpenNotebooks(kept: Data(kept.utf8)).here)
         #expect(side.page?.uuidString == "A1B2C3D4-58A4-4F7E-8F3B-5D1B0C9A6E33" && side.sight == nil)
+    }
+
+    // MARK: The list that asks for a second notebook
+
+    @Test(arguments: [(CGSize(width: 1180, height: 820), false), (CGSize(width: 820, height: 1180), true)])
+    func aTapInTheListThatAsksOpensBesideTheOneInUse(size: CGSize, stacked: Bool) {
+        var open = OpenNotebooks()
+        open.open(a)
+        let stays = open.here?.id
+        open.choose(b, beside: true, in: size)
+        // The one in use stays where it is, at the right or above; the chosen one is in hand.
+        #expect(open.sides.map(\.notebook) == [a, b] && open.sides[0].id == stays && open.here?.notebook == b)
+        #expect(open.stacked == stacked && open.arrangement(in: size) == (stacked ? .column : .row))
+    }
+
+    @Test func theNotebookInUseCanBeChosenToo() throws {
+        var open = OpenNotebooks()
+        let page = UUID()
+        open.open(a)
+        open.turned(to: page, in: try #require(open.here).id)
+        open.choose(a, beside: true, in: CGSize(width: 1180, height: 820))
+        #expect(open.sides.map(\.notebook) == [a, a] && open.sides.map(\.page) == [page, page] && open.tabs == [a])
+    }
+
+    @Test func aTapInTheListThatDoesNotAskGoesToTheNotebook() {
+        let size = CGSize(width: 1180, height: 820)
+        var one = OpenNotebooks()
+        one.open(a)
+        one.choose(b, beside: false, in: size)
+        #expect(one.sides.map(\.notebook) == [b] && one.tabs == [a, b])
+        // With two open already there is no third: it takes the place of the one in use.
+        for asks in [true, false] {
+            var open = two()
+            open.choose(c, beside: asks, in: size)
+            #expect(open.sides.map(\.notebook) == [a, c])
+            open.choose(a, beside: asks, in: size)
+            #expect(open.sides.map(\.notebook) == [a, c] && open.here?.notebook == a)
+        }
+    }
+
+    @Test func theOfferIsThereWhereTwoHaveRoom() {
+        for (width, height) in [(1180.0, 820.0), (820, 1180), (590, 820), (400, 820), (640, 500)] {
+            #expect(OpenNotebooks.hasRoom(in: CGSize(width: width, height: height)))
+        }
+        #expect(!OpenNotebooks.hasRoom(in: CGSize(width: 400, height: 639)) && !OpenNotebooks.hasRoom(in: .zero))
+        // Where it is offered, both are then seen.
+        for width in stride(from: 320.0, through: 1400, by: 20) {
+            for height in stride(from: 320.0, through: 1400, by: 20) {
+                let size = CGSize(width: width, height: height)
+                guard OpenNotebooks.hasRoom(in: size) else { continue }
+                var open = OpenNotebooks()
+                open.open(a)
+                open.choose(b, beside: true, in: size)
+                #expect(open.arrangement(in: size) != .one, "\(size)")
+            }
+        }
+    }
+
+    /// At every width, with every number of tools: the way back, the key, the box and the capsule lie
+    /// in a row with room between them.
+    @MainActor @Test func theKeyAndTheBoxNeverMeet() {
+        for width in stride(from: 320.0, through: 1400, by: 1) {
+            let area = CGSize(width: width, height: 820)
+            for tools in 1...12 {
+                for adding in 2...4 where OpenNotebooks.keyFits(in: area, box: (tools, adding)) {
+                    let box = ToolBarLayout(dock: .top, size: OpenNotebooks.beside(theKeyIn: area), tools: tools, adding: adding)
+                    let row = 2 * ToolBarLayout.height + box.length + ToolBarLayout.capsule(4) + 4 * ToolBarLayout.edge
+                    #expect(row <= width, "\(width) \(tools) \(adding)")
+                    #expect(box.adds >= min(adding, 3) && box.tools >= min(tools, 3))
+                }
+            }
+        }
+    }
+
+    @MainActor @Test func theKeyIsThereWhereverItHasRoom() {
+        func key(_ width: CGFloat, box: Bool) -> Bool { OpenNotebooks.keyFits(in: CGSize(width: width, height: 820), box: box ? (6, 3) : nil) }
+        #expect(key(1180, box: true) && key(820, box: true) && !key(590, box: true)) // in the menu there
+        #expect(key(590, box: false) && !key(400, box: false))
+    }
+
+    // MARK: A notebook that went to the trash
+
+    @Test func theOtherHalfHasTheScreen() {
+        for gone in [a, b] {
+            for active in [a, b] {
+                var open = two()
+                open.go(to: active)
+                let stays = open.sides.first { $0.notebook != gone }
+                open.keep(only: Set([a, b, c]).subtracting([gone]))
+                #expect(open.sides == [stays].compactMap { $0 } && open.here == stays && !open.tabs.contains(gone))
+            }
+        }
+    }
+
+    @Test func inBothHalvesItLeavesTheLibrary() {
+        var open = OpenNotebooks()
+        open.open(a)
+        open.open(a, on: .left)
+        open.keep(only: [b])
+        #expect(open.shown.isEmpty && open.tabs.isEmpty)
+        open.back(to: b)
+        #expect(open.sides.map(\.notebook) == [b])
+    }
+
+    @Test func aloneItGivesTheScreenToTheTabBesideIt() {
+        var open = OpenNotebooks()
+        for notebook in [a, b, c] { open.go(to: notebook) }
+        open.go(to: b)
+        open.keep(only: [a, c])
+        #expect(open.here?.notebook == c && open.tabs == [a, c])
+    }
+
+    /// The tabs are kept while their row is hidden, and the student does not know of them.
+    @Test func aloneWithNoRowOfTabsItLeavesTheLibrary() {
+        var open = OpenNotebooks()
+        open.open(a)
+        open.leave()
+        for notebook in [b, c] { open.go(to: notebook) }
+        open.keep(only: [a, b], rowShown: false)
+        // Nor are the pages of `a`, which was open before the library, seen on the way there.
+        #expect(open.sides.isEmpty && open.shown.isEmpty && open.tabs == [a, b])
+        // One that goes while another is on the screen changes nothing there.
+        open.go(to: a)
+        open.keep(only: [a], rowShown: false)
+        #expect(open.here?.notebook == a && open.tabs == [a])
+    }
+
+    @Test func withNoRowOfTabsTheOtherHalfStillHasTheScreen() {
+        var open = two()
+        let stays = open.sides[0]
+        open.keep(only: [a], rowShown: false)
+        #expect(open.sides == [stays] && open.here == stays)
     }
 }

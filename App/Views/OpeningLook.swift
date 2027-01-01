@@ -147,7 +147,7 @@ struct OpeningKeyStyle: ButtonStyle {
             .padding(.horizontal, Space.s5)
             .padding(.vertical, Space.s2)
             .frame(maxWidth: .infinity, minHeight: max(fit.at(68), Size.field))
-            .background(Color.keyFill, in: RoundedRectangle(cornerRadius: Radius.surface, style: .continuous))
+            .background(Color.keyFill, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
             .scaleEffect(configuration.isPressed ? Motion.press : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(configuration.isPressed ? Motion.quick : Motion.give, value: configuration.isPressed)

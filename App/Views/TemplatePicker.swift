@@ -111,6 +111,7 @@ struct TemplatePicker: View {
         } message: { _ in
             Text("דפים שכבר נעשו ממנה נשארים כמו שהם.")
         }
+        .onAppear { if shelf.isUnopened { trouble = ListNotOpened().localizedDescription } }
         .alert(trouble ?? "", isPresented: Binding(get: { trouble != nil }, set: { if !$0 { trouble = nil } })) {
             Button("סגירה") {}
         }
@@ -278,14 +279,14 @@ extension TemplateShelf {
 extension NotebookStore {
     /// Keeps a page as it is now, with everything on it, as a template of the student's own.
     /// A canvas that shows the page flushes first.
-    /// ponytail: the ink goes in as a picture at twice the page's size, as in an exported PDF.
+    /// ponytail: the ink goes in as a picture at twice the page's size, as on a printed page.
     @discardableResult
     func keepAsTemplate(_ page: Page, in id: UUID, title: String) throws -> OwnTemplate {
         let source = page.background.flatMap { PDFDocument(url: sourceURL(notebook: id, source: $0.source)) }
         let pdf = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page.size)).pdfData { context in
             context.beginPage()
             PageImage.draw(page, ink: drawing(notebook: id, page: page.id), source: source, elements: elements(notebook: id, page: page.id),
-                           media: mediaFolder(id), in: context.cgContext)
+                           media: mediaFolder(id), strokes: false, in: context.cgContext)
         }
         return try templates.add(pdf, title: title, color: page.paperColor)
     }

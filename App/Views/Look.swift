@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// The look of a key the app draws: ink with white words for the one that acts, a soft capsule for
-/// the others, 44 points high. A modifier, so that a menu's label can wear it too.
+/// The look of a key the app draws: the subject's colour with white words for the one that acts, a
+/// soft ground for the others, one corner for both, 44 points high. A modifier, so that a menu's label can wear it too.
 struct KeyLook: ViewModifier {
     var filled = false
     var tint = Color.text
     /// As wide as there is room for.
     var wide = false
+    @Environment(\.keyTone) private var keyTone
 
     func body(content: Content) -> some View {
         content
@@ -14,9 +15,7 @@ struct KeyLook: ViewModifier {
             .foregroundStyle(filled ? .white : tint)
             .padding(.horizontal, Space.s5)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: Size.control)
-            .background {
-                if filled { RoundedRectangle(cornerRadius: Radius.key, style: .continuous).fill(Color.keyFill) } else { Capsule().fill(Color.field) }
-            }
+            .background(filled ? keyTone : Color.field, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
             .contentShape(Rectangle())
     }
 }
@@ -36,8 +35,8 @@ struct KeyStyle: ButtonStyle {
     }
 }
 
-/// A key at the head of a sheet: a picture in a circle, the one that keeps what was done on the
-/// accent. Its name is said, not written. On a grey sheet the circle is `raised`: white.
+/// A key at the head of a sheet: a picture alone, the one that keeps what was done in the key's
+/// colour. Its name is said, not written. On a grey sheet its ground is `raised`: white.
 struct RoundKey: View {
     let title: String
     let icon: String
@@ -45,6 +44,7 @@ struct RoundKey: View {
     var raised = false
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.keyTone) private var keyTone
 
     init(_ title: String, _ icon: String, filled: Bool = false, raised: Bool = false, action: @escaping () -> Void) {
         (self.title, self.icon, self.filled, self.raised, self.action) = (title, icon, filled, raised, action)
@@ -57,8 +57,8 @@ struct RoundKey: View {
                 .font(.iconRow.weight(.medium))
                 .foregroundStyle(filled ? .white : Color.icon)
                 .frame(width: Size.control, height: Size.control)
-                .background(filled ? Color.keyFill : raised ? Color.box : Color.field, in: Circle())
-                .contentShape(Circle())
+                .background(filled ? keyTone : raised ? Color.box : Color.field, in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
+                .contentShape(Rectangle())
                 .opacity(isEnabled ? 1 : 0.4)
         }
         .buttonStyle(PressStyle(isKey: true))
@@ -331,7 +331,7 @@ struct SelectionMark: View {
         ZStack {
             // A white ring keeps the mark clear of whatever page it sits on.
             Circle().fill(Color.box).padding(-Space.nudge)
-            Circle().fill(on ? Color.keyFill : Color.box)
+            Circle().fill(on ? Color.mark : Color.box)
             Circle().strokeBorder(Color.text.opacity(on ? 0 : 0.22), lineWidth: Size.ring)
             if on {
                 Image(icon: "checkmark")
@@ -439,5 +439,24 @@ private struct StaysOpen: UIViewRepresentable {
                 }
             }
         }
+    }
+}
+
+/// The keys of a notebook, and of every sheet over it, wear the colour of its subject. Looked up when
+/// it opens and when the subjects change, not with every stroke that is saved.
+struct SubjectKeys: ViewModifier {
+    let notebook: UUID
+    @Environment(NotebookStore.self) private var store
+    @State private var tone = Color.keyFill
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.keyTone, tone)
+            .onChange(of: store.subjects, initial: true) { look() }
+            .onChange(of: notebook) { look() }
+    }
+
+    private func look() {
+        tone = store.notebook(notebook).flatMap { Library.subject(of: $0, in: store.subjects) }.map { Color($0.tones.key) } ?? .keyFill
     }
 }

@@ -121,6 +121,7 @@ struct CopyScreen: View {
     /// What the folder that is being chosen is for.
     @State private var purpose = Purpose.keep
     @State private var found: Found?
+    @State private var asked: UnlockAsk?
     /// What came of the last thing asked for here.
     @State private var said: String?
     @State private var working = false
@@ -157,14 +158,14 @@ struct CopyScreen: View {
                         .accessibilityIdentifier("copies.subjects")
                     }
                     Button("לגבות עכשיו") { Task { await desk.run() } }.disabled(desk.progress != nil)
-                    Button("בחירת תיקייה אחרת") { pick(.keep) }
+                    Button("בחירת תיקייה אחרת") { letOut { pick(.keep) } }
                     Button("להפסיק את הגיבוי", role: .destructive) { desk.stop() }
                 } else {
                     if desk.hasCloud {
-                        Button("גיבוי ל־iCloud") { Task { await desk.keepInCloud() } }
+                        Button("גיבוי ל־iCloud") { letOut { Task { await desk.keepInCloud() } } }
                             .accessibilityIdentifier("copies.keepInCloud")
                     }
-                    Button("בחירת תיקייה לגיבוי") { pick(.keep) }
+                    Button("בחירת תיקייה לגיבוי") { letOut { pick(.keep) } }
                         .accessibilityIdentifier("copies.keep")
                     if let failure = desk.failure { Text(failure).foregroundStyle(Color.caution) }
                 }
@@ -174,11 +175,11 @@ struct CopyScreen: View {
                 Text("כל מחברת שהשתנתה מועתקת לגיבוי כשסוגרים אותה, וגם כשיוצאים מהאפליקציה. כשהאייפד מחובר ל־iCloud, הגיבוי נשמר בחשבון ה־iCloud שלך, ותופס בו מקום. הוא נשאר שם גם אם האפליקציה נמחקת. אפשר לבחור תיקייה אחרת, באייפד או ב־iCloud Drive. עננים אחרים לרוב לא נותנים לאפליקציה לבחור בהם תיקייה. מה שנמחק כאן נשאר בגיבוי. מחברות שבסל לא מגובות.")
             }
             Section {
-                Button("עותק של כל המחברות") { pick(.copy) }
+                Button("עותק של כל המחברות") { letOut { pick(.copy) } }
                     .disabled(working || store.liveNotebooks.isEmpty)
                     .accessibilityIdentifier("copies.copy")
             } footer: {
-                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות.")
+                Text("תיקייה אחת עם הכול: כתב, טקסט, תמונות, מצגות, הקלטות, נושאים וסימניות. היא חוזרת לאפליקציה הזאת בשלמותה. קבצים לכל אפליקציה אחרת שומרים בהגדרות, ב„\(TakeOutScreen.title)”.")
             }
             Section {
                 if desk.hasCloud {
@@ -204,7 +205,10 @@ struct CopyScreen: View {
             }
             if store.locks.hasPassword {
                 Section {
-                    Toggle("גם מחברות נעולות", isOn: Binding(get: { desk.takesLocked }, set: { desk.takesLocked = $0 }))
+                    Toggle("גם מחברות נעולות", isOn: Binding(get: { desk.takesLocked }, set: { on in
+                        if on { asked = .toLetOut { desk.takesLocked = true } } else { desk.takesLocked = false }
+                    }))
+                    .accessibilityIdentifier("copies.locked")
                 } footer: {
                     Text(desk.takesLocked ? "בתיקייה שבחרת הן לא נעולות." : "נשארות בחוץ: \(Words.notebooks(desk.leftOut)). בתיקייה שמחוץ לאפליקציה אין להן נעילה.")
                 }
@@ -218,6 +222,7 @@ struct CopyScreen: View {
             if let said { Text(said).accessibilityIdentifier("copies.said") }
         }
         .task { await desk.lookForCloud() }
+        .modifier(AsksToUnlock(asked: $asked))
         .formStyle(.grouped)
         .navigationTitle("גיבוי ועותקים")
         .navigationBarTitleDisplayMode(.inline)
@@ -250,6 +255,11 @@ struct CopyScreen: View {
         } catch {
             said = error.localizedDescription
         }
+    }
+
+    /// Does it at once, or after the password when locked notebooks go along.
+    private func letOut(_ act: @escaping () -> Void) {
+        if desk.asksFirst { asked = .toLetOut(act) } else { act() }
     }
 
     private func pick(_ purpose: Purpose) {
@@ -405,13 +415,38 @@ struct KeepsCopy: ViewModifier {
                     let made = try await ExportJob([notebook], options: ExportOptions(kind: extra == .text ? .text : .pdf), store: store).files()
                     return made.unread.isEmpty ? made.urls.first.map { CopyExtra.Made.file($0) } ?? .nothing : .unread
                 }
+                desk.takeOut.pdf = { try await Self.pdf(of: $0, in: store, wrote: $1) }
+                desk.takeOut.notebookFile = { try await Self.notebookFile(of: $0, in: store) }
+                desk.takeOut.sound = { try await SoundExport.writeWhole($0, files: $1, to: $2) }
+                desk.takeOut.settle = { NotebookCanvasView.flushAll() } // a page is read from its file
                 await desk.run()
             }
             .onChange(of: phase) {
                 guard phase == .background else { return }
                 let desk = desk
                 beforeLeaving("copy") { await desk.run() }
+                if desk.takeOut.progress != nil { beforeLeaving("take out") { await desk.takeOut.finish() } }
             }
+    }
+
+    /// A notebook as a PDF, with its pages that something is missing on. Nil when it has no page.
+    static func pdf(of notebook: Notebook, in store: NotebookStore, wrote: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> TakeOut.Made? {
+        let job = ExportJob([notebook], store: store)
+        guard job.count > 0 else { return nil }
+        let made = try await job.files(wrote: wrote)
+        return made.urls.first.map { TakeOut.Made(file: $0, unread: Set(made.unread + made.bare).sorted()) }
+    }
+
+    /// A notebook as a file to go on writing in, with its recordings. Nil when it has no page.
+    static func notebookFile(of notebook: Notebook, in store: NotebookStore) async throws -> URL? {
+        func make() async throws -> URL? {
+            // The PDF before it took a while, and the student may be writing.
+            NotebookCanvasView.flushAll()
+            let job = ExportJob([store.notebook(notebook.id) ?? notebook], options: ExportOptions(kind: .notebook, recordings: true), store: store)
+            return job.count == 0 ? nil : try await job.files().urls.first
+        }
+        // A page that was saved while it was read stops it, and the next try finds it at rest.
+        do { return try await make() } catch CocoaError.fileReadUnknown { return try await make() }
     }
 }
 

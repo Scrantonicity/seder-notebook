@@ -283,7 +283,7 @@ private struct OpeningStart: View {
                         .accessibilityIdentifier("opening.trouble")
                 }
                 if canConnect {
-                    way("יש לי חשבון בסדר", "הקורסים, השיעורים והמצגות כבר יהיו בפנים.", filled: true, "opening.connect", connect)
+                    way("יש לי חשבון ב-Seder", "הקורסים, השיעורים והמצגות כבר יהיו בפנים.", filled: true, "opening.connect", connect)
                         .disabled(isConnecting)
                 }
                 way(canConnect ? "להתחיל בלי חשבון" : "להתחיל", "שלוש שאלות קצרות, והמחברות מוכנות.", filled: !canConnect, "opening.begin", begin)
@@ -502,7 +502,7 @@ struct OpeningFoot: View {
             .buttonStyle(OpeningKeyStyle(fit: fit))
             .accessibilityIdentifier("opening.next")
     }
-    private var backLink: some View { link("חזרה", "opening.back", back) }
+    private var backLink: some View { OpeningBack(act: back) }
     private var skipLink: some View { link("לדלג, ישר לדף", "opening.skip", skip) }
 
     private func link(_ title: String, _ key: String, _ act: @escaping () -> Void) -> some View {
@@ -510,6 +510,13 @@ struct OpeningFoot: View {
             .buttonStyle(PressStyle())
             .accessibilityIdentifier(key)
     }
+}
+
+/// One screen back: an arrow, the way this language goes back.
+private struct OpeningBack: View {
+    let act: () -> Void
+
+    var body: some View { BarKey("חזרה", "chevron.right", action: act).accessibilityIdentifier("opening.back") }
 }
 
 /// Words that are a key, at the size of the opening.
@@ -745,7 +752,7 @@ private struct OpeningReady: View {
             }
         } under: {
             HStack(spacing: Space.s6) {
-                Button(action: back) { Text("חזרה").modifier(OpeningLink(fit: fit)) }.buttonStyle(PressStyle()).accessibilityIdentifier("opening.back")
+                OpeningBack(act: back)
                 if canWrite { Button(action: library) { Text("לכל המחברות").modifier(OpeningLink(fit: fit)) }.buttonStyle(PressStyle()).accessibilityIdentifier("opening.library") }
             }
             if let signUp { SignUpStrip(fit: fit, act: signUp) }

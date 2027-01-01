@@ -43,6 +43,8 @@ struct SettingsSheet: View {
     @AppStorage(Feel.key) private var feel = true
     @AppStorage(HoverChoice.key) private var hover = HoverChoice.system
     @AppStorage(RulerUnits.key) private var rulerUnits = RulerUnits.auto
+    @AppStorage(PenPressure.Curve.key) private var penCurve = PenPressure.Curve.balanced
+    @AppStorage(QuickInk.key) private var quickInk = ""
     @State private var arranging = ["order", "ruler-order"].contains(Launch.sample)
     /// What a new notebook begins with.
     @State private var fresh = NewNotebook.saved()
@@ -87,6 +89,8 @@ struct SettingsSheet: View {
                     if let copies {
                         NavigationLink { CopyScreen(desk: copies) } label: { SettingRow(icon: "externaldrive", title: "גיבוי", value: copies.brief) }
                             .accessibilityIdentifier("settings.copies")
+                        NavigationLink { TakeOutScreen(copies: copies) } label: { SettingRow(icon: "square.and.arrow.up", title: TakeOutScreen.title, value: copies.takeOut.brief) }
+                            .accessibilityIdentifier("settings.takeOut")
                     }
                     if let lessons {
                         NavigationLink { LessonSettings(desk: lessons) } label: {
@@ -146,15 +150,21 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "course-site", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
+            .task {
+                guard let state = Launch.takeOut, let copies else { return }
+                Launch.seedTakeOut(copies, state)
+                behind = "take-out"
+            }
             .navigationDestination(item: $behind) { screen in
                 if screen == "copies" || screen == "copies-cloud", let copies { CopyScreen(desk: copies) }
+                if screen == "take-out", let copies { TakeOutScreen(copies: copies).frame(maxWidth: Launch.takeOut == "narrow" ? 375 : nil) }
                 if screen == "lessons-settings", let lessons { LessonSettings(desk: lessons) }
                 if screen == "settings-writing" { page("כתיבה") { writing } }
                 if screen == "settings-typing" { TypingSettings() }
                 if screen == "move-in" { MoveInScreen {} }
                 if screen == "report" { ReportScreen() }
-                if screen == "about" { AboutScreen() }
+                if screen == "about" || screen == "course-site" { AboutScreen() }
                 if screen.hasPrefix("platform"), let seder { SederScreen(desk: seder) }
             }
         }
@@ -236,6 +246,16 @@ struct SettingsSheet: View {
             }
         }
         if !systemTools {
+            Section {
+                Picker(selection: $penCurve) {
+                    ForEach(PenPressure.Curve.allCases, id: \.self) { Text(PenChoiceWords.name(of: $0)).tag($0) }
+                } label: { SettingRow(icon: "pencil.tip", title: PenChoiceWords.title, text: PenChoiceWords.text) }
+                    .accessibilityIdentifier("settings.penChoice")
+                if QuickInk.isAsked {
+                    toggle(Binding(get: { quickInk == QuickInk.on }, set: { quickInk = $0 ? QuickInk.on : "" }), "quickInk", "hare",
+                           QuickInkWords.title, QuickInkWords.text(quickInk, steps: QuickInk.steps))
+                }
+            }
             Section("קווים וצורות") {
                 Picker(selection: Binding(get: { steadying }, set: { level in
                     if tools.hasOwnSteadying { asksSteadying = level } else { steady(level, resets: false) }
@@ -293,8 +313,8 @@ struct SettingsSheet: View {
                 ForEach(HoverChoice.allCases, id: \.self) { Text(HoverWords.name(of: $0)).tag($0) }
             } label: { SettingRow(icon: "dot.circle", title: HoverWords.title, text: HoverWords.text) }
                 .accessibilityIdentifier("settings.hover")
-            toggle($feel, "feel", "waveform", "רטט בעט (Pencil Pro)", feel
-                ? "מרגישים כשהעט מחליף כלי, כשקו נצמד, וכשציור הופך לצורה." : "העט לא רוטט.")
+            toggle($feel, "feel", "waveform", "רטט בעט", "רק Apple Pencil Pro רוטט. האייפד עצמו לא רוטט, וגם לא עט אחר.")
+                .felt(.success, feel) { $1 }
         } footer: {
             Text("בכל עט אחר, גם בעט פשוט: מניחים אצבע על הדף ובוחרים \"כלי הכתיבה\". הכלים נפתחים שם.")
         }
@@ -403,7 +423,7 @@ struct SettingsSheet: View {
     }
 
     /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
-    private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
+    private var switchTint: Color? { colorScheme == .dark ? nil : Color.mark }
 }
 
 /// One row: a picture, what it is about, a line that says why where it is needed, and at its end

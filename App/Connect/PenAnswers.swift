@@ -65,7 +65,7 @@ nonisolated struct PenFile: Codable, Hashable, Identifiable, Sendable {
 }
 
 /// A file with a signed link to its PDF, good for some minutes. All five are nil when it has no
-/// PDF. Never kept: the link opens the file for whoever holds it.
+/// PDF, and then there may be an `original`. Never kept: the link opens the file for whoever holds it.
 nonisolated struct PenMaterial: Decodable, Equatable, Identifiable, Sendable {
     let id: UUID
     let course: UUID
@@ -79,6 +79,24 @@ nonisolated struct PenMaterial: Decodable, Equatable, Identifiable, Sendable {
     let sha256: String?
     let url: URL?
     let expiresAt: Date?
+    /// The file as the lecturer gave it, when it has no PDF. Nil from a platform that does not send it.
+    var original: Original? = nil
+
+    struct Original: Decodable, Equatable, Sendable {
+        let mime: String?
+        let bytes: Int?
+        let sha256: String?
+        let url: URL?
+        let expiresAt: Date?
+    }
+
+    /// What there is to download: the PDF, or the original when it is of a kind that is made into
+    /// pages here. Nil when there is neither.
+    var source: (hash: String, link: URL, ending: String)? {
+        if let url { return sha256.map { ($0.lowercased(), url, "pdf") } }
+        guard let original, let link = original.url, let hash = original.sha256, let ending = CoursePages.ending(of: original.mime) else { return nil }
+        return (hash.lowercased(), link, ending)
+    }
 }
 
 /// A question the student chose, on the platform, to solve by hand.

@@ -56,6 +56,21 @@ struct TemplateTests {
         #expect(store.notebooks.isEmpty)
     }
 
+    /// The store asks for the list again by itself.
+    @Test func aListThatDoesNotOpenIsLeftAsItIsAndComesBack() async throws {
+        let made = try store.templates.add(pdf(CGSize(width: 400, height: 600)), title: "דוח", color: .white)
+        let list = dir.appending(path: "templates/templates.json"), held = try Data(contentsOf: list)
+        try doesNotOpen(list)
+        let store = NotebookStore(directory: dir, retryEvery: .milliseconds(20)), shelf = store.templates
+        #expect(shelf.own.map(\.id) == [made.id] && shelf.own.first?.title != "דוח")
+        #expect(throws: ListNotOpened.self) { try shelf.rename(made.id, to: "אחר") }
+        #expect(throws: ListNotOpened.self) { try shelf.remove(made.id) }
+        try opensAgain(list)
+        try await until { shelf.own.first?.title == "דוח" }
+        #expect(try Data(contentsOf: list) == held)
+        #expect(FileManager.default.fileExists(atPath: shelf.file(made.id).path(percentEncoded: false)))
+    }
+
     @Test func aPageKeepsItsTemplateAfterTheTemplateIsDeleted() throws {
         let store = store
         let made = try store.templates.add(pdf(CGSize(width: 400, height: 400)), title: "ריבוע")

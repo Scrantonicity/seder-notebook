@@ -3,12 +3,15 @@ import UIKit
 
 /// The list of notebooks, drawn in over the page: the ones opened last first, each with the page
 /// it was left on. A tap goes to one; held, it opens beside the notebook in use; and it can be
-/// dragged to the edge it is wanted at.
+/// dragged to the edge it is wanted at. Opened by the key to a second notebook it asks which one,
+/// and a tap opens it beside the one in use.
 struct NotebookSwitcher: View {
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Binding var open: OpenNotebooks
     @Binding var isOpen: Bool
+    /// It asks what to open beside the notebook in use.
+    let beside: Bool
     /// The room the notebooks have: beside each other where it is wide, one over the other where it is tall.
     let size: CGSize
     @AppStorage(Library.openedKey) private var openedLast = ""
@@ -34,12 +37,14 @@ struct NotebookSwitcher: View {
                     .accessibilityLabel("סגירת הרשימה")
                     .transition(.opacity.lettingGo)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("מחברות")
+                    Text(beside ? "מה לפתוח לצד המחברת הזאת?" : "מחברות")
                         .font(.appTitle(.title))
                         .foregroundStyle(Color.text)
                         .accessibilityAddTraits(.isHeader)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, Space.s4)
-                        .frame(height: Size.head)
+                        .padding(.vertical, Space.s2)
+                        .frame(minHeight: Size.head)
                     ScrollView {
                         LazyVStack(spacing: Space.s1) { ForEach(notebooks) { row($0) } }
                             .padding(.horizontal, Space.s2)
@@ -60,12 +65,11 @@ struct NotebookSwitcher: View {
 
     private func row(_ notebook: Notebook) -> some View {
         let isHere = open.here?.notebook == notebook.id
-        let left = notebook.livePages.first { $0.id == notebook.opens() } ?? notebook.livePages.first
+        let left = notebook.openPage
         // Read here, where the pictures are at hand: a drag's picture is drawn outside this screen.
         let picture = left.flatMap { thumbnails.shown(notebook: notebook.id, page: $0.id, width: PageThumbnail.width) }
         return Button {
-            isOpen = false
-            open.go(to: notebook.id)
+            act { $0.choose(notebook.id, beside: beside, in: size) }
         } label: {
             HStack(spacing: Space.s3) {
                 Group {
@@ -78,7 +82,7 @@ struct NotebookSwitcher: View {
                     Text(notebook.title).font(.app(.label, .medium)).foregroundStyle(Color.text).lineLimit(2)
                     Text(Words.pages(notebook.pageCount)).font(.app(.small)).foregroundStyle(Color.text3)
                 }
-                Spacer(minLength: open.isSplit || isHere ? 0 : Size.control)
+                Spacer(minLength: open.isSplit || isHere || beside ? 0 : Size.control)
             }
             .padding(Space.s2)
             .background { if isHere { RoundedRectangle(cornerRadius: Radius.key).fill(Color.field) } }
@@ -91,10 +95,9 @@ struct NotebookSwitcher: View {
         .accessibilityIdentifier("switcher.notebook")
         // The exercises beside the notebook they are solved in, with one tap.
         .overlay(alignment: .trailing) {
-            if !open.isSplit, !isHere {
-                let wide = size.width > size.height
-                BarKey("פתיחת \(notebook.title) לצד המחברת הזאת", wide ? "rectangle.split.2x1" : "rectangle.split.1x2") {
-                    act { $0.open(notebook.id, on: wide ? .left : .bottom) }
+            if !open.isSplit, !isHere, !beside {
+                BarKey("פתיחת \(notebook.title) לצד המחברת הזאת", OpenNotebooks.beside(in: size).splitIcon) {
+                    act { $0.choose(notebook.id, beside: true, in: size) }
                 }
                 .accessibilityIdentifier("switcher.beside")
             }
@@ -133,6 +136,11 @@ struct NotebookSwitcher: View {
         isOpen = false
         change(&open)
     }
+}
+
+extension OpenNotebooks.Edge {
+    /// The screen as it is with a second notebook at this edge.
+    var splitIcon: String { stacked ? "rectangle.split.1x2" : "rectangle.split.2x1" }
 }
 
 /// The notebooks that are open, over the page. A tap goes to one, on the page it was left on.

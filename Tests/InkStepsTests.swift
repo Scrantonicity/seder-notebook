@@ -54,17 +54,21 @@ private final class OwnSteps: UIView, PKCanvasViewDelegate {
         if !mine { sets += 1 }
         view.canvasViewDrawingDidChange(canvasView)
     }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { view.scrollViewDidScroll(scrollView) }
 }
 
 /// The way back through what was written, whatever the app has done to the ink since.
 @MainActor
 struct InkStepsTests {
+    private let store = NotebookStore(directory: tempDirectory())
+    private let notebook: UUID
     private let view: NotebookCanvasView
     private let pencil: OwnSteps
 
     init() {
-        let store = NotebookStore(directory: tempDirectory())
-        view = NotebookCanvasView(store: store, notebookID: store.create(title: "סטטיסטיקה א").id)
+        notebook = store.create(title: "סטטיסטיקה א").id
+        view = NotebookCanvasView(store: store, notebookID: notebook)
         view.frame = CGRect(x: 0, y: 0, width: 1180, height: 750)
         view.layoutIfNeeded()
         pencil = OwnSteps(view)
@@ -270,6 +274,32 @@ struct InkStepsTests {
         #expect(view.paper.swapStroke(at: 2, for: [ink(5)], joined: true))
         #expect(places == [1, 3, 5])
         #expect(back() == [[1, 3], [1], []])
+    }
+
+    /// A page that comes between two moves the ink under it, and the drawing is set: a stroke that is not in it
+    /// yet would be lost. So the page comes after the stroke, and is gone to then.
+    @Test func aPageBetweenTwoComesAfterTheStroke() async throws {
+        let first = try #require(view.layout.ids.first), second = try #require(store.addPage(to: notebook))
+        view.reload()
+        draw(1)
+        pencil.down()
+        pencil.up()
+        pencil.land(strokes + testInk(at: CGPoint(x: 200, y: view.layout.slots[1].frame.minY + 300)).strokes)
+        pencil.down()
+        let added = try #require(store.addPage(to: notebook, after: first))
+        view.reload()
+        view.scroll(to: added, animated: false)
+        let third = ink(3)
+        #expect(view.layout.ids == [first, second])
+        pencil.up()
+        view.reload()
+        #expect(view.layout.ids == [first, second])
+        pencil.land(strokes + [third])
+        try await until { view.current == added }
+        #expect(view.layout.ids.prefix(3) == [first, added, second])
+        view.flush()
+        #expect([first, added, second].map { store.drawing(notebook: notebook, page: $0).strokes.count } == [2, 0, 1])
+        #expect(places == [1, 3, 2])
     }
 
     /// PencilKit was told to let go of the stroke, and says nothing of it: what came in its place goes at once.

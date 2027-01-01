@@ -30,6 +30,14 @@ Native iPadOS notebook (SwiftUI + PencilKit). Hebrew, right to left.
 - **No secrets in the repo.** Apple keys live in GitHub secrets only (`.gitignore` blocks `*.p8`, `*.p12`, profiles). Never print them in a workflow.
 - **Hebrew RTL everywhere**, whatever language the iPad is set to (`SederNotebookApp`). Every student-facing line is plain, short Hebrew.
 
+## Every feature, two ways
+
+Think of each feature both as a standalone app and as one that connects to the Seder platform.
+
+- **Alone:** it works with no platform account. Writing, import, export and backup never ask for one. What does need an account or a network says so on the screen.
+- **Connected:** it uses an ability the platform already has, and does not build a second one here. Platform code stays in `App/Connect/`.
+- Disconnecting, or a build with no platform address, loses no notebook and leaves no dead button.
+
 ## How work flows
 
 - `main` takes changes by pull request only: squash merge, CI green. Branches: `nb/<topic>`.

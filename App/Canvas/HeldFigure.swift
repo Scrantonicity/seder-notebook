@@ -17,10 +17,12 @@ final class HeldFigure {
         var force: CGFloat = 1
         var azimuth: CGFloat = 0
         var altitude: CGFloat = .pi / 2
+        /// What the pen's line is made of.
+        var mark: PenPressure.Mark { (place, time, force) }
     }
 
     private let canvas: PKCanvasView
-    /// The pen in hand. The canvas may draw with a finer one (`PenPressure.thin`).
+    /// The pen in hand. The canvas' own may be a wider one (`Nib`).
     lazy var pen: () -> Nib? = { [weak canvas] in (canvas?.tool as? PKInkingTool).map { Nib($0) } }
     private let feeler: Feeler
     private let preview = CAShapeLayer()
@@ -121,8 +123,7 @@ final class HeldFigure {
                       transform: CGAffineTransform(a: zoom, b: 0, c: 0, d: zoom, tx: -offset.x, ty: -offset.y))
         let dark = canvas.overrideUserInterfaceStyle == .dark
         preview.path = path
-        let points = figure.drawn.path, isLine = [.pen, .monoline].contains(tool.inkType) && !points.isEmpty
-        preview.lineWidth = (isLine ? PenPressure.width(ofSize: points[points.count / 2].size.width) : tool.width) * zoom
+        preview.lineWidth = tool.drawn * zoom
         preview.lineCap = tool.inkType == .marker ? .butt : .round
         preview.strokeColor = (dark ? PKInkingTool.convertColor(tool.color, from: .light, to: .dark) : tool.color).cgColor
         preview.opacity = tool.inkType == .marker ? 0.5 : 1
@@ -132,23 +133,21 @@ final class HeldFigure {
     private func onScreen(_ place: CGPoint) -> CGPoint { CGPoint(x: place.x * canvas.zoomScale, y: place.y * canvas.zoomScale) }
 
     /// The stroke PencilKit would have made of the touch.
-    /// ponytail: the pencil's and the marker's are as wide as the tool all along; if that differs
-    /// from the ink around it on an iPad, take the size from a stroke of the same tool.
     static func stroke(_ steps: [Step], tool: PKInkingTool) -> PKStroke? { stroke(steps, tool: Nib(tool)) }
 
-    static func stroke(_ steps: [Step], tool: Nib) -> PKStroke? {
+    static func stroke(_ steps: [Step], tool: Nib, begun: Date = Date()) -> PKStroke? {
         guard let first = steps.first else { return nil }
-        var before: CGPoint?
-        // Of these inks PencilKit draws a line as wide as `PenPressure.width(ofSize:)`, and none of 2 or less.
-        let isLine = [.pen, .monoline].contains(tool.inkType), size = isLine ? PenPressure.size(ofWidth: 2 * tool.width) : tool.width
-        let points = steps.compactMap { step -> PKStrokePoint? in
-            // A resting pencil tells of the same place over and over.
-            if let before, hypot(step.place.x - before.x, step.place.y - before.y) < 0.5 { return nil }
-            before = step.place
-            return PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: CGSize(width: size, height: size), opacity: 1,
-                                 force: step.force, azimuth: step.azimuth, altitude: step.altitude)
+        // A resting pencil tells of the same place over and over.
+        let steps = steps.dropFirst().reduce(into: [first]) { kept, step in
+            let before = kept[kept.count - 1].place
+            if hypot(step.place.x - before.x, step.place.y - before.y) >= 0.5 { kept.append(step) }
         }
-        let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: Date()))
-        return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width, thin: true) ?? stroke : stroke
+        let size = CGSize(width: tool.pointSize, height: tool.pointSize), square = ShapeRecognizer.square(to: steps.map(\.place), in: tool.inkType)
+        let points = steps.enumerated().map { at, step in
+            PKStrokePoint(location: step.place, timeOffset: step.time - first.time, size: size, opacity: tool.pointOpacity,
+                          force: step.force, azimuth: square?[at] ?? step.azimuth, altitude: step.altitude)
+        }
+        let stroke = PKStroke(ink: tool.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
+        return tool.inkType == .pen ? PenPressure.shaped(stroke, pen: tool.width) ?? stroke : stroke
     }
 }

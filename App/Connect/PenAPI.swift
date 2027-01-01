@@ -142,10 +142,12 @@ nonisolated struct PenAPI: Sendable {
         request.allowsConstrainedNetworkAccess = !isQuiet
     }
 
-    /// No answer at all is `.offline`; a call that was cancelled says so and is no failure.
+    /// No answer at all is `.offline`; a call that was cancelled says so and is no failure. A
+    /// download that found no room on the iPad is not a matter of the network.
     private func reached<T>(_ call: () async throws -> T) async throws -> T {
         do { return try await call() } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            if let code = (error as? URLError)?.code, [.cannotWriteToFile, .cannotCreateFile, .cannotMoveFile].contains(code) { throw ImportError.noSpace }
             throw PenError.offline
         }
     }
@@ -186,7 +188,7 @@ nonisolated struct PenAPI: Sendable {
     /// The platform answers where it is asked. An answer that sends the call on to another
     /// address (a network's sign-in page does) is not followed, and the token does not go along.
     /// Written with its completion handler: the compiler crashes on the `async` form of this method.
-    private nonisolated final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    nonisolated final class NoRedirect: NSObject, URLSessionTaskDelegate {
         static let one = NoRedirect()
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

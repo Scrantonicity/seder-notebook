@@ -46,7 +46,7 @@ import Testing
         #expect(iPad.desk.notebooks(of: [exam]) == [exam.id: opened])
     }
 
-    @Test func aFileWithNoPDFSaysSoAndOneThatIsGoneLeavesTheList() async throws {
+    @Test func aFileWithNoPDFSaysSoAndOneThatIsGoneLeavesTheNextList() async throws {
         let (bare, gone) = (file("גיליון"), file("נמחק"))
         iPad.campus.says.withLock { $0.files[Campus.statistics] = [bare, gone] }
         try await iPad.connect()
@@ -55,7 +55,15 @@ import Testing
         #expect(iPad.desk.bare[bare.id] != nil && iPad.desk.failed.isEmpty && iPad.store.notebooks.isEmpty)
         iPad.campus.says.withLock { $0.files[Campus.statistics] = [bare] }
         #expect(await iPad.desk.open(gone.id, title: gone.title, of: gone.course) == nil)
+        #expect(iPad.desk.files(of: Campus.statistics) == [bare, gone] && iPad.desk.gone == [gone.id])
+        iPad.wait(minutes: 11)
+        await iPad.desk.askFiles(of: Campus.statistics)
         #expect(iPad.desk.files(of: Campus.statistics) == [bare])
+        // The lecturer put it back: nothing is said of it any more.
+        iPad.campus.says.withLock { $0.files[Campus.statistics] = [bare, gone] }
+        iPad.wait(minutes: 11)
+        await iPad.desk.askFiles(of: Campus.statistics)
+        #expect(iPad.desk.files(of: Campus.statistics) == [bare, gone] && iPad.desk.gone.isEmpty && iPad.desk.bare[gone.id] == nil)
     }
 
     @Test func whenTheInstitutionDoesNotShareFilesNoneIsShown() async throws {
@@ -89,6 +97,10 @@ import Testing
         #expect(dates().map(\.date.day) == ["2026-12-25", "2026-12-26", "2027-01-23"])
         #expect(dates().map(\.date.course) == ["מיקרו כלכלה", "סטטיסטיקה", "סטטיסטיקה"])
         #expect(dates().last?.date.minute == 540)
+        #expect(dates().map(\.isExam) == [true, false, true])
+        let own = [OwnDate(title: "בוחן", course: "סטטיסטיקה", day: "2026-12-29"), OwnDate(title: "עבודה", course: "אנגלית", day: "2026-12-30")].map(DateAhead.own)
+        #expect(own.map(\.isExam) == [true, false] && own.map { $0.isOf(Campus.statistics, named: "סטטיסטיקה") } == [true, false])
+        #expect(dates().map { $0.isOf(Campus.statistics, named: "סטטיסטיקה") } == [false, true, true])
         #expect(dates(within: 21).count == 2, "a far exam waits for its weeks")
     }
 

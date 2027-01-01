@@ -27,6 +27,8 @@ enum Launch {
     /// "import-locked", "import-some" and "import-into" what is asked of files on their way in:
     /// two at once, one with a password, some of the pages, and into a notebook that is there.
     /// "import-files" asks about the files whose paths are in `SEDER_FILES`, with colons between.
+    /// "import-refused" brings a file closed with a password to the library, "import-refused-here" to
+    /// the open lecture, and "import-refused-sent" from another app while the lecture is open.
     /// In the notebook made of slides: "find" and "find-none" look for a word that is there and for
     /// one that is not, "find-kinds" for one that is also typed and said, "find-heard" only where it
     /// was said (`LaunchLessons.swift`), "contents" opens its contents, and "one-page" shows one page at a time.
@@ -41,7 +43,8 @@ enum Launch {
     /// there with what is behind its last key; "tools-ballPen", "tools-fountainPen",
     /// "tools-pencil", "tools-highlighter" and "tools-eraser" open that tool's choices
     /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
-    /// "tools-palette" the small palette a squeeze of the pencil asks for;
+    /// "tools-palette" the arc a squeeze of the pencil opens, and with "-width", "-kinds", "-slider",
+    /// "-marker", "-row", "-colours", "-eraser", "-lasso" and "-corner" what stands open in it (`ArcState`);
     /// "tray" shows the page with Apple's tray asked for in the settings.
     /// "tools-shapes", "tools-tape" and "tools-laser" open the choices of those three, and "order"
     /// the list the bar is arranged in.
@@ -71,7 +74,7 @@ enum Launch {
     /// "lessons" the library with a made-up day of lessons and "lessons-settings" their settings,
     /// "lesson-new" one that is added by hand and "lessons-link" a link that held no timetable,
     /// "copying" the library while a copy is made, "fresh" a notebook that nothing is in yet,
-    /// "pressure" the pen's line under a light hand, a firm one, and one that grows firm.
+    /// "pressure" the pen's line under a light hand, a firm one, and one that grows firm, and "pens" letters by such hands and the lines the app makes.
     /// Typed text (`LaunchWords.swift`): "words" is a page of its styles and formulas, "words-text"
     /// the same while it is typed, "words-half" in a window half an iPad wide, "words-blocks" a
     /// table, code and a graph, "words-cell" and "words-code" two of them while they are typed;
@@ -82,8 +85,8 @@ enum Launch {
     /// chosen, "media-look" how it looks, "media-ink" it as ink, "media-order" several on their way,
     /// "media-flow" text round one, "media-link" the sheet of a link, "media-stickers" and "media-stickers-half" the panel, and
     /// "media-sticker" a picture on its way to be one. "sound-tone" tunes the recording's sound.
-    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs"
-    /// and "switcher".
+    /// More than one notebook (`LaunchView.swift`): "split", "split-same", "split-column", "tabs",
+    /// "switcher", "beside" and "beside-half".
     /// The ruler turned on the page, "ruler-on", and measuring an angle, "ruler-angle"; measuring to
     /// scale, "ruler-measure" and "ruler-measure-half"; the arc around the pencil's tip, "ruler-arc";
     /// what the eraser would take under a pencil that hovers, "ruler-hover"; the bar with two pens at
@@ -92,16 +95,18 @@ enum Launch {
     /// The learning platform (`LaunchPlatform.swift`): "platform-off", "platform-on" and
     /// "platform-again" the screen of connecting before, after and when it is to be done again;
     /// "platform-home" and "platform-half" the first screen with a day of lessons and dates,
-    /// "platform-quiet" with none; "platform-course" a course and its files, "platform-files" all
-    /// of them, and "platform-bare" a course that has none; "platform-ask", "platform-ask-half" and
-    /// "platform-ask-failed" a question that waits to be solved, "platform-ask-page" the page of
-    /// one, and "platform-ask-mark" a notebook while one waits; "platform-hand" the key that hands
-    /// its page back, "platform-hand-first" what is said before the first time, and "-sending",
-    /// "-sent", "-changed", "-offline", "-consent" and "-newer" what became of it.
+    /// "platform-quiet" with none, "platform-evening" after the last one of the day; "platform-course" a course and its files, "platform-files" all
+    /// of them, and "platform-bare" a course that has none. With `SEDER_FAILED` some of the files did not open.
+    /// "platform-ask", "platform-ask-half" and "platform-ask-failed" a question that waits to be solved,
+    /// "platform-ask-page" the page of one, and "platform-ask-mark" a notebook while one waits;
+    /// "platform-hand" the key that hands its page back, and "-sending", "-sent", "-changed",
+    /// "-offline", "-consent", "-newer" and "-many" what became of it.
     /// Typing (`LaunchTyping.swift`): "typed-start" an empty page with the caret on it, "typed-over"
     /// a text that went over the page's end, "typed-lists" and "typed-half" titles, tasks and
     /// bullets, "typed-lasso" two of its lines in a loop, "typed-box" a box with marks, "typed-night"
     /// it on dark paper, and "typed-table" a cell with the handles of its row and column.
+    /// The study timer: "timer-setup" its sheet, "timer-card" the card over the page, "timer-open"
+    /// the card with its rounds, and "timer-break" when a round has just ended.
     static let sample = ProcessInfo.processInfo.environment["SEDER_SAMPLE"].flatMap { $0.isEmpty ? nil : $0 }
 
     /// Where the writing tools keep what the student chose. A launch that asks for sample
@@ -110,6 +115,14 @@ enum Launch {
     static let toolDefaults: UserDefaults = {
         let name = "sample.tools"
         guard sample != nil, let scratch = UserDefaults(suiteName: name) else { return .standard }
+        scratch.removePersistentDomain(forName: name)
+        return scratch
+    }()
+
+    /// Where the study timer is kept. A test and a picture begin with none.
+    static let studyDefaults: UserDefaults = {
+        let name = "made up.study"
+        guard !isOrdinary, let scratch = UserDefaults(suiteName: name) else { return .standard }
         scratch.removePersistentDomain(forName: name)
         return scratch
     }()
@@ -136,6 +149,12 @@ enum Launch {
                             })
     }
 
+    /// A timer that runs for so many minutes already.
+    private static func seedTimer(_ plan: StudyPlan, minutes: Double) {
+        let timer = StudyTimer(plan, at: Date().addingTimeInterval(-minutes * 60))
+        studyDefaults.set(try? JSONEncoder().encode(timer), forKey: StudyClock.timerKey)
+    }
+
     /// What a picture of the tools needs set before the first screen: where the bar is docked,
     /// Apple's tray, saved pens. For this launch only: none of it is kept on the iPad.
     static func prepareSample() {
@@ -147,6 +166,11 @@ enum Launch {
         case "ruler-bar-left-half": UserDefaults.standard.register(defaults: [ToolBarDock.key: ToolBarDock.left.rawValue])
         case "list": UserDefaults.standard.register(defaults: [Library.layoutKey: Library.Layout.list.rawValue])
         case "lessons", "lessons-settings": toolDefaults.set(true, forKey: "lessons.on")
+        case "timer-card": seedTimer(StudyPlan(), minutes: 20)
+        case "timer-open": seedTimer(StudyPlan(study: 45, rest: 15, rounds: 4), minutes: 80)
+        // The round ends once the page is on the screen.
+        case "timer-break": seedTimer(StudyPlan(study: 45, rest: 15, rounds: 4), minutes: 44.94)
+        case "import-cut": toolDefaults.set([12, 44], forKey: CutImport.key)
         case "lesson-new", "lessons-link", "dates": seedTimetable()
         case _ where isPlatform || isOpening: try? FileManager.default.removeItem(at: platformLibrary)
         case "one-page": UserDefaults.standard.register(defaults: [InputSettings.onePage: true])
@@ -267,11 +291,18 @@ enum Launch {
         if sample?.hasPrefix("media") == true { return seedMedia(store) }
         if sample?.hasPrefix("ruler-measure") == true { return seedRuler(store) }
         if let sample, sample.hasPrefix("typed") { return seedTyping(store, for: sample) }
+        if sample == "pens" { return seedPens(store) }
         return sample?.hasPrefix("figures") == true ? seedFigures(store) : lecture
     }
 
     private static func seedLecture(_ store: NotebookStore) -> UUID? {
-        if let made = store.liveNotebooks.first(where: { $0.title == sampleTitle }) { return made.id }
+        if let made = store.liveNotebooks.first(where: { $0.title == sampleTitle }) {
+            // What the picture of a fill put on the second page is not in the pictures after it.
+            if !isUITest, made.livePages.count > 1, case let page = made.livePages[1].id, !store.elements(notebook: made.id, page: page).isEmpty {
+                store.save([PageElement](), notebook: made.id, page: page)
+            }
+            return made.id
+        }
         guard store.notebooks.allSatisfy(\.isSample) else { return nil }
 
         let summary = store.create(title: "מאקרו · סיכום לבחינה", paper: .dotted, paperColor: .yellow)
@@ -418,7 +449,7 @@ enum Launch {
     }
 
     /// The files of a picture of the import sheet: the deck of slides, a second one beside it,
-    /// or the deck locked with a password.
+    /// the deck locked with a password, or a document that is.
     static func files(for screen: String) -> [URL] {
         guard let deck = try? slides() else { return [] }
         let folder = FileManager.default.temporaryDirectory
@@ -432,6 +463,13 @@ enum Launch {
             let locked = folder.appending(path: "מבחן לדוגמה 2025.pdf")
             PDFDocument(url: deck)?.write(to: locked, withOptions: [.userPasswordOption: "1234", .ownerPasswordOption: "1234"])
             return [locked]
+        case "import-refused", "import-refused-here", "import-refused-sent":
+            // As far as it is looked at: the header of the old form, and the name of the stream that is closed.
+            let closed = folder.appending(path: "מבחן.docx")
+            let name = Data("EncryptedPackage\0".utf16.flatMap { [UInt8($0), 0] })
+            try? (Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) + Data(count: 504) + name).write(to: closed)
+            return [closed]
+        case "import-folder", "import-going": return [folderOfFiles(deck)]
         case "import-files":
             // Real files, copied as another app would hand them over.
             return (ProcessInfo.processInfo.environment["SEDER_FILES"] ?? "").split(separator: ":").compactMap { path in
@@ -486,7 +524,7 @@ enum Launch {
                                       force: force(CGFloat(i) / CGFloat(points.count - 1)), azimuth: 0, altitude: 1)
                     }
                     let drawn = PKStroke(ink: PKInk(.pen, color: blue), path: PKStrokePath(controlPoints: marks, creationDate: .now))
-                    ink.append(PenPressure.shaped(drawn, pen: pen, thin: true) ?? drawn)
+                    ink.append(PenPressure.shaped(drawn, pen: pen) ?? drawn)
                 }
             }
         }
@@ -681,5 +719,174 @@ enum Launch {
             }
         }
         return url
+    }
+}
+
+// MARK: Everything out
+
+extension Launch {
+    /// SEDER_TAKE_OUT, for the screenshot script: how the screen that saves everything stands, over the
+    /// settings: "start", "narrow", "going", or "done" with what did not go out.
+    static let takeOut = sample == "settings" ? ProcessInfo.processInfo.environment["SEDER_TAKE_OUT"] : nil
+
+    /// Subjects, a locked notebook, a page that does not read and a recording whose sound is gone. For
+    /// "going" and "done" it is saved for real, into a folder of its own.
+    static func seedTakeOut(_ copies: CopyDesk, _ state: String) {
+        let store = copies.store
+        _ = seedInnerSubjects(store)
+        let titles = ["נוסחאות", "אבחון", "תרגיל 5"]
+        if !store.liveNotebooks.contains(where: { $0.title == titles[0] }) {
+            let made = titles.map { store.create(title: $0) }
+            store.setSubject(store.subjects.first { $0.parent != nil }?.id, notebooks: [made[0].id])
+            try? FileManager.default.createDirectory(at: store.folder(made[0].id), withIntermediateDirectories: true)
+            try? Data("not ink".utf8).write(to: store.files(notebook: made[0].id, page: made[0].pages[0].id).url(.ink))
+            seedLock(store, on: made[1].id)
+            var book = RecordingBook()
+            let sound = UUID(), audio = store.audioFolder(made[2].id)
+            book.sounds = [.init(id: sound, file: "\(sound.uuidString).aac", seconds: 600)]
+            book.recordings = [.init(title: "ההרצאה", made: .now, clips: [.init(sound: sound, from: 0, to: 600)])]
+            try? FileManager.default.createDirectory(at: audio, withIntermediateDirectories: true)
+            try? JSONEncoder().encode(book).write(to: audio.appending(path: "recordings.json"))
+        }
+        guard ["going", "done"].contains(state) else { return }
+        if state == "going" {
+            // It stays in the middle for as long as the picture takes.
+            let make = copies.takeOut.pdf
+            copies.takeOut.pdf = { [unowned out = copies.takeOut] notebook, wrote in
+                if (out.progress?.saved ?? 0) == 3 { try await Task.sleep(for: .seconds(600)) }
+                return try await make(notebook, wrote)
+            }
+        }
+        let going = copies.going(locked: false)
+        copies.takeOut.start(going, locked: store.liveNotebooks.count - going.count, to: FileManager.default.temporaryDirectory)
+    }
+}
+
+/// An empty library and the end of an import, for the pictures and the tests: "none-820" and
+/// "none-590" an empty library in a window that wide, "import-folder" asks about a folder with two
+/// decks, one of them twice, and a closed document, "import-going" is the same sheet while they come in,
+/// "import-end" shows what came of many files and "import-end-one" of files that all came in, and
+/// "import-cut" is a library that opens after the app was closed in the middle.
+extension Launch {
+    /// The library's width in a picture of a narrow window. Nil: all there is.
+    static let windowWidth: CGFloat? = switch sample {
+    case "home-half": 410
+    case "platform-half", "platform-ask-half", "none-590": 590
+    case "none-820": 820
+    default: nil
+    }
+
+    static let importEnd: ImportEnd? = switch sample {
+    case "import-end":
+        ImportEnd(made: (0..<44).map { _ in UUID() }, subjects: Set((0..<5).map { _ in UUID() }),
+                  here: [ImportNote("מבוא לכלכלה", ""), ImportNote("Lecture 3", ""), ImportNote("הרצאה 1", Words.pickedTwice)],
+                  out: [ImportNote("מבחן 2025.docx", ImportError.locked), ImportNote("Lecture 7 - final.pdf", ImportError.unreadable)])
+    case "import-end-one": ImportEnd(made: (0..<12).map { _ in UUID() }, subjects: [UUID()])
+    default: nil
+    }
+
+    private static func folderOfFiles(_ deck: URL) -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "כלכלה")
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let first = folder.appending(path: "הרצאה 1.pdf")
+        // Neither is the deck itself, which is among the sample notebooks.
+        for (file, page) in [(first, 2), (folder.appending(path: "הרצאה 2.pdf"), 0)] {
+            let deck = PDFDocument(url: deck)
+            deck?.removePage(at: page)
+            deck?.write(to: file)
+        }
+        try? FileManager.default.copyItem(at: first, to: folder.appending(path: "הרצאה 1 עותק.pdf"))
+        if let closed = files(for: "import-refused").first { try? FileManager.default.moveItem(at: closed, to: folder.appending(path: "מבחן.docx")) }
+        return folder
+    }
+}
+
+// MARK: Letters
+
+extension Launch {
+    /// Each letter as the strokes of a hand: places in a box one high, with the line it stands on at 1.
+    private static let letters: [Character: [[(CGFloat, CGFloat)]]] = [
+        "ש": [[(1, 0), (0.95, 0.65), (0.6, 1), (0.15, 0.8), (0, 0)], [(0.52, 0), (0.5, 0.35), (0.3, 0.6)]],
+        "ל": [[(0.25, -0.6), (0.22, -0.02), (0.75, 0), (0.7, 0.45), (0.3, 1)]],
+        "ו": [[(0.1, 0.02), (0.35, 0), (0.36, 0.5), (0.34, 1)]],
+        "ם": [[(0, 0.05), (0.75, 0), (0.8, 0.95), (0.1, 1), (0.08, 0.08)]],
+        "י": [[(0.1, 0), (0.35, 0.04), (0.3, 0.42)]],
+        "3": [[(0, 0.1), (0.35, -0.02), (0.55, 0.2), (0.2, 0.46), (0.6, 0.7), (0.35, 1), (0, 0.9)]],
+        ".": [[(0.1, 0.98), (0.12, 1)]],
+        "1": [[(0, 0.25), (0.3, 0), (0.3, 0.5), (0.3, 1)]],
+        "4": [[(0.4, 0), (0, 0.65), (0.7, 0.65)], [(0.5, 0.4), (0.5, 1)]],
+        "s": [[(0.5, 0.42), (0.2, 0.35), (0.05, 0.52), (0.45, 0.75), (0.4, 0.97), (0, 0.95)]],
+        "i": [[(0.1, 0.4), (0.1, 0.7), (0.12, 1)], [(0.1, 0.1), (0.12, 0.12)]],
+        "z": [[(0, 0.4), (0.5, 0.4), (0, 1), (0.55, 1)]],
+        "e": [[(0.05, 0.7), (0.55, 0.65), (0.35, 0.38), (0.02, 0.65), (0.15, 0.97), (0.55, 0.9)]],
+    ]
+
+    /// A stroke through `corners`, round at each, by a hand whose force goes from `thin` to `thick` and back: 120 places a second.
+    static func hand(_ corners: [CGPoint], thin: CGFloat, thick: CGFloat) -> PKStroke {
+        var places = [corners[0]]
+        for i in 1..<corners.count {
+            let (a, b) = (corners[i - 1], corners[i]), before = corners[max(i - 2, 0)], after = corners[min(i + 1, corners.count - 1)]
+            let count = max(2, Int(hypot(b.x - a.x, b.y - a.y) / 1.2))
+            func at(_ t: CGFloat, _ p: CGFloat, _ a: CGFloat, _ b: CGFloat, _ n: CGFloat) -> CGFloat {
+                0.5 * (2 * a + (b - p) * t + (2 * p - 5 * a + 4 * b - n) * t * t + (3 * a - p - 3 * b + n) * t * t * t)
+            }
+            for step in 1...count {
+                let t = CGFloat(step) / CGFloat(count)
+                places.append(CGPoint(x: at(t, before.x, a.x, b.x, after.x), y: at(t, before.y, a.y, b.y, after.y)))
+            }
+        }
+        let points = places.enumerated().map { i, place in
+            PKStrokePoint(location: place, timeOffset: Double(i) / 120, size: CGSize(width: 3, height: 3), opacity: 1,
+                          force: thin + (thick - thin) * sin(.pi * CGFloat(i) / CGFloat(places.count - 1)), azimuth: 0, altitude: 1)
+        }
+        return PKStroke(ink: PKInk(.pen, color: blue), path: PKStrokePath(controlPoints: points, creationDate: .now))
+    }
+
+    /// Words of `letters`, in the order they stand on the page from the left.
+    static func written(_ words: String, at start: CGPoint, size: CGFloat, pen: CGFloat, thin: CGFloat, thick: CGFloat) -> [PKStroke] {
+        var (ink, x) = ([PKStroke](), start.x)
+        for letter in words {
+            guard let strokes = letters[letter] else { x += 0.6 * size; continue }
+            for stroke in strokes {
+                let drawn = hand(stroke.map { CGPoint(x: x + $0.0 * size, y: start.y + ($0.1 - 1) * size) }, thin: thin, thick: thick)
+                ink.append(PenPressure.shaped(drawn, pen: pen) ?? drawn)
+            }
+            x += ((strokes.joined().map(\.0).max() ?? 0) + 0.3) * size
+        }
+        return ink
+    }
+
+    /// The same words in three pens, each by a light hand, a usual one and a firm one; large ones; a line in dashes and one in dots;
+    /// and of every other ink the line the app makes, across the page and down it.
+    static func seedPens(_ store: NotebookStore) -> UUID {
+        let notebook = store.create(title: "הרצאה 6")
+        let hands: [(thin: CGFloat, thick: CGFloat)] = [(0.45, 1), (0.7, 1.6), (1.1, 2.4)]
+        var ink: [PKStroke] = []
+        for (row, pen) in ([1.3, 3, 5] as [CGFloat]).enumerated() {
+            for (column, hand) in hands.enumerated() {
+                ink += written("3.14 size םולש", at: CGPoint(x: 60 + 220 * CGFloat(column), y: 130 + 60 * CGFloat(row)), size: 18, pen: pen, thin: hand.thin, thick: hand.thick)
+            }
+        }
+        ink += written("םולש", at: CGPoint(x: 80, y: 400), size: 60, pen: 5, thin: 0.7, thick: 1.6)
+        ink += written("3.14", at: CGPoint(x: 420, y: 400), size: 60, pen: 5, thin: 0.7, thick: 1.6)
+        for (row, line) in [LineStyle.dashed, .dotted].enumerated() {
+            let y = 470 + 40 * CGFloat(row), pen = Nib(PKInkingTool(.pen, color: blue, width: 3), width: 3, line: line)
+            let drawn = hand([CGPoint(x: 60, y: y), CGPoint(x: 260, y: y - 8), CGPoint(x: 460, y: y + 8), CGPoint(x: 700, y: y)], thin: 0.5, thick: 2)
+            ink += pen.cut(PenPressure.shaped(drawn, pen: pen.width) ?? drawn)
+        }
+        for (row, kind) in [ToolKind.fountainPen, .calligraphy, .pencil, .highlighter].enumerated() {
+            for (column, width) in kind.widths.enumerated() {
+                guard let type = kind.inkType else { continue }
+                let nib = Nib(PKInkingTool(type, color: blue, width: width), width: width), at = CGPoint(x: 60 + 220 * CGFloat(column), y: 560 + 75 * CGFloat(row))
+                for way in [CGVector(dx: 3, dy: 0), CGVector(dx: 0, dy: 1)] {
+                    let from = CGPoint(x: at.x + (way.dx == 0 ? 160 : 0), y: at.y + (way.dx == 0 ? 0 : 25))
+                    let steps = (0...45).map { HeldFigure.Step(place: CGPoint(x: from.x + way.dx * CGFloat($0), y: from.y + way.dy * CGFloat($0)), time: Double($0) / 60) }
+                    if let made = HeldFigure.stroke(steps, tool: nib) { ink.append(made) }
+                }
+            }
+        }
+        store.save(PKDrawing(strokes: ink), notebook: notebook.id, page: notebook.pages[0].id)
+        return notebook.id
     }
 }

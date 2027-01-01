@@ -78,7 +78,7 @@ final class Showing {
 /// The page as the audience sees it: the same part of the notebook that the student sees, as
 /// large as the screen lets it be. A picture of the student's canvas, never one to write on.
 /// The ruler, the lines that things snap to and the frame of what is chosen are not in it.
-final class AudienceView: UIView {
+final class AudienceView: UIView, PKCanvasViewDelegate {
     let canvas = WritingWindowCanvas()
     /// The part of the notebook, in the middle of the screen.
     let sheet = UIView()
@@ -94,6 +94,7 @@ final class AudienceView: UIView {
         isUserInteractionEnabled = false
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
+        canvas.delegate = self
         canvas.isScrollEnabled = false
         canvas.contentInsetAdjustmentBehavior = .never
         canvas.showsVerticalScrollIndicator = false
@@ -183,6 +184,8 @@ final class AudienceView: UIView {
             canvas.drawing = page.paper.drawing
         }
     }
+
+    func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) { canvas.rendered() }
 
     /// The light of the laser, as it is on the student's page.
     func shine(_ lights: [CALayer]) {

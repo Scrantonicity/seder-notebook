@@ -404,5 +404,110 @@ struct WritingWindowTests {
         desk.view.reload()
         #expect(!desk.window.isOpen)
     }
+
+    // MARK: A stroke that PencilKit is late with, or silent about
+
+    /// Fingers write, so the strokes are PencilKit's.
+    private func finger() throws -> (Desk, Writer) {
+        defaults.set(true, forKey: InputSettings.fingerDraws)
+        let desk = try open(), hand = Writer(desk.strip.canvas)
+        try #require(hand.canvas.drawingGestureRecognizer.isEnabled)
+        return (desk, hand)
+    }
+
+    /// The strip takes what the page has by setting its drawing, and PencilKit loses a stroke that is still to land there.
+    @Test func aStrokeThatTakesLongToLandIsWaitedFor() async throws {
+        let (desk, hand) = try finger()
+        hand.write(at: 300, finger: true)
+        desk.view.paper.change(InkChange(put: [(0, desk.stroke(0.9, 0.7))]), undoManager: manager)
+        try await Task.sleep(for: .milliseconds(2500))
+        #expect(desk.page.count == 1 && desk.shown.isEmpty)
+        hand.land()
+        try await until { desk.page.count == 2 && desk.agree }
+    }
+
+    /// The hand is ahead of PencilKit: the first stroke lands when the second has lifted. The page makes dashes of it,
+    /// which the strip takes, and not before the second is there too.
+    @Test func theSecondOfTwoLateStrokesIsWaitedForToo() async throws {
+        tools.style.line = .dashed
+        let (desk, hand) = try finger()
+        hand.write(at: 300, finger: true)
+        let first = hand.stroke
+        try await turn()
+        hand.write(at: 400, finger: true)
+        let second = hand.stroke
+        hand.land(first)
+        try await turn()
+        #expect(desk.shown.count == 1 && desk.strip.isBusy)
+        hand.land(second)
+        try await until { desk.agree }
+        #expect(Set(desk.page.map(\.path.creationDate)).count == 2)
+    }
+
+    /// The notebook closes, or the app leaves, before the stroke is in the strip's drawing: it is on the page, once.
+    @Test(arguments: [false, true], [false, true]) func aStrokeStaysWhenTheNotebookOrTheAppGoesBeforeItLands(closes: Bool, lifted: Bool) async throws {
+        let (desk, hand) = try finger(), page = desk.view.layout.ids[0]
+        func kept() -> Int { NotebookStore(directory: store.directory).drawing(notebook: notebook, page: page).strokes.count }
+        hand.write(at: 300, finger: true) { if lifted { $0.up() } }
+        desk.view.leave()
+        #expect(kept() == 1)
+        if closes { desk.view.close() } else { desk.view.left() }
+        #expect(desk.page.count == 1 && kept() == 1)
+        if lifted { hand.land(anyway: true) } else { hand.cancel() }
+        try await until { closes || desk.agree }
+        desk.view.leave()
+        #expect(desk.page.count == 1 && kept() == 1)
+    }
+
+    /// The page has the copy of a stroke, and PencilKit brings the stroke to the strip all the same, over that copy or under it.
+    @Test(arguments: [false, true]) func aStrokeThatComesWhenItsCopyIsThereIsThereOnce(under: Bool) async throws {
+        let (desk, hand) = try finger()
+        hand.write(at: 500, finger: true)
+        hand.land()
+        hand.write(at: 300, finger: true)
+        desk.view.left()
+        try await until { desk.page.count == 2 && desk.agree }
+        hand.land(anyway: true, under: under)
+        try await until { desk.agree }
+        #expect(desk.page.count == 2)
+    }
+
+    /// The window's strip goes from the screen under the hand. As on the page: the touch is taken away while it goes, or after.
+    @Test(arguments: [true, false]) func aStrokeStaysWhenTheStripGoesFromTheScreen(first: Bool) throws {
+        let (desk, hand) = try finger(), window = UIWindow(frame: desk.view.frame), going = Going()
+        desk.strip.addSubview(going)
+        window.addSubview(desk.strip)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        hand.write(at: 300, finger: true) { _ in }
+        going.onGo = { if first { hand.cancel() } }
+        desk.strip.removeFromSuperview()
+        if !first { hand.cancel() }
+        #expect(desk.page.count == 1)
+    }
+
+    /// A dot that takes longer than a tap is waited for is on the page all the same.
+    @Test func aDotOfTheWindowThatNeverLandsIsOnThePage() async throws {
+        let (desk, hand) = try finger()
+        hand.down(CGPoint(x: 300, y: 200), force: 1, finger: true)
+        hand.up()
+        try await until { desk.page.count == 1 && desk.agree }
+    }
+
+    /// The pencil alone writes from the middle of a finger's stroke on: PencilKit lets go of it, and says nothing.
+    /// The window is not held by it once the finger lifts.
+    @Test func aStrokeWhoseEndIsNotToldHoldsNothingUp() async throws {
+        let (desk, hand) = try finger()
+        hand.write(at: 300, finger: true) { hand in
+            defaults.set(false, forKey: InputSettings.fingerDraws)
+            desk.view.showTools()
+            #expect(!hand.canvas.drawingGestureRecognizer.isEnabled && desk.strip.writing)
+            hand.up(told: false)
+        }
+        #expect(!desk.strip.writing)
+        let y = try #require(desk.window.frame?.origin.y)
+        desk.window.newLine()
+        try await until { desk.window.frame?.origin.y != y }
+    }
 }
 #endif

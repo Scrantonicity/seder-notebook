@@ -109,6 +109,39 @@ struct RecorderTests {
         #expect(names.contains { $0.contains("corrupt") }, "the damaged list is set aside, not lost")
     }
 
+    /// The list is there and does not open: it stays as it is, nothing is taken for a recording that was
+    /// lost, and what is recorded meanwhile joins what it holds.
+    @Test func aListThatDoesNotOpenKeepsItsNamesAndWhatIsRecordedMeanwhile() async throws {
+        await recorder.start(in: notebook)
+        ear.hear(seconds: 2)
+        recorder.stop()
+        let first = try #require(shelf.book(notebook).live.first?.id)
+        shelf.change(notebook) { $0.recordings[0].title = "מבוא" }
+        let list = shelf.folder(notebook).appending(path: "recordings.json"), held = try Data(contentsOf: list)
+        try doesNotOpen(list)
+
+        let store = NotebookStore(directory: store.directory, retryEvery: .milliseconds(20)), next = RecordingShelf(store: store)
+        let ear = FakeMicrophone(), recorder = Recorder(shelf: next, microphone: ear.microphone)
+        await recorder.start(in: notebook)
+        #expect(store.lastError != nil && next.found[notebook] == nil)
+        ear.hear(seconds: 3)
+        let during = try #require(next.book(notebook).recordings.map(\.id).first)
+        #expect(during != first && next.book(notebook).recordings.count == 1)
+        try opensAgain(list)
+        #expect(try Data(contentsOf: list) == held)
+        try await until { next.book(notebook).recordings.count == 2 }
+        #expect(next.book(notebook).recordings.last?.running == true) // it goes on
+        ear.hear(seconds: 1)
+        recorder.stop()
+        #expect(next.found[notebook] == nil)
+
+        let after = RecordingShelf(store: store)
+        after.open(notebook)
+        #expect(after.book(notebook).live.map(\.id) == [first, during])
+        #expect(after.book(notebook).live.first?.title == "מבוא")
+        #expect(abs(try #require(after.book(notebook).live.last).seconds - 4) < 0.2)
+    }
+
     @Test func aCallHoldsTheRecordingAndItGoesOn() async throws {
         await recorder.start(in: notebook)
         ear.hear(seconds: 2)

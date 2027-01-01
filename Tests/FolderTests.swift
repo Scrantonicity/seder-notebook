@@ -25,10 +25,10 @@ struct FolderTests {
         let found = await FolderFile.all(in: folder, of: [.pdf])
         #expect(found.files.map(\.url.lastPathComponent) == ["2 היצע.pdf", "10 שיווי משקל.pdf", "1.PDF", "1.pdf"])
         #expect(found.files.map(\.folders) == [["מיקרו"], ["מיקרו"], ["מיקרו", "תרגולים"], ["מיקרו", "תרגולים", "פתרונות"]])
-        #expect(found.left == 2) // the film, and the package
+        #expect(found.left.map(\.url.lastPathComponent).sorted() == ["חבילה.app", "סרטון.mp4"] && found.left.allSatisfy { $0.why == .notTaken })
 
         let few = await FolderFile.all(in: folder, of: [.pdf], most: 3)
-        #expect(few.files.count == 3 && few.left == 3)
+        #expect(few.files.count == 3 && few.left.filter { $0.why == .notTaken }.count == 2 && few.left.filter { $0.why == .tooMany }.map(\.url.lastPathComponent) == ["1.pdf"])
         #expect(FolderFile.isFolder(folder) && !FolderFile.isFolder(folder.appending(path: "2 היצע.pdf")))
     }
 

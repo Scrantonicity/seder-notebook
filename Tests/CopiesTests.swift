@@ -160,6 +160,44 @@ struct CopiesTests {
         #expect(files(other.folder(notebook.id)) == files(store.folder(notebook.id)))
     }
 
+    /// What an open notebook has not saved yet is in the copy, the automatic one and the one that is asked for.
+    @Test func theLastStrokesAreInTheCopy() async throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        let notebook = try full(store), page = notebook.livePages[0].id
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        var to: CGFloat = 500
+        desk.takeOut.settle = {
+            to += 10
+            store.save(testInk(at: 40, to: to), notebook: notebook.id, page: page)
+        }
+        await desk.keep(in: place)
+        let kept = try #require(try await desk.copier.find(in: place).first)
+        #expect(kept.record.notebook.livePages[0].revision == store.notebook(notebook.id)?.livePages[0].revision)
+        let folder = place.appending(path: try await desk.copyNow(to: place), directoryHint: .isDirectory)
+        let now = try #require(try await desk.copier.find(in: folder).first)
+        #expect(now.record.notebook.livePages[0].revision == store.notebook(notebook.id)?.livePages[0].revision)
+        #expect(now.record.notebook.livePages[0].revision > kept.record.notebook.livePages[0].revision)
+    }
+
+    /// A new place waits for the password only when locked notebooks would go there, and it is asked for each time.
+    @Test func aPlaceForLockedNotebooksWaitsForThePassword() throws {
+        let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = NotebookStore(directory: tempDirectory()), desk = CopyDesk(store: store, defaults: defaults)
+        desk.takesLocked = true
+        #expect(!desk.asksFirst) // no password, and nothing is locked
+        try store.locks.setPassword("א", hint: "", face: false)
+        let notebook = store.create(title: "יומן")
+        try store.locks.lock(notebooks: [notebook.id])
+        #expect(desk.asksFirst)
+        store.locks.open([notebook.id])
+        #expect(desk.asksFirst) // one that is open on the screen is still not open in a folder
+        desk.takesLocked = false
+        #expect(!desk.asksFirst && desk.going(locked: false).isEmpty)
+    }
+
     @Test func theTextAndTheRecordingsGoAlongWhereThereAreAny() async throws {
         let name = UUID().uuidString, defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }

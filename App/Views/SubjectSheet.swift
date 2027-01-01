@@ -143,6 +143,10 @@ struct SubjectSheet: View {
                     .submitLabel(.done)
                     .onSubmit { if isReady { finish() } }
                     .accessibilityIdentifier("subject.name")
+                    // An empty field has its caret at the side of the keyboard's language unless the side is
+                    // said, and only a side that is not the layout's own counts as said.
+                    .multilineTextAlignment(.trailing)
+                    .environment(\.layoutDirection, .leftToRight)
             }
             .outlined(isTyping: isTyping)
             .onTapGesture { isTyping = true }

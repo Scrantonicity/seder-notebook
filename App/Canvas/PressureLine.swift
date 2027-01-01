@@ -2,54 +2,103 @@
 import PencilKit
 import UIKit
 
-/// The pen of a stroke whose line answers the hand's force, and whether PencilKit draws it with
-/// the finer one (`PenPressure.thin`).
-struct PenPress {
-    var pen: Nib
-    var thin: Bool
-}
-
 /// The pen in hand and the width the student gave it. PencilKit has no ballpoint finer than 0.88
 /// and says so of any that is asked for; the app's own widths go below that (`PenPressure`).
 struct Nib {
     var tool: PKInkingTool
     var width: CGFloat
+    var line: LineStyle
 
-    init(_ tool: PKInkingTool, width: CGFloat? = nil) { (self.tool, self.width) = (tool, width ?? tool.width) }
+    init(_ tool: PKInkingTool, width: CGFloat? = nil, line: LineStyle = .solid) { (self.tool, self.width, self.line) = (tool, width ?? tool.width, line) }
+
+    /// What the app writes of a stroke with this pen: the stroke, or its dashes or dots, without the first `known`.
+    /// The ballpoint's are cut while it writes. A line of another ink is cut once it is whole (`StrokeProcessor.finish`).
+    func cut(_ stroke: PKStroke, known: Int = 0) -> [PKStroke] {
+        StrokeProcessor.dashed(stroke, line: line, steady: inkType == .pen ? PenPressure.size(ofWidth: PenPressure.middle(width)) : nil, known: known) ?? [stroke]
+    }
 
     var inkType: PKInkingTool.InkType { tool.inkType }
     var color: UIColor { tool.color }
+
+    /// How large the points of its line are, how dark, and how thick the line is on the page (`PKInk.InkType`).
+    var pointSize: CGFloat { inkType.pointSize(width) }
+    var pointOpacity: CGFloat { inkType == .pencil ? 0.433 : 1 }
+    var drawn: CGFloat { inkType.drawn(width) }
+
     /// Finer than PencilKit can write: each stroke has to get its width from the app, a finger's too.
     var isFine: Bool { inkType == .pen && width < PKInk.InkType.pen.validWidthRange.lowerBound }
+
+    // MARK: The pen that wrote a line
+
+    /// Up to this size nothing is seen of a point.
+    private var unseen: CGFloat { [.pen, .monoline, .fountainPen].contains(inkType) ? 2 : 0 }
+
+    /// Of the points of `line`, read once: what is seen of the size of each, all together, and how the hand made them.
+    private func read(_ line: [PKStroke]) -> (seen: CGFloat, marks: [PenPressure.Mark]) {
+        let unseen = unseen // not told anew for each of the points: that is the slowest of all here
+        var (seen, marks): (CGFloat, [PenPressure.Mark]) = (0, [])
+        for piece in line {
+            let scale = InkPick.scale(of: piece.transform)
+            for point in piece.path {
+                seen += scale * max(0, point.size.width - unseen)
+                marks.append((point.location, point.timeOffset, point.force))
+            }
+        }
+        return (seen, marks)
+    }
+
+    /// What would be seen of them, were this the pen under the same hand.
+    private func own(_ marks: [PenPressure.Mark]) -> CGFloat {
+        guard inkType == .pen else { return CGFloat(marks.count) * (pointSize - unseen) }
+        let unseen = unseen, widths = PenPressure.widths(marks, pen: width) ?? marks.map { _ in PenPressure.middle(width) }
+        return widths.reduce(0) { $0 + PenPressure.size(ofWidth: $1) - unseen }
+    }
+
+    private static func like(_ stroke: PKStroke, width: CGFloat) -> Nib { Nib(PKInkingTool(stroke.ink.inkType, color: stroke.ink.color, width: width), width: width) }
+
+    /// Which of its tool's widths wrote a line, given by all its pieces: the one whose points are nearest to
+    /// what it has. The size of a point is not the pen's width, and in no two inks is it the same part of it.
+    static func width(of line: [PKStroke]) -> CGFloat {
+        guard let first = line.first else { return 0 }
+        let (seen, marks) = like(first, width: 0).read(line)
+        return ToolKind(inkType: first.ink.inkType.rawValue).allWidths.map { ($0, off: abs(seen - like(first, width: $0).own(marks))) }.min { $0.off < $1.off }?.0 ?? 0
+    }
+
+    /// The line as a pen of this width writes it: where the hand pressed more or less it stays so.
+    static func wide(_ line: [PKStroke], _ width: CGFloat) -> [PKStroke] {
+        guard let first = line.first else { return line }
+        let nib = like(first, width: width), (seen, marks) = nib.read(line), own = nib.own(marks)
+        guard seen > 0, own > 0 else { return line }
+        return line.map { InkRestyle.wide($0, by: own / seen, over: nib.unseen) }
+    }
 }
 
-/// The pen's line while it is written, as wide as the hand presses (`PenPressure`).
-///
-/// PencilKit goes on writing the same stroke under it, in the same colour and a little finer, so
-/// nothing here is ever the only place where ink is: taking this view away shows the stroke as
-/// PencilKit has it. Once a stroke that lifted has its own widths in the drawing, its line goes.
-/// It takes no touch.
+/// The pen's line while the app writes it (`PenPressure`): what is seen from the first touch until the
+/// canvas shows the stroke that was put in its drawing. Both are made of the same spots, so nothing
+/// changes when the one takes the place of the other. It takes no touch.
 final class PressureLine: UIView {
     /// The notebook's points; moved and zoomed as the canvas is.
     private let sheet = CALayer()
-    /// Lines whose strokes lifted, and wait to get their widths in the drawing.
+    /// Lines whose strokes are in the drawing, for the moment until the canvas shows it.
     private var lifted: [CALayer] = []
-    /// Those whose strokes have them, for the moment until the canvas shows it.
-    private var going: [CALayer] = []
     private var live: Live?
+    /// How many times the canvas has told that it shows its drawing.
+    private var renders = 0
 
     private struct Live {
         let whole = CALayer()
         let colour: CGColor
-        /// The end of the line, which is drawn anew with each step. What lies before `sealed` is
-        /// done: a width depends only on what came before it.
+        /// The end of the line, which is drawn anew with each step. What lies before the spot `sealed` is
+        /// done: it stays as it is when the line goes on.
         var tail: CAShapeLayer
         var sealed = 0
+        /// What that spot was. A pencil that corrects its force further back has the line drawn anew.
+        /// Of a line in dashes or dots `sealed` counts them, and this is where the last of those ends.
+        var seam: PenPressure.Spot?
     }
 
-    /// How many steps the tail has at most, and how many are sealed at once. A pencil that corrects
-    /// its force does so within the tail.
-    private static let longest = 56, seals = 24
+    /// How many spots the tail has at most, and how many are sealed at once.
+    private static let longest = PenPressure.settled + seals, seals = 24
 
     init() {
         super.init(frame: .zero)
@@ -74,65 +123,105 @@ final class PressureLine: UIView {
         }
     }
 
-    func go(_ steps: [HeldFigure.Step], ahead: [HeldFigure.Step], with press: PenPress, on canvas: PKCanvasView) {
-        let colour = press.pen.color, dark = canvas.overrideUserInterfaceStyle == .dark
-        go(steps.map { ($0.place, $0.time, $0.force) }, ahead: ahead.map { ($0.place, $0.time, $0.force) }, pen: press.pen.width,
-           colour: dark ? PKInkingTool.convertColor(colour, from: .light, to: .dark) : colour, always: press.thin)
+    /// The line under the pencil is that of `steps`, all of it.
+    func go(_ steps: [HeldFigure.Step], with pen: Nib, smoothing: Smoothing, on canvas: PKCanvasView) {
+        let colour = canvas.overrideUserInterfaceStyle == .dark ? PKInkingTool.convertColor(pen.color, from: .light, to: .dark) : pen.color
+        guard pen.line == .solid else {
+            guard let whole = PenPressure.stroke(steps, pen: pen, zoom: canvas.zoomScale, smoothing: smoothing, begun: .distantPast) else { return }
+            // A point of a stroke moves the line up to two points before it.
+            let quiet = whole.path.count - PenPressure.settled - 3
+            return go(whole, cutBy: pen, until: quiet > 0 ? whole.path[quiet].timeOffset : 0, zoom: canvas.zoomScale, colour: colour)
+        }
+        let spots = PenPressure.spots(steps.map { $0.mark }, pen: pen.width, zoom: canvas.zoomScale, smoothing: smoothing)
+        go(spots, zoom: canvas.zoomScale, colour: colour)
     }
 
-    /// The line under the pencil is `marks`, all of it, and is expected to go on through `ahead`.
-    /// `always`: also while its force has not changed yet.
-    func go(_ marks: [PenPressure.Mark], ahead: [PenPressure.Mark] = [], pen: CGFloat, colour: UIColor, always: Bool) {
-        let all = marks + ahead
-        guard !marks.isEmpty, let widths = PenPressure.widths(all, pen: pen) ?? (always ? all.map { _ in PenPressure.middle(pen) } : nil) else { return }
+    /// The dashes or the dots of a line, as the strokes they will be. Those that end before the time `until`
+    /// lie still.
+    private func go(_ whole: PKStroke, cutBy pen: Nib, until: TimeInterval, zoom: CGFloat, colour: UIColor) {
+        func spot(_ point: PKStrokePoint) -> PenPressure.Spot { .init(place: point.location, width: PenPressure.width(ofSize: point.size.width), mark: 0) }
+        func outline(_ dashes: ArraySlice<PKStroke>) -> CGPath {
+            let way = CGMutablePath()
+            for dash in dashes { way.addPath(PenPressure.outline(dash.path.map(spot), zoom: zoom)) }
+            return way
+        }
         still {
-            var line = live ?? Live(colour: colour.cgColor, tail: shape(colour.cgColor))
-            if live == nil {
-                line.whole.addSublayer(line.tail)
-                sheet.addSublayer(line.whole)
+            let known = live?.sealed ?? 0
+            var dashes = pen.cut(whole, known: max(0, known - 1))[...]
+            if known > 0, dashes.popFirst()?.path.last.map(spot) != live?.seam {
+                drop()
+                dashes = pen.cut(whole)[...]
             }
-            func way(_ part: Range<Int>) -> CGPath { PenPressure.outline(part.map { (all[$0].place, widths[$0]) }) }
-            while marks.count - line.sealed > Self.longest {
-                let next = line.sealed + Self.seals
-                // A step more: the line bends towards the one after its last.
-                line.tail.path = way(line.sealed..<next + 2)
+            var line = begun(colour)
+            let done = dashes.prefix { ($0.path.last?.timeOffset ?? .infinity) < until }
+            if done.count >= Self.seals {
+                line.tail.path = outline(done)
                 line.tail = shape(line.colour)
                 line.whole.addSublayer(line.tail)
-                line.sealed = next
+                (line.sealed, line.seam) = (line.sealed + done.count, done.last?.path.last.map(spot))
+                dashes = dashes.dropFirst(done.count)
             }
-            line.tail.path = way(max(0, line.sealed - 1)..<all.count)
+            line.tail.path = outline(dashes)
             live = line
         }
     }
 
-    /// The pencil lifted: the line waits for its stroke.
-    func lift() {
-        if let live { lifted.append(live.whole) }
-        live = nil
+    /// The line under the pencil, or a new one where there is none.
+    private func begun(_ colour: UIColor) -> Live {
+        if let live { return live }
+        let line = Live(colour: colour.cgColor, tail: shape(colour.cgColor))
+        line.whole.addSublayer(line.tail)
+        sheet.addSublayer(line.whole)
+        return line
+    }
+
+    func go(_ spots: [PenPressure.Spot], zoom: CGFloat = 1, colour: UIColor) {
+        guard !spots.isEmpty else { return }
+        still {
+            if let live, live.sealed > 0, !spots.indices.contains(live.sealed) || spots[live.sealed] != live.seam { drop() }
+            var line = begun(colour)
+            while spots.count - line.sealed > Self.longest {
+                let next = line.sealed + Self.seals
+                line.tail.path = PenPressure.outline(spots, line.sealed...next, zoom: zoom)
+                line.tail = shape(line.colour)
+                line.whole.addSublayer(line.tail)
+                (line.sealed, line.seam) = (next, spots[next])
+            }
+            line.tail.path = PenPressure.outline(spots, line.sealed...(spots.count - 1), zoom: zoom)
+            live = line
+        }
     }
 
     /// The stroke under the pencil is something else now, or was taken away.
     func drop() {
-        live?.whole.removeFromSuperlayer()
+        still { live?.whole.removeFromSuperlayer() }
         live = nil
     }
 
     /// What lifted is not in the drawing any more, or lies elsewhere.
     func clear() {
-        (lifted + going).forEach { $0.removeFromSuperlayer() }
-        (lifted, going) = ([], [])
+        still { lifted.forEach { $0.removeFromSuperlayer() } }
+        lifted = []
     }
 
-    /// The strokes that lifted have their widths in the drawing: their lines go once the canvas shows them.
-    func settled() {
-        let gone = lifted
-        lifted = []
-        guard !gone.isEmpty else { return }
-        going += gone
+    /// The canvas told that it shows its drawing.
+    func rendered() { renders += 1 }
+
+    /// The pencil lifted and its stroke is in the drawing: the line goes once the canvas shows that.
+    /// ponytail: a canvas may tell of the drawing before, so it also stays 150 ms, and one that never tells
+    /// does not hold it for long. A layer of the canvas' own that tells which strokes it shows would do without.
+    func lift() {
+        guard let gone = live?.whole else { return }
+        live = nil
+        lifted.append(gone)
+        let seen = renders
         Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            gone.forEach { $0.removeFromSuperlayer() }
-            self?.going.removeAll { layer in gone.contains { $0 === layer } }
+            for _ in 1...7 {
+                try? await Task.sleep(for: .milliseconds(150))
+                if self?.renders != seen { break }
+            }
+            self?.still { gone.removeFromSuperlayer() } // a layer that is taken out fades by itself
+            self?.lifted.removeAll { $0 === gone }
         }
     }
 
@@ -149,6 +238,20 @@ final class PressureLine: UIView {
         CATransaction.setDisableActions(true)
         change()
         CATransaction.commit()
+    }
+}
+
+extension PenPressure {
+    /// The finished stroke of `steps`, to put in a drawing: it draws what `PressureLine` shows of them.
+    static func stroke(_ steps: [HeldFigure.Step], pen: Nib, zoom: CGFloat, smoothing: Smoothing, begun: Date) -> PKStroke? {
+        guard let first = steps.first else { return nil }
+        var points = spots(steps.map { $0.mark }, pen: pen.width, zoom: zoom, smoothing: smoothing).map { spot in
+            let step = steps[spot.mark], size = size(ofWidth: spot.width)
+            return PKStrokePoint(location: spot.place, timeOffset: step.time - first.time, size: CGSize(width: size, height: size), opacity: 1, force: step.force,
+                                 azimuth: step.azimuth, altitude: step.altitude)
+        }
+        if points.count == 1 { points += points } // a touch that never moved is a dot
+        return PKStroke(ink: pen.tool.ink, path: PKStrokePath(controlPoints: points, creationDate: begun))
     }
 }
 #endif

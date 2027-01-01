@@ -12,7 +12,7 @@ struct NotebookView: View {
     private let onFocus: (Bool) -> Void
     private let newNotebook: () -> Void
     private let openNotebook: (UUID, UUID?) -> Void
-    /// The page the student is on, as the canvas reports it. Nil until it first does.
+    /// The page the student is on, as the canvas reports it: a moment after it opened, and at each change.
     @State private var currentPage: UUID?
     @State private var canvas = CanvasHandle()
     @State private var export: ExportRequest?
@@ -32,6 +32,8 @@ struct NotebookView: View {
     @State private var focused = false
     @State private var renaming = Renaming()
     @State private var settingsOpen = false
+    @State private var timerOpen = false
+    @State private var studyRoom = StudyCardRoom()
     /// The writing tools as this notebook left them.
     @State private var tools: ToolState
     /// What stands open in the box of tools.
@@ -75,7 +77,7 @@ struct NotebookView: View {
     var body: some View {
         if let notebook = store.notebook(notebookID) {
             let pages = notebook.livePages
-            let index = pages.firstIndex { $0.id == (currentPage ?? notebook.opens()) } ?? 0
+            let index = notebook.place(of: currentPage, among: pages)
             let page = pages.indices.contains(index) ? pages[index] : nil
             VStack(spacing: 0) {
                 // The strip is first: at the side where a right-to-left page starts.
@@ -107,7 +109,7 @@ struct NotebookView: View {
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half", "beside-half"].contains(Launch.sample) ? 590 : .infinity)
             // What shows between two pages, and past the last.
             .background(Color.desk.ignoresSafeArea())
             .overlay {
@@ -196,6 +198,9 @@ struct NotebookView: View {
             .sheet(isPresented: $settingsOpen, onDismiss: { canvas.view?.showTools() }) {
                 SettingsSheet(tools: tools).presented(with: store, thumbnails)
             }
+            .sheet(isPresented: $timerOpen, onDismiss: { canvas.view?.showTools() }) {
+                StudySheet(isNarrow: width < 600).presented(with: store, thumbnails)
+            }
             .fullScreenCover(isPresented: $managing, onDismiss: { canvas.view?.showTools() }) {
                 // The screenshot script shows it with two pages chosen.
                 PageManager(notebookID: notebook.id, canvas: canvas,
@@ -251,13 +256,13 @@ struct NotebookView: View {
         let boxShown = toolsShown && !(typing && dock == .bottom)
         // Another screen over the page puts Apple's tray away: it floats over every
         // screen, and would lie on that screen's own keys.
-        let trayAway = managing || historyOpen || settingsOpen || export != nil || recordings.list
+        let trayAway = managing || historyOpen || settingsOpen || timerOpen || export != nil || recordings.list
         let fresh = toolsShown && !typing && canvas.objects.mode == .ink && !canvas.writing.isOpen
             && FreshPage.isFresh(notebook, wrote: canvas.canUndo, in: store)
         return ZStack {
             NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page, sight: place.sight,
                            focused: focused || trayAway || reading || textOnly, onePage: !notebook.isBoard && (notebook.onePage ?? onePage), night: isNight(notebook), reading: reading,
-                           bar: toolsShown ? dock : nil, bars: !focused, onFocusTap: { focused.toggle() },
+                           bar: toolsShown ? dock : nil, bars: !focused, name: isNamed(notebook) ? notebook.title : nil, onName: { renaming = Renaming(notebook) }, onFocusTap: { focused.toggle() },
                            onNight: { setNight(!isNight(notebook), notebook) },
                            onPencilOptions: {
                                // In focus there is no box to open them in.
@@ -265,9 +270,11 @@ struct NotebookView: View {
                                open.showOptions(in: tools)
                                return open.options != nil
                            }, onSight: place.onSight) {
+                // The window keeps the page the student went to. The one it opened on is not: a diary
+                // opens on today, also when the window comes back to it tomorrow.
+                if currentPage != nil { place.onPage($0) }
                 currentPage = $0
                 jump.pageChanged(to: $0)
-                place.onPage($0)
             }
             .id(notebook.id)
             .onAppear { canvas.objects.goTo = { follow($0) } }
@@ -293,6 +300,9 @@ struct NotebookView: View {
                 }
                 .padding(.top, focused ? 0 : ToolBarLayout.top)
             }
+            // Under everything else that lies over the page: the tools are never covered by it.
+            StudyCard(place: studyPlace(notebook, dock: boxShown ? dock : nil, typing: typing, fresh: fresh, tries: toolsShown && trying > (fresh ? 1 : 0)),
+                      room: studyRoom, isHere: place.isActive)
             if boxShown, dock != .top {
                 toolBox(notebook, dock: dock, area: area)
                     .padding(ToolBarLayout.margin)
@@ -310,6 +320,7 @@ struct NotebookView: View {
                 notices(notebook, pages: pages, page: page)
             }
             .padding(.top, ToolBarLayout.margin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { studyRoom.above = $0 }
             .frame(maxHeight: .infinity, alignment: .top)
             if typing {
                 TextBar(objects: canvas.objects)
@@ -352,9 +363,18 @@ struct NotebookView: View {
         .animation(Motion.calm, value: fresh)
     }
 
+    /// The notebook's name stands at the head of its first page, and scrolls with it.
+    private func isNamed(_ notebook: Notebook) -> Bool {
+        !focused && !notebook.isBoard && !(notebook.onePage ?? onePage) && notebook.textOnly != true && !notebook.livePages.isEmpty
+    }
+
     /// The way back in a circle, the box of tools, and the capsule with the rest.
     private func topRow(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, dock: ToolBarDock, area: CGSize, boxShown: Bool, writes: Bool) -> some View {
-        HStack(alignment: .top, spacing: ToolBarLayout.edge) {
+        // Where the key to a second notebook has no room it is in the menu.
+        let boxAtTop = boxShown && dock == .top
+        let beside = OpenNotebooks.keyFits(in: area, box: boxAtTop ? (tools.shown().count, adding(to: notebook).count) : nil) ? place.beside : nil
+        let room = beside == nil ? area : OpenNotebooks.beside(theKeyIn: area)
+        return HStack(alignment: .top, spacing: ToolBarLayout.edge) {
             HStack(spacing: 0) {
                 Button { dismiss() } label: {
                     Image(icon: "chevron.backward").font(.iconBar).foregroundStyle(Color.icon)
@@ -364,8 +384,14 @@ struct NotebookView: View {
                 .buttonStyle(PressStyle(isKey: true))
                 .accessibilityLabel("הספרייה")
                 .accessibilityIdentifier("notebook.home")
-                // Where there is room beside the box: the notebook's name, and a tap gives it another.
-                if ToolBarLayout.named(in: area.width, beside: boxShown && dock == .top ? boxLayout(notebook, dock: dock, area: area).length : 0) {
+                if let beside {
+                    BarKey(NotebookPlace.Beside.title, beside.icon, action: beside.ask)
+                        .accessibilityHint("בחירת המחברת השנייה")
+                        .accessibilityIdentifier("notebook.beside")
+                }
+                // On a board, and with one page at a time, there is no head of the first page for the name:
+                // it stands here where there is room, and a tap gives the notebook another.
+                if !isNamed(notebook), ToolBarLayout.named(in: room.width, beside: boxAtTop ? boxLayout(notebook, dock: dock, area: room).length : 0) {
                     Button { renaming = Renaming(notebook) } label: {
                         Text(notebook.title)
                             .font(.app(.label, .medium))
@@ -381,8 +407,8 @@ struct NotebookView: View {
                 }
             }
             .modifier(FloatBox(corner: ToolBarLayout.height / 2))
-            if boxShown, dock == .top {
-                toolBox(notebook, dock: dock, area: area)
+            if boxAtTop {
+                toolBox(notebook, dock: dock, area: area, room: room)
             } else if !writes {
                 NotWriting(title: notebook.textOnly == true ? "רק טקסט" : "קריאה בלבד", icon: notebook.textOnly == true ? "text.alignright" : "book") {
                     store.setTextOnly(false, in: notebook.id)
@@ -390,14 +416,15 @@ struct NotebookView: View {
                 }
             }
             Spacer(minLength: 0)
-            capsule(notebook, pages: pages, index: index, page: page, whole: area.width >= ToolBarLayout.narrow)
+            capsule(notebook, pages: pages, index: index, page: page, whole: area.width >= ToolBarLayout.narrow, beside: beside == nil ? place.beside : nil)
         }
         .padding(.horizontal, ToolBarLayout.edge)
     }
 
-    private func toolBox(_ notebook: Notebook, dock: ToolBarDock, area: CGSize) -> some View {
+    /// `room`: what of the area the keys beside the box leave it, when it is less.
+    private func toolBox(_ notebook: Notebook, dock: ToolBarDock, area: CGSize, room: CGSize? = nil) -> some View {
         let adding = adding(to: notebook)
-        return ToolBar(tools: tools, canvas: canvas, layout: boxLayout(notebook, dock: dock, area: area),
+        return ToolBar(tools: tools, canvas: canvas, layout: boxLayout(notebook, dock: dock, area: room ?? area),
                        dock: Binding(get: { dock }, set: { kept = $0 }), open: $open, area: area, notebookID: notebook.id, adding: adding, sound: sound) { recordings.list = true }
     }
 
@@ -412,8 +439,9 @@ struct NotebookView: View {
         return [.text, .insert, .record] + (plays ? [.play] : [])
     }
 
-    /// Undo and redo, everything that is asked for less behind one key, and the pages.
-    private func capsule(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
+    /// Undo and redo, everything that is asked for less behind one key, and the pages. `beside`: the
+    /// way to a second notebook, when it has no key of its own.
+    private func capsule(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool, beside: NotebookPlace.Beside?) -> some View {
         HStack(spacing: 0) {
             GlyphKey(ToolWords.undo, .undo) {
                 canvas.view?.undo()
@@ -426,7 +454,7 @@ struct NotebookView: View {
                     .disabled(!canvas.canRedo)
                     .accessibilityIdentifier("tools.redo")
             }
-            Menu { more(notebook, pages: pages, index: index, page: page, whole: whole) } label: {
+            Menu { more(notebook, pages: pages, index: index, page: page, whole: whole, beside: beside) } label: {
                 GlyphView(glyph: .more).modifier(BarPlace())
             }
             .menuOrder(.fixed)
@@ -469,7 +497,7 @@ struct NotebookView: View {
 
     /// What is asked for less, under the notebook's own name: sending and finding, the page on
     /// screen, how the notebook is shown, and behind "עוד" what is needed once in a while.
-    @ViewBuilder private func more(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool) -> some View {
+    @ViewBuilder private func more(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool, beside: NotebookPlace.Beside?) -> some View {
         let reads = notebook.readOnly == true
         Section(notebook.title) {
             if !whole {
@@ -482,6 +510,8 @@ struct NotebookView: View {
         }
         if !notebook.isBoard { Section { ofPages(notebook, page: page, reads: reads) } } // a board is one page with no edge
         Section {
+            if let beside { Button(NotebookPlace.Beside.title, icon: beside.icon, action: beside.ask) }
+            if let close = place.onClose { Button("סגירת המחברת הזאת", icon: "xmark", action: close) }
             Button("מעבר למחברת אחרת", icon: "rectangle.on.rectangle", action: place.onList)
             let night = Binding(get: { isNight(notebook) }, set: { setNight($0, notebook) })
             if notebook.isBoard {
@@ -489,6 +519,7 @@ struct NotebookView: View {
             } else {
                 ViewMenu(notebook: notebook, canvas: canvas, night: night) { focused = true }
             }
+            Button("שעון לימוד", icon: "timer") { showTimer() }
             Menu("עוד", icon: "ellipsis") { rare(notebook, page: page, reads: reads) }
         }
         Section { Button("הגדרות", icon: "gearshape") { settingsOpen = true } }
@@ -521,6 +552,23 @@ struct NotebookView: View {
             }
         }
         .disabled(reads)
+        // Last, and by itself: not where a hand that meant something else lands.
+        Section {
+            let trash = Library.CardAction.trash
+            Button(trash.title, icon: trash.icon, role: .destructive) { Self.trash(notebook.id, canvas: canvas, sound: sound, in: store) }
+        }
+    }
+
+    /// To the trash from inside the notebook. What was written goes to disk first, a recording that
+    /// is under way in it ends and is kept, and one that is heard falls silent. Where the window goes
+    /// then is for what shows the notebooks: they are only the ones that are not in the trash.
+    static func trash(_ id: UUID, canvas: CanvasHandle, sound: SoundDesk?, in store: NotebookStore) {
+        canvas.view?.flush()
+        if let sound {
+            if sound.recorder.isOn, sound.recorder.notebook == id { sound.recorder.stop() }
+            if sound.player.notebook == id { sound.player.close() }
+        }
+        store.trashNotebook(id)
     }
 
     /// What only a notebook of pages has.
@@ -599,6 +647,36 @@ struct NotebookView: View {
         return !focused && atBottom && writes ? ToolBarLayout.top - ToolBarLayout.margin : 0
     }
 
+    /// What lies over the page, for the card of the study timer to keep clear of.
+    private func studyPlace(_ notebook: Notebook, dock: ToolBarDock?, typing: Bool, fresh: Bool, tries: Bool) -> StudyCardPlace {
+        var room = StudyCardPlace(width: 0, dock: dock, isThick: open.options != nil, focused: focused)
+        let standing = dock == .bottom ? ToolBarLayout.top : 0
+        if typing {
+            room.below = TextBar.height + 2 * TextBar.margin
+        } else if canvas.writing.isOpen {
+            room.below = canvas.writing.height + Size.field + standing
+        } else if canvas.objects.mode == .objects {
+            room.below = TextBar.height + 2 * ToolBarLayout.margin + standing
+        } else {
+            room.below = Space.s4 + foot(notebook) - StudyCardPlace.gap
+            if systemTools, !focused, notebook.readOnly != true, notebook.textOnly != true { room.below = Size.appleTray }
+            if tries {
+                room.middle = Size.triesRoom
+            } else if fresh {
+                room.middle = Size.freshRoom
+            } else if countsPages, !notebook.isBoard, !focused, notebook.textOnly != true {
+                room.middle = Size.counterRoom // also while the number is hidden: the card does not move with it
+            }
+        }
+        return room
+    }
+
+    /// Asked only here, on a tap: the screen of the notebook does not follow the time.
+    private func showTimer() {
+        let clock = StudyClock.shared
+        if clock.timer == nil { timerOpen = true } else { clock.isOpen = true }
+    }
+
     private func isNight(_ notebook: Notebook) -> Bool { notebook.night ?? followedNight }
     private var followedNight: Bool { pageNight && look == .dark }
 
@@ -617,7 +695,7 @@ struct NotebookView: View {
     // MARK: The keyboard
 
     /// Something stands over the notebook, and the keys are its own.
-    private var covered: Bool { managing || historyOpen || settingsOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
+    private var covered: Bool { managing || historyOpen || settingsOpen || timerOpen || paperOpen || contentsOpen || export != nil || recordings.list || renaming.notebook != nil }
 
     private func answer(_ key: KeyAsk) {
         guard let notebook = store.notebook(notebookID) else { return }
@@ -715,6 +793,8 @@ struct NotebookView: View {
         case "contents": contentsOpen = true
         case "paper": paperOpen = true
         case "focus": focused = true
+        case "timer-setup": timerOpen = true
+        case "timer-open", "timer-break": StudyClock.shared.isOpen = true
         case "showing": Showing.shared.begin(on: Launch.audience)
         case "night": store.setNight(true, in: notebookID)
         case "reading": store.setReadOnly(true, in: notebookID)
@@ -728,7 +808,8 @@ struct NotebookView: View {
             if screen == "window-on" { canvas.writing.newLine(); canvas.writing.advance() }
         // As after a squeeze of the pencil over the page.
         case "what-writes": canvas.asksWhatWrites = true
-        case "tools-palette", "tools-palette-width", "tools-palette-colours": canvas.view?.pencilAsked(.palette, at: CGPoint(x: 420, y: 320))
+        case _ where screen.hasPrefix("tools-palette"):
+            canvas.view?.pencilAsked(.palette, at: screen == "tools-palette-corner" ? CGPoint(x: 20, y: 700) : CGPoint(x: 420, y: 420))
         case _ where screen.hasPrefix("words"):
             let page = Launch.wordsPage(screen)
             guard let view = canvas.view, pages.indices.contains(page) else { return }

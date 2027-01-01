@@ -14,6 +14,7 @@ import Observation
 ///     <library>/connection/<account>/sending/             the files of pages that were handed back and did not leave yet
 ///     <library>/connection/<account>/kept/answers.json    what the platform last said (`KeptAnswers`)
 ///     <library>/connection/<account>/kept/<sha256>.pdf    files brought ahead (`MaterialCache`)
+///     <library>/connection/<account>/kept/<sha256>.docx   one that has no PDF, until its pages are made (`CoursePages`)
 ///
 /// `kept` is in no backup of the iPad. It is not in the system's caches either: those are emptied
 /// when the disk is full, and a lesson's slides are to be there in a room with no network.
@@ -26,8 +27,16 @@ final class SederDesk {
     var coming: [UUID: Date] = [:]
     /// Why a file the student asked for did not come. Forgotten when the app comes to the front.
     var failed: [UUID: PenError] = [:]
-    /// The files that have no PDF, and when the platform said so: it may still be making one.
+    /// What such a file says of itself, when it came and could not be opened.
+    var reasons: [UUID: String] = [:]
+    /// The files with nothing to open here, neither a PDF nor an original of a kind that is made
+    /// into pages, and when the platform said so: it may still be making one.
     var bare: [UUID: Date] = [:]
+    /// Those of them that are no longer in the course.
+    var gone: Set<UUID> = []
+    /// The originals that gave no pages, by their hash. The next tap asks the platform again: it may
+    /// have a PDF by then.
+    @ObservationIgnored var unmade: Set<String> = []
 
     /// The questions chosen on the platform to be solved by hand, as it last said (`SederAsks.swift`).
     var asks: [PenAsk] = []
@@ -58,6 +67,8 @@ final class SederDesk {
     @ObservationIgnored let lessons: LessonDesk
     @ObservationIgnored let settings: UserDefaults
     @ObservationIgnored let now: () -> Date
+    /// Makes a new temporary PDF of an original.
+    @ObservationIgnored let makePages: (URL) async throws -> URL
     /// The courses whose files are being asked for.
     var asking: Set<UUID> = []
     @ObservationIgnored private var isAsking = false
@@ -67,7 +78,9 @@ final class SederDesk {
     @ObservationIgnored var bringing: Task<Void, Never>?
     @ObservationIgnored var isBringingWanted = false
 
-    init(connection: SederConnection, store: NotebookStore, lessons: LessonDesk, settings: UserDefaults = .standard, now: @escaping () -> Date = { .now }) {
+    init(connection: SederConnection, store: NotebookStore, lessons: LessonDesk, settings: UserDefaults = .standard, now: @escaping () -> Date = { .now },
+         pages: @escaping (URL) async throws -> URL = { try await CoursePages.pdf(of: $0) }) {
+        makePages = pages
         (self.connection, self.store, self.lessons, self.settings, self.now) = (connection, store, lessons, settings, now)
         load()
     }
@@ -92,7 +105,7 @@ final class SederDesk {
     /// At the opening and when the app comes to the front, and never by a timer. What was answered
     /// in the last ten minutes is not asked again.
     func refresh(anyway: Bool = false) async {
-        failed = [:]
+        (failed, reasons) = ([:], [:])
         show() // the day may have changed
         guard connection.state != .signedOut else { return }
         (isWanted, isForced) = (true, isForced || anyway)
@@ -166,6 +179,7 @@ final class SederDesk {
         leaveAnswers(folder)
         (kept, ties, coming, failed, bare) = (KeptAnswers(), Ties(), [:], [:], [:])
         (asks, opened, asksAsked) = ([], [], .distantPast)
+        (reasons, gone, unmade) = ([:], [], [])
     }
 
     // MARK: Courses are subjects

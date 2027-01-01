@@ -39,6 +39,28 @@ struct ConnectMaterialCacheTests {
         #expect(storage.asked.isEmpty)
     }
 
+    /// It waits under its own ending, its pages take its place, and what no lesson needs goes with the rest.
+    @Test func anOriginalWaitsUntilItsPagesAreMade() async throws {
+        let storage = StubPlatform { [bytes] _ in .status(200, bytes) }
+        var file = material(nil, at: nil)
+        file.original = .init(mime: "text/markdown", bytes: bytes.count, sha256: hash.uppercased(), url: storage.origin.appending(path: "signed"), expiresAt: nil)
+        let came = try await cache.file(for: file, from: storage.api)
+        #expect(came.lastPathComponent == "\(hash).md" && cache.original(hash) == came && cache.file(hash) == nil)
+        #expect(try await cache.file(for: file, from: storage.api) == came && storage.asked.count == 1)
+        #expect(storage.asked.allSatisfy { $0.headers["Authorization"] == nil })
+
+        let made = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).pdf")
+        try testPDF(2).write(to: made)
+        let pdf = try cache.keep(made, for: hash)
+        #expect(files(under: cache.folder) == ["\(hash).pdf"] && cache.file(hash) == pdf && cache.original(hash) == nil)
+        #expect(!FileManager.default.fileExists(atPath: made.path(percentEncoded: false)))
+        #expect(try await cache.file(for: file, from: storage.api) == pdf && storage.asked.count == 1)
+
+        for name in ["a.docx", "b.jpg", "c.pdf", "answers.json"] { try bytes.write(to: cache.folder.appending(path: name)) }
+        cache.clean(keeping: ["b"], before: .now + 60)
+        #expect(files(under: cache.folder) == ["answers.json", "b.jpg"])
+    }
+
     @Test func aFileWithNoPDFIsNotAsked() async throws {
         let storage = StubPlatform()
         await #expect(throws: PenError.unreadable) { try await cache.file(for: material(nil, at: nil), from: storage.api) }

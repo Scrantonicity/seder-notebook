@@ -107,16 +107,17 @@ struct TwoPlacesTests {
         let canvas: PKCanvasView
         let steps = UndoManager()
 
-        /// PencilKit adds the stroke to the drawing and registers the step that takes it away.
+        /// PencilKit adds the stroke to the drawing once the hand has lifted, and registers the step that takes it away.
         func write(_ x: CGFloat, _ y: CGFloat = 1300) {
-            let (canvas, steps) = (canvas, steps), stroke = testInk(at: CGPoint(x: x, y: y)).strokes[0]
+            let (canvas, steps) = (canvas, steps)
             view.canvasViewDidBeginUsingTool(canvas)
+            let stroke = testInk(at: CGPoint(x: x, y: y)).strokes[0]
+            view.canvasViewDidEndUsingTool(canvas)
             canvas.drawing.strokes.append(stroke)
             steps.registerUndo(withTarget: canvas) { canvas in
                 canvas.drawing.strokes.removeAll { hypot($0.renderBounds.minX - stroke.renderBounds.minX, $0.renderBounds.minY - stroke.renderBounds.minY) < 1 }
             }
             view.canvasViewDrawingDidChange(canvas)
-            view.canvasViewDidEndUsingTool(canvas)
         }
 
         func erase(_ x: CGFloat) {
@@ -128,8 +129,8 @@ struct TwoPlacesTests {
         var count: Int { canvas.drawing.strokes.count }
     }
 
-    private func open() throws -> Place {
-        let view = NotebookCanvasView(store: store, notebookID: notebook)
+    private func open(in other: NotebookStore? = nil) throws -> Place {
+        let view = NotebookCanvasView(store: other ?? store, notebookID: notebook)
         view.frame = CGRect(x: 0, y: 0, width: 590, height: 750)
         view.layoutIfNeeded()
         let place = Place(view: view, canvas: try #require(view.subviews.compactMap { $0 as? PKCanvasView }.first))
@@ -279,6 +280,45 @@ struct TwoPlacesTests {
         one.steps.redo()
         two.steps.undo()
         #expect(store.elements(notebook: notebook, page: pages[0]).map(\.id) == [a.id])
+    }
+
+    /// The page's file does not open. What is drawn there meanwhile, in two places, is kept, and when the
+    /// file opens its ink is in both of them and in the file, with nobody having done anything for it.
+    @Test func inkThatDidNotOpenComesBackInEveryPlace() async throws {
+        let file = store.pageURL(notebook: notebook, page: pages[0])
+        try doesNotOpen(file)
+        let late = NotebookStore(directory: dir, retryEvery: .milliseconds(20))
+        let (one, two) = (try open(in: late), try open(in: late))
+        #expect(one.count == 0)
+        one.write(300, 500)
+        one.view.flush()
+        #expect(two.count == 1)
+        two.write(200, 700) // and this is not saved when the file opens
+        try opensAgain(file)
+        try await until { one.count >= 2 && two.count == 3 }
+        two.view.flush()
+        #expect(onDisk == [3, 0] && one.count == 3)
+        // It is ink like any other from here.
+        one.erase(100)
+        one.view.flush()
+        #expect(onDisk == [2, 0] && two.count == 2)
+    }
+
+    /// The same of what lies on a page: it is under what was put there meanwhile, and a step back takes only that.
+    @Test func thingsThatDidNotOpenAreUnderWhatWasPutMeanwhile() throws {
+        func text(_ x: CGFloat) -> PageElement { PageElement(frame: CGRect(x: x, y: 40, width: 80, height: 30), kind: .text(TextBody(string: "אבג"))) }
+        let (a, b) = (text(40), text(60)), file = store.files(notebook: notebook, page: pages[0]).url(.elements)
+        store.save([a], notebook: notebook, page: pages[0])
+        try doesNotOpen(file)
+        let late = NotebookStore(directory: dir, retryEvery: .seconds(600)), one = try open(in: late)
+        #expect(one.view.things.elements(on: pages[0]).isEmpty)
+        one.view.things.set([b], on: pages[0])
+        try opensAgain(file)
+        late.retryFailedSaves()
+        #expect(PageElements.pile(one.view.things.elements(on: pages[0])).map(\.id) == [a.id, b.id])
+        one.steps.undo()
+        #expect(one.view.things.elements(on: pages[0]).map(\.id) == [a.id])
+        #expect(NotebookStore(directory: dir).elements(notebook: notebook, page: pages[0]).map(\.id) == [a.id])
     }
 }
 #endif

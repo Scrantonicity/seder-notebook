@@ -13,23 +13,50 @@ struct ImportOptions: Codable, Equatable {
     var isSample = false
 }
 
-/// Why an import did not start, in the words the student is shown.
+/// Why an import did not start, in the words the student is shown. They hold for one file, and
+/// after the names of several.
 nonisolated enum ImportError: LocalizedError {
     /// Not a PDF, damaged, locked with a password, or without pages.
     case unreadable
+    /// An office file that is closed with a password, for certain.
+    case locked
+    /// An office file over `OfficeFile.mostBytes`.
+    case tooLarge
+    /// An office file that was not read within `OfficeFile.patience`.
+    case tooSlow
+    /// A file of a kind the app does not read.
+    case notTaken
+    /// Past the `FolderFile.most` files of a folder.
+    case tooMany
+    /// Said of a folder: there is no file in it, or in the folders in it.
+    case emptyFolder
     case noSpace
     /// Pages are still coming into the notebook that was to be joined.
     case busy
     /// The chosen pages could not be written as one file.
     case notPrepared
+    /// The student closed the import before this file's turn.
+    case stopped
 
     var errorDescription: String? {
         switch self {
         case .unreadable: "הקובץ לא נפתח"
+        case .locked: "יש סיסמה על הקובץ. אפשר לשמור עותק בלי סיסמה באפליקציה שבה הוא נוצר, ולייבא את העותק."
+        case .tooLarge: "הקובץ גדול מ-\(OfficeFile.mostBytes / 1_000_000) מ״ב, הגבול לקובצי Word, PowerPoint ו-Excel. אפשר לשמור אותו כ-PDF, או לחלק אותו לכמה קבצים."
+        case .tooSlow: "פתיחת הקובץ ארכה יותר מדי זמן. אפשר לשמור אותו כ-PDF באפליקציה שבה הוא נוצר, ולייבא את ה-PDF."
+        case .notTaken: "קובץ מהסוג הזה לא נפתח כאן. אפשר לייבא PDF, תמונה או קובץ Word, PowerPoint ו-Excel."
+        case .tooMany: "מתיקייה אחת נכנסים עד \(FolderFile.most) קבצים. אפשר להעביר את השאר לתיקייה אחרת ולייבא גם אותה."
+        case .emptyFolder: "לא נמצאו קבצים בתיקייה."
         case .noSpace: NotebookStore.noSpace
         case .busy: "עוד נכנסים עמודים למחברת הזאת. אפשר לייבא אליה שוב כשהם יגיעו כולם."
         case .notPrepared: "הקובץ לא מוכן לייבוא. כדאי לבדוק שיש מקום פנוי באייפד ולנסות שוב."
+        case .stopped: "הייבוא הופסק לפני הקובץ הזה."
         }
+    }
+
+    /// The old office formats do not say for certain that they are locked, so it is only a guess here.
+    var recoverySuggestion: String? {
+        self == .unreadable ? "אולי הוא ריק, פגום או נעול בסיסמה. כדאי לפתוח אותו באפליקציה שבה הוא נוצר, ולשמור עותק חדש." : nil
     }
 }
 
@@ -70,8 +97,10 @@ final class PDFImportJob {
     /// The page the slides follow. Nil: they come at the end.
     private let after: UUID?
 
-    /// Slides added between two turns of everything else on the main actor.
-    private static let batch = 5
+    /// The fewest slides added between two turns of everything else on the main actor. Each time the
+    /// list of all the pages is written whole, so the more slides are in, the more are added at once:
+    /// a book of five hundred pages came in with a hundred such writings, and does with thirty.
+    private static let batch = 5, most = 50
     /// A wait between two batches. None in the app; a UI test that closes the app in the middle
     /// of an import sets one, to have a middle to close it in (`Launch.importForTest`).
     static var pause = Duration.zero
@@ -118,7 +147,7 @@ final class PDFImportJob {
             while next < total {
                 await Task.yield() // a turn for the pen and the screen between batches
                 if Self.pause > .zero { try? await Task.sleep(for: Self.pause) }
-                guard let after = step(from: next, count: Self.batch) else { break }
+                guard let after = step(from: next, count: min(max(Self.batch, next / 4), Self.most)) else { break }
                 next = after
             }
             finish()
@@ -250,14 +279,17 @@ extension NotebookStore {
     /// read (not a PDF, damaged, locked with a password, no pages) or cannot be copied, and then
     /// nothing was created. Otherwise the notebook is there with its first slide, and the job
     /// tells how the rest is coming along.
+    /// `name`: what `sourceName` says of the file, when it was asked before; `original`: what it says of
+    /// the file the student picked, when this one was made from it.
+    /// The notebook is in its place from its first moment: in `subject`, or in one for each of `folders` there.
     @discardableResult
-    func importPDF(at url: URL, options: ImportOptions) throws -> PDFImportJob {
+    func importPDF(at url: URL, name: String? = nil, options: ImportOptions, under subject: UUID? = nil, folders: [String] = [], original: String? = nil) throws -> PDFImportJob {
         _ = try PDFImportJob.open(url)
         let id = UUID()
         let marker: PDFImportJob.Marker
         let document: PDFDocument
         do {
-            marker = PDFImportJob.Marker(source: try keepSource(url, in: id), options: options, nextIndex: 0)
+            marker = PDFImportJob.Marker(source: try keepSource(url, in: id, name: name), options: options, nextIndex: 0)
             // The notebook's own copy: the student's file may move or change.
             document = try PDFImportJob.open(sourceURL(notebook: id, source: marker.source))
             try marker.write(to: importMarker(id))
@@ -265,7 +297,9 @@ extension NotebookStore {
             try? FileManager.default.removeItem(at: folder(id)) // of a notebook that never was
             throw Self.isOutOfSpace(error) ? ImportError.noSpace : ImportError.unreadable
         }
-        createEmpty(id: id, title: options.title, isSample: options.isSample)
+        // Asked only now: a file that did not come in leaves no empty subject behind.
+        createEmpty(id: id, title: options.title, isSample: options.isSample, subject: place(of: folders, in: subject),
+                    originals: original.flatMap { $0 == marker.source ? nil : [marker.source: $0] })
         // Registered before it starts: a job that has nothing left to say takes itself out.
         return start(PDFImportJob(store: self, notebookID: id, marker: marker, document: document))
     }
@@ -274,14 +308,14 @@ extension NotebookStore {
     /// after its last one. Throws as `importPDF(at:options:)` does, and while pages are still on their way
     /// into the notebook; the notebook is then as it was.
     @discardableResult
-    func importPDF(at url: URL, joining id: UUID, after page: UUID? = nil, options: ImportOptions) throws -> PDFImportJob {
+    func importPDF(at url: URL, name: String? = nil, joining id: UUID, after page: UUID? = nil, options: ImportOptions) throws -> PDFImportJob {
         guard let notebook = notebook(id), !notebook.isBoard else { throw ImportError.unreadable }
         // A marker belongs to one import. Another one must not take its place.
         if case .running = imports[id]?.state { throw ImportError.busy }
         guard PDFImportJob.Marker(at: importMarker(id)) == nil else { throw ImportError.busy }
         _ = try PDFImportJob.open(url)
         do {
-            let source = try keepSource(url, in: id)
+            let source = try keepSource(url, in: id, name: name)
             let document = try PDFImportJob.open(sourceURL(notebook: id, source: source))
             let before = Set(notebook.pages.filter { $0.background?.source == source }.map(\.id))
             let marker = PDFImportJob.Marker(source: source, options: options, nextIndex: 0, before: before.isEmpty ? nil : before, after: page)
@@ -319,12 +353,10 @@ extension NotebookStore {
 
     /// Puts the file among the notebook's sources as `<sha256>.pdf` and returns that name.
     /// A file the notebook already has is not copied again.
-    /// ponytail: read and copied on the main actor, a moment for a lecture's slides; move it
-    /// off the main actor if decks of hundreds of megabytes make the sheet wait.
-    func keepSource(_ url: URL, in notebook: UUID) throws -> String {
-        // Mapped, not read: a deck can be hundreds of megabytes.
-        let digest = SHA256.hash(data: try Data(contentsOf: url, options: .mappedIfSafe))
-        let name = digest.map { String(format: "%02x", $0) }.joined() + ".pdf"
+    /// Without a `name` the whole file is read here, on the main actor: a moment for a lecture's
+    /// slides or a scan, and too long for a book, whose `sourceName` is asked for before.
+    func keepSource(_ url: URL, in notebook: UUID, name: String? = nil) throws -> String {
+        let name = try name ?? Self.name(of: url)
         let copy = sourceURL(notebook: notebook, source: name)
         let fm = FileManager.default
         if !fm.fileExists(atPath: copy.path(percentEncoded: false)) {
@@ -332,6 +364,15 @@ extension NotebookStore {
             try fm.copyItem(at: url, to: copy)
         }
         return name
+    }
+
+    /// The name the file at `url` has among a notebook's sources, found away from the main actor.
+    @concurrent nonisolated static func sourceName(of url: URL) async throws -> String { try name(of: url) }
+
+    private nonisolated static func name(of url: URL) throws -> String {
+        // Mapped, not read: a deck can be hundreds of megabytes.
+        let digest = SHA256.hash(data: try Data(contentsOf: url, options: .mappedIfSafe))
+        return digest.map { String(format: "%02x", $0) }.joined() + ".pdf"
     }
 
     func importMarker(_ notebook: UUID) -> URL {

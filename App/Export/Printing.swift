@@ -55,7 +55,9 @@ struct Prints: ViewModifier {
         working = true
         defer { working = false }
         do {
-            let made = try await ExportJob([notebook], store: store).files()
+            var job = ExportJob([notebook], store: store)
+            job.inkIsPicture = true
+            let made = try await job.files()
             guard let file = made.urls.first else { return }
             guard made.unread.isEmpty else {
                 // Not on paper without the student knowing: what could not be read is missing there.

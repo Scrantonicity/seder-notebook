@@ -64,6 +64,23 @@ struct ConnectPenAPITests {
         #expect(none.url == nil && none.sha256 == nil && none.title == "מצגת 4")
     }
 
+    /// The PDF comes first, an original only where there is none, and one of a kind that is not known here is none.
+    @Test func aFileWithoutAPDFComesWithItsOriginal() async throws {
+        let (whole, older, text) = (try fixture("material"), try fixture("material-no-pdf"), try fixture("material-original"))
+        func file(_ data: Data) async throws -> PenMaterial { try await StubPlatform { _ in .status(200, data) }.api.material(slides) }
+        let original = try await file(text)
+        #expect(original.url == nil && original.sha256 == nil && original.original?.mime == "text/markdown" && original.original?.bytes == 20480)
+        #expect(original.source?.hash == String(repeating: "1", count: 64) && original.source?.ending == "md" && original.source?.link.host() == "files.example")
+        let known = try await file(whole)
+        #expect(known.source?.ending == "pdf" && known.source?.hash == known.sha256 && known.source?.link == known.url)
+        // As it is said by a platform that knows of no originals.
+        let none = try await file(older)
+        #expect(none.original == nil && none.source == nil)
+        let sheet = Data(String(decoding: text, as: UTF8.self).replacingOccurrences(of: "text/markdown", with: "application/vnd.ms-excel").utf8)
+        let unknown = try await file(sheet)
+        #expect(unknown.original != nil && unknown.source == nil)
+    }
+
     @Test func theTradeForATokenSendsNoToken() async throws {
         let data = try fixture("token")
         let platform = StubPlatform { _ in .status(200, data) }

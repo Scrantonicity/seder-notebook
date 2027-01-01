@@ -13,6 +13,10 @@ nonisolated func tempDirectory() -> URL {
     FileManager.default.temporaryDirectory.appending(path: "Application Support \(UUID().uuidString)", directoryHint: .isDirectory)
 }
 
+/// From here a file is there and does not open, as on an iPad that was turned on and not unlocked yet.
+nonisolated func doesNotOpen(_ url: URL) throws { try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path(percentEncoded: false)) }
+nonisolated func opensAgain(_ url: URL) throws { try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path(percentEncoded: false)) }
+
 /// Waits until it is so, at most ten seconds, or half a minute: a machine that runs every test at once is slow.
 @MainActor func until(_ done: () -> Bool, at place: SourceLocation = #_sourceLocation) async throws {
     // By the clock: what is asked may itself take a second on a slow machine.

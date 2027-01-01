@@ -321,27 +321,32 @@ struct ToolStrip: View {
     var colours = ToolBarLayout.stripColours.whole
 
     private var cell: CGSize { upright ? CGSize(width: Size.control, height: Size.choice) : CGSize(width: Size.choice, height: Size.control) }
-    /// A row with less room has less between its groups too.
+    /// A row with less room has nothing between its groups but the line.
     private var tight: Bool { colours < ToolBarLayout.stripColours.whole }
 
     var body: some View {
         let way: Axis.Set = upright ? .vertical : .horizontal
         ViewThatFits(in: way) {
-            keys
-            ScrollView(way) { keys }.scrollIndicators(.hidden)
+            keys(words: !upright)
+            keys(words: false)
+            ScrollView(way) { keys(words: !upright) }.scrollIndicators(.hidden)
         }
+        // The page closes the panel once the hand is on it.
+        .onChange(of: open.panel, initial: true) { canvas.closePanel = $1 == nil ? nil : { open.panel = nil } }
+        .onDisappear { canvas.closePanel = nil }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tools.strip")
     }
 
-    private var keys: some View {
+    /// `words`: what the eraser takes and how the lasso goes around, also in words.
+    private func keys(words: Bool) -> some View {
         let kind = tools.tool, style = tools.style
         let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
         return along {
             switch kind {
             case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter, .tape, .laser:
                 group {
-                    ColourKeys(tools: tools, first: style.quickColours(of: kind, most: colours), changes: opens(.colour), cell: cell)
+                    ColourKeys(tools: tools, canvas: canvas, first: style.quickColours(of: kind, most: colours), changes: opens(.colour), cell: cell)
                     Button { open.panel = .colours } label: { PlusMark(chosen: style.usesOtherColour(of: kind, most: colours), cell: cell) }
                         .buttonStyle(PressStyle(isKey: true))
                         .accessibilityLabel(ToolWords.otherColour)
@@ -349,18 +354,18 @@ struct ToolStrip: View {
                         .modifier(StripPanel(panel: .colours, tools: tools, canvas: canvas, open: $open))
                 }
                 divide
-                group { slider }
+                group { widths }
             case .eraser:
-                group { slider }
+                group { widths }
                 divide
                 group {
-                    pill(EraserMode.whole.name, "scribble", style.eraser == .whole) { tools.style.eraser = .whole }
-                    pill(EraserMode.part.name, "circle.dashed", style.eraser == .part) { tools.style.eraser = .part }
+                    pill(EraserMode.whole.name, "scribble", words, style.eraser == .whole) { tools.style.eraser = .whole }
+                    pill(EraserMode.part.name, "circle.dashed", words, style.eraser == .part) { tools.style.eraser = .part }
                 }
             case .lasso:
                 group {
-                    pill(ToolWords.freeLoop, "lasso", !style.boxed) { tools.style.boxed = false }
-                    pill(ToolWords.boxLoop, "rectangle.dashed", style.boxed) { tools.style.boxed = true }
+                    pill(ToolWords.freeLoop, "lasso", words, !style.boxed) { tools.style.boxed = false }
+                    pill(ToolWords.boxLoop, "rectangle.dashed", words, style.boxed) { tools.style.boxed = true }
                 }
             case .shapes:
                 group { FigureKeys(tools: tools) }
@@ -390,7 +395,9 @@ struct ToolStrip: View {
         .frame(minWidth: upright ? ToolBarLayout.stripHeight : nil, minHeight: upright ? nil : ToolBarLayout.stripHeight)
     }
 
-    private var slider: some View { WidthSlider(tools: tools, upright: upright, length: (tight ? 3 : 4) * Size.choice) }
+    private var widths: some View {
+        WidthKeys(tools: tools, cell: upright ? CGSize(width: Size.control, height: ToolBarLayout.key) : CGSize(width: ToolBarLayout.key, height: Size.control))
+    }
 
     private func opens(_ panel: ToolBarOpen.Panel) -> Binding<Bool> {
         Binding(get: { open.panel == panel }, set: { if $0 { open.panel = panel } else if open.panel == panel { open.panel = nil } })
@@ -398,7 +405,7 @@ struct ToolStrip: View {
 
     private func group(@ViewBuilder _ keys: () -> some View) -> some View {
         let along = upright ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
-        return along { keys() }.padding(upright ? .vertical : .horizontal, tight ? Space.s1 : Space.s2)
+        return along { keys() }.padding(upright ? .vertical : .horizontal, tight ? 0 : Space.s2)
     }
 
     /// From one edge of the row to the other.
@@ -422,7 +429,7 @@ struct ToolStrip: View {
         Group {
             switch kind {
             case .tape: TapeMark(pattern: style.pattern, colour: style.ink(of: kind)).scaleEffect(0.8)
-            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens, width: WidthSlider.line(style.width(of: kind), of: kind) / 0.7).scaleEffect(0.7).frame(width: Size.control)
+            case .ballPen, .fountainPen, .calligraphy, .pencil, .highlighter: LineMark(line: style.line, even: style.even || !kind.thickens, width: WidthSlider.shown(style, of: kind, zoom: canvas.zoom))
             default: Image(icon: "slider.horizontal.3").font(.iconRow).foregroundStyle(Color.icon)
             }
         }
@@ -430,25 +437,57 @@ struct ToolStrip: View {
         .contentShape(Rectangle())
     }
 
-    /// One of two ways, a picture and a word.
-    private func pill(_ title: String, _ icon: String, _ chosen: Bool, action: @escaping () -> Void) -> some View {
+    /// One of two ways, a picture and, where there is room, a word.
+    private func pill(_ title: String, _ icon: String, _ words: Bool, _ chosen: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Space.s1) {
                 Image(icon: icon).font(.iconPill)
-                if !upright { Text(title).font(.app(.small, .medium)).fixedSize() }
+                if words { Text(title).font(.app(.small, .medium)).fixedSize() }
             }
             .foregroundStyle(chosen ? Color.iconOn : Color.icon)
-            .padding(.horizontal, upright ? 0 : Space.s3)
+            .padding(.horizontal, words ? Space.s3 : 0)
             .frame(minWidth: Size.pill, minHeight: Size.pill)
             .background(Color.field.opacity(chosen ? 1 : 0), in: RoundedRectangle(cornerRadius: Radius.key))
             .animation(Motion.quick, value: chosen)
-            .padding(.horizontal, upright ? 0 : Space.s1)
+            .padding(.horizontal, words ? Space.s1 : 0)
             .frame(minWidth: Size.control, minHeight: Size.control)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(isKey: true))
         .accessibilityLabel(title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// The three widths of the tool in hand, thin first, each a dot, larger for a thicker line; the chosen one
+/// wears a ring, as a colour does, and none does while a saved pen draws with a width of its own. For
+/// the eraser they are its sizes, which count only when it takes a part of a stroke.
+private struct WidthKeys: View {
+    let tools: ToolState
+    /// The room of each.
+    let cell: CGSize
+
+    var body: some View {
+        let kind = tools.tool, style = tools.style, widths = style.widths(of: kind), counts = style.hasWidth(kind)
+        let dots = style.widthDots(of: kind, most: Size.swatch - Space.s2)
+        ForEach(style.widthKeys(of: kind), id: \.self) { place in
+            let chosen = style.chosenWidth == place
+            Button { tools.chooseWidth(place) } label: {
+                Circle().fill(Color.icon)
+                    .frame(width: dots[place], height: dots[place])
+                    .frame(width: Size.swatch, height: Size.swatch)
+                    .background(Color.field, in: Circle())
+                    .modifier(ChosenRing(on: chosen))
+                    .frame(width: cell.width, height: cell.height)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle(isKey: true))
+            .accessibilityLabel("\(kind == .eraser ? ToolWords.size : ToolWords.width) \(WidthSlider.said(widths[place]))")
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+            .accessibilityIdentifier("tools.width.\(place)")
+        }
+        .disabled(!counts)
+        .opacity(counts ? 1 : 0.35)
     }
 }
 
@@ -462,6 +501,7 @@ private struct StripPanel: ViewModifier {
     func body(content: Content) -> some View {
         content.popover(isPresented: Binding(get: { open.panel == panel }, set: { if !$0, open.panel == panel { open.panel = nil } })) {
             ToolOptions(tools: tools, canvas: canvas, only: panel == .colours ? .colour : panel == .fill ? .fill : nil)
+                .background { PageUnder(canvas: canvas) }
                 .presentationCompactAdaptation(.popover)
                 .environment(\.layoutDirection, .rightToLeft)
         }
@@ -472,7 +512,7 @@ private struct StripPanel: ViewModifier {
 struct LineMark: View {
     let line: LineStyle
     var even = false
-    /// How thick, where it is pressed the most: the sample's own, or the tool's.
+    /// How thick, where it is pressed: the sample's own, or the tool's, which fills a key.
     var width: CGFloat?
 
     var body: some View {
@@ -483,12 +523,21 @@ struct LineMark: View {
         case .dotted: [0.1, thick + 3.6]
         }
         let pressed = line == .solid && !even
+        // Its ends as thin as the pen's are where the hand hardly presses. A very thick line has no room in the key to grow thin.
+        let ends = pressed ? width == nil ? 0.32 * thick : min(thick, max(0.5 * thick, 1.6 * thick - 20)) : thick
+        // A thick one is shorter, for its round ends to stay in the key.
+        // And gentler: in a steep bend a line is not as thick as it is high, and a thick one runs into itself.
+        let side = Size.control, inset = max(3, ends / 2 + 1), across = (side - 2 * inset) / 46, high = 0.4 * across
+        let fit: CGAffineTransform = width == nil ? .identity : CGAffineTransform(translationX: inset - 3, y: side / 2 - 10)
+            .translatedBy(x: 3, y: 10).scaledBy(x: across, y: high).translatedBy(x: -3, y: -10)
+        // In its middle the wave falls 5 for each 6, so the band is that much higher than it is thick.
+        let band = width == nil ? (thick - ends) / 2 : thick / 2 * hypot(1, 0.4 * 5 / 6) / high
         return ZStack {
             // Pressed in its middle: the same wave twice, a little apart, and what is between them.
-            if pressed { wave(0.34 * thick).fill(Color.icon) }
-            wave(0).stroke(Color.icon, style: StrokeStyle(lineWidth: pressed ? 0.32 * thick : thick, lineCap: .round, lineJoin: .round, dash: dash))
+            if pressed { wave(band).applying(fit).fill(Color.icon) }
+            wave(0).applying(fit).stroke(Color.icon, style: StrokeStyle(lineWidth: ends, lineCap: .round, lineJoin: .round, dash: dash))
         }
-            .frame(width: 52, height: 20)
+            .frame(width: width == nil ? 52 : side, height: width == nil ? 20 : side)
             .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
     }

@@ -84,6 +84,9 @@ struct LibraryRail: View {
             Image(icon: on ? icon + ".fill" : icon).font(.iconRail)
             Text(title).font(.app(.small, .medium)).lineLimit(1).minimumScaleFactor(0.8)
         }
+        // As in a bar of the system: very large words do not fit a key, and holding it shows them large.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityShowsLargeContentViewer { Label(title, icon: icon) }
         .foregroundStyle(on ? Color.onFrame : .onFrame2)
         .frame(maxWidth: isFlat ? .infinity : Size.railKey.width)
         .frame(height: Size.railKey.height)
@@ -113,7 +116,8 @@ struct LibraryRail: View {
                     .font(.app(.small, on ? .medium : .regular))
                     .foregroundStyle(on ? Color.onFrame : .onFrame2)
                     .lineLimit(subject.name.contains(" ") ? 2 : 1)
-                    // Large words come out smaller here, and a long one is not cut in its middle.
+                    // A large word would go over to the next line in its middle. The subject's own screen has it large.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
                     .minimumScaleFactor(0.6)
                     .allowsTightening(true)
                     .multilineTextAlignment(.center)

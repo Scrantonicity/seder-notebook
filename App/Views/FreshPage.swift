@@ -37,7 +37,7 @@ struct FreshPage: View {
                             .frame(width: Size.iconColumn, height: Size.iconColumn)
                             .background(Color.box)
                             .clipShape(RoundedRectangle(cornerRadius: Radius.small))
-                            .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(chosen ? Color.keyFill : Color(UIColor.pageEdge), lineWidth: chosen ? Size.ring : Size.hair) }
+                            .overlay { RoundedRectangle(cornerRadius: Radius.small).strokeBorder(chosen ? Color.mark : Color(UIColor.pageEdge), lineWidth: chosen ? Size.ring : Size.hair) }
                     }
                 }
                 .buttonStyle(PressStyle(isKey: true))

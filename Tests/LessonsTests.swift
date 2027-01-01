@@ -72,7 +72,8 @@ import Testing
 
     @Test func whatIsAboutToBeginSaysSo() {
         let one = lesson("א", 0, 60)
-        #expect([-16, -15, 0, 59, 60].map { one.standing(at: noon.addingTimeInterval($0 * 60)) } == [.later, .soon, .now, .now, .over])
+        #expect([-61, -60, 0, 59, 60].map { one.standing(at: noon.addingTimeInterval($0 * 60)) } == [.later, .soon, .now, .now, .over])
+        #expect([-60, -19.5, -2, -0.5].map { Words.standing(one, now: noon.addingTimeInterval($0 * 60)) } == ["בעוד שעה", "בעוד 20 דקות", "בעוד שתי דקות", "בעוד דקה"])
     }
 
     // MARK: By hand, and reminders
@@ -117,6 +118,29 @@ import Testing
         #expect(desk(store, []).own.isEmpty)
         let names = try FileManager.default.contentsOfDirectory(atPath: directory.path(percentEncoded: false))
         #expect(names.contains { $0.hasPrefix("timetable.json.corrupt-") })
+    }
+
+    /// The timetable, and the notebook of each lesson: both stay as they are, and come back with what was added.
+    @Test func aTimetableThatDoesNotOpenComesBackWithWhatWasAddedMeanwhile() async throws {
+        let directory = tempDirectory(), first = NotebookStore(directory: directory), notebook = first.create(title: "מחברת")
+        let before = desk(first, [])
+        await before.keep(OwnLesson(title: "אנגלית", days: [weekday]))
+        before.link(lesson("אנגלית", 0, 60), to: notebook.id)
+        let files = ["timetable.json", "lessons.json"].map { directory.appending(path: $0) }, held = try files.map { try Data(contentsOf: $0) }
+        for file in files { try doesNotOpen(file) }
+        let store = NotebookStore(directory: directory, retryEvery: .milliseconds(20)), desk = desk(store, [])
+        #expect(desk.own.isEmpty && store.lastError != nil)
+        await desk.keep(OwnLesson(title: "חדו״א", days: [weekday]))
+        desk.link(lesson("חדו״א", 0, 60), to: notebook.id)
+        for (file, held) in zip(files, held) {
+            try opensAgain(file)
+            #expect(try Data(contentsOf: file) == held)
+        }
+        try await until { desk.own.count == 2 && desk.notebook(named: "אנגלית") != nil }
+        #expect(desk.today.count == 2)
+        let again = self.desk(NotebookStore(directory: directory), [])
+        #expect(again.own.map(\.title) == ["אנגלית", "חדו״א"])
+        #expect(again.notebook(named: "אנגלית")?.id == notebook.id && again.notebook(named: "חדו״א")?.id == notebook.id)
     }
 
     @Test func aReminderComesOnlyAfterItWasAskedFor() async {

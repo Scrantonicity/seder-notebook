@@ -96,6 +96,10 @@ final class JourneyTests: XCTestCase {
         more("שיתוף")
         XCTAssertTrue(element("export.change").waitForExistence(timeout: 10))
         took(2, "a file to hand in")
+        // And with nothing more to touch, the system's own ways to send it are there: it is made, and it did not fail.
+        let making = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "מכינים את הקובץ")).firstMatch
+        XCTAssertTrue(making.waitForNonExistence(timeout: 20), "the file is still being made")
+        XCTAssertFalse(app.buttons["ניסיון נוסף"].exists, "the file was not made")
     }
 
     /// A page that is marked in the lesson is found again before the exam.
@@ -126,6 +130,20 @@ final class JourneyTests: XCTestCase {
         tap("tools.redo")
         strokes(1)
         took(2, "back and forth")
+    }
+
+    /// A timer for the exercises of today, and the hand goes on writing under it.
+    @MainActor func testStudyByTheClock() {
+        launch()
+        tap("library.new")
+        taps = 0
+        more("שעון לימוד")
+        tap("timer.start")
+        took(3, "a study timer")
+        XCTAssertTrue(element("timer.card").waitForExistence(timeout: 5), "the timer is not over the page")
+        write()
+        strokes(1)
+        XCTAssertTrue(element("timer.hold").exists, "the timer stopped when a line was written")
     }
 
     /// Lines that were written, one that was erased and one written after it: all the way back, and

@@ -45,9 +45,14 @@ extension Launch {
         return try? madeUpPlatform(store, lessons)
     }
 
+    /// `SEDER_FAILED`, beside a screen of the platform: "files" that did not open, and what each says;
+    /// "date" the same, in the course that has a date with such a file.
+    private static let failed = ProcessInfo.processInfo.environment["SEDER_FAILED"].flatMap { $0.isEmpty ? nil : $0 }
+
     /// The subject of the first course, which has every kind of file, and of the last, which has none.
     static func platformSubject(_ store: NotebookStore) -> UUID? {
-        sample == "platform-bare" ? store.subjects.last?.id : store.subjects.first?.id
+        if failed == "date" { return store.subjects.dropFirst().first?.id }
+        return sample == "platform-bare" ? store.subjects.last?.id : store.subjects.first?.id
     }
 
     private struct Record: Encodable {
@@ -84,7 +89,12 @@ extension Launch {
             return .init(id: UUID(), course: course, kind: .lecture, title: title, topic: topic, starts: starts, ends: starts + 90 * 60, room: room, material: material)
         }
         let day = Day(of: .now)
-        let today = sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: []) : PenToday(now: .now, lessons: [
+        let today = sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: [])
+            : sample == "platform-evening" ? PenToday(now: .now, lessons: [
+                lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: -120, "מעבדה 204", [deck]),
+                lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 1440, "3", Array(files.prefix(2))),
+            ], due: [.init(key: "1", course: economics, title: "תרגיל 5: עקומות אדישות וקו התקציב", due: .now, day: nil, material: nil)], exams: [])
+            : PenToday(now: .now, lessons: [
             lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: sample == "platform-opened" ? 240 : -45, "מעבדה 204", [deck]),
             lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 30, "אולם 3", Array(files.prefix(2))),
             lesson(long, "תרגול", nil, in: 150, nil),
@@ -121,6 +131,18 @@ extension Launch {
         if sample?.hasPrefix("platform-ask") == true || isHanding {
             desk.asks = [("תרגיל 5, שאלה 2", "במדגם מקרי של 36 סטודנטים נמצא ממוצע של 74.5 שעות לימוד בסמסטר, וסטיית תקן ידועה של 12. חשבו רווח סמך ברמה של 95% לתוחלת שעות הלימוד."), ("תרגיל 5, שאלה 3", "")]
                 .map { PenAsk(id: UUID(), at: .now, course: statistics, title: $0.0, question: $0.1, material: .init(id: files[1].id, page: 1), state: .open) }
+        }
+        guard failed != nil else { return desk }
+        // What the student's taps left. The app coming to the front forgets it, so it is said after that.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            desk.gone = [files[1].id]
+            desk.failed = [files[0].id: .unreadable, files[3].id: .offline, files[4].id: .unreadable]
+            desk.reasons = [files[0].id: Words.didNotOpen]
+            if let date = today.due.first?.material {
+                desk.failed[date] = .unreadable
+                desk.reasons[date] = Words.didNotOpen
+            }
         }
         return desk
     }
