@@ -313,6 +313,8 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
     let settings = UserDefaults(suiteName: "platform \(UUID())")!
     let held: Locked<PenToken?>
     let maker = PageMaker()
+    /// How often the system was asked to let the app run on, and how often that was ended.
+    let seconds = Locked((begun: 0, ended: 0))
     private let vault: TokenVault
     private let calendar: [Lesson]
     private let clock = Locked(Date(timeIntervalSince1970: 1_798_096_500)) // 2026-12-24, 07:15 in Greenwich
@@ -326,21 +328,24 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
         self.calendar = calendar
         (vault, held) = TokenVault.memory()
         settings.set(!calendar.isEmpty, forKey: "lessons.on")
-        (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker)
+        (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker, seconds)
     }
 
     /// The app is closed, and opened again.
-    func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker) }
+    func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker, seconds) }
 
     private static func launch(_ library: URL, _ campus: Campus, _ vault: TokenVault, _ calendar: [Lesson], _ settings: UserDefaults,
-                               _ clock: Locked<Date>, _ maker: PageMaker) -> (NotebookStore, LessonDesk, SederDesk) {
+                               _ clock: Locked<Date>, _ maker: PageMaker, _ seconds: Locked<(begun: Int, ended: Int)>) -> (NotebookStore, LessonDesk, SederDesk) {
         let now = { clock.withLock { $0 } }
         let store = NotebookStore(directory: library)
         let source = LessonSource(isAllowed: { true }, ask: { true }, calendars: { [LessonCalendar(id: "c", title: "לימודים", account: "")] },
                                   lessons: { _, _ in calendar })
         let lessons = LessonDesk(store: store, source: source, settings: settings, now: now)
         let connection = SederConnection(address: campus.platform.origin, library: library, vault: vault, session: StubPlatform.session, now: now)
-        return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now, pages: { try await maker.pages(of: $0) }))
+        return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now, pages: { try await maker.pages(of: $0) }, seconds: {
+            seconds.withLock { $0.begun += 1 }
+            return { seconds.withLock { $0.ended += 1 } }
+        }))
     }
 
     func wait(minutes: Double) { clock.withLock { $0 += minutes * 60 } }

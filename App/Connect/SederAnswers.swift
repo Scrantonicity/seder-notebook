@@ -36,6 +36,8 @@ nonisolated struct HandBacks: Codable, Equatable {
         var answered: [String: Int] = [:]
         /// The revision of each page that the site was last known to have, also of an answer that did not get through.
         var copied: [String: Int] = [:]
+        /// When the key was pressed, until its pages are put aside. On the disk before anything else is done.
+        var pressed: Date?
         /// Handed back, and not there yet.
         var waiting: [Sheet]?
         /// Whether the question takes pages back, as the platform last said.
@@ -121,8 +123,9 @@ extension SederDesk {
     /// did not open the question here, or nothing is on its pages yet.
     func handState(_ ask: UUID?) -> HandState? {
         guard canHandBack, let ask, let one = handed.questions[ask], one.back == true else { return nil }
-        if pressed.contains(ask) || leaving == ask { return .sending }
-        if one.waiting != nil { return .waits(connection.state == .needsSignIn ? .signIn : handTrouble[ask]) }
+        if connection.state == .needsSignIn, one.pressed != nil || one.waiting != nil { return .waits(.signIn) }
+        if one.pressed != nil || leaving == ask { return .sending }
+        if one.waiting != nil { return .waits(handTrouble[ask]) }
         let pages = pages(for: ask)
         guard !pages.isEmpty else { return nil }
         guard pages.count <= Self.pagesAtMost else { return .failed(.tooMany) }
@@ -130,6 +133,11 @@ extension SederDesk {
         if one.theirs != nil { return .failed(.newerThere) }
         guard let sent = one.sent else { return .ready }
         return one.answered == Dictionary(pages.map { (Self.wire($0.page.id), $0.page.revision) }) { $1 } ? .sent(sent) : .changed(sent)
+    }
+
+    /// The questions whose key was pressed, in that order, until their pages are put aside.
+    private var pressed: [UUID] {
+        handed.questions.compactMap { id, one in one.pressed.map { (id, $0) } }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 
     private var canHandBack: Bool { isShown && kept.me?.can.pages == true }
@@ -152,20 +160,23 @@ extension SederDesk {
         }
     }
 
-    /// The student pressed the key. What the canvas holds was given to the store before.
+    /// The student pressed the key. That is written down first: whoever closes the app right after
+    /// it finds the pages on their way at the next opening. They are read after this turn of the main
+    /// actor, so what the canvas holds may still be given to the store in it.
     func handBack(_ ask: UUID) {
         guard let state = handState(ask), state != .sending, state != .failed(.tooMany) else { return } // no key, no press
         // The one on the screen was opened with its password. Another that holds a page of the answer asks for its own.
         guard !pages(for: ask).contains(where: { store.isLocked($0.notebook.id) }) else { return handTrouble[ask] = .locked }
+        hand { $0.questions[ask]?.pressed = now() }
+        endSeconds = endSeconds ?? seconds()
         handTrouble[ask] = nil
-        pressed.append(ask)
         (asksStirred, handNext) = (now(), .distantPast)
         work()
     }
 
     /// Tries again what waits, once it is time to.
     func sendWaiting() {
-        guard canHandBack, handed.questions.values.contains(where: { $0.waiting != nil && $0.back == true }) else { return }
+        guard canHandBack, handed.questions.values.contains(where: { ($0.waiting != nil || $0.pressed != nil) && $0.back == true }) else { return }
         // A clock that was set back is not to hold it for days.
         guard now() >= handNext || handNext != .distantFuture && handNext.timeIntervalSince(now()) > 60 else { return }
         work()
@@ -173,13 +184,13 @@ extension SederDesk {
 
     /// One thing at a time: first what was pressed is put aside, then what waits is sent.
     private func work() {
-        guard handing == nil, let folder = connection.accountFolder else { return }
+        guard handing == nil else { return }
+        guard let folder = connection.accountFolder else { return rest() }
         handing = Task {
             var tried: Set<UUID> = [], isOpen = true
-            while connection.accountFolder == folder {
+            while connection.accountFolder == folder, canHandBack, !Task.isCancelled {
                 if let ask = pressed.first {
                     await putAside(ask, in: folder)
-                    pressed.removeAll { $0 == ask }
                     tried.remove(ask)
                 } else if isOpen, let ask = handed.questions.first(where: { $0.value.waiting != nil && $0.value.back == true && !tried.contains($0.key) })?.key {
                     tried.insert(ask)
@@ -189,8 +200,13 @@ extension SederDesk {
                 } else { break }
             }
             handing = nil
-            if !pressed.isEmpty { work() } // by whoever signed in meanwhile
+            if canHandBack, !pressed.isEmpty, !Task.isCancelled { work() } else { rest() } // by whoever signed in meanwhile
         }
+    }
+
+    private func rest() {
+        endSeconds?()
+        endSeconds = nil
     }
 
     /// Reads the question's pages from their files and draws their pictures, off the main actor.
@@ -198,13 +214,18 @@ extension SederDesk {
         do {
             let sheets = try await read(ask, in: folder)
             guard connection.accountFolder == folder else { return }
-            guard !sheets.isEmpty else { throw HandTrouble.gone }
             hand {
+                $0.questions[ask]?.pressed = nil
+                guard !sheets.isEmpty else { return } // they went to the trash meanwhile
                 $0.questions[ask]?.waiting = sheets
                 $0.questions[ask]?.theirs = nil // what was pressed then is to replace it
             }
         } catch is CancellationError {
-        } catch { handTrouble[ask] = HandTrouble(error) }
+        } catch {
+            guard connection.accountFolder == folder else { return }
+            hand { $0.questions[ask]?.pressed = nil }
+            handTrouble[ask] = HandTrouble(error)
+        }
     }
 
     private func read(_ ask: UUID, in folder: URL) async throws -> [HandBacks.Sheet] {
@@ -223,8 +244,14 @@ extension SederDesk {
                 let from = Drawn(page: page, files: store.files(notebook: notebook.id, page: page.id), media: store.mediaFolder(notebook.id),
                                  source: page.background.map { store.sourceURL(notebook: notebook.id, source: $0.source) })
                 try await Self.make(from, Self.picture(id, page.revision, in: folder))
-                sheets.append(.init(id: id, revision: page.revision, size: .init(width: page.size.width, height: page.size.height),
-                                    changedAt: notebook.modified, replaces: handed.questions[ask]?.theirs?[id]))
+                // What is on its way already goes on as it is, and what it was to replace it still is.
+                let one = handed.questions[ask], before = one?.waiting?.first { $0.id == id }
+                if let before, before.revision == page.revision {
+                    sheets.append(before)
+                } else {
+                    sheets.append(.init(id: id, revision: page.revision, size: .init(width: page.size.width, height: page.size.height),
+                                        changedAt: notebook.modified, replaces: one?.theirs?[id] ?? before?.replaces))
+                }
             }
             // A save writes the file and counts it in one turn of the main actor: where the count is
             // what it was, what was read is that revision.
@@ -351,6 +378,15 @@ extension SederDesk {
         if sheet != handed.questions[ask]?.waiting?[at] { hand { $0.questions[ask]?.waiting?[at] = sheet } }
     }
 
+    /// Some seconds more for an app that is left right after the press, as many as the system gives.
+    static func moreSeconds() -> () -> Void {
+        #if canImport(UIKit)
+        MoreSeconds().end
+        #else
+        {}
+        #endif
+    }
+
     private func penUp() async throws {
         while isPenDown { try await Task.sleep(for: .milliseconds(300)) }
     }
@@ -376,12 +412,12 @@ extension SederDesk {
 
     /// Whoever disconnects sends nothing any more, also not when they connect again. What was handed back stays known.
     func leaveAnswers(_ folder: URL?) {
-        for ask in handed.questions.keys { handed.questions[ask]?.waiting = nil }
+        for ask in handed.questions.keys { (handed.questions[ask]?.waiting, handed.questions[ask]?.pressed) = (nil, nil) }
         if let folder {
             if handed != HandBacks() { try? ConnectFile.write(handed, to: Self.handed(in: folder)) }
             try? FileManager.default.removeItem(at: Self.sending(in: folder))
         }
-        (handed, handTrouble, pressed, handNext) = (HandBacks(), [:], [], .distantPast)
+        (handed, handTrouble, handNext) = (HandBacks(), [:], .distantPast)
     }
 
     private static func clear(_ page: String, in folder: URL) {
@@ -434,3 +470,19 @@ extension SederDesk {
         } catch { throw HandTrouble.noRoom }
     }
 }
+
+#if canImport(UIKit)
+/// Ended once, by whoever is first: the work that is done, or the system whose time is over. One
+/// that is not ended has the system close the app.
+private final class MoreSeconds {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() { id = UIApplication.shared.beginBackgroundTask(withName: "pages") { self.end() } }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+#endif

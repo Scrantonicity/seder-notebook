@@ -56,10 +56,13 @@ final class SederDesk {
     var handed = HandBacks()
     /// Why the last handing back of a question did not go through.
     var handTrouble: [UUID: HandTrouble] = [:]
-    /// The questions whose key was pressed, until their pages are read; and the one on its way.
-    var pressed: [UUID] = []
+    /// The question whose pages are on their way.
     var leaving: UUID?
     @ObservationIgnored var handing: Task<Void, Never>?
+    /// Asks the system to let the app run on for some seconds after it is left. Gives what ends that.
+    @ObservationIgnored let seconds: () -> () -> Void
+    /// Ends the seconds that were asked for.
+    @ObservationIgnored var endSeconds: (() -> Void)?
     /// What waits is not tried again before this.
     @ObservationIgnored var handNext = Date.distantPast
 
@@ -79,8 +82,9 @@ final class SederDesk {
     @ObservationIgnored var isBringingWanted = false
 
     init(connection: SederConnection, store: NotebookStore, lessons: LessonDesk, settings: UserDefaults = .standard, now: @escaping () -> Date = { .now },
-         pages: @escaping (URL) async throws -> URL = { try await CoursePages.pdf(of: $0) }) {
-        makePages = pages
+         pages: @escaping (URL) async throws -> URL = { try await CoursePages.pdf(of: $0) },
+         seconds: @escaping () -> () -> Void = SederDesk.moreSeconds) {
+        (makePages, self.seconds) = (pages, seconds)
         (self.connection, self.store, self.lessons, self.settings, self.now) = (connection, store, lessons, settings, now)
         load()
     }

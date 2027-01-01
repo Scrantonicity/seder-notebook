@@ -51,7 +51,12 @@ import Testing
     private var isChanged: Bool { if case .changed = state { true } else { false } }
     /// What was said in the calls of one step, in their order.
     private func said(_ step: String) -> [[String: Any]] { zip(steps, iPad.campus.platform.asked).filter { $0.0 == step }.map(\.1.json) }
-    private func settled() async { while let handing = desk.handing { await handing.value } }
+    /// Nothing is on its way, and so nothing keeps the app running.
+    private func settled() async {
+        while let handing = desk.handing { await handing.value }
+        let seconds = iPad.seconds.withLock { $0 }
+        #expect(seconds.begun == seconds.ended)
+    }
     private func press() async { desk.handBack(ask); await settled() }
 
     /// So many strokes on a page of the question's notebook.
@@ -297,6 +302,36 @@ import Testing
     }
 
     // MARK: Whatever fails
+
+    /// The press is on the disk before the app does anything else, and the pages go out at the next opening.
+    @Test func whoeverClosesTheAppRightAfterThePressLosesNothing() async throws {
+        let closed = desk, folder = try #require(desk.connection.accountFolder)
+        closed.pens[ObjectIdentifier(closed)] = { true } // it gets no further than the press
+        desk.handBack(ask)
+        #expect(ConnectFile.read(HandBacks.self, at: SederDesk.handed(in: folder))?.questions[ask]?.pressed != nil)
+        #expect(iPad.seconds.withLock { $0.begun == 1 && $0.ended == 0 })
+        closed.handing?.cancel()
+        while let handing = closed.handing { await handing.value }
+        iPad.relaunch()
+        #expect(state == .sending && iPad.campus.platform.calls.isEmpty)
+        await later(minutes: 0)
+        #expect(isSent && says.answers == [ask: [wire(first)]])
+    }
+
+    /// The choice to replace is not asked for again because there was no network meanwhile.
+    @Test func anotherPressOnWhatWaitsIsTheSameSending() async throws {
+        iPad.campus.says.withLock { $0.pages[wire(first)] = ("another", 40) }
+        await press()
+        refuse("/put/picture", .noNetwork)
+        await press()
+        await press()
+        let said = said("PUT pages").suffix(2)
+        #expect(said.count == 2 && said.first?["upload"] as? String == said.last?["upload"] as? String)
+        write(3)
+        allow()
+        await press()
+        #expect(isSent && says.pages[wire(first)]?.upload != "another")
+    }
 
     /// The picture is there and the word of it did not come, or its answer was lost: the same sending again finds it.
     @Test(arguments: ["PUT pages", "/put/picture", "/done", "/answer"]) func anAnswerThatIsLostOnTheWayIsNotAConflict(step: String) async throws {

@@ -133,9 +133,9 @@ struct HandKey: View {
 
     private func press(_ ask: UUID, _ state: HandState) {
         if state == .waits(.consent) { return consent() }
-        canvas.view?.flush() // the pages are read from the disk
         wasPressed = true
         desk.handBack(ask)
+        canvas.view?.flush() // the pages are read from the disk, after this turn
     }
 
     private func consent() { openURL(desk.connection.address.appending(path: "privacy")) }
