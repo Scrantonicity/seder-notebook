@@ -151,3 +151,24 @@ nonisolated struct TapeBody: Codable, Hashable, Sendable {
         ctx.fillPath()
     }
 }
+
+nonisolated extension PageElements {
+    /// The strips open, or covering: all of them, or one.
+    static func opened(_ elements: [PageElement], _ open: Bool, only id: UUID? = nil) -> [PageElement] {
+        elements.map { element in
+            guard var tape = element.tape, tape.open != open, id == nil || id == element.id else { return element }
+            tape.open = open
+            var element = element
+            element.kind = .tape(tape)
+            return element
+        }
+    }
+
+    /// The elements with each strip as open as it is among `now`.
+    static func opened(_ elements: [PageElement], as now: [PageElement]) -> [PageElement] {
+        elements.map { element in
+            guard element.tape != nil, let open = now.first(where: { $0.id == element.id })?.tape?.open else { return element }
+            return opened([element], open)[0]
+        }
+    }
+}

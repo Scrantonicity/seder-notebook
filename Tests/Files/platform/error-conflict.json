@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "SDR-PEN-005",
+    "message": "באתר יש גרסה אחרת של הדף",
+    "requestId": "req-example",
+    "revision": 9
+  }
+}

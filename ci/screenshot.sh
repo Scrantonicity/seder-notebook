@@ -387,6 +387,7 @@ shoot 413-hand-changed 9 platform-hand-changed
 shoot 414-hand-offline 9 platform-hand-offline
 shoot 415-hand-consent 9 platform-hand-consent
 shoot 416-hand-newer 9 platform-hand-newer
+shoot 418-hand-many 9 platform-hand-many
 xcrun simctl ui "$UDID" appearance dark
 shoot 417-hand-dark 9 platform-hand-changed
 xcrun simctl ui "$UDID" appearance light

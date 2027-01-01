@@ -32,6 +32,7 @@ extension Launch {
         case "platform-hand-offline": waits(.offline)
         case "platform-hand-consent": waits(.consent)
         case "platform-hand-newer": desk.handTrouble[ask.id] = .newerThere
+        case "platform-hand-many": desk.handTrouble[ask.id] = .tooMany
         default: break
         }
     }
@@ -130,7 +131,7 @@ extension Launch {
         desk.bare[files[2].id] = .now
         if sample?.hasPrefix("platform-ask") == true || isHanding {
             desk.asks = [("תרגיל 5, שאלה 2", "במדגם מקרי של 36 סטודנטים נמצא ממוצע של 74.5 שעות לימוד בסמסטר, וסטיית תקן ידועה של 12. חשבו רווח סמך ברמה של 95% לתוחלת שעות הלימוד."), ("תרגיל 5, שאלה 3", "")]
-                .map { PenAsk(id: UUID(), at: .now, course: statistics, title: $0.0, question: $0.1, material: .init(id: files[1].id, page: 1), state: .open) }
+                .map { PenAsk(id: UUID(), at: .now, course: statistics, title: $0.0, question: $0.1, material: .init(id: files[1].id, page: 1), state: .open, back: true) }
         }
         guard failed != nil else { return desk }
         // What the student's taps left. The app coming to the front forgets it, so it is said after that.

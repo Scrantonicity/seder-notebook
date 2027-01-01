@@ -90,7 +90,6 @@ struct HandKey: View {
     let ask: UUID?
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var letters
-    @State private var asks = Launch.sample == "platform-hand-first"
     /// The key was pressed here: only then does the page of consent open.
     @State private var wasPressed = false
 
@@ -130,19 +129,10 @@ struct HandKey: View {
             wasPressed = false
             if state == .waits(.consent) { consent() }
         }
-        .alert("להחזיר את השאלה לסדר?", isPresented: $asks) {
-            Button("להחזיר") { if let ask { hand(ask) } }
-            Button("לא עכשיו", role: .cancel) {}
-        } message: {
-            Text("יישלחו רק הדפים של השאלה הזו: הכתב, תמונה של כל דף ושם המחברת. שום דבר אחר לא נשלח.")
-        }
     }
 
     private func press(_ ask: UUID, _ state: HandState) {
-        if state == .waits(.consent) { consent() } else if desk.handed.told == true { hand(ask) } else { asks = true }
-    }
-
-    private func hand(_ ask: UUID) {
+        if state == .waits(.consent) { return consent() }
         canvas.view?.flush() // the pages are read from the disk
         wasPressed = true
         desk.handBack(ask)
@@ -152,11 +142,12 @@ struct HandKey: View {
 
     static func key(_ state: HandState) -> String? {
         switch state {
-        case .ready: "להחזיר למטלה"
-        case .sending, .sent, .waits(.signIn): nil
+        case .ready: "להחזיר לאתר"
+        case .sending, .sent, .waits(.signIn), .failed(.tooMany): nil
         case .waits(.consent): "לאישור"
         case .waits: "לנסות עכשיו"
         case .changed: "להחזיר שוב"
+        case .failed(.newerThere): "להחליף את מה שבאתר"
         case .failed: "לנסות שוב"
         }
     }
@@ -181,7 +172,10 @@ struct HandKey: View {
         case .closed: "לא נשלח. ההחזרה סגורה במוסד שלך."
         case .gone: "לא נשלח. השאלה כבר לא מחכה בסדר."
         case .refused: "לא נשלח. סדר לא קיבל את הדפים."
-        case .newerThere: "לא נשלח. בסדר יש גרסה חדשה יותר של הדף. הדף כאן לא השתנה."
+        case .newerThere: "לא נשלח. באתר יש גרסה אחרת של הדף. הדף כאן לא השתנה."
+        case .notArrived: "לא נשלח. הדף לא הגיע לאתר."
+        case .tooMany: "אפשר להחזיר עד \(SederDesk.pagesAtMost) דפים, וכאן יש יותר."
+        case .locked: "לא נשלח. דף אחד במחברת נעולה. צריך לפתוח אותה קודם."
         case .tooLarge: "לא נשלח. דף אחד גדול מדי."
         case .unreadable: "לא נשלח. דף אחד לא נקרא."
         case .unsaved: "לא נשלח. הכתב האחרון עוד לא נשמר באייפד."

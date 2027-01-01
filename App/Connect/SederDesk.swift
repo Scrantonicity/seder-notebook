@@ -11,7 +11,7 @@ import Observation
 ///
 ///     <library>/connection/<account>/ties.json            which subject and notebook belong to what (`Ties`)
 ///     <library>/connection/<account>/handed.json          the questions solved here, and what was handed back (`HandBacks`)
-///     <library>/connection/<account>/sending/             the files of pages that were handed back and did not leave yet
+///     <library>/connection/<account>/sending/             the pictures of pages that were handed back and did not leave yet
 ///     <library>/connection/<account>/kept/answers.json    what the platform last said (`KeptAnswers`)
 ///     <library>/connection/<account>/kept/<sha256>.pdf    files brought ahead (`MaterialCache`)
 ///     <library>/connection/<account>/kept/<sha256>.docx   one that has no PDF, until its pages are made (`CoursePages`)

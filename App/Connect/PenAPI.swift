@@ -64,12 +64,18 @@ nonisolated struct PenAPI: Sendable {
 
     // MARK: Handing back
 
-    /// Tells of a page's new revision, and learns where to put those of its files that are not
-    /// there yet. The revision counts as the page's copy only after `done`.
-    func put(_ page: PenPage, as id: String) async throws -> PenPut { try await answer("PUT", "pages/\(id)", body: page) }
+    /// Asks where to put a page's picture. Nil when this very sending is already the page on the
+    /// site. Nothing changes there before `done`.
+    func put(_ page: PenPut, as id: String) async throws -> PenPlace? {
+        struct Said: Decodable { let have: Bool?, url: URL?, headers: [String: String]? }
+        let said: Said = try await answer("PUT", "pages/\(id)", body: page)
+        if said.have == true { return nil }
+        guard let url = said.url else { throw PenError.unreadable }
+        return PenPlace(url: url, headers: said.headers)
+    }
 
-    /// A file of a page, straight to where `put` said. The token does not go there.
-    func upload(_ data: Data, to place: PenPut.Place) async throws {
+    /// The picture, straight to where `put` said. The token does not go there.
+    func upload(_ data: Data, to place: PenPlace) async throws {
         try checkLink(place.url)
         var request = URLRequest(url: place.url)
         hush(&request)
@@ -80,14 +86,14 @@ nonisolated struct PenAPI: Sendable {
         guard (200..<300).contains(status) else { throw status == 413 ? PenError.tooLarge : .other(status: status, code: nil) }
     }
 
-    /// The files of that revision of the page are all there.
-    func done(_ id: String, revision: Int) async throws {
-        _ = try await ask("POST", "pages/\(id)/done", after: nil, body: ["revision": revision])
-    }
+    /// The picture is there: it takes the place of the page the site had.
+    func done(_ page: PenDone, as id: String) async throws { _ = try await ask("POST", "pages/\(id)/done", after: nil, body: page) }
 
-    /// These pages are the answer to the question, in place of an earlier one.
-    func answer(_ ask: UUID, pages: [String]) async throws {
-        _ = try await self.ask("POST", "asks/\(wire(ask))/answer", after: nil, body: ["pages": pages])
+    /// These pages are the answer to the question, in place of an earlier one. Gives the pages the
+    /// site does not have: with one of them, nothing was taken.
+    func answer(_ ask: UUID, pages: [String]) async throws -> [String] {
+        let taken: PenTaken = try await answer("POST", "asks/\(wire(ask))/answer", body: ["pages": pages])
+        return taken.missing
     }
 
     /// The bytes behind a signed link, in a temporary file that is the caller's to move or remove.
@@ -198,7 +204,7 @@ nonisolated struct PenAPI: Sendable {
     }
 }
 
-/// Why a call did not do what was asked. The first eight are the platform's own answers, known
+/// Why a call did not do what was asked. Down to `tooOften` they are the platform's own answers, known
 /// by the code in the body and not by the status alone: a campus network's sign-in page can
 /// answer 401 or 404 too, and that must not sign anyone out or drop anything.
 nonisolated enum PenError: Error, Equatable {
@@ -212,8 +218,10 @@ nonisolated enum PenError: Error, Equatable {
     case notFound
     /// The request itself is wrong: a fault of this app, not to be repeated.
     case badRequest
-    /// The platform has a newer revision of the page. The one here stays as it is.
-    case newerThere
+    /// The site has another revision of the page than the one this iPad knew of, and which. The one here stays as it is.
+    case newerThere(revision: Int?)
+    /// The page's picture did not get to the site, or not whole: it is sent again.
+    case noFile
     /// A file of the page is over the platform's limit.
     case tooLarge
     /// Too often. Nothing is asked again for that many seconds.
@@ -233,6 +241,7 @@ nonisolated enum PenError: Error, Equatable {
             struct Refusal: Decodable {
                 let code: String
                 let scope: String?
+                let revision: Int?
             }
             let error: Refusal
         }
@@ -242,9 +251,10 @@ nonisolated enum PenError: Error, Equatable {
         case "SDR-PEN-002": self = .closedByInstitution
         case "SDR-PEN-003": self = .consentMissing(scope: refusal?.scope)
         case "SDR-PEN-004": self = .notFound
-        case "SDR-PEN-005": self = .newerThere
+        case "SDR-PEN-005": self = .newerThere(revision: refusal?.revision)
         case "SDR-PEN-006": self = .tooLarge
         case "SDR-PEN-007": self = .badRequest
+        case "SDR-PEN-008": self = .noFile
         case _ where response.statusCode == 429:
             self = .tooOften(retryAfter: Self.wait(response.value(forHTTPHeaderField: "Retry-After")))
         case let code: self = .other(status: response.statusCode, code: code)

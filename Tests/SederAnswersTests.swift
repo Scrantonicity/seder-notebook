@@ -13,7 +13,7 @@ import Testing
 
     init() async throws {
         iPad = try StudentIPad()
-        let ask = try #require(PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items.first)
+        let ask = try #require(Campus.asks().first)
         self.ask = ask.id
         let source = PenFile(id: try #require(ask.material).id, course: ask.course, title: "תרגיל 5", kind: .assignment, lesson: nil, pages: 3, addedAt: ask.at)
         let pdf = try testPDF(3)
@@ -39,7 +39,18 @@ import Testing
     private var says: Campus.Says { iPad.campus.says.withLock { $0 } }
     private func wire(_ id: UUID) -> String { id.uuidString.lowercased() }
     private func refuse(_ step: String, _ answer: StubPlatform.Answer) { iPad.campus.says.withLock { $0.refuses = (step, answer) } }
-    private func allow() { iPad.campus.says.withLock { ($0.refuses, $0.instead) = (nil, nil) } }
+    private func lose(_ step: String) { iPad.campus.says.withLock { $0.loses = step } }
+    private func allow() { iPad.campus.says.withLock { ($0.refuses, $0.instead, $0.loses) = (nil, nil, nil) } }
+    /// Later, by itself: nobody presses.
+    private func later(minutes: Double = 2) async {
+        iPad.wait(minutes: minutes)
+        _ = await desk.lookForAsks()
+        await settled()
+    }
+    private var isSent: Bool { if case .sent = state { true } else { false } }
+    private var isChanged: Bool { if case .changed = state { true } else { false } }
+    /// What was said in the calls of one step, in their order.
+    private func said(_ step: String) -> [[String: Any]] { zip(steps, iPad.campus.platform.asked).filter { $0.0 == step }.map(\.1.json) }
     private func settled() async { while let handing = desk.handing { await handing.value } }
     private func press() async { desk.handBack(ask); await settled() }
 
@@ -64,41 +75,81 @@ import Testing
 
     // MARK: What is said
 
-    @Test func aPageIsWrittenAsThePlatformReadsIt() throws {
-        let saved = try fixture("page-put"), page = try PenAPI.decoder.decode(PenPage.self, from: saved)
-        let ours = try #require(JSONSerialization.jsonObject(with: PenAPI.encoder.encode(page)) as? [String: Any])
-        var theirs = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
-        #expect(ours["ask"] is NSNull)
-        theirs["changedAt"] = ours["changedAt"] // the same moment, in another zone
-        #expect(NSDictionary(dictionary: ours).isEqual(to: theirs))
-        let answer = try PenAPI.decoder.decode(PenPut.self, from: fixture("page-put-answer"))
-        #expect(answer.revision == 7 && answer.uploads.ink?.url.lastPathComponent == "put-ink" && answer.uploads.picture?.headers?["content-type"] == "image/png")
+    /// Our words for each call, beside the saved ones: every field, and none of ours that is not there.
+    @Test func eachCallIsWrittenAndReadAsItIsSaved() async throws {
+        func same(_ ours: some Encodable, _ name: String) throws {
+            let ours = try #require(JSONSerialization.jsonObject(with: PenAPI.encoder.encode(ours)) as? NSDictionary)
+            #expect(try ours == #require(JSONSerialization.jsonObject(with: fixture(name)) as? NSDictionary))
+        }
+        try same(PenAPI.decoder.decode(PenPut.self, from: fixture("page-put")), "page-put")
+        try same(PenAPI.decoder.decode(PenDone.self, from: fixture("page-done")), "page-done")
+        let none = PenPut(ask: "a", upload: "b", bytes: 1, revision: 1, base: nil)
+        #expect(String(decoding: try PenAPI.encoder.encode(none), as: UTF8.self).contains(#""base":null"#))
+
+        let stub = StubPlatform()
+        func says(_ name: String, _ status: Int = 200) throws { let body = try fixture(name); stub.answers { _ in .status(status, body) } }
+        try says("page-put-answer")
+        #expect(try await stub.api.put(none, as: "p") == PenPlace(url: URL(string: "https://files.example/put-picture")!, headers: ["Content-Type": "image/png"]))
+        try says("page-put-have")
+        #expect(try await stub.api.put(none, as: "p") == nil)
+        try says("error-conflict", 409)
+        await #expect(throws: PenError.newerThere(revision: 9)) { _ = try await stub.api.put(none, as: "p") }
+        stub.forget()
+        try says("answer-missing")
+        #expect(try await stub.api.answer(ask, pages: ["d4e5f6a7-0004-4000-8000-000000000001", "d4e5f6a7-0004-4000-8000-000000000002"]) == ["d4e5f6a7-0004-4000-8000-000000000002"])
+        #expect(try NSDictionary(dictionary: #require(stub.asked.first).json) == #require(JSONSerialization.jsonObject(with: fixture("answer")) as? NSDictionary))
+        try says("answer-taken")
+        #expect(try await stub.api.answer(ask, pages: ["x"]).isEmpty)
     }
 
-    @Test func thePageGoesThenItsFilesThenTheAnswer() async throws {
+    @Test func thePictureGoesAndThenTheAnswerAndNothingElse() async throws {
         #expect(state == .ready)
         let other = store.create(title: "יומן")
         store.save(Self.ink(2), notebook: other.id, page: try #require(other.pages.first).id)
         await press()
-        #expect(steps == ["PUT pages", "PUT ink", "PUT picture", "POST pages done", "POST asks answer"], "\(iPad.campus.platform.calls)")
-        let said = try #require(iPad.campus.platform.asked.first).json, page = wire(first)
+        #expect(steps == ["PUT pages", "PUT picture", "POST pages done", "POST asks answer"], "\(iPad.campus.platform.calls)")
+        let page = wire(first), put = try #require(said("PUT pages").first), done = try #require(said("POST pages done").first)
         #expect(iPad.campus.platform.calls.first == "PUT pages/\(page)" && says.answers == [ask: [page]] && Array(says.pages.keys) == [page])
-        #expect(said["ask"] as? String == wire(ask) && said["course"] as? String == wire(Campus.statistics) && said["position"] as? Int == 0)
-        #expect((said["material"] as? [String: Any])?["page"] as? Int == 1 && said["trashed"] as? Bool == false && said["lesson"] is NSNull)
-        #expect((said["notebook"] as? [String: Any])?["title"] as? String == "תרגיל 5, שאלה 2")
-        // The ink as it is on the disk, and the token only to the platform itself.
-        let ink = try Data(contentsOf: store.files(notebook: place.notebook, page: first).url(.ink))
-        #expect(says.uploads.values.contains(ink))
+        #expect(Set(put.keys) == ["ask", "upload", "bytes", "revision", "base"] && Set(done.keys) == ["ask", "upload", "revision", "base", "size", "changedAt"])
+        #expect(put["ask"] as? String == wire(ask) && put["base"] is NSNull && put["upload"] as? String == done["upload"] as? String)
+        #expect(says.uploads.count == 1)
+        // The token only to the platform itself.
         for asked in iPad.campus.platform.asked { #expect((asked.headers["Authorization"] == nil) == asked.call.contains("/put/")) }
-        guard case .sent = state else { Issue.record("\(String(describing: state))"); return }
+        #expect(isSent)
         #expect(!files(under: iPad.library).contains { $0.contains("/sending/") })
+    }
+
+    /// On the page the strip stays where the student put it; in the picture it covers nothing.
+    @Test func theTapeIsLiftedInThePictureAndNotOnThePage() async throws {
+        func picture(open: Bool) async throws -> Data {
+            let strip = PageElement(frame: CGRect(x: 100, y: 880, width: 300, height: 60), kind: .tape(TapeBody(open: open)))
+            store.save(store.elements(notebook: place.notebook, page: first).filter { $0.tape == nil } + [strip], notebook: place.notebook, page: first)
+            await press()
+            #expect(isSent && store.elements(notebook: place.notebook, page: first).last?.tape?.open == open)
+            let upload = try #require(says.pages[wire(first)]?.upload), said = try #require(says.uploads[upload])
+            #if canImport(UIKit)
+            return said
+            #else
+            return Data(String(decoding: said, as: UTF8.self).drop { $0 != ":" }.utf8) // without the revision in the file's name
+            #endif
+        }
+        #expect(try await picture(open: false) == picture(open: true))
+    }
+
+    @Test func aBoardIsNoPageOfTheAnswer() async throws {
+        var board = Page.board()
+        board.ask = ask
+        let other = store.create(title: "לוח", pages: [board])
+        store.save(Self.ink(1), notebook: other.id, page: board.id)
+        await press()
+        #expect(says.answers[ask] == [wire(first)])
     }
 
     /// The question's own words are no answer to it.
     @Test func aPageNobodyWroteOnHasNoKeyAndDoesNotLeave() async throws {
         store.trashNotebook(place.notebook)
         desk.wakeAsks()
-        let asks = try PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items
+        let asks = [try #require(Campus.asks().first)]
         iPad.campus.says.withLock { $0.asks = asks }
         _ = await desk.lookForAsks()
         let waits = try #require(desk.waiting.first)
@@ -129,15 +180,15 @@ import Testing
         #expect(says.answers[ask] == [wire(first), wire(next)])
         iPad.campus.platform.forget()
         write(2, on: next)
-        guard case .changed = state else { Issue.record("\(String(describing: state))"); return }
+        #expect(isChanged)
         await press()
         #expect(iPad.campus.platform.calls.filter { $0.hasPrefix("PUT pages/") } == ["PUT pages/\(wire(next))"])
         #expect(says.answers[ask] == [wire(first), wire(next)])
         store.trashPages([next], in: place.notebook)
-        guard case .changed = state else { Issue.record("\(String(describing: state))"); return }
+        #expect(isChanged)
         await press()
         #expect(says.answers[ask] == [wire(first)])
-        guard case .sent = state else { Issue.record("\(String(describing: state))"); return }
+        #expect(isSent)
     }
 
     // MARK: Who may
@@ -196,10 +247,133 @@ import Testing
         #expect(!files(under: iPad.library).contains { $0.contains("/sending/") })
     }
 
+    @Test func aQuestionThatTakesNoPagesHasNoKey() async throws {
+        let asks = try Campus.asks(), other = try #require(asks.last)
+        #expect(other.back == false)
+        iPad.campus.says.withLock { $0.asks = [other] }
+        desk.wakeAsks()
+        _ = await desk.lookForAsks()
+        let new = try #require(await desk.open(other)), page = try #require(new.page)
+        store.save(Self.ink(1), notebook: new.notebook, page: page)
+        #expect(desk.handState(other.id) == nil)
+        desk.handBack(other.id)
+        await settled()
+        #expect(says.pages.isEmpty && !steps.contains { $0.hasPrefix("PUT") })
+        // What a page here already is stays: the platform says now that it takes pages.
+        let now = PenAsk(id: other.id, at: other.at, course: other.course, title: other.title, question: nil, material: nil, state: .open, back: true)
+        #expect(await desk.open(now) == new && desk.handState(other.id) == .ready)
+        iPad.relaunch()
+        #expect(desk.handState(other.id) == .ready)
+    }
+
+    /// The notebook of another page of the question has a password of its own.
+    @Test func aPageInALockedNotebookIsNotLeftOutInSilence() async throws {
+        var page = Page(id: UUID(), paper: .lined, paperColor: .white)
+        page.ask = ask
+        let other = store.create(title: "עוד", pages: [page])
+        store.save(Self.ink(1), notebook: other.id, page: page.id)
+        try store.locks.setPassword("א", hint: "", face: false)
+        try store.locks.lock(notebooks: [other.id])
+        await press()
+        #expect(state == .failed(.locked) && iPad.campus.platform.calls.isEmpty)
+        store.locks.open([other.id])
+        await press()
+        #expect(isSent && says.answers[ask]?.count == 2)
+    }
+
+    @Test func moreThanThirtyPagesAreSaidBeforeAnythingIsSent() async throws {
+        var last = first
+        for _ in 0..<30 {
+            last = try #require(store.addPage(to: place.notebook, after: last))
+            write(1, on: last)
+        }
+        #expect(state == .failed(.tooMany))
+        await press()
+        #expect(iPad.campus.platform.calls.isEmpty)
+        store.trashPages([last], in: place.notebook)
+        #expect(state == .ready)
+        await press()
+        #expect(says.answers[ask]?.count == 30)
+    }
+
     // MARK: Whatever fails
 
+    /// The picture is there and the word of it did not come, or its answer was lost: the same sending again finds it.
+    @Test(arguments: ["PUT pages", "/put/picture", "/done", "/answer"]) func anAnswerThatIsLostOnTheWayIsNotAConflict(step: String) async throws {
+        lose(step)
+        await press()
+        #expect(state == .waits(.offline))
+        allow()
+        iPad.relaunch()
+        await later()
+        #expect(isSent && says.answers == [ask: [wire(first)]] && says.pages.count == 1)
+        #expect(Set(said("PUT pages").compactMap { $0["upload"] as? String }).count == 1)
+    }
+
+    /// The student went on writing after an answer was lost, or so long passed that the sending has a new name: what
+    /// the site has is what was sent from here, and not another's.
+    @Test(arguments: [false, true]) func aLostAnswerAndANewSendingIsNotAConflict(writes: Bool) async throws {
+        lose("/done")
+        await press()
+        allow()
+        if writes {
+            refuse("PUT pages", StubPlatform.refusal(404, "SDR-PEN-004")) // what waited is given up
+            await later()
+            #expect(state == .failed(.gone))
+            allow()
+            write(5)
+            await press()
+        } else {
+            await later(minutes: 90)
+        }
+        #expect(isSent && says.pages[wire(first)]?.revision == store.notebook(place.notebook)?.livePages.first { $0.id == first }?.revision)
+    }
+
+    @Test func aSendingHasANewNameAfterAnHourAndNotBefore() async throws {
+        refuse("/put/picture", .noNetwork)
+        await press()
+        await later(minutes: 50)
+        await later(minutes: 20)
+        let names = said("PUT pages").compactMap { $0["upload"] as? String }
+        #expect(names.count == 3 && names[0] == names[1] && names[1] != names[2])
+    }
+
+    @Test func aPictureThatDidNotArriveIsSentAgainThreeTimesAtMost() async throws {
+        refuse("/done", StubPlatform.refusal(409, "SDR-PEN-008"))
+        await press()
+        #expect(state == .failed(.notArrived) && says.answers.isEmpty && strokes() == 1)
+        #expect(steps == Array(repeating: ["PUT pages", "PUT picture", "POST pages done"], count: 3).flatMap { $0 })
+        #expect(Set(said("PUT pages").compactMap { $0["upload"] as? String }).count == 3)
+        allow()
+        await press()
+        #expect(isSent)
+    }
+
+    @Test func aPageThatIsNotOnTheSiteAnyMoreIsSentAgainAndThenTheAnswer() async throws {
+        let next = try #require(store.addPage(to: place.notebook, after: first))
+        write(1, on: next)
+        await press()
+        // It was taken off the site, and the other page changed here.
+        iPad.campus.says.withLock { $0.pages[wire(first)] = nil }
+        write(2, on: next)
+        iPad.campus.platform.forget()
+        await press()
+        #expect(steps == ["PUT pages", "PUT picture", "POST pages done", "POST asks answer", "PUT pages", "PUT picture", "POST pages done", "POST asks answer"])
+        #expect(isSent && Set(says.pages.keys) == [wire(first), wire(next)])
+    }
+
+    @Test func pagesThatGoOnMissingAreNotSentForEver() async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["missing": [wire(first)]])
+        refuse("/answer", .status(200, body))
+        await press()
+        #expect(state == .failed(.notArrived) && steps.filter { $0 == "POST asks answer" }.count == 3 && strokes() == 1)
+        let calls = steps.count
+        await later(minutes: 60)
+        #expect(steps.count == calls)
+    }
+
     /// Every step, and every way it may not go through.
-    @Test(arguments: ["PUT pages", "/put/ink", "/put/picture", "/done", "/answer"], ["offline", "401", "403-002", "403-003", "404", "409", "413", "429", "500"])
+    @Test(arguments: ["PUT pages", "/put/picture", "/done", "/answer"], ["offline", "401", "403-002", "403-003", "404", "409", "413", "429", "500"])
     func aFailureAtAnyStepLosesNothing(step: String, kind: String) async throws {
         let trouble: HandTrouble
         switch kind {
@@ -222,8 +396,7 @@ import Testing
         #expect(desk.connection.missingConsent == nil)
 
         // The student goes on writing, and closes the app. What waited goes out as it was pressed.
-        let pressed = store.files(notebook: place.notebook, page: first).url(.ink)
-        let ink = try Data(contentsOf: pressed)
+        let pressed = before?.livePages.first { $0.id == first }?.revision
         write(4)
         iPad.relaunch()
         allow()
@@ -233,14 +406,14 @@ import Testing
         _ = await desk.lookForAsks()
         await settled()
         if expected.waits {
-            #expect(says.answers == [ask: [wire(first)]] && says.uploads.values.contains(ink))
-            guard case .changed = state else { Issue.record("\(String(describing: state))"); return }
+            #expect(says.answers == [ask: [wire(first)]] && says.pages[wire(first)]?.revision == pressed)
+            #expect(isChanged)
         } else {
             #expect(says.answers.isEmpty)
         }
         await press()
         #expect(says.answers == [ask: [wire(first)]])
-        guard case .sent = state else { Issue.record("\(String(describing: state))"); return }
+        #expect(isSent)
         #expect(strokes() == 4)
     }
 
@@ -253,17 +426,58 @@ import Testing
         iPad.wait(minutes: 0.25)
         _ = await desk.lookForAsks()
         await settled()
-        #expect(says.answers.count == 1 && steps.filter { $0 == "PUT ink" }.count == 1)
+        #expect(says.answers.count == 1 && steps.filter { $0 == "PUT picture" }.count == 2)
     }
 
-    @Test func theRevisionThePlatformHasIsNotWrittenOver() async throws {
-        iPad.campus.says.withLock { $0.pages[wire(first)] = (99, ["a", "b"], true) }
+    /// Also where the other revision has the very number that the page has here.
+    @Test(arguments: [0, 97]) func anotherRevisionOnTheSiteIsReplacedOnlyWhenTheStudentSaysSo(more: Int) async throws {
         await press()
-        #expect(state == .failed(.newerThere) && says.pages[wire(first)]?.revision == 99 && strokes() == 1)
-        iPad.wait(minutes: 60)
-        _ = await desk.lookForAsks()
-        await settled()
+        write(2)
+        let mine = try #require(store.notebook(place.notebook)?.livePages.first { $0.id == first }?.revision), theirs = mine + more
+        iPad.campus.says.withLock { $0.pages[wire(first)] = ("another", theirs) }
+        iPad.campus.platform.forget()
+        await press()
+        #expect(state == .failed(.newerThere) && says.pages[wire(first)]?.upload == "another" && strokes() == 2)
+        #expect(steps == ["PUT pages"])
+        await later(minutes: 60)
         #expect(steps.filter { $0 == "PUT pages" }.count == 1)
+        // The choice is there also after the app was closed, and it is sent over that revision and no other.
+        iPad.relaunch()
+        #expect(state == .failed(.newerThere))
+        iPad.campus.platform.forget()
+        await press()
+        #expect(said("PUT pages").first?["base"] as? Int == theirs)
+        #expect(isSent && says.pages[wire(first)]?.revision == mine && says.pages[wire(first)]?.upload != "another")
+    }
+
+    @Test func aPageThatIsNotReplacedDoesNotHoldUpTheOthersAndThereIsNoAnswerYet() async throws {
+        let next = try #require(store.addPage(to: place.notebook, after: first))
+        write(1, on: next)
+        iPad.campus.says.withLock { $0.pages[wire(first)] = ("another", 40) }
+        await press()
+        #expect(state == .failed(.newerThere) && says.answers.isEmpty && Set(says.pages.keys) == [wire(first), wire(next)])
+        iPad.campus.platform.forget()
+        await press()
+        #expect(says.answers[ask] == [wire(first), wire(next)] && steps.filter { $0 == "PUT pages" }.count == 1)
+    }
+
+    /// The form of an earlier build, with the whole description of the page.
+    @Test func whatAnEarlierBuildKeptIsReadAndGoesOut() async throws {
+        refuse("PUT pages", .noNetwork)
+        await press()
+        let file = SederDesk.handed(in: try #require(desk.connection.accountFolder))
+        var kept = String(decoding: try Data(contentsOf: file), as: UTF8.self)
+        let revision = try #require(store.notebook(place.notebook)?.livePages.first { $0.id == first }?.revision)
+        let page = #"{"id":"\#(wire(first))","page":{"ask":"\#(wire(ask))","course":"c","revision":\#(revision),"size":{"width":768,"height":1086},"changedAt":788000000,"trashed":false,"position":0}}"#
+        let from = try #require(kept.range(of: #""waiting":["#)), to = try #require(kept[from.upperBound...].range(of: "]"))
+        kept.replaceSubrange(from.upperBound..<to.lowerBound, with: page)
+        kept = kept.replacing("{\"version\":1", with: "{\"told\":true,\"version\":1")
+        try Data(kept.utf8).write(to: file)
+        iPad.relaunch()
+        #expect(state == .waits(nil) && desk.handed.questions[ask]?.waiting?.first?.revision == revision)
+        allow()
+        await later()
+        #expect(isSent && !files(under: iPad.library).contains { $0.contains("corrupt") })
     }
 
     @Test func anAgreementIsWaitedForUntilTheAppComesBack() async throws {

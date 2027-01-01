@@ -9,7 +9,7 @@ import Testing
     private let file: UUID
     init() async throws {
         iPad = try StudentIPad()
-        let ask = try #require(PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items.first)
+        let ask = try #require(Campus.asks().first)
         let source = PenFile(id: try #require(ask.material).id, course: ask.course, title: "תרגיל 5", kind: .assignment, lesson: nil, pages: 3, addedAt: ask.at)
         file = source.id
         let pdf = try testPDF(3)
@@ -100,15 +100,15 @@ import Testing
         let place = try await opened()
         let page = try page(place), notebook = try #require(iPad.store.notebook(place.notebook))
         #expect(notebook.title == "תרגיל 5, שאלה 2" && notebook.subject == iPad.subject(Campus.statistics)?.id)
-        let asked = try PenAPI.decoder.decode(PenList<PenAsk>.self, from: fixture("asks")).items[0].id
+        let asked = try Campus.asks()[0].id
         #expect(notebook.pages.count == 1 && page.ask == asked)
         let words = try #require(iPad.store.elements(notebook: notebook.id, page: page.id).first)
         guard case .text(let body) = words.kind else { Issue.record("no words"); return }
         #expect(body.string == "חשבו רווח סמך ברמה של 95% לתוחלת." && words.locked)
         let shown = try #require(page.background)
-        #expect(shown.pageIndex == 0 && shown.slideRect.minY > words.frame.maxY && shown.slideRect.maxY <= page.size.height)
+        #expect(shown.pageIndex == 1 && shown.slideRect.minY > words.frame.maxY && shown.slideRect.maxY <= page.size.height)
         #expect(FileManager.default.fileExists(atPath: iPad.store.sourceURL(notebook: notebook.id, source: shown.source).path(percentEncoded: false)))
-        #expect(calls.last == "POST asks/90cc0c90-978c-49d5-9e73-7787045e1e8b/opened" && desk.waiting.isEmpty)
+        #expect(calls.last == "POST asks/c3d4e5f6-0003-4000-8000-000000000001/opened" && desk.waiting.isEmpty)
     }
 
     @Test func aQuestionWithNoPageIsItsWordsAlone() async throws {

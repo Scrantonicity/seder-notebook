@@ -115,59 +115,60 @@ nonisolated struct PenAsk: Codable, Equatable, Identifiable, Sendable {
     let question: String?
     let material: Source?
     let state: State
+    /// Whether it takes pages back. What is not said is no.
+    var back: Bool? = nil
 }
 
-/// A page as the platform is told of it. Ids are written as they are sent, in small letters.
-nonisolated struct PenPage: Codable, Equatable, Sendable {
-    struct Notebook: Codable, Equatable, Sendable { let id: String, title: String }
-    struct Size: Codable, Equatable, Sendable { let width: Double, height: Double }
-    struct Source: Codable, Equatable, Sendable { let id: String, page: Int? }
-    struct File: Codable, Equatable, Sendable { let bytes: Int, sha256: String }
-    struct Files: Codable, Equatable, Sendable { let ink: File, picture: File }
-
-    let notebook: Notebook
-    /// Its place in the notebook, from 0.
-    let position: Int
-    let size: Size
+/// What is asked before a page's picture is sent. Ids are written as they are sent, in small letters.
+nonisolated struct PenPut: Codable, Equatable, Sendable {
+    let ask: String
+    /// The name of this sending: the same one again is the same page, and is not taken twice.
+    let upload: String
+    let bytes: Int
     let revision: Int
-    let changedAt: Date
-    let trashed: Bool
-    let course: String?
-    let lesson: String?
-    let material: Source?
-    let ask: String?
-    let files: Files
+    /// The revision the site was last known to have. Nil for none, and sent as null.
+    let base: Int?
 
-    /// What is not known is sent as null: the platform asks for every field.
     func encode(to encoder: Encoder) throws {
         var all = encoder.container(keyedBy: CodingKeys.self)
-        try all.encode(notebook, forKey: .notebook)
-        try all.encode(position, forKey: .position)
-        try all.encode(size, forKey: .size)
-        try all.encode(revision, forKey: .revision)
-        try all.encode(changedAt, forKey: .changedAt)
-        try all.encode(trashed, forKey: .trashed)
-        try all.encode(course, forKey: .course)
-        try all.encode(lesson, forKey: .lesson)
-        try all.encode(material, forKey: .material)
         try all.encode(ask, forKey: .ask)
-        try all.encode(files, forKey: .files)
+        try all.encode(upload, forKey: .upload)
+        try all.encode(bytes, forKey: .bytes)
+        try all.encode(revision, forKey: .revision)
+        try all.encode(base, forKey: .base)
     }
 }
 
-/// Where to put the files of a page that the platform does not have yet.
-nonisolated struct PenPut: Decodable, Equatable, Sendable {
-    struct Place: Decodable, Equatable, Sendable {
-        let url: URL
-        let headers: [String: String]?
-    }
-    struct Places: Decodable, Equatable, Sendable {
-        let ink: Place?
-        let picture: Place?
-    }
-    let revision: Int
-    let uploads: Places
+/// Where to put the picture.
+nonisolated struct PenPlace: Decodable, Equatable, Sendable {
+    let url: URL
+    let headers: [String: String]?
 }
+
+/// The picture is there: from now on it is the page on the site.
+nonisolated struct PenDone: Codable, Equatable, Sendable {
+    struct Size: Codable, Equatable, Sendable { let width: Double, height: Double }
+    let ask: String
+    let upload: String
+    let revision: Int
+    let base: Int?
+    /// The page's, in points.
+    let size: Size
+    let changedAt: Date
+
+    func encode(to encoder: Encoder) throws {
+        var all = encoder.container(keyedBy: CodingKeys.self)
+        try all.encode(ask, forKey: .ask)
+        try all.encode(upload, forKey: .upload)
+        try all.encode(revision, forKey: .revision)
+        try all.encode(base, forKey: .base)
+        try all.encode(size, forKey: .size)
+        try all.encode(changedAt, forKey: .changedAt)
+    }
+}
+
+/// What came of an answer: the pages the site does not have. With one of them, nothing was taken.
+nonisolated struct PenTaken: Decodable, Equatable, Sendable { let missing: [String] }
 
 /// The lessons of this week, what is due, and the exams ahead.
 nonisolated struct PenToday: Codable, Equatable, Sendable {
