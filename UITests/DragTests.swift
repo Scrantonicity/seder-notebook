@@ -160,7 +160,7 @@ final class DragTests: XCTestCase {
         // Along the arc from its knob to past the thin end, at the right. The marker is the arc's top key, straight over its middle.
         let before = slider.value as? String
         let knob = slider.frame, top = key("highlighter").frame, page = app.coordinate(withNormalizedOffset: .zero)
-        XCTAssertLessThan(knob.width, 60, "the slider is more than its knob to VoiceOver")
+        XCTAssertLessThan(knob.width, 60, "the slider is more than its knob to VoiceOver: \(app.debugDescription)")
         page.withOffset(CGVector(dx: knob.midX, dy: knob.midY))
             .press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: top.midX + 150, dy: top.midY + 92 - 60)))
         XCTAssertNotEqual(slider.value as? String, before, "the width did not follow the touch: \(knob)")

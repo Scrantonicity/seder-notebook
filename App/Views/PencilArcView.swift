@@ -65,7 +65,7 @@ struct PencilArcView: View {
                 .onChanged(moved)
                 .onEnded { drag in
                     lifted()
-                    if isSlide(drag) { return }
+                    if isSlide(drag) { return state.slide(to: drag.location) } // a quick one can end past the last place it was heard at
                     if let key = state.key(at: drag.location) { state.choose(key) } else if !state.takes(drag.location) { close() }
                 }, including: state.more == .pages ? .subviews : .all)
             // Out of the pencil's tip.
