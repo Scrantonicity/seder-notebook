@@ -271,10 +271,10 @@ struct ComingDates: View {
                 HStack(spacing: Space.s3) {
                     SignTile(icon: ahead.isExam ? "graduationcap" : "checklist")
                     // Today's and tomorrow's day alone is filled.
-                    Text(Words.until(days)).font(.app(.label, .medium)).foregroundStyle(days < 2 ? Color.box : Color.text).lineLimit(1)
+                    Text(Words.until(days)).font(.app(.label, .medium)).foregroundStyle(days < 2 ? .white : Color.text).lineLimit(1)
                         .padding(.horizontal, days < 2 ? Space.s3 : 0)
                         .padding(.vertical, Space.nudge)
-                        .background { if days < 2 { Capsule().fill(Color.text) } }
+                        .background { if days < 2 { RoundedRectangle(cornerRadius: Radius.small, style: .continuous).fill(Color.keyFill) } }
                 }
                 .padding(.bottom, Space.s1)
                 Text(date.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(isLarge ? 4 : 2).multilineTextAlignment(.leading)

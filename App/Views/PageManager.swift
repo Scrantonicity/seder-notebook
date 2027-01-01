@@ -151,7 +151,7 @@ struct PageManager: View {
                     .overlay { RoundedRectangle(cornerRadius: Radius.key).strokeBorder(Color.edge) }
                     // The frame of a chosen page lies around the paper with a sliver of the ground
                     // between them, so it shows on any paper.
-                    .overlay { if isChosen { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.keyFill, lineWidth: Size.ring).padding(-Space.s1) } }
+                    .overlay { if isChosen { RoundedRectangle(cornerRadius: Radius.surface).strokeBorder(Color.mark, lineWidth: Size.ring).padding(-Space.s1) } }
                     // The mark hangs on the corner where the page starts.
                     .overlay(alignment: .topLeading) { SelectionMark(on: isChosen).offset(x: Space.s2, y: -Space.s2) }
                     // An upright page is kept as low as a slide is wide, so the rows stay even.
@@ -169,7 +169,7 @@ struct PageManager: View {
         .overlay(alignment: drop?.after == true ? .trailing : .leading) {
             if drop != nil {
                 RoundedRectangle(cornerRadius: Space.nudge)
-                    .fill(Color.keyFill)
+                    .fill(Color.mark)
                     .frame(width: Space.s1)
                     .padding(.bottom, Space.s7)
                     // Into the gap: outwards from the page, which is leftwards on its trailing side.
@@ -329,7 +329,7 @@ struct DragPicture: View {
                     .font(.app(.small, .medium))
                     .foregroundStyle(.white)
                     .frame(minWidth: Size.mark, minHeight: Size.mark)
-                    .background(Color.ink, in: Circle())
+                    .background(Color.keyFill, in: Circle())
                     .padding(Space.s1)
             }
         }

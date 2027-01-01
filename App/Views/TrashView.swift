@@ -58,7 +58,7 @@ struct TrashView: View {
         if let chosen {
             let on = chosen.contains(item.id)
             Button { self.chosen?.formSymmetricDifference([item.id]) } label: {
-                Image(icon: on ? "checkmark.circle.fill" : "circle").font(.iconBar).foregroundStyle(on ? Color.ink : Color.text3).modifier(TapTarget())
+                Image(icon: on ? "checkmark.circle.fill" : "circle").font(.iconBar).foregroundStyle(on ? Color.mark : Color.text3).modifier(TapTarget())
             }
             .accessibilityLabel(item.title)
             .accessibilityAddTraits(on ? .isSelected : [])
@@ -125,7 +125,7 @@ struct HoldToDelete<Label: View>: View {
                     Color.danger.opacity(0.22).frame(width: holding ? key.size.width : 0)
                 }
             }
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
             .contentShape(Rectangle())
             .overlay(alignment: hintBelow ? .bottomTrailing : .topTrailing) {
                 if holding {

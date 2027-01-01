@@ -423,7 +423,7 @@ struct SettingsSheet: View {
     }
 
     /// A switch that is on is dark blue; on a dark screen the system's own colour reads better.
-    private var switchTint: Color? { colorScheme == .dark ? nil : Color.ink }
+    private var switchTint: Color? { colorScheme == .dark ? nil : Color.mark }
 }
 
 /// One row: a picture, what it is about, a line that says why where it is needed, and at its end

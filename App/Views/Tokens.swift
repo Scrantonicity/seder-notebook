@@ -28,8 +28,8 @@ enum Radius {
     static let small: CGFloat = 8
     /// A row of a list and the field over it.
     static let row: CGFloat = 8
-    /// A key, a field.
-    static let key: CGFloat = 12
+    /// A key, a field. The same as on the site: what is round is only what is round by nature.
+    static let key: CGFloat = 10
     /// A box that floats, a popover's card, a notebook's card.
     static let surface: CGFloat = 16
     /// A sheet, and the page of the library on its dark frame.
@@ -187,8 +187,12 @@ extension Color {
     static let box = Color(UIColor.paper)
     /// The ground of the chosen row of a list.
     static let chosen = Color(UIColor.tint)
-    /// The ground of the one key that acts on a screen; what is written on it is white.
-    static let keyFill = Color(UIColor.pair(0x141C29, 0x4C74D9))
+    /// The ground of the one key that acts on a screen; what is written on it is white. Outside a
+    /// subject it is this blue, and inside one the subject's own (`keyTone`). Never black.
+    static let keyFill = Color(UIColor.pair(0x2E4681, 0x38569F))
+    /// What is drawn and not written on: the ring of a chosen page, a bar that fills, a switch that
+    /// is on. On a dark screen it is brighter than the key, whose edge nobody has to see.
+    static let mark = Color(UIColor.pair(0x2E4681, 0x4C74D9))
     /// For what can be taken back but is worth a second look: moving to the trash.
     static let caution = Color(UIColor.pair(0x96490B, 0xF0A865))
     /// For what cannot be undone.
@@ -231,6 +235,19 @@ extension Color {
     static let link = Color(UIColor.pair(0x22335E, 0xA9BEF2))
     /// Over what is behind a bar or a card that was opened over it.
     static let scrim = Color(UIColor.hex(0x121A28)).opacity(0.32)
+}
+
+/// Written out, because the macro for it needs Xcode, and this file is also checked without one.
+private struct KeyTone: EnvironmentKey {
+    static let defaultValue = Color.keyFill
+}
+
+extension EnvironmentValues {
+    /// The colour of the key that acts, where this view stands.
+    var keyTone: Color {
+        get { self[KeyTone.self] }
+        set { self[KeyTone.self] = newValue }
+    }
 }
 
 extension UIColor {
@@ -305,6 +322,9 @@ nonisolated struct CourseTones: Equatable {
     ]
     /// The ground behind its papers: pale, and on a dark screen its dark.
     var ground: UIColor { .pair(pale, ink) }
+    /// The one key that acts, inside the subject: nearly its dark, and a step lighter on a dark
+    /// screen. White words read on it, whatever shade was picked.
+    var key: UIColor { .pair(deep.mixed(with: main, 0.3).underWhite, deep.mixed(with: main, 0.55).underWhite) }
     /// The ground of a small sign: between the colour and its dark.
     var tile: UIColor { deep.mixed(with: main, 0.52) }
 }
@@ -317,6 +337,21 @@ nonisolated extension UIColor {
         other.getRed(&b.r, green: &b.g, blue: &b.b, alpha: nil)
         func one(_ x: CGFloat, _ y: CGFloat) -> CGFloat { x + (y - x) * part }
         return UIColor(red: one(a.r, b.r), green: one(a.g, b.g), blue: one(a.b, b.b), alpha: 1)
+    }
+
+    /// How far white words stand out on it, as WCAG counts: 4.5 is enough to read.
+    var contrastWithWhite: CGFloat {
+        var (r, g, b) = (CGFloat(0), CGFloat(0), CGFloat(0))
+        getRed(&r, green: &g, blue: &b, alpha: nil)
+        func linear(_ part: CGFloat) -> CGFloat { part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4) }
+        return 1.05 / (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) + 0.05)
+    }
+
+    /// This colour, darkened only as far as white words need.
+    var underWhite: UIColor {
+        var colour = self
+        while colour.contrastWithWhite < 4.5 { colour = colour.mixed(with: .black, 0.04) }
+        return colour
     }
 }
 

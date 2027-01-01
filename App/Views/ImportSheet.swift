@@ -249,7 +249,7 @@ struct ImportSheet: View {
                     Text("אפשר גם אחר כך, רק אחרי עמודים מסוימים").font(.app(.note)).foregroundStyle(Color.text2)
                 }
             }
-            .tint(Color.keyFill)
+            .tint(Color.mark)
             .frame(minHeight: Size.control)
         }
     }

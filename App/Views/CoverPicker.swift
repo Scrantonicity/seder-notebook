@@ -97,7 +97,7 @@ struct CoverPicker: View {
                         .fill(Color(UIColor(rgb: PaperTint.rgb(of: colour.name) ?? 0)))
                         .frame(width: Size.control, height: Size.control)
                         .padding(Space.s1)
-                        .overlay { if tint == colour.name { Circle().strokeBorder(Color.keyFill, lineWidth: Size.ring) } }
+                        .overlay { if tint == colour.name { Circle().strokeBorder(Color.mark, lineWidth: Size.ring) } }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressStyle())
