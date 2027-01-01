@@ -404,7 +404,7 @@ import Testing
         #expect(state == .failed(.notArrived) && steps.filter { $0 == "POST asks answer" }.count == 3 && strokes() == 1)
         let calls = steps.count
         await later(minutes: 60)
-        #expect(steps.count == calls)
+        #expect(Array(steps.dropFirst(calls)) == ["GET asks"]) // only whether there are new questions
     }
 
     /// Every step, and every way it may not go through.
