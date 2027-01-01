@@ -9,7 +9,7 @@ final class HoverLayer: UIView {
     private let canvas: PKCanvasView
     private let settings: UserDefaults
     private let mark = CAShapeLayer()
-    /// Nil with Apple's tray, whose pens PencilKit shows as wide as they write.
+    /// Nil with Apple's tray, whose pens PencilKit shows as they write. Set again with every other tool in hand.
     weak var tools: ToolState? { didSet { quietCanvas() } }
     /// The pencil is on the page: what hovers then is not shown.
     var isBusy: () -> Bool = { false }
@@ -34,6 +34,7 @@ final class HoverLayer: UIView {
         hover.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
         hover.cancelsTouchesInView = false
         canvas.addGestureRecognizer(hover)
+        things.onMode = { [weak self] in self?.quietCanvas() }
     }
 
     required init?(coder: NSCoder) { fatalError("not used from storyboards") }
@@ -43,10 +44,14 @@ final class HoverLayer: UIView {
 
     func inkChanged() { (near, looked) = (nil, nil) }
 
-    /// PencilKit shows a tip and a shadow of its own, as wide as its own pen: it knows neither the app's finer widths
-    /// nor its curve (`PenPressure`). There is no switch for it, but what it follows is a hover recogniser in the
-    /// views inside the canvas. It makes that one when it likes, so it is looked for whenever a pencil comes near.
-    private func quietCanvas() { canvas.ownHovers.forEach { $0.isEnabled = tools == nil } }
+    /// PencilKit shows a tip and a shadow of its own, as wide as its own pen: right for the tools that it writes itself,
+    /// and wrong for the ballpoint, of whose finer widths and curve it knows nothing. There is no switch for it, but what
+    /// it follows is a hover recogniser in the views inside the canvas. It makes that one when it likes, so it is looked
+    /// for whenever a pencil comes near.
+    private func quietCanvas() {
+        let shows = tools.map { HoverMark.isCanvasOwn($0.tool) && things.mode == .ink && HoverChoice.chosen(in: settings) != .off } ?? true
+        canvas.ownHovers.forEach { $0.isEnabled = shows }
+    }
 
     @objc private func hovered(_ hover: UIHoverGestureRecognizer) {
         if hover.state == .began { quietCanvas() }
@@ -63,7 +68,7 @@ final class HoverLayer: UIView {
 
     func show(at place: CGPoint, angle: CGFloat, asOnTheIPad iPad: Bool) {
         guard let tools, !isBusy(), things.mode == .ink, HoverChoice.chosen(in: settings).isOn(asOnTheIPad: iPad),
-              let what = HoverMark.of(tools.tool, tools.style) else { return mark.isHidden = true }
+              let what = HoverMark.of(tools.tool, tools.style, canvasShows: iPad) else { return mark.isHidden = true }
         let quiet = UIColor.secondaryLabel.resolvedColor(with: traitCollection).cgColor
         switch what {
         case .tip(let width, let broad):
