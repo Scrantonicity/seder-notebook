@@ -877,6 +877,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // A diary that opens on another day than it was left on opens there.
         if startAt != nil || current == store.notebook(notebookID)?.lastPage { openOn = sight }
         Self.open.add(self)
+        store.inkOpened = { [weak store] notebook, page, now in
+            for place in Self.open.allObjects where place.store === store && place.notebookID == notebook { place.take(now, on: page) }
+        }
+        store.elementsOpened = { [weak store] notebook, page, was, now in
+            for place in Self.open.allObjects where place.store === store && place.notebookID == notebook { place.things.changedElsewhere(on: page, from: was, to: now) }
+        }
         if !others.isEmpty { flush() } // it is open in another place: its last strokes come from the store
         reload()
     }

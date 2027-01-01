@@ -5,6 +5,8 @@ import Foundation
 ///
 ///     <notebook>/<page>.drawing          the page's ink
 ///     <notebook>/<page>.elements.json    its typed text and its pictures (`PageElement`)
+///     <notebook>/<page>.drawing.late, .elements.late.json
+///                                        what was written while one of those did not open, until it does
 ///
 /// This is the one list of them. What is done to a page as a whole is done to every file
 /// listed here: a copy of the page copies them all, deleting it for good removes them all, and
@@ -18,13 +20,23 @@ nonisolated struct PageFiles: Sendable {
     enum Part: String, CaseIterable, Sendable {
         case ink = "drawing"
         case elements = "elements.json"
+        case inkLate = "drawing.late"
+        case elementsLate = "elements.late.json"
+
+        /// The file beside this one, for what is written on the page while this one does not open.
+        var late: Part {
+            switch self {
+            case .ink, .inkLate: .inkLate
+            case .elements, .elementsLate: .elementsLate
+            }
+        }
 
         /// The most a file weighs with nothing in it: an emptied page leaves a file of ink of 42
         /// bytes, and one of elements of 44.
         var empty: Int {
             switch self {
-            case .ink: 128
-            case .elements: 64
+            case .ink, .inkLate: 128
+            case .elements, .elementsLate: 64
             }
         }
     }
@@ -72,8 +84,15 @@ nonisolated struct PageFiles: Sendable {
 }
 
 extension Data {
-    /// What a list on the disk holds; nil only when there is no such file. One that is there and does
-    /// not open is empty, which no list is: so it is set aside as a damaged one, and never written over.
+    /// What is in a file; nil only when there is no such file. It throws when the file is there and does
+    /// not open, which says nothing of what it holds: such a file is never written over or moved.
+    nonisolated static func opened(at url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    /// What a file of the connection holds, which the platform gives again; nil only when there is no such
+    /// file. One that is there and does not open is empty, so it is set aside as a damaged one, and never
+    /// written over. What the student made is read with `opened(at:)`.
     nonisolated static func kept(at url: URL) -> Data? {
         if let data = try? Data(contentsOf: url) { return data }
         return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? Data() : nil

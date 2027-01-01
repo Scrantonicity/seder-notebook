@@ -140,6 +140,8 @@ private actor Renderer {
                                     width: job.width, scale: job.scale)
         // A diary has hundreds of pages: the ones with nothing on them are drawn when they are looked at.
         if job.page.isDiary, written == nil, elements.isEmpty { return image }
+        // One with a file that did not open now is drawn again, and not kept as it looks without it.
+        do { for part in [PageFiles.Part.ink, .elements] { _ = try Data.opened(at: job.files.url(part)) } } catch { return image }
         let folder = job.file.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if let png = image.pngData(),

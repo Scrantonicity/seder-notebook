@@ -238,6 +238,12 @@ final class NotebookStore {
     @ObservationIgnored private var readable: Set<PagePart> = []
     /// Those that could not be read and were noted (`Troubles`): a page is asked for many times.
     @ObservationIgnored private var unreadSeen: Set<PagePart> = []
+    /// Page files that are there and did not open, with their notebook. They are not touched: the page
+    /// shows, and is written to, the file beside each (`Part.late`) until it opens (`openAgain`).
+    @ObservationIgnored private var unopened: [PagePart: UUID] = [:]
+    /// Told to the canvases when such a file opened: the page's ink now, and its things before and now.
+    @ObservationIgnored var inkOpened: ((_ notebook: UUID, _ page: UUID, _ now: PKDrawing) -> Void)?
+    @ObservationIgnored var elementsOpened: ((_ notebook: UUID, _ page: UUID, _ was: [PageElement], _ now: [PageElement]) -> Void)?
 
     nonisolated static let noSpace = "אין מספיק מקום פנוי באייפד."
     /// Said of a picture whose file could not be written. It is not tried again.
@@ -332,6 +338,7 @@ final class NotebookStore {
         if let filed { (subjects, subjectsInIndex) = (filed.subjects, false) }
         recoverUnlisted()
         recoverUnlistedPages()
+        openLate()
         // After the notebooks that were found on disk are back, so that they too are under their subjects.
         if let filed {
             for i in notebooks.indices { notebooks[i].subject = filed.of[notebooks[i].id.uuidString] }
@@ -1084,11 +1091,10 @@ final class NotebookStore {
     /// something that cannot be read, or that still waits to be written.
     private func remade(_ page: Page, in id: UUID, orSay trouble: String,
                         _ change: (PKDrawing, [PageElement]) -> (page: Page, ink: PKDrawing, elements: [PageElement])) -> Page? {
-        let inkFile = pageURL(notebook: id, page: page.id)
-        let hasInk = FileManager.default.fileExists(atPath: inkFile.path(percentEncoded: false))
-        let ink: (drawing: PKDrawing, whole: Bool)? = hasInk ? Self.ink(at: inkFile) : (PKDrawing(), true)
+        let ink = (try? contents(PagePart(page: page.id, part: .ink), in: id)).map { $0.data.map(Self.ink(in:)) ?? (PKDrawing(), true) } ?? nil
         guard !unsaved.contains(where: { $0.page == page.id }), let ink, ink.whole,
-              let elements = storedElements(notebook: id, page: page.id) else {
+              let elements = storedElements(notebook: id, page: page.id),
+              !unopened.keys.contains(where: { $0.page == page.id }) else {
             lastError = "\(trouble): יש בו תוכן שלא נקרא או שעדיין לא נשמר."
             return nil
         }
@@ -1523,13 +1529,13 @@ final class NotebookStore {
             var named: Set<String> = []
             for name in names(in: folder(notebook.id)) {
                 switch PageFiles.part(named: name)?.part {
-                case .elements:
+                case .elements, .elementsLate:
                     guard let elements = (try? Data(contentsOf: folder(notebook.id).appending(path: name))).flatMap(PageElements.decode)
                     else { continue each }
                     // What a later build put there may name a picture in a way of its own.
                     guard elements.allSatisfy(\.isKnown) else { continue each }
                     named.formUnion(elements.compactMap(\.pictureFile))
-                case .ink:
+                case .ink, .inkLate:
                     break
                 case nil:
                     // Ink that was set aside names no picture.
@@ -1580,22 +1586,23 @@ final class NotebookStore {
 
     /// The page's ink: what waits to be written if a save failed, else the file. A file that
     /// cannot be read gives an empty page and stays where it is: `save` sets it aside before
-    /// anything is written in its place.
+    /// anything is written in its place. One that does not open is not touched by `save` either
+    /// (`contents`).
     func drawing(notebook: UUID, page: UUID) -> PKDrawing {
         for case .ink(let waiting) in unsaved.reversed().lazy.filter({ $0.page == page }).map(\.content) { return waiting }
-        let url = pageURL(notebook: notebook, page: page)
-        let part = PagePart(page: page, part: .ink)
-        if let file = Self.ink(at: url) {
+        let (part, data) = read(PagePart(page: page, part: .ink), in: notebook)
+        if part.part == .inkLate { lastError = "דף אחד לא נפתח כרגע. הוא לא נמחק, והאפליקציה מנסה שוב." }
+        guard let data else {
+            readable.insert(part) // never written on
+            return PKDrawing()
+        }
+        if let file = Self.ink(in: data) {
             // A file that holds more than it shows is not marked as read: `save` keeps it.
             if file.whole { readable.insert(part) } else { readable.remove(part) }
             return file.drawing
         }
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
-            readable.insert(part) // never written on
-            return PKDrawing()
-        }
-        if readable.remove(part) != nil || unreadSeen.insert(part).inserted { Troubles.shared.note(.pageUnreadable) }
-        lastError = "דף אחד לא נקרא. הקובץ שלו נשאר במקומו."
+        noteUnread(part)
+        if part.part == .ink { lastError = "דף אחד לא נקרא. הקובץ שלו נשאר במקומו." }
         return PKDrawing()
     }
 
@@ -1605,7 +1612,7 @@ final class NotebookStore {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: folder(notebook).path(percentEncoded: false))).map(Set.init)
         let waiting = Set(unsaved.map(\.page))
         return Dictionary(pages.map { page in
-            guard let files, !waiting.contains(page), !files.contains("\(page.uuidString).\(PageFiles.Part.ink.rawValue)") else {
+            guard let files, !waiting.contains(page), ![PageFiles.Part.ink, .inkLate].contains(where: { files.contains("\(page.uuidString).\($0.rawValue)") }) else {
                 return (page, drawing(notebook: notebook, page: page))
             }
             readable.insert(PagePart(page: page, part: .ink)) // never written on
@@ -1616,15 +1623,15 @@ final class NotebookStore {
     /// What every drawing PencilKit writes begins with.
     private static let drawingHead = Data([0x77, 0x72, 0x64])
 
-    /// The ink in a page file, or nil when it is not ink this build can read. PencilKit does not
+    /// The ink in a page file's bytes, or nil when they are not ink this build can read. PencilKit does not
     /// always say so: bytes that are no drawing can come back as an empty drawing, with no error.
     /// An empty drawing is 42 bytes and a single dot 286, and a page whose ink was all removed
     /// is written as 42 bytes again. So a larger file that gives no stroke holds something that
     /// is not shown. `whole` is false for it, and it is never written over. When it begins as a
     /// drawing does it is still read as the empty page it claims to be (an emptied page, or one
     /// read in part); when it does not, it is no drawing at all.
-    private static func ink(at url: URL) -> (drawing: PKDrawing, whole: Bool)? {
-        guard let data = try? Data(contentsOf: url), let drawing = try? PKDrawing(data: data) else { return nil }
+    private static func ink(in data: Data) -> (drawing: PKDrawing, whole: Bool)? {
+        guard let drawing = try? PKDrawing(data: data) else { return nil }
         guard drawing.strokes.isEmpty, data.count > 128 else { return (drawing, true) }
         return data.starts(with: drawingHead) ? (drawing, false) : nil
     }
@@ -1696,8 +1703,8 @@ final class NotebookStore {
             }
         }
         unsaved = waiting
-        if unsaved.isEmpty, !indexWaits {
-            if wrote { saveState = .saved(lastSaved) }
+        if unsaved.isEmpty, !indexWaits, wrote { saveState = .saved(lastSaved) }
+        if unsaved.isEmpty, !indexWaits, unopened.isEmpty {
             retry?.cancel()
             retry = nil
         } else {
@@ -1708,27 +1715,140 @@ final class NotebookStore {
     private func keepTrying() {
         guard retry == nil else { return }
         retry = Task { [weak self, retryEvery] in
-            while (try? await Task.sleep(for: retryEvery)) != nil, let self { self.writeUnsaved() }
+            while (try? await Task.sleep(for: retryEvery)) != nil, let self {
+                self.openAgain()
+                self.writeUnsaved()
+            }
         }
     }
 
+    // MARK: A page file that does not open
+
+    /// The file that holds that part of a page now, and what is in it: nil when there is none. It is the
+    /// page's own file, or the one beside it while its own is there and does not open. Throws when the
+    /// one beside it does not open either.
+    private func contents(_ part: PagePart, in notebook: UUID) throws -> (file: PagePart, data: Data?) {
+        let files = files(notebook: notebook, page: part.page)
+        if unopened[part] == nil, FileManager.default.fileExists(atPath: files.url(part.part.late).path(percentEncoded: false)) { join(part, in: notebook) }
+        if unopened[part] == nil {
+            do { return (part, try Data.opened(at: files.url(part.part))) } catch { didNotOpen(part, in: notebook) }
+        }
+        return (part.late, try Data.opened(at: files.url(part.part.late)))
+    }
+
+    /// `contents` for a reader: bytes that no part of a page is, for a file that does not open.
+    private func read(_ part: PagePart, in notebook: UUID) -> (file: PagePart, data: Data?) {
+        let read = (try? contents(part, in: notebook)) ?? (part.late, Data())
+        if read.file != part { noteUnread(part) }
+        return read
+    }
+
+    private func noteUnread(_ part: PagePart) {
+        if readable.remove(part) != nil || unreadSeen.insert(part).inserted { Troubles.shared.note(.pageUnreadable) }
+    }
+
+    private func didNotOpen(_ part: PagePart, in notebook: UUID) {
+        unopened[part] = notebook
+        keepTrying()
+    }
+
+    /// Asks again for the files that did not open. Not for one that something waits to be written beside.
+    private func openAgain() {
+        for (part, notebook) in unopened where !unsaved.contains(where: { $0.page == part.page && $0.part == part.part }) {
+            join(part, in: notebook)
+        }
+    }
+
+    /// What was written while a file did not open, and the app was closed before it did.
+    private func openLate() {
+        for notebook in notebooks {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder(notebook.id).path(percentEncoded: false))) ?? []
+            for case let (page, late)? in names.map(PageFiles.part(named:)) {
+                for part in [PageFiles.Part.ink, .elements] where part.late == late { join(PagePart(page: page, part: part), in: notebook.id) }
+            }
+        }
+    }
+
+    /// Brings a page's file and the one beside it together, when both open: what was written meanwhile
+    /// is put over what was there. Else nothing is touched, and it is tried again. Cut off in the
+    /// middle it is done over, and puts nothing on the page twice.
+    private func join(_ part: PagePart, in notebook: UUID) {
+        let fm = FileManager.default, files = files(notebook: notebook, page: part.page)
+        let url = files.url(part.part), late = files.url(part.part.late)
+        let was = unopened[part] != nil, new: Data?
+        do {
+            let old = try Data.opened(at: url)
+            new = try Data.opened(at: late)
+            if let new {
+                if !Self.reads(new, as: part.part) {
+                    try setAside(late)
+                } else if let old, Self.reads(old, as: part.part) {
+                    try Self.both(old, new, as: part.part).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    try? fm.removeItem(at: late)
+                } else {
+                    if old != nil { try setAside(url) }
+                    try fm.moveItem(at: late, to: url)
+                }
+            }
+        } catch {
+            return didNotOpen(part, in: notebook)
+        }
+        unopened[part] = nil
+        unreadSeen.remove(part)
+        readable.remove(part.late)
+        guard was || new != nil else { return }
+        mutate(notebook, touch: false, soon: true) { notebook in
+            guard let i = notebook.pages.firstIndex(where: { $0.id == part.page }) else { return }
+            notebook.pages[i].revision += 1
+            if part.part == .elements { notebook.pages[i].elementsRevision = (notebook.pages[i].elementsRevision ?? 0) + 1 }
+        }
+        guard was, let now = try? Data.opened(at: url) else { return }
+        switch part.part {
+        case .ink, .inkLate:
+            if let ink = Self.ink(in: now) { inkOpened?(notebook, part.page, ink.drawing) }
+        case .elements, .elementsLate:
+            if let now = PageElements.decode(now) { elementsOpened?(notebook, part.page, new.flatMap(PageElements.decode) ?? [], now) }
+        }
+    }
+
+    /// `new` put over `old`, as the bytes of one file. Both are known to read.
+    private static func both(_ old: Data, _ new: Data, as part: PageFiles.Part) throws -> Data {
+        switch part {
+        case .ink, .inkLate: InkLedger.both(ink(in: old)?.drawing ?? PKDrawing(), ink(in: new)?.drawing ?? PKDrawing()).dataRepresentation()
+        case .elements, .elementsLate: try PageElements.encode(TextStream.over(PageElements.decode(old) ?? [], PageElements.decode(new) ?? []))
+        }
+    }
+
+    private func setAside(_ url: URL) throws {
+        try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+    }
+
     /// One file of a page to disk. A file there that this build cannot read, or that holds more
-    /// than it shows, is first moved aside; if it cannot be moved, nothing is written.
+    /// than it shows, is first moved aside; if it cannot be moved, nothing is written. One that does
+    /// not open is left as it is, and the file beside it is written.
     private func write(_ item: Unsaved) -> Bool {
         // A page the app put at the end is in the index before anything of it is on disk. A long index
         // comes a moment after: until then the page is found by its file (`recoverUnlistedPages`).
         if notebook(item.notebook)?.pages.first(where: { $0.id == item.page })?.isWaiting == true {
             mutate(item.notebook, soon: isLong) { Self.keep(item.page, in: &$0) }
         }
-        let url = files(notebook: item.notebook, page: item.page).url(item.part)
-        let part = PagePart(page: item.page, part: item.part)
-        let fm = FileManager.default
+        let files = files(notebook: item.notebook, page: item.page), part = PagePart(page: item.page, part: item.part)
+        var file = unopened[part] == nil ? part : part.late
         do {
-            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !readable.contains(part), fm.fileExists(atPath: url.path(percentEncoded: false)), !Self.reads(url, as: item.part) {
-                try fm.moveItem(at: url, to: url.appendingPathExtension("corrupt-\(Int(now().timeIntervalSince1970))"))
+            try FileManager.default.createDirectory(at: files.folder, withIntermediateDirectories: true)
+            var data = try item.data()
+            if !readable.contains(file) {
+                let there: Data?
+                (file, there) = try contents(part, in: item.notebook)
+                if let there {
+                    if !Self.reads(there, as: item.part) {
+                        try setAside(files.url(file.part))
+                    } else if file != part {
+                        data = try Self.both(there, data, as: item.part) // nobody was shown what is there
+                    }
+                }
             }
-            try item.data().write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try data.write(to: files.url(file.part), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             // Said once, with the system's reason, when it starts; after that the top bar keeps saying it.
             if case .failed = saveState {} else {
@@ -1738,7 +1858,7 @@ final class NotebookStore {
             saveState = .failed(Self.isOutOfSpace(error) ? Self.noSpace : "השמירה לא הצליחה.")
             return false
         }
-        readable.insert(part)
+        readable.insert(file)
         lastSaved = now()
         // The first ink on a page, and its first text, are what says that there is any: at once, or off
         // the main actor where the index is long and the pencil would wait for it.
@@ -1754,11 +1874,11 @@ final class NotebookStore {
         return true
     }
 
-    /// Whether the file holds, whole, what this build reads as that part of a page.
-    private static func reads(_ url: URL, as part: PageFiles.Part) -> Bool {
+    /// Whether the bytes are, whole, what this build reads as that part of a page.
+    private static func reads(_ data: Data, as part: PageFiles.Part) -> Bool {
         switch part {
-        case .ink: ink(at: url)?.whole == true
-        case .elements: (try? Data(contentsOf: url)).flatMap(PageElements.decode) != nil
+        case .ink, .inkLate: ink(in: data)?.whole == true
+        case .elements, .elementsLate: PageElements.decode(data) != nil
         }
     }
 
@@ -1768,25 +1888,29 @@ final class NotebookStore {
     /// No file is no elements. A file that cannot be read gives none and stays where it is:
     /// `save` sets it aside before anything is written in its place.
     func elements(notebook: UUID, page: UUID) -> [PageElement] {
-        if let elements = storedElements(notebook: notebook, page: page) { return elements }
-        lastError = "הטקסט והתמונות של דף אחד לא נקראו. הקובץ שלהם נשאר במקומו."
-        return []
+        let stored = storedElements(notebook: notebook, page: page)
+        if unopened[PagePart(page: page, part: .elements)] != nil {
+            lastError = "הטקסט והתמונות של דף אחד לא נפתחו כרגע. הם לא נמחקו, והאפליקציה מנסה שוב."
+        } else if stored == nil {
+            lastError = "הטקסט והתמונות של דף אחד לא נקראו. הקובץ שלהם נשאר במקומו."
+        }
+        return stored ?? []
     }
 
-    /// Nil when the page's elements file is there and cannot be read.
+    /// Nil when the page's elements file is there and cannot be read. While it does not open, what was
+    /// put on the page since.
     private func storedElements(notebook: UUID, page: UUID) -> [PageElement]? {
         for case .elements(let waiting) in unsaved.reversed().lazy.filter({ $0.page == page }).map(\.content) { return waiting }
-        let url = files(notebook: notebook, page: page).url(.elements)
-        let part = PagePart(page: page, part: .elements)
-        if let elements = (try? Data(contentsOf: url)).flatMap(PageElements.decode) {
-            readable.insert(part)
-            return elements
-        }
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else {
+        let (part, data) = read(PagePart(page: page, part: .elements), in: notebook)
+        guard let data else {
             readable.insert(part) // never had any
             return []
         }
-        if readable.remove(part) != nil || unreadSeen.insert(part).inserted { Troubles.shared.note(.pageUnreadable) }
+        if let elements = PageElements.decode(data) {
+            readable.insert(part)
+            return elements
+        }
+        noteUnread(part)
         return nil
     }
 
@@ -1871,6 +1995,7 @@ final class NotebookStore {
         for task in encoding.values { task.cancel() }
         encoding = [:]
         writeUnsaved()
+        openAgain()
         persistOldIndex()
     }
 
@@ -2147,6 +2272,8 @@ private struct Unsaved {
 private struct PagePart: Hashable {
     let page: UUID
     let part: PageFiles.Part
+
+    var late: PagePart { PagePart(page: page, part: part.late) }
 }
 
 /// The index file. A bare array instead of this wrapper is build 0.1's index.

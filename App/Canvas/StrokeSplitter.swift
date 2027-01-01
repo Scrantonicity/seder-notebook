@@ -157,6 +157,12 @@ nonisolated struct InkLedger {
 
     // MARK: The same notebook in two places
 
+    /// A page's ink with what was written on it while `there` did not open. What is in both is there once.
+    static func both(_ there: PKDrawing, _ new: PKDrawing) -> PKDrawing {
+        let known = Set(there.strokes.map(fingerprint))
+        return PKDrawing(strokes: there.strokes + new.strokes.filter { !known.contains(fingerprint($0)) })
+    }
+
     /// The canvas' drawing with a page's ink from another canvas taken in.
     struct Joined {
         let drawing: PKDrawing
