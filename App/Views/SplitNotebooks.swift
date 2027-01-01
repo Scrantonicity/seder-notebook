@@ -91,6 +91,7 @@ struct SplitNotebooks: View {
                                  onFocus: { if $0 { bare.insert(side.id) } else { bare.remove(side.id) } },
                                  newNotebook: newNotebook) { open.open($0, at: $1) }
                 }
+                .modifier(SubjectKeys(notebook: side.notebook))
                 .frame(width: arrangement == .row ? long : nil, height: arrangement == .column ? long : nil)
                 .background(TouchWatch(isOn: open.isSplit && shown && !isActive) { open.activate(side.id) })
                 .opacity(shown ? 1 : 0)

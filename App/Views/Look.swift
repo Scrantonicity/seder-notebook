@@ -441,3 +441,22 @@ private struct StaysOpen: UIViewRepresentable {
         }
     }
 }
+
+/// The keys of a notebook, and of every sheet over it, wear the colour of its subject. Looked up when
+/// it opens and when the subjects change, not with every stroke that is saved.
+struct SubjectKeys: ViewModifier {
+    let notebook: UUID
+    @Environment(NotebookStore.self) private var store
+    @State private var tone = Color.keyFill
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.keyTone, tone)
+            .onChange(of: store.subjects, initial: true) { look() }
+            .onChange(of: notebook) { look() }
+    }
+
+    private func look() {
+        tone = store.notebook(notebook).flatMap { Library.subject(of: $0, in: store.subjects) }.map { Color($0.tones.key) } ?? .keyFill
+    }
+}
