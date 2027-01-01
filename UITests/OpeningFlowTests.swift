@@ -8,7 +8,7 @@ final class OpeningFlowTests: XCTestCase {
     /// Taps since the launch.
     @MainActor private var taps = 0
 
-    /// `way`: "platform" for a build with an address, "keep" for what the last launch left, nil for neither.
+    /// `way`: "platform" for a build with an address, "stranger" for one where the sign-in finds no account, "keep" for what the last launch left, nil for neither.
     @MainActor private func launch(_ way: String? = nil, opening: Bool = true) {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -175,6 +175,17 @@ final class OpeningFlowTests: XCTestCase {
         sees("opening.signUp")
         tap("opening.write")
         strokes(0)
+    }
+
+    /// They signed in and have nothing there: the questions come, and no word of a failure.
+    @MainActor func testWhoHasNoAccountGoesOnToTheQuestions() {
+        launch("stranger")
+        tap("opening.connect")
+        question("איפה לומדים?")
+        XCTAssertFalse(element("opening.trouble").exists)
+        tap("opening.back")
+        sees("opening.connect")
+        XCTAssertFalse(element("opening.trouble").exists)
     }
 
     @MainActor func testASchoolIsNotOfferedAnAccount() {

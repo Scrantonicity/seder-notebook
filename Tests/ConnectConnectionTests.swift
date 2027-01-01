@@ -47,7 +47,7 @@ struct ConnectConnectionTests {
 
         // The page was asked with the digest of the verifier, and the trade with the verifier itself.
         let asked = try #require(page.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
-        #expect(asked.path == "/pen/connect" && asked.queryItems?.last?.value == "iPad + עט" && asked.percentEncodedQuery?.contains("%2B") == true)
+        #expect(asked.path == "/pen/start" && asked.queryItems?.contains(URLQueryItem(name: "v", value: "2")) == true && asked.queryItems?.last?.value == "iPad + עט" && asked.percentEncodedQuery?.contains("%2B") == true)
         let verifier = try #require(platform.asked.first?.json["verifier"] as? String)
         #expect(verifier.count == 43 && page?.absoluteString.contains(verifier) == false)
         #expect(page == SederConnection.page(at: platform.origin, verifier: verifier,
@@ -74,7 +74,8 @@ struct ConnectConnectionTests {
         for text in ["seder-notebook://connected?code=c&state=t", "seder-notebook://connected?code=c", "seder-notebook://connected?state=s",
                      "seder-notebook://ask?code=c&state=s", "https://connected?code=c&state=s", "seder-notebook://connected?code=&state=s",
                      "seder-notebook://connected?code=c&state=t&state=s", "seder-notebook://connected?code=c&code=d&state=s",
-                     "seder-notebook://connected?error=access_denied&state=t"] {
+                     "seder-notebook://connected?error=access_denied&state=t", "seder-notebook://connected?error=no_account&state=t",
+                     "seder-notebook://connected?error=not_open", "seder-notebook://connected?error=new_one&state=s"] {
             #expect(try SederConnection.code(in: URL(string: text)!, state: "s") == nil, "\(text)")
         }
         let platform = try platform()
@@ -87,6 +88,14 @@ struct ConnectConnectionTests {
         await #expect(throws: CancellationError.self) {
             try await connection.signIn(device: "iPad") { page in
                 URL(string: try await signs(in: "x")(page).absoluteString.replacingOccurrences(of: "code=x", with: "error=access_denied"))!
+            }
+        }
+        // Signed in there, with nothing to connect: not a failure, and nothing changed here.
+        for nothing in [SederConnection.NothingToConnect.noAccount, .notOpen] {
+            await #expect(throws: nothing) {
+                try await connection.signIn(device: "iPad") { page in
+                    URL(string: try await signs(in: "x")(page).absoluteString.replacingOccurrences(of: "code=x", with: "error=\(nothing.rawValue)"))!
+                }
             }
         }
         #expect(connection.state == .signedOut && platform.asked.isEmpty && files(under: library).isEmpty)

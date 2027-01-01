@@ -3,7 +3,8 @@ import Foundation
 /// The first opening in a launch: whether it may come, and in a picture the answers it stands on.
 extension Launch {
     /// `-uiTestOpening`, in a UI test: the first launch, as on an iPad this app was never on. With
-    /// "platform" after it the build has an address, and signing in there is closed at once; with
+    /// "platform" after it the build has an address, and signing in there is closed at once, or
+    /// with "stranger" it finds no account; with
     /// "keep" what the last launch left is kept, as when the app is closed in the middle.
     private static let openingTest: String? = {
         guard isUITest, ProcessInfo.processInfo.arguments.contains("-uiTestOpening") else { return nil }
@@ -21,7 +22,7 @@ extension Launch {
     }
 
     /// The made-up platform has no student yet.
-    static let isSignedOut = sample == "platform-off" || sample == "platform-opening" || openingTest == "platform"
+    static let isSignedOut = sample == "platform-off" || sample == "platform-opening" || openingTest == "platform" || openingTest == "stranger"
 
     /// "opening-third-start" and the like, in a picture: a window a third of an iPad wide.
     static let openingWidth: CGFloat? = sample?.hasPrefix("opening-third") == true ? 375 : nil
@@ -33,7 +34,11 @@ extension Launch {
     }
 
     /// Where a student signs in; nil for the real page.
-    static let browser: SederConnection.Browser? = openingTest == nil && !isOpening ? nil : { _ in throw CancellationError() }
+    static let browser: SederConnection.Browser? = openingTest == nil && !isOpening ? nil : { page in
+        guard openingTest == "stranger", let state = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value,
+              let back = URL(string: "seder-notebook://connected?error=no_account&state=\(state)") else { throw CancellationError() }
+        return back
+    }
 
     /// The answers a picture opens on; nil to begin at the beginning.
     static var openingAnswers: OpeningAnswers? {
