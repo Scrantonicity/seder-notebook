@@ -503,7 +503,11 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
         letGo()
         gate()
         if mode != .text { asksBox = false } else if !asksBox { startOnPage() }
+        onMode()
     }
+
+    /// The pencil writes again, or no longer does.
+    var onMode: () -> Void = {}
 
     /// With the objects or the text in hand the pencil chooses, moves and types, and nothing writes; nor
     /// does it with a tool that leaves no ink. PencilKit writes only what the app does not (`appWrites`),
