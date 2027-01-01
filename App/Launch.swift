@@ -43,7 +43,8 @@ enum Launch {
     /// there with what is behind its last key; "tools-ballPen", "tools-fountainPen",
     /// "tools-pencil", "tools-highlighter" and "tools-eraser" open that tool's choices
     /// ("hand-eraser", "hand-lasso" and the like only take the tool), and
-    /// "tools-palette" the small palette a squeeze of the pencil asks for;
+    /// "tools-palette" the arc a squeeze of the pencil opens, and with "-width", "-kinds", "-slider",
+    /// "-marker", "-row", "-colours", "-eraser", "-lasso" and "-corner" what stands open in it (`ArcState`);
     /// "tray" shows the page with Apple's tray asked for in the settings.
     /// "tools-shapes", "tools-tape" and "tools-laser" open the choices of those three, and "order"
     /// the list the bar is arranged in.

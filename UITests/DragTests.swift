@@ -138,4 +138,50 @@ final class DragTests: XCTestCase {
         sleep(1)
         XCTAssertTrue(element("notebook.home", in: app).isHittable)
     }
+
+    /// The arc around the pencil's tip under a real touch: the tools are alone until one is tapped, its choices open around
+    /// them and stay open through each choice, the slider of widths runs along its arc, and a touch that slides from a tool
+    /// lifts on another. A hand that is back on the page closes it.
+    @MainActor func testTheArcAroundThePencil() {
+        continueAfterFailure = false
+        let app = launch(sample: "tools-palette", "-uiTestDir")
+        func key(_ id: String) -> XCUIElement { element("arc.\(id)", in: app) }
+        XCTAssertTrue(key("highlighter").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(key("width.1").exists, "the choices were open before a tool was tapped")
+        key("highlighter").tap()
+        XCTAssertTrue(key("colour.2").waitForExistence(timeout: 5), "a tap on the tool did not open its choices")
+        XCTAssertTrue(key("highlighter").isSelected)
+        key("colour.2").tap()
+        key("width.2").tap()
+        XCTAssertTrue(key("colour.2").isSelected && key("width.2").isSelected, "a choice was not taken, or closed the arc")
+        key("width.2").tap()
+        let slider = key("slider")
+        XCTAssertTrue(slider.waitForExistence(timeout: 5), "the slider did not open")
+        // Along the arc from its knob to past the thin end, at the right. The marker is the arc's top key, straight over its middle.
+        let before = slider.value as? String
+        let knob = slider.frame, top = key("highlighter").frame, page = app.coordinate(withNormalizedOffset: .zero)
+        XCTAssertLessThan(knob.width, 60, "the slider is more than its knob to VoiceOver: \(app.debugDescription)")
+        page.withOffset(CGVector(dx: knob.midX, dy: knob.midY))
+            .press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: top.midX + 150, dy: top.midY + 92 - 60)))
+        XCTAssertNotEqual(slider.value as? String, before, "the width did not follow the touch: \(knob)")
+        XCTAssertEqual(slider.value as? String, "8") // the thin end: the marker's ink starts at 7.5, so its stop at 5 is not on the slider
+        key("eraser").tap()
+        XCTAssertTrue(key("eraser.part").waitForExistence(timeout: 5))
+        XCTAssertFalse(key("width.0").isEnabled)
+        key("eraser.part").tap()
+        XCTAssertTrue(key("width.0").isEnabled)
+        // From key to key along the band, slow, quick and held: the one it lifts over is taken, a neighbour too.
+        for (from, to, speed, hold) in [("eraser", "pencil", 150, 0), ("pencil", "eraser", 500, 0), ("eraser", "highlighter", 500, 0), ("highlighter", "pencil", 1500, 0), ("pencil", "lasso", 500, 0.3)] as [(String, String, CGFloat, TimeInterval)] {
+            key(from).press(forDuration: 0.05, thenDragTo: key(to), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: hold)
+            XCTAssertTrue(key(to).isSelected, "from \(from) to \(to) at \(speed): where the touch lifted was not taken")
+        }
+        // A tap by a hand that is not steady.
+        let side = key("eraser").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        side.press(forDuration: 0.05, thenDragTo: side.withOffset(CGVector(dx: 15, dy: 0)))
+        XCTAssertTrue(key("eraser").isSelected, "a tap that moved 15 points was not taken")
+        key("pencil").tap()
+        XCTAssertTrue(key("pencil").isSelected)
+        page.withOffset(CGVector(dx: app.frame.midX, dy: app.frame.height * 0.7)).press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: app.frame.midX + 120, dy: app.frame.height * 0.8)))
+        XCTAssertTrue(key("pencil").waitForNonExistence(timeout: 5), "the arc stayed over a page that is written on")
+    }
 }

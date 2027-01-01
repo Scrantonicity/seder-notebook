@@ -38,6 +38,30 @@ struct PencilFeelTests {
         view.layoutIfNeeded()
     }
 
+    /// The choices of one tool are still on their way out as those of the next come in. A pen has colours and the
+    /// eraser none, and the lasso no widths either: what leaves is drawn as the tool it belongs to.
+    @Test func theArcGoesFromToolToToolWhileTheChoicesOfTheLastOneLeave() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), room = CGRect(x: 0, y: 0, width: 800, height: 800)
+        let state = ArcState(tools: tools, canvas: handle, around: CGPoint(x: 400, y: 400), in: room)
+        window.rootViewController = UIHostingController(rootView: PencilArcView(state: state, room: room, close: {}))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for kind in [ToolKind.pencil, .eraser, .highlighter, .lasso, .ballPen, .eraser, .lasso, .pencil, .lasso, .highlighter, .eraser] {
+            state.choose(.tool(kind))
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(tools.tool == kind)
+        }
+        for next in [ToolKind.eraser, .lasso] {
+            state.choose(.tool(.pencil))
+            state.choose(.moreColours)
+            try await Task.sleep(for: .milliseconds(80))
+            state.choose(.tool(next))
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(tools.tool == next)
+        }
+    }
+
     private struct Slid: View {
         @Bindable var tools: ToolState
         var body: some View { Color.clear.felt(.selection, tools.style.width(of: .ballPen)) }
@@ -119,6 +143,114 @@ struct PencilFeelTests {
         ticks = []
         _ = draw(around.map { CGPoint(x: $0.x + 200, y: $0.y + 300) }, every: 0.05)
         #expect(view.things.chosen == nil && !ticks.isEmpty && !ticks.contains(.made))
+    }
+
+    // MARK: The arc around the pencil's tip
+
+    private func arc() throws -> ArcState {
+        view.pencilAsked(.palette, at: CGPoint(x: 600, y: 400))
+        return try #require(view.arc).state
+    }
+
+    /// A squeeze opens the tools alone. What a tool has to choose opens when that tool is tapped, the one in
+    /// hand too; another tap on a pen opens its kinds, and one more goes back.
+    @Test func theChoicesOpenOnlyFromATapOnTheTool() throws {
+        let arc = try arc()
+        #expect(arc.more == nil && arc.outer.isEmpty && arc.around == nil && arc.inner.first == .undo && arc.inner.last == .redo)
+        let above = CGPoint(x: arc.plan.centre.x, y: arc.plan.centre.y - ArcPlan.choices.radius)
+        #expect(view.arc?.point(inside: above, with: nil) == false) // the page is written on there
+        arc.choose(.tool(.ballPen))
+        #expect(arc.more == .choices && arc.outer.count == 9 && view.arc?.point(inside: above, with: nil) == true)
+        arc.choose(.tool(.ballPen))
+        #expect(arc.more == .kinds)
+        arc.choose(.tool(.ballPen))
+        #expect(arc.more == .choices)
+        // Another tool shows its own at once, and the pencil has no kinds.
+        arc.choose(.tool(.pencil))
+        #expect(tools.tool == .pencil && arc.more == .choices)
+        arc.choose(.tool(.pencil))
+        #expect(arc.more == .choices)
+    }
+
+    /// Nothing that is chosen closes it, and the canvas has it at once: a marker and its colour are one visit.
+    @Test func whatIsChosenLeavesItOpen() throws {
+        let arc = try arc()
+        arc.choose(.tool(.highlighter))
+        arc.choose(.colour(2))
+        arc.choose(.width(2))
+        #expect(view.arc != nil && tools.tool == .highlighter && tools.style.colour == 2 && tools.style.width == 2 && arc.more == .choices)
+        // Again on the width: the slider, from one end to the other.
+        arc.choose(.width(2))
+        let around = try #require(arc.around)
+        #expect(arc.more == .slider && arc.key(at: around.place(at: 0.5)) == nil)
+        arc.slide(to: around.place(at: 0))
+        #expect(tools.style.width(of: .highlighter) == ToolKind.highlighter.allWidths.first)
+        arc.slide(to: around.place(at: 1))
+        #expect(tools.style.width(of: .highlighter) == ToolKind.highlighter.allWidths.last)
+        // Again on the colour: the whole row, and from there the pages of colours and back.
+        arc.choose(.tool(.highlighter))
+        arc.choose(.colour(2))
+        #expect(arc.more == .colours && arc.outer.count == 9)
+        arc.choose(.colour(6))
+        #expect(arc.more == .choices && tools.style.colour == 6 && arc.isOn(.moreColours))
+        arc.choose(.moreColours)
+        arc.choose(.allColours)
+        #expect(arc.more == .pages)
+        arc.done()
+        #expect(arc.more == .choices && view.arc != nil)
+    }
+
+    /// The eraser, the lasso and the pens each by what is theirs. The size counts only where a part is taken.
+    @Test func eachToolIsSetFromTheArc() throws {
+        let arc = try arc()
+        arc.choose(.tool(.eraser))
+        #expect(!arc.isLive(.width(0)) && arc.isOn(.eraser(.whole)))
+        arc.choose(.width(0))
+        #expect(tools.style.width == 1)
+        arc.choose(.eraser(.part))
+        arc.choose(.width(0))
+        #expect(tools.style.eraser == .part && tools.style.width == 0)
+        arc.choose(.tool(.lasso))
+        arc.choose(.boxed(true))
+        #expect(tools.style.boxed && arc.isOn(.boxed(true)))
+        // Another pen takes the place of the pen, and keeps it with another tool in hand.
+        arc.choose(.tool(.ballPen))
+        arc.choose(.tool(.ballPen))
+        arc.choose(.pen(.fountainPen))
+        #expect(tools.tool == .fountainPen && arc.more == .kinds && arc.inner[1] == .tool(.fountainPen))
+        arc.choose(.line(.dashed))
+        #expect(tools.style.line == .dashed && arc.isOn(.line(.dashed)) && !arc.isOn(.line(.pressed)))
+        arc.choose(.tool(.pencil))
+        arc.choose(.tool(.eraser))
+        #expect(arc.inner[1] == .tool(.fountainPen) && Set(arc.inner).count == arc.inner.count)
+    }
+
+    /// Each thing that is chosen is one tick, a stop of the slider another, and what cannot be chosen none.
+    @Test func whatIsChosenIsFeltOnce() async throws {
+        let window = UIWindow(frame: view.frame)
+        window.addSubview(view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let arc = try arc()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        var ticks: [Bool] = []
+        Touched.in(window).give = { done, _, _ in ticks.append(done) }
+        for key in [.tool(.eraser), .width(0), .eraser(.part), .width(0), .undo, .redo] as [ArcKey] { // no undo and no redo yet, and at first no size
+            arc.choose(key)
+            try await Task.sleep(for: .milliseconds(60))
+        }
+        #expect(ticks == [true, true, true])
+    }
+
+    /// The three dots differ at every size of the page, and the thickest has room.
+    @Test func theDotsOfTheWidthsDiffer() {
+        for kind in ToolKind.allCases where !kind.widths.isEmpty {
+            for zoom in [0.5, 1, 3] as [CGFloat] {
+                let dots = ArcKey.dots(ToolStyle(), of: kind, zoom: zoom)
+                #expect(dots.count == 3 && dots == dots.sorted() && dots[2] > dots[0] && dots[2] <= Size.swatch, "\(kind) \(zoom)")
+            }
+        }
     }
 
     // MARK: Writing begins

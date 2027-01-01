@@ -302,6 +302,13 @@ shoot 220-backup-offered 7 backup
 shoot 221-low-room-on-a-page 8 low-room-page
 shoot 222-pencil-menu-width 8 tools-palette-width
 shoot 223-pencil-menu-colours 8 tools-palette-colours
+shoot 391-pencil-menu-kinds 8 tools-palette-kinds
+shoot 392-pencil-menu-slider 8 tools-palette-slider
+shoot 393-pencil-menu-marker 8 tools-palette-marker
+shoot 394-pencil-menu-row 8 tools-palette-row
+shoot 395-pencil-menu-eraser 8 tools-palette-eraser
+shoot 396-pencil-menu-lasso 8 tools-palette-lasso
+shoot 397-pencil-menu-corner 8 tools-palette-corner
 shoot 230-move-in 8 move-in
 shoot 231-calendar-offered 7 calendar-offered
 shoot 232-settings-typing 20 settings-typing
