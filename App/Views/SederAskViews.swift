@@ -106,7 +106,6 @@ struct HandKey: View {
     let canvas: CanvasHandle
     let ask: UUID?
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var letters
     /// The key was pressed here: only then does the page of consent open.
     @State private var wasPressed = false
 
@@ -115,8 +114,7 @@ struct HandKey: View {
         VStack(spacing: 0) {
             if let ask, let state {
                 let line = Self.line(state), key = Self.key(state)
-                let row = letters.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: Space.s1))
-                row {
+                HStack(spacing: Space.s1) {
                     if let line {
                         Text(line)
                             .font(.app(.label))
@@ -137,6 +135,8 @@ struct HandKey: View {
                 .modifier(FloatBox(corner: Radius.key))
                 .frame(maxWidth: Size.sentence)
                 .padding(.horizontal, Space.s4)
+                // It lies over the page: larger than this it covers the question's first line.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .transition(.opacity)
             }
         }
