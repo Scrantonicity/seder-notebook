@@ -65,9 +65,10 @@ struct TapeMark: View {
 /// The figures to draw, side by side.
 struct FigureKeys: View {
     @Bindable var tools: ToolState
+    var figures = Figure.allCases
 
     var body: some View {
-        ForEach(Figure.allCases, id: \.self) { figure in
+        ForEach(figures, id: \.self) { figure in
             MarkKey(name: figure.name, chosen: tools.style.figure == figure) { tools.style.figure = figure } mark: { FigureMark(figure: figure, style: tools.style) }
                 .accessibilityIdentifier("tools.figure.\(figure.rawValue)")
         }

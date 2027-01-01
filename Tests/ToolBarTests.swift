@@ -228,7 +228,7 @@ struct ToolBarTests {
 
     #if canImport(UIKit)
     /// The row stands in its box without scrolling: on the full width, half a screen wide, and at a side.
-    @Test(arguments: [ToolKind.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .tape, .laser]) func theRowOfAToolFitsItsBox(_ kind: ToolKind) throws {
+    @Test(arguments: [ToolKind.ballPen, .fountainPen, .pencil, .highlighter, .eraser, .lasso, .tape, .laser, .shapes]) func theRowOfAToolFitsItsBox(_ kind: ToolKind) throws {
         let tools = try tools()
         if tools.tool != kind { tools.tap(kind) }
         for (bar, upright) in [(box(820), false), (box(590), false), (box(1180, .right), true), (box(590), true)] {
@@ -245,6 +245,13 @@ struct ToolBarTests {
         }
     }
     #endif
+
+    /// Where all the figures stood in the row, its keys to the fill and the colour were pushed out of sight.
+    @Test func theChosenFigureIsAlwaysInTheRow() {
+        #expect(Figure.quick(5, with: .arrow) == [.line, .arrow, .rectangle, .ellipse, .triangle])
+        #expect(Figure.quick(5, with: .star) == [.line, .arrow, .rectangle, .ellipse, .star])
+        for figure in Figure.allCases { #expect(Figure.quick(3, with: figure).contains(figure) && Figure.quick(3, with: figure).count == 3) }
+    }
 
     @Test func eachToolsPanelHoldsItsOwnChoices() {
         #expect(ToolKind.ballPen.options == [.width, .colour, .line, .smoothing, .save])
