@@ -170,9 +170,17 @@ final class DragTests: XCTestCase {
         XCTAssertFalse(key("width.0").isEnabled)
         key("eraser.part").tap()
         XCTAssertTrue(key("width.0").isEnabled)
-        // From the eraser to the pencil along the band.
-        key("eraser").press(forDuration: 0.05, thenDragTo: key("pencil"))
-        XCTAssertTrue(key("pencil").isSelected, "where the touch lifted was not taken")
+        // From key to key along the band, slow, quick and held: the one it lifts over is taken, a neighbour too.
+        for (from, to, speed, hold) in [("eraser", "pencil", 150, 0), ("pencil", "eraser", 500, 0), ("eraser", "highlighter", 500, 0), ("highlighter", "pencil", 1500, 0), ("pencil", "lasso", 500, 0.3)] as [(String, String, CGFloat, TimeInterval)] {
+            key(from).press(forDuration: 0.05, thenDragTo: key(to), withVelocity: XCUIGestureVelocity(speed), thenHoldForDuration: hold)
+            XCTAssertTrue(key(to).isSelected, "from \(from) to \(to) at \(speed): where the touch lifted was not taken")
+        }
+        // A tap by a hand that is not steady.
+        let side = key("eraser").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        side.press(forDuration: 0.05, thenDragTo: side.withOffset(CGVector(dx: 15, dy: 0)))
+        XCTAssertTrue(key("eraser").isSelected, "a tap that moved 15 points was not taken")
+        key("pencil").tap()
+        XCTAssertTrue(key("pencil").isSelected)
         page.withOffset(CGVector(dx: app.frame.midX, dy: app.frame.height * 0.7)).press(forDuration: 0.05, thenDragTo: page.withOffset(CGVector(dx: app.frame.midX + 120, dy: app.frame.height * 0.8)))
         XCTAssertTrue(key("pencil").waitForNonExistence(timeout: 5), "the arc stayed over a page that is written on")
     }

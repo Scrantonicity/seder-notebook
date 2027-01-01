@@ -38,6 +38,30 @@ struct PencilFeelTests {
         view.layoutIfNeeded()
     }
 
+    /// The choices of one tool are still on their way out as those of the next come in. A pen has colours and the
+    /// eraser none, and the lasso no widths either: what leaves is drawn as the tool it belongs to.
+    @Test func theArcGoesFromToolToToolWhileTheChoicesOfTheLastOneLeave() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), room = CGRect(x: 0, y: 0, width: 800, height: 800)
+        let state = ArcState(tools: tools, canvas: handle, around: CGPoint(x: 400, y: 400), in: room)
+        window.rootViewController = UIHostingController(rootView: PencilArcView(state: state, room: room, close: {}))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for kind in [ToolKind.pencil, .eraser, .highlighter, .lasso, .ballPen, .eraser, .lasso, .pencil, .lasso, .highlighter, .eraser] {
+            state.choose(.tool(kind))
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(tools.tool == kind)
+        }
+        for next in [ToolKind.eraser, .lasso] {
+            state.choose(.tool(.pencil))
+            state.choose(.moreColours)
+            try await Task.sleep(for: .milliseconds(80))
+            state.choose(.tool(next))
+            try await Task.sleep(for: .milliseconds(80))
+            #expect(tools.tool == next)
+        }
+    }
+
     private struct Slid: View {
         @Bindable var tools: ToolState
         var body: some View { Color.clear.felt(.selection, tools.style.width(of: .ballPen)) }
