@@ -344,7 +344,9 @@ extension SederDesk {
                     try await stillWaits(ask, in: folder)
                     try await connection.ask { try await $0.upload(picture, to: place) }
                     try await stillWaits(ask, in: folder)
-                    hand { $0.questions[ask]?.unheard = ($0.questions[ask]?.unheard ?? [:]).merging([id: .init(upload: sheet.upload, revision: sheet.revision)]) { $1 } }
+                    var unheard = handed.questions[ask]?.unheard ?? [:]
+                    unheard[id] = .init(upload: sheet.upload, revision: sheet.revision)
+                    hand { $0.questions[ask]?.unheard = unheard }
                     let done = PenDone(ask: Self.wire(ask), upload: Self.wire(sheet.upload), revision: sheet.revision, base: base, size: sheet.size, changedAt: sheet.changedAt)
                     try await connection.ask { try await $0.done(done, as: id) }
                 }

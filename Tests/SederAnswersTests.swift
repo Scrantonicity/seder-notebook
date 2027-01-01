@@ -127,7 +127,7 @@ import Testing
     /// On the page the strip stays where the student put it; in the picture it covers nothing.
     @Test func theTapeIsLiftedInThePictureAndNotOnThePage() async throws {
         func picture(open: Bool) async throws -> Data {
-            let strip = PageElement(frame: CGRect(x: 100, y: 880, width: 300, height: 60), kind: .tape(TapeBody(open: open)))
+            let strip = PageElement(frame: CGRect(x: 100, y: 880, width: 300, height: 60), kind: .tape(TapeBody(points: [CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5)], width: 60, colour: [1, 0.8, 0.2, 1], open: open)))
             store.save(store.elements(notebook: place.notebook, page: first).filter { $0.tape == nil } + [strip], notebook: place.notebook, page: first)
             await press()
             #expect(isSent && store.elements(notebook: place.notebook, page: first).last?.tape?.open == open)
