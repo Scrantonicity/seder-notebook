@@ -48,6 +48,7 @@ struct SederNotebookApp: App {
     var body: some Scene {
         WindowGroup(for: WindowStart.self) { start in
             LibraryView(start: start.wrappedValue, isNew: isNew && start.wrappedValue == nil && !Launch.toolDefaults.bool(forKey: OpeningAnswers.done))
+                .modifier(AsksCome(desk: seder))
                 .modifier(RecordingArrival(desk: sound))
                 .modifier(KeepsCopy(desk: copies))
                 .modifier(SaysFileOpens())

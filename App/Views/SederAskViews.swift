@@ -1,5 +1,22 @@
 import SwiftUI
 
+/// Looks for questions chosen on the platform, while this window is in front.
+struct AsksCome: ViewModifier {
+    let desk: SederDesk?
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content.task(id: phase) {
+            guard let desk, phase == .active else { return }
+            desk.wakeAsks()
+            while !Task.isCancelled {
+                let wait = await desk.lookForAsks()
+                try? await Task.sleep(for: .seconds(wait))
+            }
+        }
+    }
+}
+
 /// Over the notebooks: the newest question that waits to be solved by hand, and the key that makes
 /// its page. The next one takes its place when it was opened.
 struct AskRow: View {

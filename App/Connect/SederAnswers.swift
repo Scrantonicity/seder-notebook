@@ -381,9 +381,10 @@ extension SederDesk {
     /// Some seconds more for an app that is left right after the press, as many as the system gives.
     static func moreSeconds() -> () -> Void {
         #if canImport(UIKit)
-        MoreSeconds().end
+        let more = MoreSeconds()
+        return { more.end() }
         #else
-        {}
+        return {}
         #endif
     }
 
@@ -412,7 +413,10 @@ extension SederDesk {
 
     /// Whoever disconnects sends nothing any more, also not when they connect again. What was handed back stays known.
     func leaveAnswers(_ folder: URL?) {
-        for ask in handed.questions.keys { (handed.questions[ask]?.waiting, handed.questions[ask]?.pressed) = (nil, nil) }
+        for ask in handed.questions.keys {
+            handed.questions[ask]?.waiting = nil
+            handed.questions[ask]?.pressed = nil
+        }
         if let folder {
             if handed != HandBacks() { try? ConnectFile.write(handed, to: Self.handed(in: folder)) }
             try? FileManager.default.removeItem(at: Self.sending(in: folder))

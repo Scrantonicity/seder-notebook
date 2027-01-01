@@ -83,7 +83,7 @@ final class SederDesk {
 
     init(connection: SederConnection, store: NotebookStore, lessons: LessonDesk, settings: UserDefaults = .standard, now: @escaping () -> Date = { .now },
          pages: @escaping (URL) async throws -> URL = { try await CoursePages.pdf(of: $0) },
-         seconds: @escaping () -> () -> Void = SederDesk.moreSeconds) {
+         seconds: @escaping () -> () -> Void = { SederDesk.moreSeconds() }) {
         (makePages, self.seconds) = (pages, seconds)
         (self.connection, self.store, self.lessons, self.settings, self.now) = (connection, store, lessons, settings, now)
         load()

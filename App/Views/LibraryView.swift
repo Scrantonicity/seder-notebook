@@ -294,15 +294,6 @@ struct LibraryView: View {
         .overlay(alignment: .bottom) { if path.isEmpty { UndoToast().padding(.bottom, Space.s6) } }
         .animation(Motion.calm, value: store.lastTrashed)
         .onOpenURL { arrive($0) }
-        // Questions chosen on the platform, while the library or a notebook is in front.
-        .task(id: phase) {
-            guard let seder, phase == .active else { return }
-            seder.wakeAsks()
-            while !Task.isCancelled {
-                let wait = await seder.lookForAsks()
-                try? await Task.sleep(for: .seconds(wait))
-            }
-        }
         .focusedSceneValue(\.libraryKeys, isCovered ? nil : KeyAnswer(notebook: nil) { key in
             switch key {
             case .newNotebook: createAtOnce()
