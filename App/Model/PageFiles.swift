@@ -83,6 +83,15 @@ nonisolated struct PageFiles: Sendable {
     }
 }
 
+/// Said when something is changed in a list whose file is there and does not open. The change is not
+/// made: what is known of the list is not what it holds.
+nonisolated struct ListNotOpened: LocalizedError {
+    var errorDescription: String? { "הרשימה לא נפתחה כרגע. היא לא נמחקה, והאפליקציה מנסה שוב." }
+
+    /// Why a change in a list was not saved: this, or else there is no room.
+    static func reason(_ error: any Error) -> String { error is Self ? error.localizedDescription : NotebookStore.noSpace }
+}
+
 extension Data {
     /// What is in a file; nil only when there is no such file. It throws when the file is there and does
     /// not open, which says nothing of what it holds: such a file is never written over or moved.

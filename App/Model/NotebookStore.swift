@@ -241,6 +241,8 @@ final class NotebookStore {
     /// Page files that are there and did not open, with their notebook. They are not touched: the page
     /// shows, and is written to, the file beside each (`Part.late`) until it opens (`openAgain`).
     @ObservationIgnored private var unopened: [PagePart: UUID] = [:]
+    /// The lists that did not open either: each asks for its own again, and says whether it opened.
+    @ObservationIgnored private var unopenedLists: [() -> Bool] = []
     /// Told to the canvases when such a file opened: the page's ink now, and its things before and now.
     @ObservationIgnored var inkOpened: ((_ notebook: UUID, _ page: UUID, _ now: PKDrawing) -> Void)?
     @ObservationIgnored var elementsOpened: ((_ notebook: UUID, _ page: UUID, _ was: [PageElement], _ now: [PageElement]) -> Void)?
@@ -294,6 +296,7 @@ final class NotebookStore {
         let opened = now()
         lastSaved = opened
         saveState = .saved(opened)
+        for list in [locks.openAgain, stickers.openAgain, templates.openAgain] where !list() { tryAgain(list) }
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -1704,7 +1707,7 @@ final class NotebookStore {
         }
         unsaved = waiting
         if unsaved.isEmpty, !indexWaits, wrote { saveState = .saved(lastSaved) }
-        if unsaved.isEmpty, !indexWaits, unopened.isEmpty {
+        if unsaved.isEmpty, !indexWaits, unopened.isEmpty, unopenedLists.isEmpty {
             retry?.cancel()
             retry = nil
         } else {
@@ -1752,8 +1755,17 @@ final class NotebookStore {
         keepTrying()
     }
 
+    /// Asks for a list that did not open every few seconds, until it says that it did.
+    func tryAgain(_ open: @escaping () -> Bool) {
+        unopenedLists.append(open)
+        keepTrying()
+    }
+
     /// Asks again for the files that did not open. Not for one that something waits to be written beside.
     private func openAgain() {
+        let lists = unopenedLists
+        unopenedLists = []
+        unopenedLists += lists.filter { !$0() }
         for (part, notebook) in unopened where !unsaved.contains(where: { $0.page == part.page && $0.part == part.part }) {
             join(part, in: notebook)
         }

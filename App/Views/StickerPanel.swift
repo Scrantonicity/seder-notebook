@@ -26,6 +26,7 @@ extension PageObjects {
             try shelf.give(StickerArt.signs, StickerArt.signPack)
             try shelf.give(StickerArt.numbers, StickerArt.numberPack)
         } catch { trouble = "המדבקות המוכנות לא נוספו. \(NotebookStore.noSpace)" }
+        if shelf.isUnopened { trouble = ListNotOpened().localizedDescription }
         stickers = shelf.recent.isEmpty ? shelf.packs.first.map { .pack($0.id) } ?? .all : .recent
     }
 }
@@ -47,7 +48,7 @@ extension ElementLayer {
             try store.stickers.add(PictureFile(draft.data), title: draft.title, width: draft.width, to: draft.pack)
             objects?.stickers = .pack(draft.pack ?? StickerShelf.mine)
         } catch {
-            objects?.trouble = "המדבקה לא נשמרה. \(NotebookStore.noSpace)"
+            objects?.trouble = "המדבקה לא נשמרה. \(ListNotOpened.reason(error))"
         }
     }
 }
@@ -273,7 +274,7 @@ struct StickerPanel: View {
     }
 
     private func attempt(_ change: () throws -> Void) {
-        do { try change() } catch { objects.trouble = "השינוי במדבקות לא נשמר. \(NotebookStore.noSpace)" }
+        do { try change() } catch { objects.trouble = "השינוי במדבקות לא נשמר. \(ListNotOpened.reason(error))" }
     }
 
     private func ask(_ what: Named, _ now: String) { (name, naming) = (now, what) }

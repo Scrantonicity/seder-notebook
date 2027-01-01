@@ -120,6 +120,29 @@ import Testing
         #expect(names.contains { $0.hasPrefix("timetable.json.corrupt-") })
     }
 
+    /// The timetable, and the notebook of each lesson: both stay as they are, and come back with what was added.
+    @Test func aTimetableThatDoesNotOpenComesBackWithWhatWasAddedMeanwhile() async throws {
+        let directory = tempDirectory(), first = NotebookStore(directory: directory), notebook = first.create(title: "מחברת")
+        let before = desk(first, [])
+        await before.keep(OwnLesson(title: "אנגלית", days: [weekday]))
+        before.link(lesson("אנגלית", 0, 60), to: notebook.id)
+        let files = ["timetable.json", "lessons.json"].map { directory.appending(path: $0) }, held = try files.map { try Data(contentsOf: $0) }
+        for file in files { try doesNotOpen(file) }
+        let store = NotebookStore(directory: directory, retryEvery: .milliseconds(20)), desk = desk(store, [])
+        #expect(desk.own.isEmpty && store.lastError != nil)
+        await desk.keep(OwnLesson(title: "חדו״א", days: [weekday]))
+        desk.link(lesson("חדו״א", 0, 60), to: notebook.id)
+        for (file, held) in zip(files, held) {
+            try opensAgain(file)
+            #expect(try Data(contentsOf: file) == held)
+        }
+        try await until { desk.own.count == 2 && desk.notebook(named: "אנגלית") != nil }
+        #expect(desk.today.count == 2)
+        let again = self.desk(NotebookStore(directory: directory), [])
+        #expect(again.own.map(\.title) == ["אנגלית", "חדו״א"])
+        #expect(again.notebook(named: "אנגלית")?.id == notebook.id && again.notebook(named: "חדו״א")?.id == notebook.id)
+    }
+
     @Test func aReminderComesOnlyAfterItWasAskedFor() async {
         let rung = Rung(), noon = noon, lessons = [lesson("א", 5, 60), lesson("ב", 60, 120)]
         let source = LessonSource(isAllowed: { true }, ask: { true }, calendars: { [] }, lessons: { _, _ in lessons })

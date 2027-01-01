@@ -8,7 +8,8 @@ import Foundation
 ///     <notebook>/audio/<id>.words.json      the words heard in a file (`SoundWords`)
 ///
 /// The rule it keeps is the store's: a recording is never lost by the app. A list that cannot
-/// be read is set aside, and a sound file that no list names comes back as a recording. A
+/// be read is set aside, and a sound file that no list names comes back as a recording. A list that
+/// does not open stays as it is until it does; what is recorded meanwhile is added to it then. A
 /// recording that was running when the app was closed is found with all that reached the disk.
 @Observable
 final class RecordingShelf {
@@ -16,6 +17,8 @@ final class RecordingShelf {
     /// Recordings that were cut short by the app being closed and were found since, by
     /// notebook: said to the student once.
     var found: [UUID: UUID] = [:]
+    /// The notebooks whose list is there and does not open. What is in their books is from this run alone.
+    @ObservationIgnored private var unopened: Set<UUID> = []
     /// The recordings as they were before and after each change to their arrangement, by notebook.
     private var before: [UUID: [(was: [RecordingBook.Recording], made: [RecordingBook.Recording])]] = [:]
 
@@ -45,8 +48,20 @@ final class RecordingShelf {
             books[notebook] = RecordingBook()
             return
         }
+        guard !read(notebook) else { return }
+        books[notebook] = RecordingBook()
+        unopened.insert(notebook)
+        store.lastError = "רשימת ההקלטות לא נפתחה כרגע. היא לא נמחקה, והאפליקציה מנסה שוב."
+        store.tryAgain { [weak self] in self?.read(notebook) ?? true }
+    }
+
+    /// Reads the list and looks after what it lists. False when it is there and does not open: then
+    /// nothing is touched, since no sound file is known to be in no list.
+    private func read(_ notebook: UUID) -> Bool {
+        guard case .success(let data) = Result(catching: { try Data.opened(at: listURL(notebook)) }) else { return false }
+        let fm = FileManager.default, new = books[notebook] ?? RecordingBook()
         var book = RecordingBook()
-        if let data = Data.kept(at: listURL(notebook)) {
+        if let data {
             if let read = try? JSONDecoder().decode(RecordingBook.self, from: data), read.version == RecordingBook.current {
                 book = read
             } else {
@@ -55,17 +70,20 @@ final class RecordingShelf {
             }
         }
         let read = book
-        heal(&book, in: notebook)
+        heal(&book, in: notebook, but: new.sounds)
         for file in book.purge(before: now().addingTimeInterval(-NotebookStore.trashLifetime)) {
             remove(file, in: notebook)
         }
-        books[notebook] = book
+        book.add(new)
+        (books[notebook], before[notebook]) = (book, nil) // no step back to a book that was not known whole
+        unopened.remove(notebook)
         if book != read { write(notebook) }
+        return true
     }
 
     /// Gives back what a closed app left behind: the length of a recording that never ended,
-    /// and the sound files that no recording names.
-    private func heal(_ book: inout RecordingBook, in notebook: UUID) {
+    /// and the sound files that no recording names, `new` ones apart.
+    private func heal(_ book: inout RecordingBook, in notebook: UUID, but new: [RecordingBook.Sound]) {
         let folder = folder(notebook)
         let fm = FileManager.default
         for i in book.recordings.indices where book.recordings[i].running != nil {
@@ -87,7 +105,7 @@ final class RecordingShelf {
         }
         // Stopped before the first sound: nothing was recorded.
         book.recordings.removeAll { $0.clips.isEmpty && $0.running == nil }
-        let known = Set(book.sounds.map(\.file))
+        let known = Set((book.sounds + new).map(\.file))
         let keys: Set<URLResourceKey> = [.creationDateKey]
         let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
         for file in files where SoundImport.reads(file) && !known.contains(file.lastPathComponent) {
@@ -124,6 +142,7 @@ final class RecordingShelf {
 
     private func write(_ notebook: UUID) {
         guard store.notebook(notebook) != nil else { return } // deleted for good, with its folder
+        guard !unopened.contains(notebook) else { return } // `read` adds to the list what is new, once it opens
         do {
             try FileManager.default.createDirectory(at: folder(notebook), withIntermediateDirectories: true)
             try JSONEncoder().encode(book(notebook)).write(to: listURL(notebook), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
