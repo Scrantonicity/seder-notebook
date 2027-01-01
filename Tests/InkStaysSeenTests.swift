@@ -89,6 +89,8 @@ struct InkStaysSeenTests {
             canvas.overrideUserInterfaceStyle = .light
             try await Task.sleep(for: .milliseconds(300))
             canvas.drawing = time < 6 ? ink(4) : PKDrawing(strokes: [stroke(CGPoint(x: 20, y: 300), CGPoint(x: 460, y: 300))])
+            // A slow machine takes its time over the first ink it draws. What is looked at is the ink once it is there.
+            try await until(seconds: 20) { let now = seen(window); return now.black > 1000 || now.white > 0 }
             try await Task.sleep(for: .seconds(2))
             let left = seen(window)
             #expect(left.black > 1000 && left.white == 0, "\(time): \(left.white) points of the ink are white")
