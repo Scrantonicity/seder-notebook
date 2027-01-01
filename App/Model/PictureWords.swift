@@ -89,7 +89,7 @@ nonisolated struct PictureWords: Codable, Equatable, Sendable {
     /// ponytail: a board is read as one picture, so on one wider than a few pages small writing
     /// is too small to read. Read it a page's part at a time if boards are searched much.
     @concurrent static func look(atInk file: URL, with reader: Reader) async -> PictureWords? {
-        guard let data = try? Data(contentsOf: file), let drawing = try? PKDrawing(data: data) else { return nil }
+        guard let drawing = (try? Data.opened(at: file)).flatMap(PKDrawing.read) else { return nil }
         // What is only marked with a highlighter is no writing. In black, whatever it was written in.
         let ink = PKDrawing(strokes: drawing.strokes.filter { $0.ink.inkType != .marker }.map { stroke in
             var stroke = stroke

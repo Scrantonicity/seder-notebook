@@ -17,7 +17,8 @@ OUT=${TMPDIR:-/tmp}/seder-notebook-catalyst-$(pwd -P | cksum | cut -d' ' -f1); m
 FLAGS="-parse-as-library -target arm64-apple-ios17.0-macabi -sdk $SDK -Fsystem $IOS/System/Library/Frameworks
   -I $IOS/usr/lib/swift -L $IOS/usr/lib/swift -swift-version 6 -default-isolation MainActor
   -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances
-  -enable-upcoming-feature MemberImportVisibility -module-name SederNotebook"
+  -enable-upcoming-feature MemberImportVisibility -module-name SederNotebook
+  -import-objc-header App/Guarded/DrawingReader.h"
 case "${1:-typecheck}" in
 typecheck)
   # shellcheck disable=SC2046,SC2086
@@ -47,6 +48,8 @@ import Testing
     }
 }
 SWIFT
+  clang -target arm64-apple-ios17.0-macabi -isysroot "$SDK" -iframework "$IOS/System/Library/Frameworks" -fobjc-arc \
+    -c App/Guarded/DrawingReader.m -o "$OUT/DrawingReader.o"
   # A build that fails must not leave the last build's tests to run and pass in its place.
   rm -f "$OUT/tests"
   # Four files at a time, and after the first build only what changed: each object has a place that stays.
@@ -65,7 +68,7 @@ json.dump(files, open(sys.argv[1] + "/files.json", "w"))' "$OUT"
     -plugin-path /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing \
     -Xlinker -rpath -Xlinker "$DEV/Frameworks" -Xlinker -rpath -Xlinker "$DEV/usr/lib" \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$OUT/Info.plist" \
-    $(find App -name '*.swift' ! -name SederNotebookApp.swift) $(find Tests -name '*.swift') "$OUT/Runner.swift" \
+    $(find App -name '*.swift' ! -name SederNotebookApp.swift) $(find Tests -name '*.swift') "$OUT/Runner.swift" "$OUT/DrawingReader.o" \
     -o "$OUT/tests" > "$OUT/build.log" 2>&1 || built=$?
   grep -v "is part of module 'SederNotebook'; ignoring import" "$OUT/build.log" | grep -v "@testable import SederNotebook" | grep -v '^ *| *`- warning' | grep -v '^ *[0-9]* |' | grep -v '^$' || true
   if [ "$built" -ne 0 ]; then

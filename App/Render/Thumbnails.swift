@@ -133,8 +133,8 @@ private actor Renderer {
            kept.size.width >= job.width - 0.5 {
             return kept
         }
-        let written = try? Data(contentsOf: job.files.url(.ink)), elements = PageElements.read(job.files.url(.elements))
-        let ink = written.flatMap { try? PKDrawing(data: $0) } ?? PKDrawing()
+        let written = try? Data.opened(at: job.files.url(.ink)), elements = PageElements.read(job.files.url(.elements))
+        let ink = written.flatMap(PKDrawing.read) ?? PKDrawing()
         let image = PageImage.image(job.page, ink: ink, source: job.source.flatMap { PDFDocument(url: $0) },
                                     elements: elements, media: job.media,
                                     width: job.width, scale: job.scale)

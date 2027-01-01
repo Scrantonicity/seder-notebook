@@ -94,9 +94,15 @@ nonisolated struct ListNotOpened: LocalizedError {
 
 extension Data {
     /// What is in a file; nil only when there is no such file. It throws when the file is there and does
-    /// not open, which says nothing of what it holds: such a file is never written over or moved.
+    /// not open, which says nothing of what it holds: such a file is never written over or moved. One whose
+    /// bytes are no longer those the app wrote (`InkSum`) gives none of them, and so reads as no ink.
     nonisolated static func opened(at url: URL) throws -> Data? {
-        do { return try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return nil }
+        let file: FileHandle
+        do { file = try FileHandle(forReadingFrom: url) } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile { return nil }
+        defer { try? file.close() }
+        // From one open file: a save meanwhile puts another in its place, with a mark of its own.
+        let data = try file.readToEnd() ?? Data()
+        return InkSum.denies(data, of: file) ? Data() : data
     }
 
     /// What a file of the connection holds, which the platform gives again; nil only when there is no such

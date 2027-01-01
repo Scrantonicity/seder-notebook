@@ -289,12 +289,10 @@ nonisolated struct ExportJob: Sendable {
     /// The page's ink. Nil when its file is there and does not read, also when it holds more
     /// than it shows.
     private static func ink(of sheet: Sheet) -> PKDrawing? {
-        if let waiting = sheet.waiting { return try? PKDrawing(data: waiting.ink) }
-        let url = sheet.files.url(.ink)
-        guard let data = try? Data(contentsOf: url) else {
-            return FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) ? nil : PKDrawing() // never written on
-        }
-        guard let drawing = try? PKDrawing(data: data), !drawing.strokes.isEmpty || data.count <= 128 else { return nil }
+        if let waiting = sheet.waiting { return PKDrawing.read(waiting.ink) }
+        guard case .success(let file) = Result(catching: { try Data.opened(at: sheet.files.url(.ink)) }) else { return nil }
+        guard let data = file else { return PKDrawing() } // never written on
+        guard let drawing = PKDrawing.read(data), !drawing.strokes.isEmpty || data.count <= 128 else { return nil }
         return drawing
     }
 

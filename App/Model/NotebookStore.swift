@@ -1104,8 +1104,7 @@ final class NotebookStore {
         let new = change(ink.drawing, elements), made = files(notebook: id, page: new.page.id)
         do {
             if !new.ink.strokes.isEmpty {
-                try Unsaved(notebook: id, page: new.page.id, content: .ink(new.ink)).data()
-                    .write(to: made.url(.ink), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                try InkSum.write(Unsaved(notebook: id, page: new.page.id, content: .ink(new.ink)).data(), to: made.url(.ink))
             }
             if !new.elements.isEmpty {
                 try PageElements.encode(new.elements).write(to: made.url(.elements), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -1634,7 +1633,7 @@ final class NotebookStore {
     /// drawing does it is still read as the empty page it claims to be (an emptied page, or one
     /// read in part); when it does not, it is no drawing at all.
     private static func ink(in data: Data) -> (drawing: PKDrawing, whole: Bool)? {
-        guard let drawing = try? PKDrawing(data: data) else { return nil }
+        guard let drawing = PKDrawing.read(data) else { return nil }
         guard drawing.strokes.isEmpty, data.count > 128 else { return (drawing, true) }
         return data.starts(with: drawingHead) ? (drawing, false) : nil
     }
@@ -1795,7 +1794,7 @@ final class NotebookStore {
                 if !Self.reads(new, as: part.part) {
                     try setAside(late)
                 } else if let old, Self.reads(old, as: part.part) {
-                    try Self.both(old, new, as: part.part).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    try InkSum.write(Self.both(old, new, as: part.part), to: url)
                     try? fm.removeItem(at: late)
                 } else {
                     if old != nil { try setAside(url) }
@@ -1860,7 +1859,7 @@ final class NotebookStore {
                     }
                 }
             }
-            try data.write(to: files.url(file.part), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try InkSum.write(data, to: files.url(file.part))
         } catch {
             // Said once, with the system's reason, when it starts; after that the top bar keeps saying it.
             if case .failed = saveState {} else {

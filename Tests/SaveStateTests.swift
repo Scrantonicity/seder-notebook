@@ -297,6 +297,56 @@ struct SaveStateTests {
         #expect(store.lastError == nil)
     }
 
+    /// A page with this ink whose file is then damaged as a disk does it: the bytes change, the file stays.
+    /// `marked` false is a file of an earlier version, which carries nothing to tell it by.
+    private func damagedPage(_ ink: PKDrawing, marked: Bool, _ damage: (inout Data) -> Void) throws -> (notebook: UUID, page: UUID, file: URL, bytes: Data) {
+        let store = NotebookStore(directory: dir), notebook = store.create(title: "סטטיסטיקה א"), page = notebook.pages[0].id
+        #expect(store.save(ink, notebook: notebook.id, page: page))
+        let file = store.pageURL(notebook: notebook.id, page: page)
+        var bytes = try Data(contentsOf: file)
+        if !marked { try bytes.write(to: file, options: .atomic) } // another file in its place
+        #expect(NotebookStore(directory: dir).drawing(notebook: notebook.id, page: page).strokes.count == ink.strokes.count)
+        damage(&bytes)
+        let open = try FileHandle(forWritingTo: file)
+        try open.write(contentsOf: bytes)
+        try open.close()
+        return (notebook.id, page, file, bytes)
+    }
+
+    private func isToldOfAndKept(_ made: (notebook: UUID, page: UUID, file: URL, bytes: Data)) throws {
+        let store = NotebookStore(directory: dir)
+        #expect(store.drawing(notebook: made.notebook, page: made.page).strokes.isEmpty)
+        #expect(store.lastError == "דף אחד לא נקרא. הקובץ שלו נשאר במקומו.")
+        #expect(try Data(contentsOf: made.file) == made.bytes)
+
+        // Writing there does not take its place either.
+        #expect(store.save(testInk(), notebook: made.notebook, page: made.page))
+        let aside = try #require(try FileManager.default.contentsOfDirectory(atPath: folder(made.notebook)).first { $0.contains(".drawing.corrupt-") })
+        #expect(try Data(contentsOf: URL(filePath: folder(made.notebook)).appending(path: aside)) == made.bytes)
+        #expect(NotebookStore(directory: dir).drawing(notebook: made.notebook, page: made.page).strokes.count == 1)
+    }
+
+    /// One wrong bit in its seventh byte, from which PencilKit throws what Swift cannot catch.
+    @Test(arguments: [true, false]) func aPageFileThatWouldCloseTheAppIsToldOfAndStaysInItsPlace(marked: Bool) throws {
+        try isToldOfAndKept(damagedPage(testInk(), marked: marked) { $0[6] ^= 2 })
+    }
+
+    /// From some wrong bits PencilKit reads the page with strokes missing, or with others, and says nothing.
+    @Test func aPageFileWithAnyWrongByteIsNeverShownAsIfItWereWhole() throws {
+        let made = try damagedPage(testInk(), marked: true) { _ in }
+        let store = NotebookStore(directory: dir)
+        for at in stride(from: 0, to: made.bytes.count, by: 7) {
+            var bytes = made.bytes
+            bytes[at] ^= 16
+            let open = try FileHandle(forWritingTo: made.file)
+            try open.write(contentsOf: bytes)
+            try open.close()
+            store.lastError = nil
+            #expect(store.drawing(notebook: made.notebook, page: made.page).strokes.isEmpty)
+            #expect(store.lastError != nil)
+        }
+    }
+
     // MARK: Ink that did not reach disk
 
     @Test func inkThatFailedToSaveIsKeptAndWrittenAsSoonAsItCanBe() async throws {
