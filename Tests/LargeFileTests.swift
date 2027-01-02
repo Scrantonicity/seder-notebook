@@ -79,7 +79,10 @@ nonisolated final class StackWatch: @unchecked Sendable {
                 guard dladdr(UnsafeRawPointer(bitPattern: place), &info) != 0, let file = info.dli_fname, let name = info.dli_sname else { continue }
                 if String(cString: file).contains("SederNotebook") { mine.append(String(cString: name)) } else if mine.isEmpty { system.append(String(cString: name)) }
             }
-            often[((system.count > 6 ? system.prefix(3) + ["..."] : []) + system.suffix(3)).map { String($0.prefix(70)) } + mine.prefix(6)).joined(separator: " < "), default: []].append(places.first ?? 0)
+            // What the thread was in, and then how the app came there.
+            let inner = system.count > 6 ? system.prefix(3) + ["..."] + system.suffix(3) : system
+            let names = inner.map { String($0.prefix(70)) } + mine.prefix(6)
+            often[names.joined(separator: " < "), default: []].append(places.first ?? 0)
         }
         return often.sorted { $0.value.count > $1.value.count }.prefix(6).map { "\($0.value.count) times, at \(Set($0.value).count) instructions, \($0.key)" }
     }
@@ -92,6 +95,18 @@ nonisolated final class StackWatch: @unchecked Sendable {
     private(set) var longest = 0.0
     private var task: Task<Void, Never>?
     let stack = StackWatch()
+    private let (work, fetched) = (MainThreadWatch.work, MainThreadWatch.fetched)
+
+    /// How long the main thread worked until now, in milliseconds. The rest of a wait is a machine that gave it no time.
+    private static var work: Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000 }
+    /// How many pages of memory were fetched from the disk until now.
+    private static var fetched: Int {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return usage.ru_majflt
+    }
+    /// What the thread itself did of the time since the watch began.
+    var own: String { "\(Int(Self.work - work)) ms of work, \(Self.fetched - fetched) pages fetched" }
 
     init() {
         // From here, and not from the task's first turn: work that begins at once would be missed.
@@ -111,6 +126,7 @@ nonisolated final class StackWatch: @unchecked Sendable {
     func stop() async -> Double {
         try? await Task.sleep(for: .milliseconds(30)) // it has seen what was just done
         task?.cancel()
+        await task?.value // its last turn: a thread that was still busy is no thread that was free
         return longest
     }
 }
@@ -158,11 +174,11 @@ struct LargeFileTests {
     private func step<T>(_ name: String, _ work: () async throws -> T) async rethrows -> T {
         let watch = MainThreadWatch(), start = ContinuousClock.now
         let made = try await work()
-        let took = (ContinuousClock.now - start) / .milliseconds(1), longest = await watch.stop()
+        let took = (ContinuousClock.now - start) / .milliseconds(1), own = watch.own, longest = await watch.stop()
         held.all[name] = longest
         for place in watch.stack.stop() { print("PLACE \(name): \(place)") }
         try? await Task.sleep(for: .milliseconds(500)) // what the step let go of is given back
-        print("MEASURE large file, \(name): \(Int(took)) ms in all, the main thread held \(Int(longest)) ms at the longest, \(Int(footprint())) MB after")
+        print("MEASURE large file, \(name): \(Int(took)) ms in all, the main thread held \(Int(longest)) ms at the longest, \(own), \(Int(footprint())) MB after")
         return made
     }
 
