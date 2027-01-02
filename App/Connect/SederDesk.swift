@@ -77,6 +77,11 @@ final class SederDesk {
     @ObservationIgnored private var isAsking = false
     @ObservationIgnored private var isWanted = false
     @ObservationIgnored private var isForced = false
+    /// The day an account that was deleted from here is erased on. Until then signing in again keeps it.
+    private(set) var erasedOn: Day? {
+        didSet { settings.set(erasedOn?.name, forKey: Self.erasedKey) }
+    }
+    static let erasedKey = "seder.erasedOn"
     /// Files being brought ahead. Coming to the front again while it runs has it look again.
     @ObservationIgnored var bringing: Task<Void, Never>?
     @ObservationIgnored var isBringingWanted = false
@@ -86,6 +91,7 @@ final class SederDesk {
          seconds: @escaping () -> () -> Void = { SederDesk.moreSeconds() }) {
         (makePages, self.seconds) = (pages, seconds)
         (self.connection, self.store, self.lessons, self.settings, self.now) = (connection, store, lessons, settings, now)
+        erasedOn = settings.string(forKey: Self.erasedKey).flatMap(Day.init(name:)).flatMap { $0 < Day(of: now()) ? nil : $0 }
         load()
     }
 
@@ -111,7 +117,8 @@ final class SederDesk {
     func refresh(anyway: Bool = false) async {
         (failed, reasons) = ([:], [:])
         show() // the day may have changed
-        guard connection.state != .signedOut else { return }
+        // An account of the notebook alone has nothing of what follows: no courses, and no questions.
+        guard connection.state != .signedOut else { return await connection.notebook.refresh(anyway: anyway) }
         (isWanted, isForced) = (true, isForced || anyway)
         // One that was under way when the app was put aside ends with no answer: it is asked again.
         guard !isAsking else { return }
@@ -126,6 +133,7 @@ final class SederDesk {
             }
         }
         bringAhead()
+        await connection.notebook.refresh() // nobody's any more, unless a key of it waits to be ended
     }
 
     func isOld(_ asked: Date) -> Bool { !(0..<600).contains(now().timeIntervalSince(asked)) }
@@ -133,6 +141,7 @@ final class SederDesk {
     private func ask() async {
         do {
             kept.me = try await connection.whoAmI()
+            erasedOn = nil // the account here is not the one that was deleted
             settleSubjects()
             kept.today = try await connection.ask { try await $0.today() }
             kept.asked = now()
@@ -142,6 +151,7 @@ final class SederDesk {
         } catch {} // no network, or a refusal the connection learned from: what was known stays
         keepAnswers()
         show()
+        if erasedOn != nil, connection.state == .needsSignIn { await disconnect() }
     }
 
     /// A question came that was not known: its course, or what is open to the student, may be new
@@ -162,16 +172,26 @@ final class SederDesk {
 
     // MARK: Connecting
 
-    /// Throws `CancellationError` when the student chose not to, or closed the page.
-    func connect(device: String, browser: SederConnection.Browser) async throws {
+    /// Throws `CancellationError` when the student chose not to, or closed the page. Gives which kind
+    /// of account signed in.
+    @discardableResult func connect(device: String, browser: SederConnection.Browser) async throws -> PenTrade.Kind {
         let before = connection.accountFolder
-        try await connection.signIn(device: device, browser: browser)
+        let kind = try await connection.signIn(device: device, browser: browser)
         if connection.accountFolder != before {
             leave(before)
             load()
         }
         await refresh(anyway: true)
         wakeAsks()
+        return kind
+    }
+
+    /// Deletes the student's account of the platform, on its own page. Then the platform is asked who
+    /// is connected here: whose account was deleted is disconnected, and another one stays. Until an
+    /// answer comes nothing changes, and with none the app coming to the front asks again.
+    func deleteAccount(browser: SederConnection.Browser) async throws {
+        erasedOn = try await connection.deleteAccount(browser: browser)
+        await refresh(anyway: true)
     }
 
     /// The subjects the student has not touched go, and so does what the platform said. Every

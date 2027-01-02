@@ -26,7 +26,7 @@ struct SignUpOffer<Instead: View>: View {
     @State private var sheet = SignInSheet()
 
     var body: some View {
-        if let desk, !offered, !BackupLine.stands(copies, store, told: backupTold, at: backupToldAt), SederDesk.offersSignUp(store, state: desk.connection.state, settings: Launch.toolDefaults) {
+        if let desk, !offered, !desk.connection.notebook.isSederReady, !BackupLine.stands(copies, store, told: backupTold, at: backupToldAt), SederDesk.offersSignUp(store, state: desk.connection.state, settings: Launch.toolDefaults) {
             OfferLine(text: "ללמוד גם עם Seder? הקורסים, השיעורים והמצגות יגיעו לכאן לבד.", way: SederDesk.signUp.way, key: "library.signUp", later: "אחר כך") {
                 desk.showSignUp(in: sheet)
             } close: { offered = true }

@@ -163,6 +163,15 @@ nonisolated final class Campus: Sendable {
         var uploads: [String: Data] = [:]
         /// The pages of each question's answer.
         var answers: [UUID: [String]] = [:]
+
+        // The accounts of the notebook alone. Who signs in with a code that begins with "snc_" gets one.
+        /// Off, as the site is until they are opened.
+        var hasNotebookAccounts = true
+        var notebook = NotebookMe(name: "שם לדוגמה", address: "student@example.com", seder: NotebookMe.Seder.none)
+        /// The keys that work.
+        var keys: Set<String> = []
+        /// Said to every call of these accounts.
+        var insteadOfNotebook: StubPlatform.Answer?
     }
     let says: Locked<Says>
     let platform = StubPlatform()
@@ -171,7 +180,12 @@ nonisolated final class Campus: Sendable {
         let says = Locked(Says(me: try PenAPI.decoder.decode(PenMe.self, from: fixture("me")),
                                today: try PenAPI.decoder.decode(PenToday.self, from: fixture("today"))))
         self.says = says
-        platform.answers { [origin = platform.origin] asked in
+        restore()
+    }
+
+    /// It answers again, after a test had something else answer.
+    func restore() {
+        platform.answers { [says, origin = platform.origin] asked in
             says.withLock {
                 let answer = Self.answer(asked, &$0, origin)
                 return $0.loses.map(asked.call.contains) == true ? .noNetwork : answer
@@ -198,9 +212,16 @@ nonisolated final class Campus: Sendable {
     private static func answer(_ asked: StubPlatform.Asked, _ says: inout Says, _ origin: URL) -> StubPlatform.Answer {
         let parts = (asked.call.split(separator: " ").last ?? "").split(separator: "/").map(String.init)
         let id = parts.count > 1 ? UUID(uuidString: parts[1]) : nil
+        if let call = asked.url.path().split(separator: "/api/notebook/v1/").first, asked.url.path().hasPrefix("/api/notebook/v1/") {
+            return notebook("\(asked.method) \(call)", key: String((asked.headers["Authorization"] ?? "").dropFirst(7)), &says)
+        }
         switch (asked.method, parts.first) {
         case ("POST", "token"):
             let account = asked.json["code"] as? String ?? ""
+            if account.hasPrefix("snc_") {
+                says.keys.insert("snb_\(account.dropFirst(4))")
+                return .status(200, Data(#"{"token":"snb_\#(account.dropFirst(4))","kind":"notebook"}"#.utf8))
+            }
             return .status(200, Data(#"{"token":"spn_\#(account)","account":"\#(account)"}"#.utf8))
         case ("DELETE", "token"): return .status(204)
         case _ where says.instead != nil: return says.instead ?? .noNetwork
@@ -264,6 +285,28 @@ nonisolated final class Campus: Sendable {
         return StubPlatform.refusal(404, "SDR-PEN-004")
     }
 
+    private static func notebook(_ call: String, key: String, _ says: inout Says) -> StubPlatform.Answer {
+        if let instead = says.insteadOfNotebook { return instead }
+        // Closed is said before anyone is looked at. Going away is never closed.
+        if call == "GET me", !says.hasNotebookAccounts { return StubPlatform.refusal(403, "SDR-PEN-002") }
+        guard says.keys.contains(key) else { return StubPlatform.refusal(401, "SDR-PEN-001") }
+        switch call {
+        case "GET me": return json(says.notebook)
+        case "DELETE token": says.keys.remove(key)
+        case "DELETE account": says.keys = []
+        default: return StubPlatform.refusal(404, "SDR-PEN-004")
+        }
+        return .status(204)
+    }
+
+    /// The calls that a key of the other kind of account went with.
+    var mixed: [String] {
+        platform.asked.filter { asked in
+            guard let key = asked.headers["Authorization"] else { return false }
+            return key.contains("snb_") != asked.url.path().hasPrefix("/api/notebook/v1/")
+        }.map(\.call)
+    }
+
     static func hash(of data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     private static func json(_ value: some Encodable) -> StubPlatform.Answer { .status(200, (try? PenAPI.encoder.encode(value)) ?? Data()) }
@@ -315,7 +358,9 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
     let maker = PageMaker()
     /// How often the system was asked to let the app run on, and how often that was ended.
     let seconds = Locked((begun: 0, ended: 0))
-    private let vault: TokenVault
+    /// The keys of an account of the notebook alone.
+    let keys: Locked<NotebookAccount.Keys?>
+    private let vault: (TokenVault, Vault<NotebookAccount.Keys>)
     private let calendar: [Lesson]
     private let clock = Locked(Date(timeIntervalSince1970: 1_798_096_500)) // 2026-12-24, 07:15 in Greenwich
     private(set) var store: NotebookStore
@@ -326,7 +371,8 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
     init(calendar: [Lesson] = []) throws {
         campus = try Campus()
         self.calendar = calendar
-        (vault, held) = TokenVault.memory()
+        let (platform, notebook) = (TokenVault.memory(), Vault<NotebookAccount.Keys>.memory())
+        (held, keys, vault) = (platform.held, notebook.held, (platform.vault, notebook.vault))
         settings.set(!calendar.isEmpty, forKey: "lessons.on")
         (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker, seconds)
     }
@@ -334,14 +380,14 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
     /// The app is closed, and opened again.
     func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker, seconds) }
 
-    private static func launch(_ library: URL, _ campus: Campus, _ vault: TokenVault, _ calendar: [Lesson], _ settings: UserDefaults,
+    private static func launch(_ library: URL, _ campus: Campus, _ vault: (TokenVault, Vault<NotebookAccount.Keys>), _ calendar: [Lesson], _ settings: UserDefaults,
                                _ clock: Locked<Date>, _ maker: PageMaker, _ seconds: Locked<(begun: Int, ended: Int)>) -> (NotebookStore, LessonDesk, SederDesk) {
         let now = { clock.withLock { $0 } }
         let store = NotebookStore(directory: library)
         let source = LessonSource(isAllowed: { true }, ask: { true }, calendars: { [LessonCalendar(id: "c", title: "לימודים", account: "")] },
                                   lessons: { _, _ in calendar })
         let lessons = LessonDesk(store: store, source: source, settings: settings, now: now)
-        let connection = SederConnection(address: campus.platform.origin, library: library, vault: vault, session: StubPlatform.session, now: now)
+        let connection = SederConnection(address: campus.platform.origin, library: library, vault: vault.0, notebookVault: vault.1, session: StubPlatform.session, now: now)
         return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now, pages: { try await maker.pages(of: $0) }, seconds: {
             seconds.withLock { $0.begun += 1 }
             return { seconds.withLock { $0.ended += 1 } }

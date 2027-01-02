@@ -47,7 +47,7 @@ struct ConnectConnectionTests {
 
         // The page was asked with the digest of the verifier, and the trade with the verifier itself.
         let asked = try #require(page.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
-        #expect(asked.path == "/pen/start" && asked.queryItems?.contains(URLQueryItem(name: "v", value: "2")) == true && asked.queryItems?.last?.value == "iPad + עט" && asked.percentEncodedQuery?.contains("%2B") == true)
+        #expect(asked.path == "/pen/start" && asked.queryItems?.contains(URLQueryItem(name: "v", value: "3")) == true && asked.queryItems?.last?.value == "iPad + עט" && asked.percentEncodedQuery?.contains("%2B") == true)
         let verifier = try #require(platform.asked.first?.json["verifier"] as? String)
         #expect(verifier.count == 43 && page?.absoluteString.contains(verifier) == false)
         #expect(page == SederConnection.page(at: platform.origin, verifier: verifier,

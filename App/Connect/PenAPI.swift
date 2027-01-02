@@ -17,6 +17,7 @@ nonisolated struct PenAPI: Sendable {
     let session: URLSession
     /// For what nobody waits for: only on a network that is not paid by use, and not with Low Data Mode on.
     var isQuiet = false
+    fileprivate var base = "api/pen/v1"
 
     init(origin: URL, token: Secret? = nil, session: URLSession = PenAPI.ownSession) {
         (self.origin, self.token, self.session) = (origin, token, session)
@@ -35,13 +36,15 @@ nonisolated struct PenAPI: Sendable {
 
     // MARK: Signing in
 
-    /// Trades the code the sign-in page gave for this iPad's own token.
-    func trade(code: String, verifier: String, device: String) async throws -> PenToken {
+    /// Trades the code the sign-in page gave for this iPad's own key, of either kind of account.
+    func trade(code: String, verifier: String, device: String) async throws -> PenTrade {
         try await answer("POST", "token", body: ["code": code, "verifier": verifier, "device": device])
     }
 
     /// Ends this iPad's token on the platform.
-    func endToken() async throws { _ = try await ask("DELETE", "token", after: nil, body: NoBody?.none) }
+    func endToken() async throws { try await delete("token") }
+
+    fileprivate func delete(_ path: String) async throws { _ = try await ask("DELETE", path, after: nil, body: NoBody?.none) }
 
     // MARK: Reading
 
@@ -114,7 +117,7 @@ nonisolated struct PenAPI: Sendable {
 
     private struct NoBody: Encodable {}
 
-    private func answer<Answer: Decodable>(_ method: String, _ path: String, after: String? = nil) async throws -> Answer {
+    fileprivate func answer<Answer: Decodable>(_ method: String, _ path: String, after: String? = nil) async throws -> Answer {
         try await answer(method, path, after: after, body: NoBody?.none)
     }
 
@@ -124,7 +127,9 @@ nonisolated struct PenAPI: Sendable {
     }
 
     private func ask(_ method: String, _ path: String, after: String?, body: (some Encodable)?) async throws -> Data {
-        var url = origin.appending(path: "api/pen/v1/\(path)")
+        // The two kinds of account never mix: a key does not leave for the calls of the other kind.
+        if let token, token.isOfNotebook != (base == NotebookAPI.base) { throw PenError.badRequest }
+        var url = origin.appending(path: "\(base)/\(path)")
         if let after {
             url = URL(string: "\(url.absoluteString)?after=\(Self.escaped(after))") ?? url
         }
@@ -201,6 +206,33 @@ nonisolated struct PenAPI: Sendable {
                         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
             completionHandler(nil)
         }
+    }
+}
+
+/// The calls of an account of the notebook alone. They are not the platform's: this account has no
+/// courses, and its key opens nothing there.
+nonisolated struct NotebookAPI: Sendable {
+    fileprivate static let base = "api/notebook/v1"
+    private var api: PenAPI
+
+    init(origin: URL, token: Secret? = nil, session: URLSession = PenAPI.ownSession) {
+        api = PenAPI(origin: origin, token: token, session: session)
+        api.base = Self.base
+    }
+
+    func me() async throws -> NotebookMe { try await api.answer("GET", "me") }
+
+    /// Ends this iPad's key there. The account stays.
+    func endKey() async throws { try await api.delete("token") }
+
+    /// Deletes the account there, at once.
+    func deleteAccount() async throws { try await api.delete("account") }
+
+    /// Whether the platform has these accounts open. While it is closed it says so to everyone;
+    /// once open, it asks whoever brings no key to sign in.
+    func isOpen() async -> Bool {
+        do { _ = try await me() } catch PenError.signedOut { return true } catch {}
+        return false
     }
 }
 
@@ -281,6 +313,9 @@ nonisolated enum PenError: Error, Equatable {
 /// A text that must not be seen: printing it, or anything that holds it, shows no part of it.
 nonisolated struct Secret: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     let value: String
+
+    /// Whether it is the key of an account of the notebook alone.
+    var isOfNotebook: Bool { value.hasPrefix("snb_") }
 
     init(_ value: String) { self.value = value }
     init(from decoder: Decoder) throws { value = try decoder.singleValueContainer().decode(String.self) }

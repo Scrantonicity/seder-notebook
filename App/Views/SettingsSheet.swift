@@ -80,7 +80,7 @@ struct SettingsSheet: View {
             Form {
                 if let seder {
                     Section {
-                        NavigationLink { SederScreen(desk: seder) } label: { SettingRow(icon: "link", title: SederScreen.title, value: SederScreen.brief(seder.connection.state)) }
+                        NavigationLink { SederScreen(desk: seder) } label: { SederScreen.row(seder) }
                             .accessibilityIdentifier("settings.seder")
                     }
                 }
@@ -150,7 +150,7 @@ struct SettingsSheet: View {
             .environment(\.defaultMinListRowHeight, Size.line)
             .listSectionSpacing(Space.s5)
             .contentMargins(.top, Space.s2, for: .scrollContent)
-            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "course-site", "platform-off", "platform-on", "platform-again"].contains(Launch.sample) { behind = Launch.sample } }
+            .task { if ["copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "course-site", "platform-off", "platform-on", "platform-again", "platform-account", "platform-account-ready", "platform-account-again", "platform-account-leaving", "platform-account-deleting", "platform-delete", "platform-delete-asking", "platform-erased"].contains(Launch.sample) { behind = Launch.sample } }
             .task {
                 guard let state = Launch.takeOut, let copies else { return }
                 Launch.seedTakeOut(copies, state)

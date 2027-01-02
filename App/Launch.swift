@@ -94,6 +94,8 @@ enum Launch {
     /// the list of its tools with the two pens, "ruler-order".
     /// The learning platform (`LaunchPlatform.swift`): "platform-off", "platform-on" and
     /// "platform-again" the screen of connecting before, after and when it is to be done again;
+    /// "platform-account", "-ready" and "-again" the same for an account of the notebook alone, "-row" the list that leads there,
+    /// and "-leaving" and "-deleting" the questions before it goes; "platform-delete" the way to delete the platform's account, "-asking" its question, and "platform-erased" the day it is erased on;
     /// "platform-home" and "platform-half" the first screen with a day of lessons and dates,
     /// "platform-quiet" with none, "platform-evening" after the last one of the day; "platform-course" a course and its files, "platform-files" all
     /// of them, and "platform-bare" a course that has none. With `SEDER_FAILED` some of the files did not open.

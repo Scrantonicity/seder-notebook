@@ -405,7 +405,7 @@ struct LibraryView: View {
                     show(page)
                 }
             case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
-            case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "course-site", "platform-off", "platform-on", "platform-again":
+            case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "course-site", "platform-off", "platform-on", "platform-again", "platform-account", "platform-account-ready", "platform-account-again", "platform-account-leaving", "platform-account-deleting", "platform-delete", "platform-delete-asking", "platform-erased", "platform-account-row":
                 try? await Task.sleep(for: .seconds(1))
                 settingsOpen = true
             case "import-refused-sent":

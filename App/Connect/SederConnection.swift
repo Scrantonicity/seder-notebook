@@ -12,6 +12,9 @@ import Observation
 ///     <library>/connection/<account>/            what belongs to that account and to no other
 ///
 /// The token is in the Keychain (`TokenVault`) and in neither.
+///
+/// Signing in may give an account of the notebook alone instead (`notebook`). To everything that asks
+/// the platform for something, that is the same as nobody: the state here stays `.signedOut`.
 @Observable
 final class SederConnection {
     enum State: Equatable {
@@ -28,6 +31,9 @@ final class SederConnection {
     /// back, which is asked for where a page is handed back. Cleared when the
     /// app comes to the front, as they may have given it since.
     private(set) var missingConsent: String?
+
+    /// Whoever has an account of the notebook and none of the platform. One of the two is signed in, at most.
+    let notebook: NotebookAccount
 
     @ObservationIgnored let address: URL
     @ObservationIgnored private let folder: URL
@@ -48,14 +54,17 @@ final class SederConnection {
     }
 
     /// `library` is the folder the notebooks are in.
-    init(address: URL, library: URL, vault: TokenVault? = nil, session: URLSession = PenAPI.ownSession, now: @escaping () -> Date = { .now }) {
+    init(address: URL, library: URL, vault: TokenVault? = nil, notebookVault: Vault<NotebookAccount.Keys>? = nil,
+         session: URLSession = PenAPI.ownSession, now: @escaping () -> Date = { .now }) {
         (self.address, self.session, self.now) = (address, session, now)
         folder = library.appending(path: "connection", directoryHint: .isDirectory)
         self.vault = vault ?? .keychain(origin: address)
+        notebook = NotebookAccount(address: address, folder: folder, vault: notebookVault, session: session, now: now)
         state = .signedOut
         record = ConnectFile.read(Record.self, at: file)
         if record != nil {
             readToken()
+            notebook.drop() // the app was closed in the middle of changing one for the other
         } else {
             // The Keychain outlives a deleted app. A token left by an earlier install is not used.
             try? self.vault.clear()
@@ -130,8 +139,8 @@ final class SederConnection {
     typealias Browser = (URL) async throws -> URL
 
     /// Throws `CancellationError` when the student closed the page, and `NothingToConnect` when they
-    /// signed in and nothing of theirs is there: nothing changed then.
-    func signIn(device: String, browser: Browser) async throws {
+    /// signed in and nothing of theirs is there: nothing changed then. Gives which kind of account it is.
+    @discardableResult func signIn(device: String, browser: Browser) async throws -> PenTrade.Kind {
         guard !isSigningIn else { throw CancellationError() }
         isSigningIn = true
         defer { isSigningIn = false }
@@ -140,8 +149,13 @@ final class SederConnection {
         // Another app can claim the scheme and open it with a code of its own: only the answer to
         // the question just asked is taken.
         guard let code = try Self.code(in: back, state: state) else { throw PenError.unreadable }
-        let new = try await PenAPI(origin: address, session: session).trade(code: code, verifier: verifier, device: device)
-        let old = token
+        let got = try await PenAPI(origin: address, session: session).trade(code: code, verifier: verifier, device: device)
+        guard let account = got.account else {
+            try await notebook.take(got.token)
+            await signOut()
+            return .notebook
+        }
+        let (new, old) = (PenToken(token: got.token, account: account), token)
         (token, missingConsent) = (nil, nil)
         do {
             try vault.save(new)
@@ -155,6 +169,8 @@ final class SederConnection {
         token = new
         self.state = .connected
         if let old { await end(old) }
+        await notebook.signOut()
+        return .seder
     }
 
     /// Ends the token here at once, and on the platform when it can be reached. What belongs to the
@@ -175,10 +191,11 @@ final class SederConnection {
     }
 
     /// The sign-in page. The verifier itself is not in it, only its digest: whoever sees the code
-    /// that comes back can do nothing with it. `v=2`: this build knows the answers of `NothingToConnect`.
+    /// that comes back can do nothing with it. `v=3`: this build knows the answers of
+    /// `NothingToConnect`, and an account of the notebook alone.
     static func page(at address: URL, verifier: String, state: String, device: String) -> URL {
         var page = URLComponents(url: address.appending(path: "pen/start"), resolvingAgainstBaseURL: false)!
-        page.percentEncodedQuery = "challenge=\(base64url(SHA256.hash(data: Data(verifier.utf8))))&state=\(state)&v=2&device=\(PenAPI.escaped(device))"
+        page.percentEncodedQuery = "challenge=\(base64url(SHA256.hash(data: Data(verifier.utf8))))&state=\(state)&v=3&device=\(PenAPI.escaped(device))"
         return page.url!
     }
 
@@ -188,15 +205,43 @@ final class SederConnection {
 
     /// Throws `CancellationError` when the student chose not to connect now, or `NothingToConnect`.
     static func code(in url: URL, state: String) throws -> String? {
-        guard url.scheme?.lowercased() == "seder-notebook", url.host() == "connected",
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              items.filter({ $0.name == "state" }).map(\.value) == [state] else { return nil }
-        let errors = items.filter { $0.name == "error" }.compactMap(\.value)
-        if errors.contains("access_denied") { throw CancellationError() }
+        guard let (items, errors) = try answer(in: url, to: "connected", state: state) else { return nil }
         if let nothing = errors.compactMap(NothingToConnect.init).first { throw nothing }
         let codes = items.filter { $0.name == "code" }.compactMap(\.value)
         return codes.count == 1 && !codes[0].isEmpty ? codes[0] : nil
     }
+
+    /// What the platform's page came back with, when it is to the question just asked: nil otherwise.
+    /// Throws `CancellationError` when the student chose not to.
+    private static func answer(in url: URL, to question: String, state: String) throws -> (items: [URLQueryItem], errors: [String])? {
+        guard url.scheme?.lowercased() == "seder-notebook", url.host() == question,
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              items.filter({ $0.name == "state" }).map(\.value) == [state] else { return nil }
+        let errors = items.filter { $0.name == "error" }.compactMap(\.value)
+        if errors.contains("access_denied") { throw CancellationError() }
+        return (items, errors)
+    }
+
+    // MARK: Deleting the platform's account
+
+    /// Shows the platform's page that deletes an account, and gives the day it is erased on. The page
+    /// asks who this is by itself: nothing of this iPad's goes there. It deletes the account it found,
+    /// which is not always the one connected here; what became of that one is asked after (`SederDesk`).
+    func deleteAccount(browser: Browser) async throws -> Day {
+        let state = Self.random()
+        let back = try await browser(address.appending(path: "pen/delete").appending(queryItems: [URLQueryItem(name: "state", value: state)]))
+        guard let due = try Self.deleted(in: back, state: state) else { throw PenError.unreadable }
+        return due
+    }
+
+    static func deleted(in url: URL, state: String) throws -> Day? {
+        guard let (items, errors) = try answer(in: url, to: "deleted", state: state), errors.isEmpty else { return nil }
+        let due = items.filter { $0.name == "due" }.compactMap(\.value)
+        return due.count == 1 ? Day(name: due[0]) : nil
+    }
+
+    /// Whether the platform has the way to delete an account open.
+    func canDelete() async -> Bool { await NotebookAPI(origin: address, session: session).isOpen() }
 
     /// 256 bits, as 43 letters that need no escaping.
     static func random() -> String { SymmetricKey(size: .bits256).withUnsafeBytes(base64url) }

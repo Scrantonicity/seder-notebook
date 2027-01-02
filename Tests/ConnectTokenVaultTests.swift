@@ -14,6 +14,9 @@ struct ConnectTokenVaultTests {
         #expect(item[kSecAttrAccount as String] as? String == origin.absoluteString)
         // Found again by the same names, and one address never by another's.
         #expect(TokenVault.item(origin: origin)[kSecAttrAccount as String] as? String == origin.absoluteString)
+        // The place the builds that are out kept it in, and another for the other kind of account.
+        #expect(TokenVault.item(origin: origin)[kSecAttrService as String] as? String == "seder-notebook.connection")
+        #expect(TokenVault.item(origin: origin, service: "x")[kSecAttrService as String] as? String == "x")
     }
 
     /// Kept, read, replaced and gone. A test run that is not signed has no Keychain of its own and
@@ -29,17 +32,18 @@ struct ConnectTokenVaultTests {
             #expect(try vault.read() == token)
         }
         #expect(try TokenVault.keychain(origin: URL(string: "https://other.example")!).read() == nil)
+        #expect(try Vault<NotebookAccount.Keys>.keychain(origin: origin, service: "seder-notebook.account").read() == nil)
         try vault.clear()
         #expect(try vault.read() == nil)
     }
 }
 
-extension TokenVault {
+extension Vault {
     /// A vault in memory, and what is in it.
-    nonisolated static func memory(_ token: PenToken? = nil) -> (vault: TokenVault, held: Locked<PenToken?>) {
-        let held = Locked(token)
-        return (TokenVault(read: { held.withLock { $0 } },
-                           save: { new in held.withLock { $0 = new } },
-                           clear: { held.withLock { $0 = nil } }), held)
+    nonisolated static func memory(_ value: Value? = nil) -> (vault: Vault, held: Locked<Value?>) {
+        let held = Locked(value)
+        return (Vault(read: { held.withLock { $0 } },
+                      save: { new in held.withLock { $0 = new } },
+                      clear: { held.withLock { $0 = nil } }), held)
     }
 }

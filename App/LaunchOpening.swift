@@ -4,7 +4,7 @@ import Foundation
 extension Launch {
     /// `-uiTestOpening`, in a UI test: the first launch, as on an iPad this app was never on. With
     /// "platform" after it the build has an address, and signing in there is closed at once, or
-    /// with "stranger" it finds no account; with
+    /// with "stranger" it finds no account, and with "account" one of the notebook alone; with
     /// "keep" what the last launch left is kept, as when the app is closed in the middle.
     private static let openingTest: String? = {
         guard isUITest, ProcessInfo.processInfo.arguments.contains("-uiTestOpening") else { return nil }
@@ -22,7 +22,7 @@ extension Launch {
     }
 
     /// The made-up platform has no student yet.
-    static let isSignedOut = sample == "platform-off" || sample == "platform-opening" || openingTest == "platform" || openingTest == "stranger"
+    static let isSignedOut = sample == "platform-off" || sample == "platform-erased" || sample?.hasPrefix("platform-account") == true || sample == "platform-opening" || ["platform", "stranger", "account"].contains(openingTest)
 
     /// "opening-third-start" and the like, in a picture: a window a third of an iPad wide.
     static let openingWidth: CGFloat? = sample?.hasPrefix("opening-third") == true ? 375 : nil
@@ -35,9 +35,17 @@ extension Launch {
 
     /// Where a student signs in; nil for the real page.
     static let browser: SederConnection.Browser? = openingTest == nil && !isOpening ? nil : { page in
-        guard openingTest == "stranger", let state = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value,
-              let back = URL(string: "seder-notebook://connected?error=no_account&state=\(state)") else { throw CancellationError() }
+        guard openingTest == "stranger" || openingTest == "account", let state = URLComponents(url: page, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "state" })?.value,
+              let back = URL(string: "seder-notebook://connected?\(openingTest == "account" ? "code=made-up" : "error=no_account")&state=\(state)") else { throw CancellationError() }
         return back
+    }
+
+    /// What the made-up platform is asked through: in the test with "account" it answers, and nothing leaves the iPad.
+    static var platformSession: URLSession {
+        guard openingTest == "account" else { return PenAPI.ownSession }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MadeUpAnswers.self]
+        return URLSession(configuration: configuration)
     }
 
     /// The answers a picture opens on; nil to begin at the beginning.
@@ -64,5 +72,21 @@ extension Launch {
         }
         if screen == "ready" || screen == "many" || screen == "none" { answers.next(from: .courses) }
         return answers
+    }
+}
+
+/// A platform that gives everyone who signs in an account of the notebook alone.
+private nonisolated final class MadeUpAnswers: URLProtocol {
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let answer = HTTPURLResponse(url: url, statusCode: request.httpMethod == "DELETE" ? 204 : 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"]) else { return }
+        client?.urlProtocol(self, didReceive: answer, cacheStoragePolicy: .notAllowed)
+        if request.httpMethod != "DELETE" {
+            client?.urlProtocol(self, didLoad: Data((request.httpMethod == "POST" ? #"{"token":"snb_made-up","kind":"notebook"}"# : #"{"name":"שם לדוגמה","address":"student@example.com","seder":"none"}"#).utf8))
+        }
+        client?.urlProtocolDidFinishLoading(self)
     }
 }

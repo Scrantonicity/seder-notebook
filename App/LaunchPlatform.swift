@@ -62,12 +62,20 @@ extension Launch {
     }
 
     private static func madeUpPlatform(_ store: NotebookStore, _ lessons: LessonDesk) throws -> SederDesk? {
-        guard let address = URL(string: "https://example.com") else { return nil }
+        guard let address = URL(string: "https://platform.invalid") else { return nil }
         let token = sample == "platform-again" ? nil : PenToken(token: Secret("made-up"), account: "made-up")
         let vault = TokenVault(read: { token }, save: { _ in }, clear: {})
         let connection = store.directory.appending(path: "connection", directoryHint: .isDirectory)
         if !isSignedOut { try ConnectFile.write(Record(), to: connection.appending(path: "connection.json")) }
-        let made = SederConnection(address: address, library: store.directory, vault: vault)
+        // An account of the notebook alone, as it is, when signing in again brings the courses, and when its key ended.
+        let isAccount = sample?.hasPrefix("platform-account") == true
+        let key = isAccount && sample != "platform-account-again" ? NotebookAccount.Keys(current: PenToken(token: Secret("snb_made-up"), account: "made-up")) : nil
+        if isAccount {
+            let me = NotebookMe(name: "שם לדוגמה", address: "student@example.com", seder: sample == "platform-account-ready" ? .ready : NotebookMe.Seder.none)
+            try ConnectFile.write(NotebookAccount.Record(id: "made-up", me: me), to: connection.appending(path: "notebook.json"))
+        }
+        toolDefaults.set(sample == "platform-erased" ? (Day(of: .now) + 7).name : nil, forKey: SederDesk.erasedKey)
+        let made = SederConnection(address: address, library: store.directory, vault: vault, notebookVault: Vault(read: { key }, save: { _ in }, clear: {}), session: platformSession)
         guard let folder = made.accountFolder else { return SederDesk(connection: made, store: store, lessons: lessons, settings: toolDefaults) }
 
         let courses = [("סטטיסטיקה ב", 5), ("מיקרו כלכלה", 3), ("מבוא לסטטיסטיקה לפסיכולוגים ולמדעי ההתנהגות", 1), ("מבוא ל-Machine Learning", 4), ("אנגלית למתקדמים", 6)]

@@ -190,11 +190,12 @@ struct OpeningView: View {
         (isConnecting, trouble) = (true, nil)
         Task {
             do {
-                try await desk.connect(device: UIDevice.current.name) { [sheet] page in
+                let kind = try await desk.connect(device: UIDevice.current.name) { [sheet] page in
                     guard let browser = Launch.browser else { return try await sheet.open(page) }
                     return try await browser(page)
                 }
-                showConnected()
+                // An account of the notebook alone brings no courses: the questions are still to be asked.
+                if kind == .seder { showConnected() } else { go { $0.begin() } }
             } catch is CancellationError { // chosen on the platform's page, or the page was closed
                 trouble = "לא התחברת. אפשר לנסות שוב, או להתחיל בלי חשבון."
             } catch is SederConnection.NothingToConnect { // said on that page, and here the other way goes on

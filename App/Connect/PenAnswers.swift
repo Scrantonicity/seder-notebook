@@ -20,6 +20,38 @@ nonisolated struct PenToken: Codable, Equatable, Sendable {
     let account: String
 }
 
+/// What a sign-in gave, and to which of the two kinds of account. A platform from before there were
+/// two does not say, and then it is its own. A kind this build does not know is no answer.
+nonisolated struct PenTrade: Decodable, Equatable, Sendable {
+    enum Kind: String, Decodable, Sendable { case seder, notebook }
+    let token: Secret
+    let kind: Kind
+    /// Nil for an account of the notebook alone: the platform gives no name for it.
+    let account: String?
+
+    private enum CodingKeys: CodingKey { case token, kind, account }
+
+    init(from decoder: Decoder) throws {
+        let said = try decoder.container(keyedBy: CodingKeys.self)
+        token = try said.decode(Secret.self, forKey: .token)
+        kind = try said.decodeIfPresent(Kind.self, forKey: .kind) ?? .seder
+        account = kind == .seder ? try said.decode(String.self, forKey: .account) : nil
+        // A key of one kind under the name of the other would be sent where it does not belong.
+        guard token.isOfNotebook == (kind == .notebook) else {
+            throw DecodingError.dataCorruptedError(forKey: .token, in: said, debugDescription: "not a key of its kind")
+        }
+    }
+}
+
+/// An account of the notebook alone, as the platform knows it.
+nonisolated struct NotebookMe: Codable, Equatable, Sendable {
+    /// `ready`: the same person has an account of the platform too, and signing in again connects it.
+    enum Seder: String, OpenList { case none, ready, other }
+    var name: String?
+    var address: String?
+    var seder: Seder?
+}
+
 nonisolated struct PenMe: Codable, Equatable, Sendable {
     struct Institution: Codable, Equatable, Sendable { let name: String }
     struct Course: Codable, Equatable, Identifiable, Sendable {
