@@ -14,6 +14,36 @@ final class DragProbeTests: XCTestCase {
 
     @MainActor func testEveryWayByTurns() throws { try run(rounds: 4, holds: [0.8, 3.0]) }
 
+    /// The same drag with the app's own thread stopped as it begins, and a finger that waits for it or does not.
+    @MainActor func testAThreadThatStopsAsTheDragBegins() {
+        let file = "/tmp/drag-probe.txt"
+        var results: [String: String] = [:]
+        for round in 1...5 {
+            for turn in Self.turns where !turn.plain {
+                for (stall, waits) in round.isMultiple(of: 2) ? [(5.0, 9.0), (5.0, 3.0), (0.0, 3.0)] : [(0.0, 3.0), (5.0, 3.0), (5.0, 9.0)] {
+                    FileManager.default.createFile(atPath: file, contents: nil)
+                    let app = XCUIApplication()
+                    app.launchEnvironment = ["SEDER_SAMPLE": turn.sample, "SEDER_PROBE": file, "SEDER_PROBE_STALL": "\(stall)"]
+                    app.launch()
+                    if turn.name == "card" { app.descendants(matching: .any)["sideBar.all"].firstMatch.tap() }
+                    let from = turn.name == "card" ? app.buttons[turn.from].firstMatch : app.descendants(matching: .any)[turn.from].firstMatch
+                    let to = turn.name == "card" ? app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS 'שיטות מחקר'", turn.to)).firstMatch
+                        : app.descendants(matching: .any)[turn.to].firstMatch
+                    guard from.waitForExistence(timeout: 60), to.waitForExistence(timeout: 20) else { print("PROBE \(turn.name) is not on the screen"); continue }
+                    sleep(2)
+                    from.press(forDuration: 3, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: waits)
+                    sleep(4)
+                    let said = (try? String(contentsOfFile: file, encoding: .utf8)) ?? "no file"
+                    let worked = said.contains(" drop")
+                    results["\(turn.name), stopped \(stall), waits \(waits)", default: ""] += worked ? "1" : "0"
+                    print("PROBE \(worked ? "WORKED" : "FAILED") \(turn.name), stopped \(stall), waits \(waits), round \(round): \(said.split(separator: "\n").joined(separator: " | "))")
+                    app.terminate()
+                }
+            }
+        }
+        for (what, all) in results.sorted(by: { $0.key < $1.key }) { print("PROBE SUM \(what): \(all)") }
+    }
+
     @MainActor private func run(rounds: Int, holds: [Double]) throws {
         let file = "/tmp/drag-probe.txt"
         var results: [String: [String]] = [:]

@@ -54,7 +54,12 @@ import UniformTypeIdentifiers
             say("moves", touches)
         }
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { say("up", touches); state = .failed }
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { say("taken", touches); state = .failed }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { 
+            say("taken", touches)
+            state = .failed
+            // The drag has just begun: a thread that stops now is what a slow machine does by itself.
+            if let stall = ProcessInfo.processInfo.environment["SEDER_PROBE_STALL"].flatMap(Double.init), stall > 0 { Thread.sleep(forTimeInterval: stall) }
+        }
         func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
 
