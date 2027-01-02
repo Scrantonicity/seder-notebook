@@ -317,7 +317,7 @@ struct NotebookView: View {
                     topRow(notebook, pages: pages, index: index, page: page, dock: dock, area: area, boxShown: boxShown, writes: !reading && !textOnly)
                         .zIndex(1) // the choices of a tool open over what is said under it
                 }
-                notices(notebook, pages: pages, page: page)
+                notices(notebook, pages: pages, page: page, toolsLeft: boxShown && dock == .left)
             }
             .padding(.top, ToolBarLayout.margin)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { studyRoom.above = $0 }
@@ -593,11 +593,16 @@ struct NotebookView: View {
     }
 
     /// Under the keys, over the page: what has something to say now, and nothing at any other time.
-    private func notices(_ notebook: Notebook, pages: [Page], page: Page?) -> some View {
+    private func notices(_ notebook: Notebook, pages: [Page], page: Page?, toolsLeft: Bool) -> some View {
         VStack(spacing: Space.s2) {
             if !focused {
                 SaveChip().fixedSize()
-                if let state = notebook.handInState, state.isBehind { HandInChip(state: state) { handIn(notebook) } }
+                if let state = notebook.handInState, state.isBehind {
+                    // Under the key it opens the same as, and in the middle where the tools stand on that side.
+                    HandInChip(state: state) { handIn(notebook) }
+                        .padding(.horizontal, ToolBarLayout.edge)
+                        .frame(maxWidth: .infinity, alignment: toolsLeft ? .center : .trailing)
+                }
             }
             if let seder {
                 AskMark(desk: seder, canvas: canvas, isHidden: focused, ask: page?.ask)
