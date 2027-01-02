@@ -271,28 +271,39 @@ struct SettingsSheet: View {
                     }
                 toggle($tools.snapsOnHold, "snapsOnHold", "line.diagonal", "קו ישר וצורות בהחזקה", tools.snapsOnHold
                     ? "מציירים, מחזיקים את העט במקום, והציור מתיישר." : "הציור נשאר כמו שצויר.")
-                if tools.snapsOnHold {
-                    HStack(spacing: Space.s4) {
-                        SettingRow(icon: "timer", title: "כמה זמן מחזיקים", text: Words.seconds(tools.dwell))
-                        Slider(value: Binding(get: { tools.dwell }, set: { tools.setDwell($0) }), in: ToolState.dwellRange, step: 0.1)
-                            .frame(width: 200)
-                            .accessibilityLabel("כמה זמן מחזיקים")
-                            .accessibilityIdentifier("settings.dwell")
-                    }
-                }
                 toggle($inkFills, "inkFills", "paintbrush.pointed", "מילוי בהחזקה", inkFills
                     ? "מחזיקים את העט בתוך צורה סגורה, והיא מתמלאת בצבע." : "החזקה בתוך צורה סגורה לא צובעת אותה.")
                 toggle($scribbleErases, "scribbleErases", "scribble", "קשקוש מוחק", scribbleErases
                     ? "מקשקשים עם העט על מה שכתוב, והוא נמחק." : "קשקוש נשאר על הדף כמו כל קו.")
             }
         }
-        Section("סרגל הכלים") {
+        Section {
             if !systemTools {
                 Button { arranging = true } label: {
                     SettingRow(icon: "slider.horizontal.3", title: ToolWords.arrange, text: "אילו כלים מופיעים בסרגל, ובאיזה סדר.")
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settings.toolOrder")
+            }
+            group(Self.rest, "ellipsis.circle", "writingRest") { writingRest }
+        }
+    }
+
+    private static let rest = "עוד אפשרויות"
+
+    /// What few change, a step behind the rest.
+    private var writingRest: some View {
+        Section {
+            if !systemTools {
+                if tools.snapsOnHold {
+                    HStack(spacing: Space.s4) {
+                        SettingRow(icon: "timer", title: "כמה זמן מחזיקים", text: "עד שהקו או הצורה מתיישרים: \(Words.seconds(tools.dwell))")
+                        Slider(value: Binding(get: { tools.dwell }, set: { tools.setDwell($0) }), in: ToolState.dwellRange, step: 0.1)
+                            .frame(width: 200)
+                            .accessibilityLabel("כמה זמן מחזיקים")
+                            .accessibilityIdentifier("settings.dwell")
+                    }
+                }
                 Picker(selection: $rulerUnits) {
                     ForEach(RulerUnits.allCases, id: \.self) { Text(RulerWords.name(of: $0)).tag($0) }
                 } label: { SettingRow(icon: "ruler", title: RulerWords.unitsTitle, text: RulerWords.unitsText) }
@@ -320,7 +331,7 @@ struct SettingsSheet: View {
         }
     }
 
-    private var gestures: some View {
+    @ViewBuilder private var gestures: some View {
         Section {
             toggle($pinchZoom, "pinchZoom", "arrow.up.left.and.arrow.down.right", "הגדלה בצביטה", pinchZoom
                 ? "שתי אצבעות מגדילות ומקטינות את הדף." : "הגודל לא משתנה באצבעות, רק בתפריט המחברת.")
@@ -328,16 +339,22 @@ struct SettingsSheet: View {
                 ? "הקשה מבטלת את הקו האחרון." : "ביטול רק בכפתור.")
             toggle($threeFingerRedo, "threeFingerRedo", "arrow.uturn.right", "הקשה בשלוש אצבעות: חזרה", threeFingerRedo
                 ? "הקשה מחזירה את מה שבוטל." : "חזרה רק בכפתור.")
-            toggle($tapsTwice, "tapsTwice", "hand.tap", "ביטול וחזרה בהקשה כפולה", tapsTwice
-                ? "צריך להקיש פעמיים, כך שהקשה בטעות לא מבטלת." : "הקשה אחת מספיקה.")
             toggle($restOpensWindow, "restOpensWindow", "rectangle.bottomhalf.inset.filled", "אצבע שנחה על הדף: חלון כתיבה", restOpensWindow
                 ? "החלון נפתח במקום שבו האצבע נחה." : "אצבע שנחה פותחת תפריט, ובו גם חלון הכתיבה.")
             toggle($fourFingerFocus, "fourFingerFocus", "rectangle.expand.vertical", "הקשה בארבע אצבעות: רק הדף", fourFingerFocus
                 ? "הקשה מסתירה את הסרגלים, ועוד הקשה מחזירה אותם." : "מסתירים את הסרגלים רק בתפריט המחברת.")
-            toggle($focusHelp, "focusHelp", "questionmark", "עזרה כשרואים רק את הדף", focusHelp
-                ? "כפתור קטן בפינה מראה מה עושות האצבעות." : "אין כפתור עזרה בפינה.")
             toggle($switcher, "switcher", "rectangle.righthalf.inset.filled.arrow.right", "החלקה מהקצה: רשימת המחברות", switcher
                 ? "אצבע שנכנסת מהקצה הימני פותחת את המחברות האחרונות." : "אצבע שנכנסת מהקצה הימני חוזרת לספרייה.")
+        }
+        Section {
+            group(Self.rest, "ellipsis.circle", "gesturesRest") {
+                Section {
+                    toggle($tapsTwice, "tapsTwice", "hand.tap", "ביטול וחזרה בהקשה כפולה", tapsTwice
+                        ? "צריך להקיש פעמיים, כך שהקשה בטעות לא מבטלת." : "הקשה אחת מספיקה.")
+                    toggle($focusHelp, "focusHelp", "questionmark", "עזרה כשרואים רק את הדף", focusHelp
+                        ? "כפתור קטן בפינה מראה מה עושות האצבעות." : "אין כפתור עזרה בפינה.")
+                }
+            }
         }
     }
 
