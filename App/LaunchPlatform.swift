@@ -90,7 +90,9 @@ extension Launch {
             return .init(id: UUID(), course: course, kind: .lecture, title: title, topic: topic, starts: starts, ends: starts + 90 * 60, room: room, material: material)
         }
         let day = Day(of: .now)
-        let today = sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: [])
+        let today = assigning != nil ? PenToday(now: .now, lessons: [lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 30, "אולם 3")],
+                                                due: assignments(statistics, economics, learning), exams: [.init(course: long, label: "מועד א׳", day: (day + 19).name, time: nil)])
+            : sample == "platform-quiet" ? PenToday(now: .now, lessons: [], due: [], exams: [])
             : sample == "platform-evening" ? PenToday(now: .now, lessons: [
                 lesson(learning, "הרצאה 11", "Overfitting, רגולריזציה ובחירת מודל", in: -120, "מעבדה 204", [deck]),
                 lesson(statistics, "הרצאה 6", "רווחי סמך לתוחלת", in: 1440, "3", Array(files.prefix(2))),
@@ -124,6 +126,13 @@ extension Launch {
             try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: deck, to: kept.appending(path: "\(hash).pdf"))
             for file in files.prefix(2) { ties.hashes[file.id] = hash }
+        }
+        // And so were the files of the assignments.
+        if assigning != nil, let pages = try? assignmentPages() {
+            let hash = String(repeating: "6", count: 64), kept = SederDesk.kept(in: folder)
+            try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: pages, to: kept.appending(path: "\(hash).pdf"))
+            for file in today.due.compactMap(\.material) { ties.hashes[file] = hash }
         }
         try ConnectFile.write(ties, to: folder.appending(path: "ties.json"))
         try ConnectFile.write(answers, to: SederDesk.kept(in: folder).appending(path: "answers.json"))

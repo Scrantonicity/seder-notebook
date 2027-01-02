@@ -35,9 +35,10 @@ struct HandInSheet: View {
         let name: String
     }
 
-    init(id: UUID, usual: String, went: String? = nil) {
+    init(id: UUID, usual: String) {
         (self.id, self.usual) = (id, usual)
-        _went = State(initialValue: went)
+        // The screenshot script: as after the system's list sent it.
+        _went = State(initialValue: Launch.assigning == "-after" ? usual + ".pdf" : nil)
     }
 
     private var notebook: Notebook? { store.notebook(id) }
@@ -197,8 +198,9 @@ struct HandInSheet: View {
     }
 
     private func make() async {
+        guard went == nil else { return }
         (made, failure) = (nil, nil)
-        guard !arriving, went == nil, let notebook else { return }
+        guard !arriving, let notebook else { return }
         do { made = try await HandInFile.make(of: notebook, store: store) } catch is CancellationError {
             // The pages changed, or the sheet is closed.
         } catch {

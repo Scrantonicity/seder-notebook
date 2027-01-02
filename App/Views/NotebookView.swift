@@ -109,7 +109,7 @@ struct NotebookView: View {
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // The screenshot script: the notebook as in a window half an iPad wide.
-            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half", "beside-half"].contains(Launch.sample) ? 590 : .infinity)
+            .frame(maxWidth: ["board-half", "tools-half", "tools-more", "things-half", "figures-half", "figures-lasso-half", "sound-half", "window-half", "words-half", "media-half", "media-stickers-half", "ruler-measure-half", "ruler-bar-left-half", "typed-half", "beside-half", "platform-assign-solve-half"].contains(Launch.sample) ? 590 : .infinity)
             // What shows between two pages, and past the last.
             .background(Color.desk.ignoresSafeArea())
             .overlay {
@@ -789,6 +789,8 @@ struct NotebookView: View {
                 canvas.view?.scroll(to: first, animated: false)
             }
         case "manager": managing = true
+        case "platform-assign-sheet", "platform-assign-again", "platform-assign-marked", "platform-assign-trouble", "platform-assign-after":
+            if let notebook = store.notebook(notebookID) { handIn(notebook) }
         case "history":
             await Launch.seedVersions(store, of: notebookID)
             historyOpen = true

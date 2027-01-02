@@ -399,6 +399,8 @@ struct LibraryView: View {
             case "platform-ask-page":
                 // As after a tap on the row.
                 if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) { show(page) }
+            case _ where screen.hasPrefix("platform-assign"):
+                if let seder, let assignment = await Launch.assign(seder, store) { path = [assignment] }
             case _ where screen.hasPrefix("platform-hand"):
                 if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) {
                     Launch.hand(seder, ask, page, store)
