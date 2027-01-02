@@ -100,6 +100,12 @@ extension NotebookStore {
 }
 
 extension Words {
+    /// "215 ק״ב", "2.4 מ״ב". In the app's own words whatever the iPad's language is, so that it keeps
+    /// its place in a line that has more numbers.
+    nonisolated static func size(_ bytes: Int) -> String {
+        bytes >= 1_000_000 ? String(format: "%.1f מ״ב", Double(bytes) / 1_000_000) : "\(max(1, bytes / 1000)) ק״ב"
+    }
+
     /// "היום, 14:20", "אתמול, 9:05", "ב־3 בינואר, 14:20". `joint`: what stands before the hour.
     static func moment(_ date: Date, now: Date, joint: String = ", ") -> String {
         let days = Day(of: now).number - Day(of: date).number

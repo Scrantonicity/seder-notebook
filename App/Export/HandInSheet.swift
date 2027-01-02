@@ -162,7 +162,7 @@ struct HandInSheet: View {
 
     private func facts(_ made: HandInFile) -> some View {
         VStack(alignment: .leading, spacing: Space.s1) {
-            Text("\(Words.pages(made.pages.count)), \(Words.weight(made.weight))").font(.app(.body, .medium)).foregroundStyle(Color.text).monospacedDigit()
+            Text("\(Words.pages(made.pages.count)), \(Words.size(made.weight))").font(.app(.body, .medium)).foregroundStyle(Color.text).monospacedDigit()
                 .accessibilityIdentifier("handin.size")
             ForEach([Words.leftOut(made.left, atEnd: made.leftAtEnd), made.taped ? "סרטי הכיסוי פתוחים בקובץ, ומה שמתחתם נראה." : nil].compactMap(\.self), id: \.self) {
                 Text($0).font(.app(.note)).foregroundStyle(Color.text2)

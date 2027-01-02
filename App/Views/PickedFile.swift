@@ -123,7 +123,7 @@ struct PickedFile: Identifiable {
     /// "קובץ PDF · 40 עמודים · 6.1 מ״ב". The mark behind the kind keeps the number after "PDF"
     /// in its place: digits behind Latin letters are read along with them.
     var details: String {
-        let size = bytes >= 1_000_000 ? String(format: "%.1f מ״ב", Double(bytes) / 1_000_000) : "\(max(1, bytes / 1000)) ק״ב"
+        let size = Words.size(bytes)
         let place = folders.dropFirst().last.map { "\($0) · " } ?? ""
         if isPicture { return "\(place)תמונה · \(size)" }
         if isLocked { return "\(place)קובץ PDF · נפתח עם סיסמה · \(size)" }

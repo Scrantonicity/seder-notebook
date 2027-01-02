@@ -340,6 +340,7 @@ import Testing
         #expect(Words.handIn(.changed(today), now: now, brief: true) == "השתנה מאז שיצא")
         #expect(Words.handIn(.marked(marked), now: now) == "סימנת שהוגש, 11:05")
         #expect(Words.handIn(.marked(yesterday), now: now) == "סימנת שהוגש אתמול, 14:20")
+        #expect([400, 215_300, 2_440_000].map(Words.size) == ["1 ק״ב", "215 ק״ב", "2.4 מ״ב"])
         #expect(Words.leftOut(0, atEnd: true) == nil && Words.leftOut(1, atEnd: true) == "דף ריק אחד שנוסף בסוף נשאר בחוץ." && Words.leftOut(3, atEnd: false) == "3 דפים ריקים נשארו בחוץ.")
     }
 }
