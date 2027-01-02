@@ -29,6 +29,8 @@ struct NotebookCanvas: UIViewRepresentable {
     var bar: ToolBarDock?
     /// The keys at the page's top corners are on screen.
     var bars = false
+    /// How high the bar of the search stands under those keys; 0 while it is closed.
+    var searchHeight: CGFloat = 0
     /// The notebook's name at the head of its first page; nil where it is not shown there.
     var name: String?
     var onName: () -> Void = {}
@@ -66,6 +68,7 @@ struct NotebookCanvas: UIViewRepresentable {
         view.onePage = onePage
         view.bar = bar
         view.bars = bars
+        view.searchHeight = searchHeight
         view.onName = onName
         view.name = name
         view.reload()
@@ -501,6 +504,12 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
     var bars = false {
         didSet { if bars != oldValue { setNeedsLayout() } }
     }
+    /// How high the bar of the search stands under them. The first page starts under it too, and goes back up when it closes.
+    var searchHeight: CGFloat = 0 {
+        didSet { if searchHeight != oldValue { setNeedsLayout() } }
+    }
+    /// What the search takes of the page's top, with the gap under it.
+    private var searchRoom: CGFloat { searchHeight > 0 ? searchHeight + Space.s2 : 0 }
     /// The notebook's name at the head of the first page, when it stands there.
     var name: String? {
         didSet {
@@ -1530,7 +1539,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         let (zoom, inset) = (canvas.zoomScale, canvas.contentInset)
         let mark = rect.offsetBy(dx: origin.x, dy: origin.y).applying(CGAffineTransform(scaleX: zoom, y: zoom))
         // The bar of the search lies over the top of the page.
-        let room = canvas.bounds.inset(by: inset).inset(by: UIEdgeInsets(top: 80, left: 0, bottom: 24, right: 0))
+        let room = canvas.bounds.inset(by: inset).inset(by: UIEdgeInsets(top: max(Space.s6, 80 - searchRoom), left: 0, bottom: 24, right: 0))
         var offset = canvas.contentOffset
         if mark.minY < room.minY || mark.maxY > room.maxY { offset.y = mark.midY - inset.top - canvas.bounds.inset(by: inset).height / 3 }
         if mark.minX < room.minX || mark.maxX > room.maxX { offset.x = mark.midX - canvas.bounds.width / 2 }
@@ -1653,7 +1662,7 @@ final class NotebookCanvasView: UIView, PKCanvasViewDelegate, UIPencilInteractio
         // And room for what floats, over the first page and under the last.
         let room = ToolBarLayout.room(bars: bars, dock: bar, safe: (safeTop, safeAreaInsets.bottom))
         let window = handle?.writing.covered(safeBottom: safeAreaInsets.bottom) ?? 0
-        let inset = UIEdgeInsets(top: room.top + (title == nil ? 0 : PageName.height), left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
+        let inset = UIEdgeInsets(top: room.top + searchRoom + (title == nil ? 0 : PageName.height), left: canvas.contentInset.left, bottom: max(room.bottom + window, things.covered), right: canvas.contentInset.right)
         let top = -canvas.contentInset.top
         if canvas.contentInset != inset { canvas.contentInset = inset }
         zoomPill.center = CGPoint(x: bounds.midX, y: 42 + room.top)

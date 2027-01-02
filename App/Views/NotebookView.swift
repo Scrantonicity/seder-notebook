@@ -261,7 +261,7 @@ struct NotebookView: View {
         return ZStack {
             NotebookCanvas(store: store, notebookID: notebook.id, tools: tools, pages: pages, handle: canvas, startAt: place.page, sight: place.sight,
                            focused: focused || trayAway || reading || textOnly, onePage: !notebook.isBoard && (notebook.onePage ?? onePage), night: isNight(notebook), reading: reading,
-                           bar: toolsShown ? dock : nil, bars: !focused, name: isNamed(notebook) ? notebook.title : nil, onName: { renaming = Renaming(notebook) }, onFocusTap: { focused.toggle() },
+                           bar: toolsShown ? dock : nil, bars: !focused, searchHeight: find.isOpen && !focused ? find.height : 0, name: isNamed(notebook) ? notebook.title : nil, onName: { renaming = Renaming(notebook) }, onFocusTap: { focused.toggle() },
                            onNight: { setNight(!isNight(notebook), notebook) },
                            onPencilOptions: {
                                // In focus there is no box to open them in.
@@ -494,7 +494,7 @@ struct NotebookView: View {
             .presented(with: store, thumbnails)
     }
 
-    /// What is asked for less, under the notebook's own name: sending and finding, the page on
+    /// What is asked for less, under the notebook's own name: its name, sending and finding, the page on
     /// screen, how the notebook is shown, and behind "עוד" what is needed once in a while.
     @ViewBuilder private func more(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool, beside: NotebookPlace.Beside?) -> some View {
         let reads = notebook.readOnly == true
@@ -503,6 +503,7 @@ struct NotebookView: View {
                 Button(ToolWords.redo, icon: "arrow.uturn.forward") { canvas.view?.redo() }.disabled(!canvas.canRedo)
                 if !notebook.isBoard { Button("דפים", icon: "square.on.square") { toggleStrip() } }
             }
+            Button("שינוי שם", icon: "pencil") { renaming = Renaming(notebook) }
             Button("שיתוף", icon: "square.and.arrow.up") { share(notebook, page: page) }.disabled(page == nil)
             Button(notebook.isBoard ? "חיפוש בלוח" : "חיפוש במחברת", icon: "magnifyingglass") { openFind() }
             if !notebook.isBoard { Button("תוכן וסימניות", icon: "list.bullet.indent") { contentsOpen = true } }
@@ -527,7 +528,6 @@ struct NotebookView: View {
     /// What is done to a notebook once in a while.
     @ViewBuilder private func rare(_ notebook: Notebook, page: Page?, reads: Bool) -> some View {
         Section {
-            Button("שינוי שם", icon: "pencil") { renaming = Renaming(notebook) }
             Button("הדפסה", icon: "printer") { startPrinting() }.disabled(page == nil)
             Button("היסטוריה", icon: "clock.arrow.circlepath") {
                 canvas.view?.flush() // the version of now is read from disk

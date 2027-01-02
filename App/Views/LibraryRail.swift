@@ -118,7 +118,8 @@ struct LibraryRail: View {
                     .lineLimit(subject.name.contains(" ") ? 2 : 1)
                     // A large word would go over to the next line in its middle. The subject's own screen has it large.
                     .dynamicTypeSize(...DynamicTypeSize.large)
-                    .minimumScaleFactor(0.6)
+                    // Any single word fits so. A long name keeps its letters, and its second line is cut.
+                    .minimumScaleFactor(0.85)
                     .allowsTightening(true)
                     .multilineTextAlignment(.center)
             }

@@ -310,7 +310,7 @@ struct PlusMark: View {
 
 /// The choices a hand makes while it writes, in a row of the box: a pen's first colours with a key to
 /// the rest, its three widths, and a line drawn as it draws, which opens all it has; what the eraser
-/// takes and how much; the figures; how the lasso goes around. One tap each.
+/// takes and how much; the figures, with a key to the rest; how the lasso goes around. One tap each.
 struct ToolStrip: View {
     @Bindable var tools: ToolState
     let canvas: CanvasHandle
@@ -368,7 +368,14 @@ struct ToolStrip: View {
                     pill(ToolWords.boxLoop, "rectangle.dashed", words, style.boxed) { tools.style.boxed = true }
                 }
             case .shapes:
-                group { FigureKeys(tools: tools) }
+                group {
+                    FigureKeys(tools: tools, figures: Figure.quick(colours, with: style.figure))
+                    Button { open.panel = .figures } label: { PlusMark() }
+                        .buttonStyle(PressStyle(isKey: true))
+                        .accessibilityLabel(ToolWords.otherFigures)
+                        .accessibilityIdentifier("tools.strip.figures")
+                        .modifier(StripPanel(panel: .figures, tools: tools, canvas: canvas, open: $open))
+                }
             case .hand:
                 EmptyView()
             }
@@ -498,9 +505,19 @@ private struct StripPanel: ViewModifier {
     let canvas: CanvasHandle
     @Binding var open: ToolBarOpen
 
+    /// What the panel shows when it is not all there is to choose.
+    private var only: ToolOption? {
+        switch panel {
+        case .colours: .colour
+        case .fill: .fill
+        case .figures: .figure
+        case .all, .colour: nil
+        }
+    }
+
     func body(content: Content) -> some View {
         content.popover(isPresented: Binding(get: { open.panel == panel }, set: { if !$0, open.panel == panel { open.panel = nil } })) {
-            ToolOptions(tools: tools, canvas: canvas, only: panel == .colours ? .colour : panel == .fill ? .fill : nil)
+            ToolOptions(tools: tools, canvas: canvas, only: only)
                 .background { PageUnder(canvas: canvas) }
                 .presentationCompactAdaptation(.popover)
                 .environment(\.layoutDirection, .rightToLeft)

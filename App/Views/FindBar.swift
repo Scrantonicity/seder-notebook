@@ -8,6 +8,8 @@ import SwiftUI
 @Observable
 final class FindSession {
     var isOpen = false
+    /// How high its bar stands over the page: the page begins under it.
+    var height: CGFloat = 0
     var query = ""
     /// The places found, of the kind it is narrowed to.
     private(set) var hits: [FindHit] = []
@@ -191,6 +193,7 @@ struct FindBar: View {
         .padding(.horizontal, Space.s1)
         .frame(maxWidth: 520)
         .modifier(FloatBox())
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { find.height = $0 }
         .padding(.horizontal, Space.s4)
         .onAppear { if find.query.isEmpty { typing = true } }
         .onChange(of: find.hits.count) { _, count in

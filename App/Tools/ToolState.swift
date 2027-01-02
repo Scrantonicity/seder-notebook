@@ -181,6 +181,14 @@ nonisolated enum Figure: String, Codable, CaseIterable, Sendable {
     case line, arrow, connector, rectangle, ellipse, triangle, star, diamond, polygon
 
     var isLine: Bool { self == .line || self == .arrow || self == .connector }
+
+    /// The figures in the row of choices before its key to the rest: the ones drawn most, and in
+    /// the last place the chosen one when it is not among them.
+    static func quick(_ most: Int, with chosen: Figure) -> [Figure] {
+        let first = Array([line, arrow, rectangle, ellipse, triangle].prefix(most))
+        return first.contains(chosen) ? first : first.dropLast() + [chosen]
+    }
+
     var form: ShapeBody.Form {
         switch self {
         case .line, .arrow, .connector: .line

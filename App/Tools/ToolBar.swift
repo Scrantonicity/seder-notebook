@@ -179,8 +179,8 @@ extension ToolStyle {
 /// of the box's pages is shown.
 struct ToolBarOpen: Equatable {
     /// What a tool has to choose and its row does not show; its colours, from the key after them or
-    /// from the one in hand; how wide the chosen one of its widths is; and what fills a figure.
-    enum Panel { case all, colours, colour, fill }
+    /// from the one in hand; how wide the chosen one of its widths is; what fills a figure; and all the figures.
+    enum Panel { case all, colours, colour, fill, figures }
 
     /// The tool whose choices are open, in a row of the box.
     var options: ToolSlot?
@@ -471,6 +471,7 @@ enum ToolWords {
     static let remove = "הסרה"
     static let ruler = "סרגל"
     static let figure = "צורה"
+    static let otherFigures = "עוד צורות"
     static let sides = "צלעות"
     static let route = "מסלול הקו"
     static let start = "ההתחלה"
