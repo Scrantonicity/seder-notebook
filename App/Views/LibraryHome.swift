@@ -50,7 +50,7 @@ struct LibraryHome<Lessons: View, Latest: View>: View {
                 }
                 // Asked until there is a subject, and as long as those there are were chosen right here.
                 if store.subjects.allSatisfy({ picked.values.contains($0.id) }) {
-                    FirstSubjects(picked: $picked) { naming = SubjectNaming(open: true) }.padding(.horizontal, LibraryView.margin)
+                    FirstSubjects(picked: $picked) { naming = SubjectNaming(open: true) }
                 } else {
                     HomeHeading(title: "נושאים") { EmptyView() }
                     folders.padding(.horizontal, LibraryView.margin)
@@ -132,7 +132,7 @@ private struct HomeHeading<Way: View>: View {
     }
 }
 
-/// What the student learns, asked where the subjects will be: a touch on a cover makes its subject,
+/// What the student learns, asked where the subjects will be, in one row: a touch on a cover makes its subject,
 /// and another takes it back as long as nothing is in it.
 private struct FirstSubjects: View {
     @Environment(NotebookStore.self) private var store
@@ -145,32 +145,37 @@ private struct FirstSubjects: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("מה לומדים הסמסטר?").font(.appTitle(.title)).foregroundStyle(Color.text).openingWords()
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("home.question")
-            Text("נוגעים בנושא, והוא נוסף למחברות.").font(.app(.body)).foregroundStyle(Color.text2).openingWords()
-                .padding(.top, Space.s1)
-                .padding(.bottom, Space.s5)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilitySize ? 156 : 132, maximum: 172), spacing: Space.s5, alignment: .top)], alignment: .leading, spacing: Space.s7) {
-                ForEach(Self.offered, id: \.0) { name, colour in
-                    let on = picked[name] != nil
-                    Button { touch(name, colour) } label: {
-                        cell(name, isOn: on) { CourseCover(family: CourseArt.family(of: name), tones: CourseTones(colour: colour, shade: nil)) }
-                    }
+            HStack(spacing: Space.s3) {
+                Text("מה לומדים הסמסטר?").font(.appTitle(.heading)).foregroundStyle(Color.text).openingWords()
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("home.question")
+                Spacer(minLength: 0)
+                Button(action: another) { Text("נושא אחר").modifier(LinkLook()) }
                     .buttonStyle(PressStyle())
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(name)
-                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityIdentifier("home.offered")
+                    .accessibilityIdentifier("home.addSubject")
+            }
+            .frame(minHeight: Size.control)
+            .padding(.horizontal, LibraryView.margin)
+            Text("נוגעים בנושא, והוא נוסף למחברות.").font(.app(.body)).foregroundStyle(Color.text2).openingWords()
+                .padding(.horizontal, LibraryView.margin)
+                .padding(.bottom, Space.s4)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: Space.s4) {
+                    ForEach(Self.offered, id: \.0) { name, colour in
+                        let on = picked[name] != nil
+                        Button { touch(name, colour) } label: {
+                            cell(name, isOn: on) { CourseCover(family: CourseArt.family(of: name), tones: CourseTones(colour: colour, shade: nil)) }
+                        }
+                        .buttonStyle(PressStyle())
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(name)
+                        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityIdentifier("home.offered")
+                        .frame(width: LibraryGrid.folder(largeWords: textSize.isAccessibilitySize).lowerBound)
+                    }
                 }
-                Button(action: another) {
-                    cell("נושא אחר", isOn: false) { Color.field.overlay { Image(icon: "plus").font(.iconLarge).foregroundStyle(Color.text2) } }
-                }
-                .buttonStyle(PressStyle())
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("נושא אחר")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("home.addSubject")
+                .padding(.horizontal, LibraryView.margin)
+                .padding(.vertical, Space.s2) // the shadows, and the ring of a chosen one
             }
         }
         .felt(.selection, picked)
@@ -206,10 +211,12 @@ private struct FirstSubjects: View {
 
 /// Folders side by side, as many as fit.
 struct FolderGrid<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var textSize
     @ViewBuilder let content: Content
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: LibraryGrid.folder.lowerBound, maximum: LibraryGrid.folder.upperBound), spacing: Space.s7, alignment: .top)],
+        let width = LibraryGrid.folder(largeWords: textSize.isAccessibilitySize)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: width.lowerBound, maximum: width.upperBound), spacing: Space.s7, alignment: .top)],
                   alignment: .leading, spacing: Space.s7) { content }
             // The papers of the last folder in a row show past its edge.
             .padding(.trailing, Space.s3)

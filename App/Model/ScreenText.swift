@@ -348,8 +348,9 @@ struct LibraryGrid: Equatable {
     static let sideBar: CGFloat = 296
     /// From this width the rail stands beside the notebooks, and under it lies below them.
     static let rail: CGFloat = 600
-    /// A subject's folder is no narrower and no wider than this.
-    static let folder: ClosedRange<CGFloat> = 128...190
+    /// A subject's folder is no narrower and no wider than this: two thirds of a notebook on the first screen, which is what
+    /// the student comes for. With very large words the names need the room.
+    static func folder(largeWords: Bool) -> ClosedRange<CGFloat> { largeWords ? 156...190 : 112...138 }
     /// The most the field that finds a notebook is wide.
     static let search: CGFloat = 320
     /// The cards of the first screen are no wider.
