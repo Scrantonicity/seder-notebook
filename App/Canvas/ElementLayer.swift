@@ -2014,7 +2014,10 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     override var accessibilityElements: [Any]? {
         get {
             var read: [Any] = [typing?.view, bar?.isHidden == false ? bar : nil].compactMap(\.self)
-            for slot in layout.slots where onScreen(CGRect(origin: .zero, size: slot.frame.size), of: slot.id).intersects(bounds) {
+            // By the page's frame on the canvas: where a page's own space begins is not its corner on a board,
+            // and finding it by the page walks them all, for every page.
+            let seen = CGRect(x: offset.x / zoom, y: offset.y / zoom, width: bounds.width / zoom, height: bounds.height / zoom)
+            for slot in layout.slots where slot.frame.intersects(seen) {
                 for element in elements(on: slot.id) where element.isKnown && !element.isHidden && (typing == nil || element.id != chosen?.element.id) {
                     let spoken = SpokenElement(accessibilityContainer: self)
                     spoken.accessibilityLabel = Self.words(element)
