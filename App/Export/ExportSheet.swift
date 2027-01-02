@@ -9,6 +9,9 @@ struct ExportRequest: Identifiable {
     var page: UUID?
     /// Pages the student has already chosen: they go out unless something else is asked for.
     var chosen: [UUID] = []
+    /// The notebook answers an assignment and its file is to be handed in: what it is called until
+    /// the student says otherwise.
+    var handIn: String?
 }
 
 /// Files of notebooks, to send or to keep. It makes them at once as they were made last time, and
@@ -68,6 +71,10 @@ struct ExportSheet: View {
     private var takesSound: Binding<Bool> { kind == .notebook ? $recordings : $sound }
 
     var body: some View {
+        if let name = request.handIn, let notebook = request.notebooks.first { HandInSheet(id: notebook, usual: name) } else { sending }
+    }
+
+    private var sending: some View {
         VStack(spacing: 0) {
             SheetBar(title: notebooks.count > 1 ? "שיתוף \(notebooks.count) מחברות" : "שיתוף") {
                 RoundKey("סגירה", "xmark") { dismiss() }
@@ -312,11 +319,14 @@ struct RangeField: View {
     }
 }
 
-/// The system's list of where files can go.
-private struct ShareFiles: UIViewControllerRepresentable {
+/// The system's list of where files can go. `done` is told what was chosen there, and whether it was finished.
+struct ShareFiles: UIViewControllerRepresentable {
     let urls: [URL]
+    var done: ((UIActivity.ActivityType?, Bool) -> Void)?
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+        if let done { controller.completionWithItemsHandler = { activity, completed, _, _ in done(activity, completed) } }
+        return controller
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

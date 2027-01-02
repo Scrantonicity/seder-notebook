@@ -92,6 +92,11 @@ nonisolated enum Size {
     static let capsule: CGFloat = 38
     /// A round patch of a subject's colour to choose.
     static let patch: CGFloat = 34
+    /// The sheet of a file to hand in, and the picture of one of its pages.
+    static let handIn: CGFloat = 620
+    static let handInPage = CGSize(width: 96, height: 136)
+    /// The most the way to the file of an assignment takes of a notebook's top bar.
+    static let handInKey: CGFloat = 96
     /// A small sheet that asks for one thing, at its widest.
     static let smallSheet: CGFloat = 480
     /// A round patch of a colour to choose: a pen's colour, a saved pen.
