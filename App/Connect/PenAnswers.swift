@@ -28,8 +28,13 @@ nonisolated struct PenMe: Codable, Equatable, Sendable {
         /// 1 to 6.
         let colour: Int
     }
-    /// What the institution has open. Of what the platform says here, this build reads the material alone.
-    struct Can: Codable, Equatable, Sendable { let material: Bool }
+    /// What the institution has open. What an earlier platform does not say is not open.
+    struct Can: Codable, Equatable, Sendable {
+        let material: Bool
+        var asks: Bool?
+        /// Whether a page may be handed back.
+        var pages: Bool?
+    }
     let account: String
     let institution: Institution
     let courses: [Course]
@@ -93,6 +98,78 @@ nonisolated struct PenMaterial: Decodable, Equatable, Identifiable, Sendable {
         return (hash.lowercased(), link, ending)
     }
 }
+
+/// A question the student chose, on the platform, to solve by hand.
+nonisolated struct PenAsk: Codable, Equatable, Identifiable, Sendable {
+    enum State: String, OpenList { case open, other }
+    /// The page the question is on. `page` counts from 1, and is nil when it is not known.
+    struct Source: Codable, Equatable, Sendable {
+        let id: UUID
+        let page: Int?
+    }
+    let id: UUID
+    let at: Date
+    let course: UUID
+    let title: String
+    /// Its words. Nil when the platform has only the page.
+    let question: String?
+    let material: Source?
+    let state: State
+    /// Whether it takes pages back. What is not said is no.
+    var back: Bool? = nil
+}
+
+/// What is asked before a page's picture is sent. Ids are written as they are sent, in small letters.
+nonisolated struct PenPut: Codable, Equatable, Sendable {
+    let ask: String
+    /// The name of this sending: the same one again is the same page, and is not taken twice.
+    let upload: String
+    let bytes: Int
+    let revision: Int
+    /// The revision the site was last known to have. Nil for none, and sent as null.
+    let base: Int?
+
+    func encode(to encoder: Encoder) throws {
+        var all = encoder.container(keyedBy: CodingKeys.self)
+        try all.encode(ask, forKey: .ask)
+        try all.encode(upload, forKey: .upload)
+        try all.encode(bytes, forKey: .bytes)
+        try all.encode(revision, forKey: .revision)
+        try all.encode(base, forKey: .base)
+    }
+}
+
+/// Where to put the picture.
+nonisolated struct PenPlace: Decodable, Equatable, Sendable {
+    let url: URL
+    let headers: [String: String]?
+}
+
+/// The picture is there: from now on it is the page on the site.
+nonisolated struct PenDone: Codable, Equatable, Sendable {
+    struct Size: Codable, Equatable, Sendable { let width: Double, height: Double }
+    let ask: String
+    let upload: String
+    let revision: Int
+    let base: Int?
+    /// The page's, in points.
+    let size: Size
+    let changedAt: Date
+
+    func encode(to encoder: Encoder) throws {
+        var all = encoder.container(keyedBy: CodingKeys.self)
+        try all.encode(ask, forKey: .ask)
+        try all.encode(upload, forKey: .upload)
+        try all.encode(revision, forKey: .revision)
+        try all.encode(base, forKey: .base)
+        // A page beside a slide is seldom a whole number of points high, and the platform takes nothing else.
+        try all.encode(Size(width: size.width.rounded(), height: size.height.rounded()), forKey: .size)
+        try all.encode(changedAt, forKey: .changedAt)
+    }
+}
+
+/// What came of an answer: the pages the site does not have. With one of them, nothing was taken.
+nonisolated struct PenTaken: Decodable, Equatable, Sendable { let missing: [String] }
 
 /// The lessons of this week, what is due, and the exams ahead.
 nonisolated struct PenToday: Codable, Equatable, Sendable {

@@ -87,6 +87,11 @@ nonisolated struct Page: Codable, Identifiable, Hashable {
     /// and in an index an earlier build wrote.
     var waiting: Bool?
 
+    /// The question of the learning platform this page answers (`SederDesk.open`), by its id. A
+    /// page added after it answers the same one; a copy of it does not. Absent for every other
+    /// page, and in an index an earlier build wrote.
+    var ask: UUID?
+
     var isWaiting: Bool { waiting ?? false }
     var lineSpacing: LineSpacing { spacing ?? .regular }
     var isBookmarked: Bool { bookmarked ?? false }

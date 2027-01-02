@@ -1,7 +1,8 @@
 import Foundation
 
-/// The calls between the notebook and the learning platform, one function each. All of them read:
-/// nothing here sends what is in a notebook. Signing in and out is the only thing that is sent.
+/// The calls between the notebook and the learning platform, one function each. What is in a
+/// notebook goes out only through `put` and `upload`, and only from `SederAnswers.swift`: the pages of a
+/// question, when the student hands it back.
 /// A call asks once and answers, or throws a `PenError`; when to ask again is its caller's to decide.
 ///
 /// What comes back is read as builds of any age must read it: a field this build does not know
@@ -54,6 +55,46 @@ nonisolated struct PenAPI: Sendable {
     }
 
     func material(_ id: UUID) async throws -> PenMaterial { try await answer("GET", "material/\(wire(id))") }
+
+    /// The questions that wait to be solved by hand, the newest first.
+    func asks() async throws -> PenList<PenAsk> { try await answer("GET", "asks") }
+
+    /// The question has its page: it waits no longer. Saying so again changes nothing.
+    func opened(_ ask: UUID) async throws { _ = try await self.ask("POST", "asks/\(wire(ask))/opened", after: nil, body: NoBody?.none) }
+
+    // MARK: Handing back
+
+    /// Asks where to put a page's picture. Nil when this very sending is already the page on the
+    /// site. Nothing changes there before `done`.
+    func put(_ page: PenPut, as id: String) async throws -> PenPlace? {
+        struct Said: Decodable { let have: Bool?, url: URL?, headers: [String: String]? }
+        let said: Said = try await answer("PUT", "pages/\(id)", body: page)
+        if said.have == true { return nil }
+        guard let url = said.url else { throw PenError.unreadable }
+        return PenPlace(url: url, headers: said.headers)
+    }
+
+    /// The picture, straight to where `put` said. The token does not go there.
+    func upload(_ data: Data, to place: PenPlace) async throws {
+        try checkLink(place.url)
+        var request = URLRequest(url: place.url)
+        hush(&request)
+        request.httpMethod = "PUT"
+        for (name, value) in place.headers ?? [:] { request.setValue(value, forHTTPHeaderField: name) }
+        let (_, response) = try await reached { try await session.upload(for: request, from: data, delegate: NoRedirect.one) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw status == 413 ? PenError.tooLarge : .other(status: status, code: nil) }
+    }
+
+    /// The picture is there: it takes the place of the page the site had.
+    func done(_ page: PenDone, as id: String) async throws { _ = try await ask("POST", "pages/\(id)/done", after: nil, body: page) }
+
+    /// These pages are the answer to the question, in place of an earlier one. Gives the pages the
+    /// site does not have: with one of them, nothing was taken.
+    func answer(_ ask: UUID, pages: [String]) async throws -> [String] {
+        let taken: PenTaken = try await answer("POST", "asks/\(wire(ask))/answer", body: ["pages": pages])
+        return taken.missing
+    }
 
     /// The bytes behind a signed link, in a temporary file that is the caller's to move or remove.
     func download(_ link: URL) async throws -> URL {
@@ -163,7 +204,7 @@ nonisolated struct PenAPI: Sendable {
     }
 }
 
-/// Why a call did not do what was asked. The first six are the platform's own answers, known
+/// Why a call did not do what was asked. Down to `tooOften` they are the platform's own answers, known
 /// by the code in the body and not by the status alone: a campus network's sign-in page can
 /// answer 401 or 404 too, and that must not sign anyone out or drop anything.
 nonisolated enum PenError: Error, Equatable {
@@ -177,6 +218,12 @@ nonisolated enum PenError: Error, Equatable {
     case notFound
     /// The request itself is wrong: a fault of this app, not to be repeated.
     case badRequest
+    /// The site has another revision of the page than the one this iPad knew of, and which. The one here stays as it is.
+    case newerThere(revision: Int?)
+    /// The page's picture did not get to the site, or not whole: it is sent again.
+    case noFile
+    /// A file of the page is over the platform's limit.
+    case tooLarge
     /// Too often. Nothing is asked again for that many seconds.
     case tooOften(retryAfter: TimeInterval)
     /// No answer came.
@@ -186,11 +233,15 @@ nonisolated enum PenError: Error, Equatable {
     /// Any other refusal.
     case other(status: Int, code: String?)
 
+    /// The scope of the consent to hand pages back.
+    static let handingBack = "pen_pages"
+
     init(_ response: HTTPURLResponse, body: Data) {
         struct Body: Decodable {
             struct Refusal: Decodable {
                 let code: String
                 let scope: String?
+                let revision: Int?
             }
             let error: Refusal
         }
@@ -200,7 +251,10 @@ nonisolated enum PenError: Error, Equatable {
         case "SDR-PEN-002": self = .closedByInstitution
         case "SDR-PEN-003": self = .consentMissing(scope: refusal?.scope)
         case "SDR-PEN-004": self = .notFound
+        case "SDR-PEN-005": self = .newerThere(revision: refusal?.revision)
+        case "SDR-PEN-006": self = .tooLarge
         case "SDR-PEN-007": self = .badRequest
+        case "SDR-PEN-008": self = .noFile
         case _ where response.statusCode == 429:
             self = .tooOften(retryAfter: Self.wait(response.value(forHTTPHeaderField: "Retry-After")))
         case let code: self = .other(status: response.statusCode, code: code)

@@ -5,10 +5,13 @@ import Observation
 /// lessons, the dates ahead and the courses' files. The screens ask it, and it asks the platform
 /// through `SederConnection`.
 ///
-/// It only reads. Nothing the student wrote is sent, and in no state is a notebook moved, renamed
-/// or deleted by it. A page is added to one only when the student asks for a file to be.
+/// What the student wrote is sent only when they hand a question back, and then its pages alone
+/// (`SederAnswers.swift`). In no state is a notebook moved, renamed or deleted by it. A page is added
+/// to one only when the student asks for a file to be.
 ///
 ///     <library>/connection/<account>/ties.json            which subject and notebook belong to what (`Ties`)
+///     <library>/connection/<account>/handed.json          the questions solved here, and what was handed back (`HandBacks`)
+///     <library>/connection/<account>/sending/             the pictures of pages that were handed back and did not leave yet
 ///     <library>/connection/<account>/kept/answers.json    what the platform last said (`KeptAnswers`)
 ///     <library>/connection/<account>/kept/<sha256>.pdf    files brought ahead (`MaterialCache`)
 ///     <library>/connection/<account>/kept/<sha256>.docx   one that has no PDF, until its pages are made (`CoursePages`)
@@ -35,6 +38,34 @@ final class SederDesk {
     /// have a PDF by then.
     @ObservationIgnored var unmade: Set<String> = []
 
+    /// The questions chosen on the platform to be solved by hand, as it last said (`SederAsks.swift`).
+    var asks: [PenAsk] = []
+    /// Those that have their page here, while the platform is yet to be told.
+    var opened: Set<UUID> = []
+    /// Whether a pencil is down, of each notebook on the screen: nothing is asked meanwhile.
+    @ObservationIgnored var pens: [ObjectIdentifier: () -> Bool] = [:]
+    @ObservationIgnored var asksAsked = Date.distantPast
+    /// When there was last something new to wait for: the app came to the front, or a question came.
+    @ObservationIgnored var asksStirred = Date.distantPast
+    /// The platform refused, and is not asked again before the app comes to the front.
+    @ObservationIgnored var asksRest = false
+    @ObservationIgnored var areAsksWanted = false
+    @ObservationIgnored var telling: Task<Void, Never>?
+
+    /// The questions this account solved here, and what was handed back of each (`SederAnswers.swift`).
+    var handed = HandBacks()
+    /// Why the last handing back of a question did not go through.
+    var handTrouble: [UUID: HandTrouble] = [:]
+    /// The question whose pages are on their way.
+    var leaving: UUID?
+    @ObservationIgnored var handing: Task<Void, Never>?
+    /// Asks the system to let the app run on for some seconds after it is left. Gives what ends that.
+    @ObservationIgnored let seconds: () -> () -> Void
+    /// Ends the seconds that were asked for.
+    @ObservationIgnored var endSeconds: (() -> Void)?
+    /// What waits is not tried again before this.
+    @ObservationIgnored var handNext = Date.distantPast
+
     @ObservationIgnored let store: NotebookStore
     @ObservationIgnored let lessons: LessonDesk
     @ObservationIgnored let settings: UserDefaults
@@ -51,8 +82,9 @@ final class SederDesk {
     @ObservationIgnored var isBringingWanted = false
 
     init(connection: SederConnection, store: NotebookStore, lessons: LessonDesk, settings: UserDefaults = .standard, now: @escaping () -> Date = { .now },
-         pages: @escaping (URL) async throws -> URL = { try await CoursePages.pdf(of: $0) }) {
-        makePages = pages
+         pages: @escaping (URL) async throws -> URL = { try await CoursePages.pdf(of: $0) },
+         seconds: @escaping () -> () -> Void = { SederDesk.moreSeconds() }) {
+        (makePages, self.seconds) = (pages, seconds)
         (self.connection, self.store, self.lessons, self.settings, self.now) = (connection, store, lessons, settings, now)
         load()
     }
@@ -112,6 +144,17 @@ final class SederDesk {
         show()
     }
 
+    /// A question came that was not known: its course, or what is open to the student, may be new
+    /// too. What was known stays where this does not get through.
+    func learnMe() async {
+        let folder = connection.accountFolder
+        guard let me = try? await connection.whoAmI(), folder == connection.accountFolder else { return show() }
+        kept.me = me
+        settleSubjects()
+        keepAnswers()
+        show()
+    }
+
     /// Hands the lessons to the desk that shows them with those of every other source.
     private func show() {
         lessons.platform = isShown ? (kept.today?.lessons ?? []).map(card) : nil
@@ -128,6 +171,7 @@ final class SederDesk {
             load()
         }
         await refresh(anyway: true)
+        wakeAsks()
     }
 
     /// The subjects the student has not touched go, and so does what the platform said. Every
@@ -147,7 +191,9 @@ final class SederDesk {
         ties.courses.removeAll { tie in !store.subjects.contains { $0.id == tie.subject } }
         keepTies(in: folder)
         if let folder { try? FileManager.default.removeItem(at: Self.kept(in: folder)) }
+        leaveAnswers(folder)
         (kept, ties, coming, failed, bare) = (KeptAnswers(), Ties(), [:], [:], [:])
+        (asks, opened, asksAsked) = ([], [], .distantPast)
         (reasons, gone, unmade) = ([:], [], [])
     }
 
@@ -211,6 +257,7 @@ final class SederDesk {
         guard let folder = connection.accountFolder else { return }
         kept = ConnectFile.read(KeptAnswers.self, at: Self.kept(in: folder).appending(path: "answers.json")) ?? KeptAnswers()
         ties = ConnectFile.read(Ties.self, at: folder.appending(path: "ties.json")) ?? Ties()
+        handed = ConnectFile.read(HandBacks.self, at: Self.handed(in: folder)) ?? HandBacks()
         show()
     }
 

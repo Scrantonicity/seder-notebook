@@ -1,0 +1,6 @@
+{
+  "url": "https://files.example/put-picture",
+  "headers": {
+    "Content-Type": "image/png"
+  }
+}

@@ -389,7 +389,21 @@ struct LibraryView: View {
             case "lesson-new", "lessons-link", "syllabus":
                 try? await Task.sleep(for: .seconds(1))
                 lessonsOpen = true
-            case "platform-home", "platform-half", "platform-quiet", "platform-evening": break // the first screen
+            case "platform-home", "platform-half", "platform-quiet", "platform-evening", "platform-ask", "platform-ask-half": break // the first screen
+            case "platform-ask-failed":
+                // Coming to the front forgets what failed before, and a slow machine comes there late.
+                for _ in 0..<10 {
+                    try? await Task.sleep(for: .seconds(1))
+                    if let seder, let file = seder.waiting.first.flatMap(seder.file(of:)) { seder.failed[file] = .offline }
+                }
+            case "platform-ask-page":
+                // As after a tap on the row.
+                if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) { show(page) }
+            case _ where screen.hasPrefix("platform-hand"):
+                if let seder, let ask = seder.waiting.first, let page = await seder.open(ask) {
+                    Launch.hand(seder, ask, page, store)
+                    show(page)
+                }
             case "platform-course", "platform-files", "platform-bare": (atHome, chosenShelf) = (false, Launch.platformSubject(store).map(Library.Shelf.subject) ?? chosenShelf)
             case "settings", "order", "copies", "copies-cloud", "lessons-settings", "settings-writing", "settings-typing", "move-in", "report", "about", "course-site", "platform-off", "platform-on", "platform-again":
                 try? await Task.sleep(for: .seconds(1))
@@ -591,6 +605,11 @@ struct LibraryView: View {
 
     /// A file from another app. It comes as a copy made for this one, and several come one by one.
     private func arrive(_ url: URL) {
+        if SederDesk.ask(in: url) != nil {
+            // Only a question that waits here, and never over something that is open on the screen.
+            Task { if let seder, let ask = await seder.ask(at: url), !isCovered, let page = await seder.open(ask) { show(page) } }
+            return
+        }
         guard !SoundImport.reads(url) else { return } // `RecordingArrival` asks where it goes
         arrived.append(url)
         if !isTaken { showArrived() }
@@ -752,6 +771,7 @@ struct LibraryView: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if place == .notebooks { tabs.padding(.bottom, Space.s5) }
+                if place != .search { askRow }
                 if shown.isEmpty {
                     ScrollView {
                         over
@@ -807,6 +827,14 @@ struct LibraryView: View {
         }
     }
 
+    @ViewBuilder private var askRow: some View {
+        if let seder { AskRow(desk: seder) { show($0) } }
+    }
+
+    private func show(_ page: NotebookLink) {
+        unlocked([page.notebook]) { open.open(page.notebook, at: page.page) }
+    }
+
     // MARK: The first screen
 
     private func home(width: CGFloat) -> some View {
@@ -820,6 +848,7 @@ struct LibraryView: View {
             : begin + [QuickWay(id: "home.import", title: "ייבוא קובץ", icon: "arrow.down.doc") { pickingFile = true }]
         return LibraryHome(width: width, quick: quick, naming: $naming, acts: subjectActs, open: { go($0) }, bring: { pickingFile = true }) {
             if let seder { SederAgain(desk: seder) }
+            askRow
             if let lessons {
                 LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
                     unlocked: { notebook, act in unlocked([notebook], act) }

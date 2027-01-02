@@ -5,8 +5,8 @@ import Observation
 /// Whether this iPad is connected to the learning platform, and as whom.
 ///
 /// The notebook does not need it: every page is here with or without a connection, and nothing
-/// that happens to the connection hides, changes or removes one. It only reads: nothing the
-/// student wrote goes out through it. A build that was given no address has none (`SederDesk`).
+/// that happens to the connection hides, changes or removes one. What the student wrote goes out
+/// through it only when they hand a question back (`SederAnswers.swift`). A build that was given no address has none (`SederDesk`).
 ///
 ///     <library>/connection/connection.json       who is connected
 ///     <library>/connection/<account>/            what belongs to that account and to no other
@@ -24,7 +24,8 @@ final class SederConnection {
     }
 
     private(set) var state: State
-    /// A consent the platform asks for and the student has not given: its name. Cleared when the
+    /// A consent the platform asks for and the student has not given: its name. Not that of handing
+    /// back, which is asked for where a page is handed back. Cleared when the
     /// app comes to the front, as they may have given it since.
     private(set) var missingConsent: String?
 
@@ -97,7 +98,7 @@ final class SederConnection {
                 self.token = nil
                 try? vault.clear()
                 state = .needsSignIn
-            case .consentMissing(let scope):
+            case .consentMissing(let scope) where scope != PenError.handingBack:
                 missingConsent = scope ?? ""
             case .tooOften(let wait):
                 keep { $0.quietUntil = now().addingTimeInterval(min(wait, 3600)) }

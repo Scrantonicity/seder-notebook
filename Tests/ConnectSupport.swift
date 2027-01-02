@@ -144,12 +144,25 @@ nonisolated final class Campus: Sendable {
         var files: [UUID: [PenFile]] = [:]
         /// A file that is not here has no PDF.
         var pdfs: [UUID: Data] = [:]
+        /// The questions that wait. One that was opened waits no longer.
+        var asks: [PenAsk] = []
         /// What the platform gives of a file that has no PDF.
         var originals: [UUID: (mime: String, data: Data)] = [:]
         /// Said to every download of an original.
         var insteadOfOriginal: StubPlatform.Answer?
         /// Said to every call but signing in and out.
         var instead: StubPlatform.Answer?
+        /// Said to the calls that have these words in them.
+        var refuses: (step: String, answer: StubPlatform.Answer)?
+        /// Calls with these words in them are done, and their answer is lost on the way.
+        var loses: String?
+        /// The pages that were handed back: the sending each came in, and its revision.
+        var pages: [String: (upload: String, revision: Int)] = [:]
+        /// How many bytes each sending said it has, and the pictures that came.
+        var places: [String: Int] = [:]
+        var uploads: [String: Data] = [:]
+        /// The pages of each question's answer.
+        var answers: [UUID: [String]] = [:]
     }
     let says: Locked<Says>
     let platform = StubPlatform()
@@ -158,7 +171,12 @@ nonisolated final class Campus: Sendable {
         let says = Locked(Says(me: try PenAPI.decoder.decode(PenMe.self, from: fixture("me")),
                                today: try PenAPI.decoder.decode(PenToday.self, from: fixture("today"))))
         self.says = says
-        platform.answers { [origin = platform.origin] asked in says.withLock { Self.answer(asked, $0, origin) } }
+        platform.answers { [origin = platform.origin] asked in
+            says.withLock {
+                let answer = Self.answer(asked, &$0, origin)
+                return $0.loses.map(asked.call.contains) == true ? .noNetwork : answer
+            }
+        }
     }
 
     /// The courses, by name and colour. Those of the saved answers have their ids first.
@@ -170,7 +188,14 @@ nonisolated final class Campus: Sendable {
         says.withLock { $0.today = PenToday(now: $0.today.now, lessons: lessons ?? $0.today.lessons, due: due ?? $0.today.due, exams: exams ?? $0.today.exams) }
     }
 
-    private static func answer(_ asked: StubPlatform.Asked, _ says: Says, _ origin: URL) -> StubPlatform.Answer {
+    /// The saved questions, in a course this student has: one that takes pages back, and one that does not.
+    static func asks() throws -> [PenAsk] {
+        let saved = String(decoding: try fixture("asks"), as: UTF8.self)
+            .replacingOccurrences(of: "6f0f6c1e-3b0c-4c59-9d2a-0f1f3a5b7c01", with: statistics.uuidString)
+        return try PenAPI.decoder.decode(PenList<PenAsk>.self, from: Data(saved.utf8)).items
+    }
+
+    private static func answer(_ asked: StubPlatform.Asked, _ says: inout Says, _ origin: URL) -> StubPlatform.Answer {
         let parts = (asked.call.split(separator: " ").last ?? "").split(separator: "/").map(String.init)
         let id = parts.count > 1 ? UUID(uuidString: parts[1]) : nil
         switch (asked.method, parts.first) {
@@ -179,8 +204,16 @@ nonisolated final class Campus: Sendable {
             return .status(200, Data(#"{"token":"spn_\#(account)","account":"\#(account)"}"#.utf8))
         case ("DELETE", "token"): return .status(204)
         case _ where says.instead != nil: return says.instead ?? .noNetwork
+        case _ where says.refuses.map { asked.call.contains($0.step) } == true: return says.refuses?.answer ?? .noNetwork
         case ("GET", "me"): return json(says.me)
         case ("GET", "today"): return json(says.today)
+        case ("GET", "asks"):
+            struct Part: Encodable { let items: [PenAsk] }
+            return json(Part(items: says.asks))
+        case ("POST", "asks") where parts.last == "opened":
+            guard says.asks.contains(where: { $0.id == id }) else { break }
+            says.asks.removeAll { $0.id == id }
+            return .status(204)
         case ("GET", "courses"):
             guard let id, let files = says.files[id] else { break }
             struct Part: Encodable { let items: [PenFile], next: String? }
@@ -198,6 +231,32 @@ nonisolated final class Campus: Sendable {
                                       "url": "\(origin)/original/\(id)", "expiresAt": "2099-01-01T00:00:00Z"] as [String: any Sendable]
             }
             return .status(200, (try? JSONSerialization.data(withJSONObject: answer)) ?? Data())
+        case ("PUT", "pages"):
+            guard let upload = asked.json["upload"] as? String, let bytes = asked.json["bytes"] as? Int, let revision = asked.json["revision"] as? Int,
+                  asked.json["ask"] is String, asked.json["base"] != nil else { return StubPlatform.refusal(400, "SDR-PEN-007") }
+            if says.pages[parts[1]]?.upload == upload { return .status(200, Data(#"{"have":true}"#.utf8)) }
+            guard bytes <= 12_000_000 else { return StubPlatform.refusal(413, "SDR-PEN-006") }
+            if let had = says.pages[parts[1]], had.revision != asked.json["base"] as? Int { return StubPlatform.refusal(409, "SDR-PEN-005", ["revision": had.revision]) }
+            says.places[upload] = bytes
+            return .status(200, Data(#"{"url":"\#(origin)/put/picture/\#(upload)","headers":{"Content-Type":"image/png"},"revision":\#(revision)}"#.utf8))
+        case ("PUT", "put"):
+            guard says.places[parts[2]] == asked.body.count, asked.headers["Content-Type"] == "image/png" else { return .status(400) }
+            says.uploads[parts[2]] = asked.body
+            return .status(200)
+        case ("POST", "pages"):
+            guard let upload = asked.json["upload"] as? String, let revision = asked.json["revision"] as? Int, asked.json["size"] is [String: Any],
+                  asked.json["ask"] is String, asked.json["changedAt"] is String, asked.json["base"] != nil else { return StubPlatform.refusal(400, "SDR-PEN-007") }
+            if says.pages[parts[1]]?.upload == upload { return .status(200, Data("{}".utf8)) }
+            guard says.uploads[upload] != nil else { return StubPlatform.refusal(409, "SDR-PEN-008") }
+            if let had = says.pages[parts[1]], had.revision != asked.json["base"] as? Int { return StubPlatform.refusal(409, "SDR-PEN-005", ["revision": had.revision]) }
+            says.pages[parts[1]] = (upload, revision)
+            return .status(200, Data("{}".utf8))
+        case ("POST", "asks") where parts.last == "answer":
+            let pages = asked.json["pages"] as? [String] ?? []
+            guard let id, (1...30).contains(pages.count) else { return StubPlatform.refusal(400, "SDR-PEN-007") }
+            let missing = pages.filter { says.pages[$0] == nil }
+            if missing.isEmpty { says.answers[id] = pages }
+            return .status(200, (try? JSONSerialization.data(withJSONObject: ["missing": missing])) ?? Data())
         case ("GET", "original"): if let id, let original = says.originals[id] { return says.insteadOfOriginal ?? .status(200, original.data) }
         case ("GET", "pdf"): if let id, let pdf = says.pdfs[id] { return .status(200, pdf) }
         default: break
@@ -254,6 +313,8 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
     let settings = UserDefaults(suiteName: "platform \(UUID())")!
     let held: Locked<PenToken?>
     let maker = PageMaker()
+    /// How often the system was asked to let the app run on, and how often that was ended.
+    let seconds = Locked((begun: 0, ended: 0))
     private let vault: TokenVault
     private let calendar: [Lesson]
     private let clock = Locked(Date(timeIntervalSince1970: 1_798_096_500)) // 2026-12-24, 07:15 in Greenwich
@@ -267,21 +328,24 @@ nonisolated func testPDF(_ slides: Int) throws -> Data {
         self.calendar = calendar
         (vault, held) = TokenVault.memory()
         settings.set(!calendar.isEmpty, forKey: "lessons.on")
-        (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker)
+        (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker, seconds)
     }
 
     /// The app is closed, and opened again.
-    func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker) }
+    func relaunch() { (store, lessons, desk) = Self.launch(library, campus, vault, calendar, settings, clock, maker, seconds) }
 
     private static func launch(_ library: URL, _ campus: Campus, _ vault: TokenVault, _ calendar: [Lesson], _ settings: UserDefaults,
-                               _ clock: Locked<Date>, _ maker: PageMaker) -> (NotebookStore, LessonDesk, SederDesk) {
+                               _ clock: Locked<Date>, _ maker: PageMaker, _ seconds: Locked<(begun: Int, ended: Int)>) -> (NotebookStore, LessonDesk, SederDesk) {
         let now = { clock.withLock { $0 } }
         let store = NotebookStore(directory: library)
         let source = LessonSource(isAllowed: { true }, ask: { true }, calendars: { [LessonCalendar(id: "c", title: "לימודים", account: "")] },
                                   lessons: { _, _ in calendar })
         let lessons = LessonDesk(store: store, source: source, settings: settings, now: now)
         let connection = SederConnection(address: campus.platform.origin, library: library, vault: vault, session: StubPlatform.session, now: now)
-        return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now, pages: { try await maker.pages(of: $0) }))
+        return (store, lessons, SederDesk(connection: connection, store: store, lessons: lessons, settings: settings, now: now, pages: { try await maker.pages(of: $0) }, seconds: {
+            seconds.withLock { $0.begun += 1 }
+            return { seconds.withLock { $0.ended += 1 } }
+        }))
     }
 
     func wait(minutes: Double) { clock.withLock { $0 += minutes * 60 } }

@@ -365,6 +365,32 @@ xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
 shoot 316-opening-large-start 7 platform-opening
 shoot 317-opening-large-courses 7 opening-courses
 xcrun simctl ui "$UDID" content_size large
+# A question from the platform, to solve by hand.
+shoot 330-ask 8 platform-ask
+shoot 331-ask-half 8 platform-ask-half
+shoot 332-ask-failed 8 platform-ask-failed
+shoot 333-ask-page 9 platform-ask-page
+shoot 334-ask-mark 9 platform-ask-mark
+xcrun simctl ui "$UDID" appearance dark
+shoot 335-ask-dark 8 platform-ask
+shoot 336-ask-page-dark 9 platform-ask-page
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-large
+shoot 337-ask-large-words 8 platform-ask-half
+shoot 338-hand-large-words 9 platform-hand-newer
+xcrun simctl ui "$UDID" content_size large
+# Its page, handed back.
+shoot 410-hand 9 platform-hand
+shoot 411-hand-sending 9 platform-hand-sending
+shoot 412-hand-sent 9 platform-hand-sent
+shoot 413-hand-changed 9 platform-hand-changed
+shoot 414-hand-offline 9 platform-hand-offline
+shoot 415-hand-consent 9 platform-hand-consent
+shoot 416-hand-newer 9 platform-hand-newer
+shoot 418-hand-many 9 platform-hand-many
+xcrun simctl ui "$UDID" appearance dark
+shoot 417-hand-dark 9 platform-hand-changed
+xcrun simctl ui "$UDID" appearance light
 shoot 370-course-site 9 course-site
 export SIMCTL_CHILD_SEDER_FAILED=files
 shoot 361-file-failed 12 platform-course

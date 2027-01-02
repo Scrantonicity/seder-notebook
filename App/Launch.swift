@@ -97,6 +97,10 @@ enum Launch {
     /// "platform-home" and "platform-half" the first screen with a day of lessons and dates,
     /// "platform-quiet" with none, "platform-evening" after the last one of the day; "platform-course" a course and its files, "platform-files" all
     /// of them, and "platform-bare" a course that has none. With `SEDER_FAILED` some of the files did not open.
+    /// "platform-ask", "platform-ask-half" and "platform-ask-failed" a question that waits to be solved,
+    /// "platform-ask-page" the page of one, and "platform-ask-mark" a notebook while one waits;
+    /// "platform-hand" the key that hands its page back, and "-sending", "-sent", "-changed",
+    /// "-offline", "-consent", "-newer" and "-many" what became of it.
     /// Typing (`LaunchTyping.swift`): "typed-start" an empty page with the caret on it, "typed-over"
     /// a text that went over the page's end, "typed-lists" and "typed-half" titles, tasks and
     /// bullets, "typed-lasso" two of its lines in a loop, "typed-box" a box with marks, "typed-night"
@@ -767,7 +771,7 @@ extension Launch {
     /// The library's width in a picture of a narrow window. Nil: all there is.
     static let windowWidth: CGFloat? = switch sample {
     case "home-half": 410
-    case "platform-half", "none-590": 590
+    case "platform-half", "platform-ask-half", "none-590": 590
     case "none-820": 820
     default: nil
     }
