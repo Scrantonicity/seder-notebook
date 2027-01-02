@@ -14,8 +14,8 @@ struct SederScreen: View {
     @State private var trouble: String?
     /// What became of signing out or of deleting. It stays until the screen is left.
     @State private var told: String?
-    @State private var isLeaving = Launch.sample == "platform-account-leaving"
-    @State private var isDeleting = Launch.sample == "platform-account-deleting" || Launch.sample == "platform-delete-asking"
+    @State private var isLeaving = false
+    @State private var isDeleting = false
     /// The platform has a way to delete its account from here.
     @State private var canDelete = false
 
@@ -53,6 +53,11 @@ struct SederScreen: View {
             guard !Launch.isPlatform else { return canDelete = Launch.sample?.hasPrefix("platform-delete") == true }
             guard connection.state != .signedOut else { return canDelete = false }
             canDelete = await connection.canDelete()
+        }
+        .task {
+            guard let sample = Launch.sample, ["platform-account-leaving", "platform-account-deleting", "platform-delete-asking"].contains(sample) else { return }
+            try? await Task.sleep(for: .seconds(2)) // a question asked while the screen is still coming in is not shown
+            if sample == "platform-account-leaving" { isLeaving = true } else { isDeleting = true }
         }
     }
 
@@ -97,7 +102,7 @@ struct SederScreen: View {
         let isHere = notebook.state == .signedIn
         Section {
             if let name = notebook.me?.name { LabeledContent("השם", value: name) }
-            if let address = notebook.me?.address { LabeledContent("המייל", value: address) }
+            if let address = notebook.me?.address { LabeledContent("המייל") { Text(address).lineLimit(1).truncationMode(.middle).minimumScaleFactor(0.4) } } // on two lines it gets a hyphen that is not in it
             if isHere, notebook.me?.name == nil, notebook.me?.address == nil { Text("מחובר") }
             if !isHere { signIn("להיכנס שוב") }
         } header: { if !isHere { Text(Words.signInAgain) } } footer: { Text(isHere ? "המחברות נשמרות באייפד. החשבון לא שומר עותק שלהן." : Words.notebooksStay) }

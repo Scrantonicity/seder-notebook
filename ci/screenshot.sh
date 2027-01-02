@@ -343,15 +343,15 @@ xcrun simctl ui "$UDID" content_size large
 # An account of the notebook alone, when the platform has one too, and when its key ended; the questions before it goes;
 # and the platform's own, to delete and deleted.
 accounts() {
-  shoot "$1-account$2" 8 platform-account
-  shoot "$(($1 + 1))-account-row$2" 8 platform-account-row
-  shoot "$(($1 + 2))-account-ready$2" 8 platform-account-ready
-  shoot "$(($1 + 3))-account-again$2" 8 platform-account-again
-  shoot "$(($1 + 4))-account-leaving$2" 8 platform-account-leaving
-  shoot "$(($1 + 5))-account-deleting$2" 8 platform-account-deleting
-  shoot "$(($1 + 6))-delete$2" 8 platform-delete
-  shoot "$(($1 + 7))-delete-asking$2" 8 platform-delete-asking
-  shoot "$(($1 + 8))-erased$2" 8 platform-erased
+  shoot "$1-account$2" 18 platform-account
+  shoot "$(($1 + 1))-account-row$2" 18 platform-account-row
+  shoot "$(($1 + 2))-account-ready$2" 18 platform-account-ready
+  shoot "$(($1 + 3))-account-again$2" 18 platform-account-again
+  shoot "$(($1 + 4))-account-leaving$2" 18 platform-account-leaving
+  shoot "$(($1 + 5))-account-deleting$2" 18 platform-account-deleting
+  shoot "$(($1 + 6))-delete$2" 18 platform-delete
+  shoot "$(($1 + 7))-delete-asking$2" 18 platform-delete-asking
+  shoot "$(($1 + 8))-erased$2" 18 platform-erased
 }
 accounts 430 ""
 xcrun simctl ui "$UDID" appearance dark
