@@ -217,7 +217,6 @@ enum NotebookDrag {
     static let mark = "study.seder.notebook.drag"
 
     static func provider(_ ids: [UUID]) -> NSItemProvider {
-        DragProbe.note("lift")
         let provider = NSItemProvider()
         let data = Data(Library.dragText(ids).utf8)
         for type in [type.identifier, mark] {
@@ -233,7 +232,6 @@ enum NotebookDrag {
 
     /// Reads the notebooks that were let go. Text from another app holds none, and nothing happens.
     static func take(_ providers: [NSItemProvider], then move: @escaping @MainActor ([UUID]) -> Void) -> Bool {
-        DragProbe.note("drop")
         guard let provider = providers.first else { return false }
         _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
             let ids = Library.notebooks(inDrag: String(decoding: data ?? Data(), as: UTF8.self))

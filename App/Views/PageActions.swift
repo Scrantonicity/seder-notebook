@@ -79,7 +79,7 @@ struct PageDrop: DropDelegate {
     let bring: @MainActor ([UUID], _ from: UUID) -> Void
 
     func validateDrop(info: DropInfo) -> Bool { dragged != nil || PageDrag.holds(info.itemProviders(for: [.text])) }
-    func dropEntered(info: DropInfo) { target = page; DragProbe.note("over") }
+    func dropEntered(info: DropInfo) { target = page }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: dragged == nil ? .copy : .move) }
 
     func dropExited(info: DropInfo) {
@@ -87,7 +87,6 @@ struct PageDrop: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        DragProbe.note("drop")
         defer { (dragged, target) = (nil, nil) }
         guard dragged != nil else { return PageDrag.take(info.itemProviders(for: [.text]), then: bring) }
         move()
