@@ -25,7 +25,10 @@ import UIKit
     private func made(_ id: UUID, _ store: NotebookStore) async throws -> HandInFile {
         try await HandInFile.make(of: try #require(store.notebook(id)), store: store)
     }
-    private func pages(_ file: HandInFile) throws -> Int { try #require(PDFDocument(url: try #require(file.url))).pageCount }
+    private func pages(_ file: HandInFile) throws -> Int {
+        let url = try #require(file.url)
+        return try #require(PDFDocument(url: url)).pageCount
+    }
 
     @Test func everyPageOfTheOriginalIsInItAndEmptyOnesAreNot() async throws {
         let store = NotebookStore(directory: dir), id = try await assignment(3, in: store)
@@ -78,7 +81,8 @@ import UIKit
         store.save([strip], notebook: id, page: page)
         let file = try await made(id, store)
         #expect(file.taped)
-        let picture = try #require(PDFDocument(url: try #require(file.url))?.page(at: 0)?.thumbnail(of: CGSize(width: 768, height: 1086), for: .mediaBox).cgImage)
+        let url = try #require(file.url)
+        let picture = try #require(PDFDocument(url: url)?.page(at: 0)?.thumbnail(of: CGSize(width: 768, height: 1086), for: .mediaBox).cgImage)
         let data = try #require(picture.dataProvider?.data as Data?), step = picture.bitsPerPixel / 8, scale = Double(picture.width) / 768
         let darkest = (195..<206).flatMap { x in (112..<129).map { y in
             let at = Int(Double(y) * scale) * picture.bytesPerRow + Int(Double(x) * scale) * step
@@ -96,7 +100,8 @@ import UIKit
         let store = NotebookStore(directory: dir), id = try await assignment(1, in: store), file = try await made(id, store)
         let named = try file.named("סטטיסטיקה א - מטלה 4 / 123456789")
         #expect(named.pathExtension == "pdf" && named.lastPathComponent.contains("123456789") && named.deletingLastPathComponent() == file.url?.deletingLastPathComponent())
-        #expect(try Data(contentsOf: named) == Data(contentsOf: try #require(file.url)))
+        let url = try #require(file.url)
+        #expect(try Data(contentsOf: named) == Data(contentsOf: url))
         #expect(try file.named("סטטיסטיקה א - מטלה 4 / 123456789") == named) // asked for again, after the list was closed
     }
 
