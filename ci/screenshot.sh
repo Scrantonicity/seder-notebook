@@ -55,7 +55,7 @@
 # course, on the first screen and beside a date. The pages made of one are written by Tests/CoursePagesTests.swift.
 # Pictures 400 to 405 are of the study timer: setting it up, its card over the page, the card open, when a
 # round has just ended, with very large words and in the dark.
-# Pictures 430 to 450 are of an assignment: its card on the first screen, its notebook, its file before and after
+# Pictures 470 to 490 are of an assignment: its card on the first screen, its notebook, its file before and after
 # it goes out, and the same in a narrow window, in the dark and with the largest words.
 # Usage: ci/screenshot.sh <simulator-udid> [path-to-.app]
 set -euo pipefail
@@ -395,30 +395,30 @@ shoot 417-hand-dark 9 platform-hand-changed
 xcrun simctl ui "$UDID" appearance light
 
 # An assignment, from its card to the mark. Each is opened and solved on the way, so it takes longer.
-shoot 430-assign-home 14 platform-assign
-shoot 431-assign-home-half 14 platform-assign-half
-shoot 432-assign-home-locked 14 platform-assign-locked
-shoot 433-assign-solve 14 platform-assign-solve
-shoot 434-assign-solve-half 14 platform-assign-solve-half
-shoot 435-assign-changed 14 platform-assign-changed
-shoot 436-assign-sheet 16 platform-assign-sheet
-shoot 437-assign-sheet-again 16 platform-assign-again
-shoot 438-assign-sheet-marked 16 platform-assign-marked
-shoot 439-assign-sheet-trouble 16 platform-assign-trouble
-shoot 440-assign-after 16 platform-assign-after
+shoot 470-assign-home 14 platform-assign
+shoot 471-assign-home-half 14 platform-assign-half
+shoot 472-assign-home-locked 14 platform-assign-locked
+shoot 473-assign-solve 14 platform-assign-solve
+shoot 474-assign-solve-half 14 platform-assign-solve-half
+shoot 475-assign-changed 14 platform-assign-changed
+shoot 476-assign-sheet 16 platform-assign-sheet
+shoot 477-assign-sheet-again 16 platform-assign-again
+shoot 478-assign-sheet-marked 16 platform-assign-marked
+shoot 479-assign-sheet-trouble 16 platform-assign-trouble
+shoot 480-assign-after 16 platform-assign-after
 xcrun simctl ui "$UDID" appearance dark
-shoot 441-assign-home-dark 14 platform-assign
-shoot 442-assign-changed-dark 14 platform-assign-changed
-shoot 443-assign-sheet-dark 16 platform-assign-sheet
-shoot 444-assign-after-dark 16 platform-assign-after
+shoot 481-assign-home-dark 14 platform-assign
+shoot 482-assign-changed-dark 14 platform-assign-changed
+shoot 483-assign-sheet-dark 16 platform-assign-sheet
+shoot 484-assign-after-dark 16 platform-assign-after
 xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
-shoot 445-assign-home-large 14 platform-assign
-shoot 446-assign-changed-large 14 platform-assign-changed
-shoot 447-assign-sheet-large 16 platform-assign-sheet
-shoot 448-assign-after-large 16 platform-assign-after
-shoot 449-assign-home-half-large 14 platform-assign-half
-shoot 450-assign-sheet-trouble-large 16 platform-assign-trouble
+shoot 485-assign-home-large 14 platform-assign
+shoot 486-assign-changed-large 14 platform-assign-changed
+shoot 487-assign-sheet-large 16 platform-assign-sheet
+shoot 488-assign-after-large 16 platform-assign-after
+shoot 489-assign-home-half-large 14 platform-assign-half
+shoot 490-assign-sheet-trouble-large 16 platform-assign-trouble
 xcrun simctl ui "$UDID" content_size large
 shoot 370-course-site 9 course-site
 export SIMCTL_CHILD_SEDER_FAILED=files
