@@ -373,8 +373,10 @@ struct NotebookView: View {
     private func topRow(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, dock: ToolBarDock, area: CGSize, boxShown: Bool, writes: Bool) -> some View {
         // Where the key to a second notebook has no room it is in the menu.
         let boxAtTop = boxShown && dock == .top
-        let beside = OpenNotebooks.keyFits(in: area, box: boxAtTop ? (tools.shown().count, adding(to: notebook).count) : nil) ? place.beside : nil
-        let room = beside == nil ? area : OpenNotebooks.beside(theKeyIn: area)
+        var left = area // of the top, when an assignment's own key stands there
+        if notebook.handIn != nil { left.width -= Size.handInKey }
+        let beside = OpenNotebooks.keyFits(in: left, box: boxAtTop ? (tools.shown().count, adding(to: notebook).count) : nil) ? place.beside : nil
+        let room = beside == nil ? left : OpenNotebooks.beside(theKeyIn: left)
         return HStack(alignment: .top, spacing: ToolBarLayout.edge) {
             HStack(spacing: 0) {
                 Button { dismiss() } label: {
@@ -444,6 +446,7 @@ struct NotebookView: View {
     /// way to a second notebook, when it has no key of its own.
     private func capsule(_ notebook: Notebook, pages: [Page], index: Int, page: Page?, whole: Bool, beside: NotebookPlace.Beside?) -> some View {
         HStack(spacing: 0) {
+            if notebook.handIn != nil { HandInKey { handIn(notebook) } }
             GlyphKey(ToolWords.undo, .undo) {
                 canvas.view?.undo()
                 if trying == 0 { tell(.undo) } // the box on the page tells it
@@ -592,7 +595,10 @@ struct NotebookView: View {
     /// Under the keys, over the page: what has something to say now, and nothing at any other time.
     private func notices(_ notebook: Notebook, pages: [Page], page: Page?) -> some View {
         VStack(spacing: Space.s2) {
-            if !focused { SaveChip().fixedSize() }
+            if !focused {
+                SaveChip().fixedSize()
+                if let state = notebook.handInState, state.isBehind { HandInChip(state: state) { handIn(notebook) } }
+            }
             if let seder {
                 AskMark(desk: seder, canvas: canvas, isHidden: focused, ask: page?.ask)
                 if !focused { HandKey(desk: seder, canvas: canvas, ask: page?.ask) }
@@ -629,6 +635,11 @@ struct NotebookView: View {
     private func share(_ notebook: Notebook, page: Page?) {
         canvas.view?.flush() // the export reads the ink from disk
         export = ExportRequest(notebooks: [notebook.id], page: page.flatMap { $0.isWaiting ? nil : $0.id })
+    }
+
+    private func handIn(_ notebook: Notebook) {
+        canvas.view?.flush() // the file is made of what is on disk
+        export = ExportRequest(notebooks: [notebook.id], handIn: store.handInName(of: notebook, seder))
     }
 
     /// In focus, all that is left of the bars: the tool in hand, in a corner.

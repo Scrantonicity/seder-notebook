@@ -239,6 +239,8 @@ struct ComingDates: View {
     var course: UUID?
     let open: (UUID) -> Void
     let go: (LibraryPlace) -> Void
+    /// Opens the sheet of the file to hand in, of an assignment's notebook.
+    let handIn: (Notebook) -> Void
     @Environment(NotebookStore.self) private var store
     @Environment(Thumbnails.self) private var thumbnails
     @Environment(SederDesk.self) private var seder: SederDesk?
@@ -246,7 +248,8 @@ struct ComingDates: View {
     @State private var changing: OwnDate?
 
     var body: some View {
-        let all = DateAhead.all(desk.coming(), seder?.dates() ?? [])
+        let all = DateAhead.shown(DateAhead.all(desk.coming(), seder?.dates(past: DateAhead.stays) ?? []), days: { desk.days(to: $0) },
+                                  state: { store.notebook(answering: $0.id)?.handInState })
         let coming = course.map { course in all.filter { $0.isOf(course, named: seder?.name(of: course) ?? "") } } ?? all
         if !coming.isEmpty {
             VStack(alignment: .leading, spacing: Space.s3) {
@@ -257,6 +260,7 @@ struct ComingDates: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, LibraryView.margin)
                         .padding(.vertical, Space.s2) // for the shadows
+                        .animation(Motion.move, value: coming.map(\.id))
                 }
             }
             .padding(.bottom, Space.steps(9))
@@ -264,28 +268,70 @@ struct ComingDates: View {
         }
     }
 
-    private func card(_ ahead: DateAhead) -> some View {
-        let date = ahead.date, days = desk.days(to: date), isLarge = textSize.isAccessibilitySize
-        return Button { choose(ahead) } label: {
-            VStack(alignment: .leading, spacing: Space.s1) {
-                HStack(spacing: Space.s3) {
-                    SignTile(icon: ahead.isExam ? "graduationcap" : "checklist")
-                    // Today's and tomorrow's day alone is filled.
-                    Text(Words.until(days)).font(.app(.label, .medium)).foregroundStyle(days < 2 ? .white : Color.text).lineLimit(1)
-                        .padding(.horizontal, days < 2 ? Space.s3 : 0)
-                        .padding(.vertical, Space.nudge)
-                        .background { if days < 2 { RoundedRectangle(cornerRadius: Radius.small, style: .continuous).fill(Color.keyFill) } }
+    /// An assignment has a key of its own under the words; any other date is one key, all of it.
+    @ViewBuilder private func card(_ ahead: DateAhead) -> some View {
+        if let assignment = ahead.assignment, let seder {
+            let notebook = store.notebook(answering: assignment.id), state = notebook?.handInState ?? .fresh
+            VStack(alignment: .leading, spacing: 0) {
+                Button { choose(ahead) } label: { words(ahead, isQuiet: state.isMarked).contentShape(Rectangle()) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("פתיחת המטלה")
+                    .accessibilityIdentifier("library.date")
+                Spacer(minLength: Space.s3)
+                VStack(alignment: .leading, spacing: Space.s3) {
+                    if let said = Words.handIn(state, now: store.now(), brief: true) {
+                        HStack(spacing: Space.s1) {
+                            if state.isMarked { Image(icon: "checkmark").font(.iconSmall).accessibilityHidden(true) }
+                            Text(said).font(.app(.label, .medium)).monospacedDigit()
+                        }
+                        .foregroundStyle(state.isBehind ? Color.caution : Color.text2)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("library.date.state")
+                    } else if let file = assignment.file, let said = Words.trouble(of: file, seder) {
+                        Text(said).font(.app(.label)).foregroundStyle(Color.caution)
+                    }
+                    key(assignment, notebook, state, seder)
                 }
-                .padding(.bottom, Space.s1)
-                Text(date.title).font(.app(.body, .medium)).foregroundStyle(Color.text).lineLimit(isLarge ? 4 : 2).multilineTextAlignment(.leading)
-                if course == nil, !date.course.isEmpty { Text(date.course).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(isLarge ? 2 : 1) }
-                Text(Words.when(date)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(isLarge ? 2 : 1)
+            }
+            .modifier(DateCard())
+        } else { plain(ahead) }
+    }
+
+    /// What is done next with an assignment: one key, and only one.
+    @ViewBuilder private func key(_ assignment: CourseDate, _ notebook: Notebook?, _ state: HandIn.State, _ seder: SederDesk) -> some View {
+        Group {
+            switch state {
+            case .fresh:
+                let file = assignment.file, isComing = file.map { seder.coming[$0] != nil } ?? false
+                let failed = notebook == nil && file.map { Words.trouble(of: $0, seder) != nil } ?? false
+                Button { choose(.course(assignment)) } label: {
+                    HStack(spacing: Space.s2) {
+                        Text(!failed ? "פתיחת המטלה" : seder.isWithoutFile(assignment) ? "מחברת בלי הקובץ" : "לנסות שוב")
+                        if isComing { ProgressView().controlSize(.small).tint(.white).accessibilityLabel("הקובץ בדרך") }
+                    }
+                }
+                .buttonStyle(KeyStyle(filled: true, wide: true))
+            case .out:
+                Button(Words.marks) { if let notebook { store.markHandedIn(true, in: notebook.id) } }.buttonStyle(KeyStyle(wide: true))
+            case .changed:
+                Button("להגשה") { if let notebook { handIn(notebook) } }.buttonStyle(KeyStyle(wide: true))
+            case .marked:
+                Button(Words.takesMarkBack) { if let notebook { store.markHandedIn(false, in: notebook.id) } }
+                    .font(.app(.label, .medium)).foregroundStyle(Color.link).frame(minHeight: Size.control).contentShape(Rectangle())
+                    .buttonStyle(PressStyle())
+            }
+        }
+        .accessibilityIdentifier("library.date.key")
+    }
+
+    private func plain(_ ahead: DateAhead) -> some View {
+        Button { choose(ahead) } label: {
+            VStack(alignment: .leading, spacing: Space.s1) {
+                words(ahead)
                 if case .course(let theirs) = ahead, let file = theirs.file, let seder { wayIn(file, of: theirs.course, seder) }
             }
-            .padding(Space.s4)
-            .frame(width: Size.dayCard(textSize), alignment: .leading)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background { RoundedRectangle(cornerRadius: Radius.surface, style: .continuous).fill(Color.box).modifier(Lifted(high: false)) }
+            .modifier(DateCard())
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -295,19 +341,45 @@ struct ComingDates: View {
         .accessibilityIdentifier("library.date")
     }
 
+    /// What it is, of which course, and when. `isQuiet`: it was marked, and asks for nothing.
+    private func words(_ ahead: DateAhead, isQuiet: Bool = false) -> some View {
+        let date = ahead.date, days = desk.days(to: date), isLarge = textSize.isAccessibilitySize
+        // Today's and tomorrow's day alone is filled.
+        let isNear = (0..<2).contains(days) && !isQuiet
+        return VStack(alignment: .leading, spacing: Space.s1) {
+            HStack(spacing: Space.s3) {
+                SignTile(icon: ahead.isExam ? "graduationcap" : "checklist")
+                Text(Words.until(days)).font(.app(.label, .medium)).foregroundStyle(isNear ? .white : isQuiet ? Color.text2 : Color.text).lineLimit(1)
+                    .padding(.horizontal, isNear ? Space.s3 : 0)
+                    .padding(.vertical, Space.nudge)
+                    .background { if isNear { RoundedRectangle(cornerRadius: Radius.small, style: .continuous).fill(Color.keyFill) } }
+            }
+            .padding(.bottom, Space.s1)
+            Text(date.title).font(.app(.body, .medium)).foregroundStyle(isQuiet ? Color.text2 : Color.text).lineLimit(isLarge ? 4 : 2).multilineTextAlignment(.leading)
+            if course == nil, !date.course.isEmpty { Text(date.course).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(isLarge ? 2 : 1) }
+            Text(Words.when(date)).font(.app(.label)).foregroundStyle(Color.text2).lineLimit(isLarge ? 2 : 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// On the course's own screen, one of the platform's with no file, or whose file was deleted, has nowhere to go.
     private func leads(_ ahead: DateAhead) -> Bool {
         guard course != nil, case .course(let date) = ahead else { return true }
         return date.file.map { seder?.gone.contains($0) != true } ?? false
     }
 
-    /// One kept by hand opens to be changed; one of the platform's opens its file to write on, or
-    /// the subject of its course when there is none. A file that did not open is tried again.
+    /// One kept by hand opens to be changed; an assignment opens its own notebook; an exam or a quiz
+    /// opens its file to write on, or the subject of its course when there is none. A file that did
+    /// not open is tried again.
     private func choose(_ ahead: DateAhead) {
         switch ahead {
         case .own(let date): changing = date
         case .course(let date):
             guard let seder else { return }
+            if let assignment = ahead.assignment {
+                Task { if let notebook = await seder.open(assignment: assignment) { open(notebook) } else { Words.sayTrouble(of: assignment.file, seder) } }
+                return
+            }
             guard let file = date.file, !seder.gone.contains(file) else {
                 return go(seder.subject(of: date.course).map { .subject($0.id) } ?? .notebooks)
             }
@@ -331,5 +403,18 @@ struct ComingDates: View {
             .font(.app(.label, .medium)).foregroundStyle(Color.link)
             .padding(.top, Space.s1)
         }
+    }
+}
+
+/// The ground of a date's card, as tall as the tallest beside it.
+private struct DateCard: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        content
+            .padding(Space.s4)
+            .frame(width: Size.dayCard(textSize), alignment: .leading)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background { RoundedRectangle(cornerRadius: Radius.surface, style: .continuous).fill(Color.box).modifier(Lifted(high: false)) }
     }
 }

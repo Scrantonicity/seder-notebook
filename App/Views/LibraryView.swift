@@ -489,6 +489,11 @@ struct LibraryView: View {
         asking = UnlockAsk(title: subjects.isEmpty ? "המחברת נעולה" : "הנושא נעול", locks: locks, then: act)
     }
 
+    /// The file of an assignment, from its card.
+    private func handIn(_ notebook: Notebook) {
+        unlocked([notebook.id]) { export = ExportRequest(notebooks: [notebook.id], handIn: store.handInName(of: notebook, seder)) }
+    }
+
     /// Locks it, or first asks for a password when there is none yet.
     private func lock(_ target: LockTarget) {
         if store.locks.hasPassword { putLock(on: target) } else { locking = target }
@@ -852,7 +857,7 @@ struct LibraryView: View {
             if let lessons {
                 LessonsRow(desk: lessons, style: firstPage, isRecording: sound?.recorder.isOn ?? true) { arrive($0, at: .home) } record: { record(in: $0) }
                     unlocked: { notebook, act in unlocked([notebook], act) }
-                ComingDates(desk: lessons, open: { arrive($0, at: .home) }, go: { go($0) })
+                ComingDates(desk: lessons, open: { arrive($0, at: .home) }, go: { go($0) }, handIn: handIn)
             }
         } latest: {
             let latest = Library.latest(store.notebooks, opened: opened, count: 8), order = latest.map(\.id)
@@ -927,7 +932,7 @@ struct LibraryView: View {
     /// What is due and the exams of a subject that is a course, over its notebooks.
     @ViewBuilder private func ahead(of subject: Subject) -> some View {
         if let lessons, let course = seder?.course(of: subject.id) {
-            ComingDates(desk: lessons, course: course.id, open: { arrive($0, at: .subject(subject.id)) }, go: { go($0) })
+            ComingDates(desk: lessons, course: course.id, open: { arrive($0, at: .subject(subject.id)) }, go: { go($0) }, handIn: handIn)
         }
     }
 
