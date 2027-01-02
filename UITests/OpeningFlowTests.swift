@@ -8,7 +8,7 @@ final class OpeningFlowTests: XCTestCase {
     /// Taps since the launch.
     @MainActor private var taps = 0
 
-    /// `way`: "platform" for a build with an address, "stranger" for one where the sign-in finds no account, "keep" for what the last launch left, nil for neither.
+    /// `way`: "platform" for a build with an address, "stranger" for one where the sign-in finds no account, "account" where it gives one of the notebook alone, "keep" for what the last launch left, nil for neither.
     @MainActor private func launch(_ way: String? = nil, opening: Bool = true) {
         continueAfterFailure = false
         app = XCUIApplication()
@@ -186,6 +186,32 @@ final class OpeningFlowTests: XCTestCase {
         tap("opening.back")
         sees("opening.connect")
         XCTAssertFalse(element("opening.trouble").exists)
+    }
+
+    /// An account of the notebook alone brings no courses, so the questions come. The settings say who
+    /// is signed in, and the way out asks first.
+    @MainActor func testAnAccountOfTheNotebookGoesOnToTheQuestionsAndCanBeLeft() {
+        launch("account")
+        tap("opening.connect")
+        question("איפה לומדים?")
+        XCTAssertFalse(element("opening.trouble").exists)
+        tap("opening.skip")
+        gone("opening.skip")
+        if !element("sideBar.settings").exists { tap("library.sideBar") }
+        tap("sideBar.settings")
+        sees("settings.seder")
+        XCTAssertTrue(element("settings.seder").label.contains("שם לדוגמה"), element("settings.seder").label)
+        tap("settings.seder")
+        tap("account.signOut")
+        let asks = app.alerts["לצאת מהחשבון?"]
+        XCTAssertTrue(asks.waitForExistence(timeout: 5), "nothing was asked before signing out")
+        asks.buttons["ביטול"].tap()
+        sees("account.delete")
+        tap("account.signOut")
+        asks.buttons["יציאה"].tap()
+        sees("account.told")
+        sees("seder.connect")
+        gone("account.signOut")
     }
 
     @MainActor func testASchoolIsNotOfferedAnAccount() {

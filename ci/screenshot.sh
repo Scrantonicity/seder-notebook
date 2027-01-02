@@ -340,6 +340,26 @@ xcrun simctl ui "$UDID" appearance light
 xcrun simctl ui "$UDID" content_size accessibility-large
 shoot 267-platform-home-large-words 8 platform-home
 xcrun simctl ui "$UDID" content_size large
+# An account of the notebook alone, when the platform has one too, and when its key ended; the questions before it goes;
+# and the platform's own, to delete and deleted.
+accounts() {
+  shoot "$1-account$2" 8 platform-account
+  shoot "$(($1 + 1))-account-row$2" 8 platform-account-row
+  shoot "$(($1 + 2))-account-ready$2" 8 platform-account-ready
+  shoot "$(($1 + 3))-account-again$2" 8 platform-account-again
+  shoot "$(($1 + 4))-account-leaving$2" 8 platform-account-leaving
+  shoot "$(($1 + 5))-account-deleting$2" 8 platform-account-deleting
+  shoot "$(($1 + 6))-delete$2" 8 platform-delete
+  shoot "$(($1 + 7))-delete-asking$2" 8 platform-delete-asking
+  shoot "$(($1 + 8))-erased$2" 8 platform-erased
+}
+accounts 430 ""
+xcrun simctl ui "$UDID" appearance dark
+accounts 440 -dark
+xcrun simctl ui "$UDID" appearance light
+xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+accounts 450 -large-words
+xcrun simctl ui "$UDID" content_size large
 shoot 300-opening-start 7 opening-start
 shoot 301-opening-platform 7 platform-opening
 shoot 302-opening-place 7 opening-place
