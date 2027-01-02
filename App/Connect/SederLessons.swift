@@ -153,9 +153,12 @@ extension SederDesk {
                                                 made: Dictionary(uniqueKeysWithValues: new.map { ($0.id, $0.revision) })))
     }
 
-    private func write(on pdf: URL, of file: UUID, title: String) -> UUID? {
+    /// `margin`: the writing room, when it is not the student's own choice.
+    func write(on pdf: URL, of file: UUID, title: String, margin: Margin? = nil) -> UUID? {
+        var options = options(title)
+        if let margin { options.margin = margin }
         // By the name it has in the cache: of pages made here, the hash of what they were made of.
-        do { return try store.importPDF(at: pdf, name: pdf.lastPathComponent, options: options(title)).notebookID } catch {
+        do { return try store.importPDF(at: pdf, name: pdf.lastPathComponent, options: options).notebookID } catch {
             fail(file, error)
             return nil
         }

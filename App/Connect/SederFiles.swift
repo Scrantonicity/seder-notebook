@@ -53,8 +53,8 @@ extension SederDesk {
 
     // MARK: Dates
 
-    /// What is due and the exams of the next days, by day.
-    func dates(within days: Int = 21) -> [CourseDate] {
+    /// What is due and the exams of the next days, by day, and those of `past` days before today.
+    func dates(within days: Int = 21, past: Int = 0) -> [CourseDate] {
         guard isShown, let said = kept.today else { return [] }
         let today = Day(of: now()), last = today + days
         let due = said.due.compactMap { due -> CourseDate? in
@@ -65,7 +65,7 @@ extension SederDesk {
             courseDate("\(exam.course) \(exam.label) \(exam.day)", title: Words.exam(exam.label), course: exam.course, day: exam.day,
                        minute: exam.time.flatMap(Self.minute), isExam: true)
         }
-        return (due + exams).filter { date in Day(name: date.date.day).map { $0 >= today && $0 <= last } ?? false }
+        return (due + exams).filter { date in Day(name: date.date.day).map { $0 >= today + -past && $0 <= last } ?? false }
     }
 
     private func courseDate(_ id: String, title: String, course: UUID?, day: String, minute: Int?, file: UUID? = nil, isExam: Bool = false) -> CourseDate {
