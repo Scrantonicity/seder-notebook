@@ -178,6 +178,7 @@ struct PageManager: View {
         }
         // No menu on a long press: a page that is held is dragged, and what can be done to pages is in the bar below.
         .onDrag {
+            DragProbe.note("lift")
             dragged = page.id
             return PageDrag.provider(pages.map(\.id).filter(PageLayout.moving(page.id, chosen: chosen).contains), in: notebookID)
         } preview: {

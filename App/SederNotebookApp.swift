@@ -73,6 +73,8 @@ struct SederNotebookApp: App {
                 // Hebrew, right to left, whatever language the iPad is set to.
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "he"))
+                .overlay { if DragProbe.showsPlain { DragProbe.Plain() } }
+                .task { try? await Task.sleep(for: .seconds(1)); DragProbe.start() }
         }
         .commands { AppKeys() }
     }
