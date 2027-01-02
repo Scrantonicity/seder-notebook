@@ -89,8 +89,9 @@ final class ElementLayer: UIView, UIGestureRecognizerDelegate, UITextViewDelegat
     var isBusy: () -> Bool = { false }
     /// The lasso or the eraser has part of the ink off the canvas.
     var inkIsOut: () -> Bool = { false }
-    /// A value, so that a test never reads or fills the clipboard of the Mac it runs on.
-    var pasteboard: UIPasteboard = .general
+    /// A value, so that a test never reads or fills the clipboard of the Mac it runs on. Asked for when
+    /// something is copied or pasted: the first answer of the system takes a while, and a notebook would open after it.
+    lazy var pasteboard: UIPasteboard = .general
     /// Where the letters that lead somewhere are opened; a test only listens.
     var openLink: (URL) -> Void = { UIApplication.shared.open($0) }
     /// What the screen around the canvas knows of the elements.
