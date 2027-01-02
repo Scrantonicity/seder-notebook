@@ -343,7 +343,8 @@ struct NotebookView: View {
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .transition(Motion.opens(from: .bottom).lettingGo)
             } else if countsPages, !notebook.isBoard, !typing, !focused, !canvas.writing.isOpen, !textOnly, page != nil {
-                PageCounter(page: index + 1, count: max(notebook.pageCount, index + 1), last: pages.count) { number in
+                PageCounter(page: index + 1, count: max(notebook.pageCount, index + 1), last: pages.count,
+                            size: PageCounter.size(canvas.zoom, fit: canvas.view?.fit ?? 0), toWidth: { canvas.view?.zoom(to: 1) }) { number in
                     guard pages.indices.contains(number - 1) else { return }
                     let page = pages[number - 1].id
                     // Far from here: with a way back, as from the strip.

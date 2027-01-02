@@ -140,13 +140,17 @@ struct FocusTools: View {
 }
 
 /// The page on screen and how many there are, over the page for as long as it is being changed: arrows to the one before and the
-/// one after, and in the middle the way to any page by its number.
+/// one after, and in the middle the way to any page by its number. Of a page that is larger or smaller than the screen is
+/// wide also how much, and a touch on that brings it back.
 struct PageCounter: View {
     /// From 1.
     let page: Int
     let count: Int
     /// The pages there are to go to: one more than `count` when an empty one waits at the end.
     let last: Int
+    /// How large the page is shown, as the pinch says it; empty while it is as wide as the screen.
+    var size = ""
+    var toWidth: () -> Void = {}
     let go: (Int) -> Void
     @State private var asking = false
     @State private var typed = ""
@@ -161,9 +165,9 @@ struct PageCounter: View {
             .scaleEffect(shows || Motion.isStill ? 1 : 0.9)
             .allowsHitTesting(shows)
             .animation(Motion.calm, value: shows)
-            .task(id: page) {
+            .task(id: "\(page) \(size)") {
                 isShown = true
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(size.isEmpty ? 2 : 4)) // the way back to the width takes a hand longer to reach
                 if !Task.isCancelled { isShown = false }
             }
     }
@@ -188,6 +192,21 @@ struct PageCounter: View {
             BarKey("לדף הבא", "chevron.down") { go(page + 1) }
                 .disabled(page >= last)
                 .accessibilityIdentifier("counter.down")
+            if !size.isEmpty {
+                Color.hair.frame(width: Size.hair, height: Space.s5)
+                Button(action: toWidth) {
+                    Text(size)
+                        .font(.app(.label, .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.link)
+                        .padding(.horizontal, Space.s2)
+                        .frame(minWidth: Size.control, minHeight: Size.control)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("גודל הדף \(size), חזרה לרוחב המסך")
+                .accessibilityIdentifier("counter.size")
+            }
         }
         .modifier(BarBox())
         .fixedSize()
@@ -198,6 +217,12 @@ struct PageCounter: View {
         } message: {
             Text("במחברת יש \(count) דפים.")
         }
+    }
+
+    /// The size in words, for a page that is not as wide as the screen. Before the canvas has a size there is none.
+    static func size(_ zoom: CGFloat, fit: CGFloat) -> String {
+        let words = Words.zoom(zoom, fit: fit)
+        return words == "100%" ? "" : words
     }
 
     /// The page a number stands for: past the end is the last one. Nil for what is no number.

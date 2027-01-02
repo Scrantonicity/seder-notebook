@@ -135,6 +135,13 @@ struct ShownTests {
         #expect(PageCounter.page("שלוש", of: 6) == nil)
     }
 
+    @Test func theSizeIsSaidOnlyOfAPageThatIsNotAsWideAsTheScreen() {
+        #expect(PageCounter.size(1.2, fit: 0.8) == "150%")
+        #expect(PageCounter.size(0.4, fit: 0.8) == "50%")
+        #expect(PageCounter.size(0.801, fit: 0.8).isEmpty)
+        #expect(PageCounter.size(1, fit: 0).isEmpty, "a size was said before there is a page")
+    }
+
     @Test func typedTextIsReadFromTheTopAndFromTheRight() {
         let text = { (string: String, x: CGFloat, y: CGFloat) in
             PageElement(frame: CGRect(x: x, y: y, width: 200, height: 30), kind: .text(TextBody(string: string)))

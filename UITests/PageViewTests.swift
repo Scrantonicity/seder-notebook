@@ -39,6 +39,26 @@ final class PageViewTests: XCTestCase {
         XCTAssertFalse(element("notebook.focusChip", in: app).exists)
     }
 
+    /// A page that was made larger says how much, and a touch on that makes it as wide as the screen again.
+    @MainActor func testTheSizeOfThePageLeadsBackToTheWidth() {
+        let app = openNotebook()
+        let canvas = element("canvas", in: app), size = element("counter.size", in: app)
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.4))
+            .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.45)))
+        XCTAssertFalse(size.exists, "a size was said of a page as wide as the screen")
+        for _ in 0..<3 where !size.exists {
+            canvas.pinch(withScale: 1.6, velocity: 1)
+            _ = size.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(size.label.contains("%"), "the size is not said: \(size.label)")
+        let picture = XCTAttachment(screenshot: app.screenshot())
+        (picture.name, picture.lifetime) = ("page-size", .keepAlways)
+        add(picture)
+        size.tap()
+        XCTAssertTrue(size.waitForNonExistence(timeout: 5), "the page stayed larger")
+        XCTAssertEqual(canvas.value as? String, "strokes: 1", "the pinch or the key left ink on the page")
+    }
+
     @MainActor func testTheWayHomeLeadsBackToTheLibrary() {
         let app = openNotebook()
         element("notebook.home", in: app).tap()
