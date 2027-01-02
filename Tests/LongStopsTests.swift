@@ -50,7 +50,7 @@ struct LongStopsTests {
         defer { window.isHidden = true }
         let store = NotebookStore(directory: dir)
         var notebook = store.create(title: "A term")
-        notebook.pages += (1..<max(count, 2)).prefix(count - 1).map { _ in Page(style: notebook.pages[0].style) }
+        notebook.pages += (1..<count).map { _ in notebook.pages[0].copy() }
         store.update(notebook)
         let id = notebook.id, pages = try #require(store.notebook(id)).livePages
         try #require(pages.count == count)
