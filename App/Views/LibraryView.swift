@@ -1070,6 +1070,11 @@ struct LibraryView: View {
                     Button(LessonSettings.title, icon: "calendar") { lessonsOpen = true }.accessibilityIdentifier("library.lessons")
                 }
             }
+            if !inTrash {
+                Section {
+                    Button("סל מחזור", icon: "trash") { show(trash: true) }.accessibilityIdentifier("library.trash")
+                }
+            }
         } label: {
             GlyphView(glyph: .more)
                 .frame(width: Size.control, height: Size.control)
