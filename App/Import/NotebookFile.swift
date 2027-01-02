@@ -63,7 +63,7 @@ nonisolated enum NotebookFile {
             files[path] = size.map { CopyRecord.Stamp(size: $0, date: notebook.modified) }
         }
         var sent = notebook
-        (sent.deletedAt, sent.isSample, sent.pinned, sent.subject, sent.readOnly, sent.textOnly) = (nil, false, nil, nil, nil, nil)
+        (sent.deletedAt, sent.isSample, sent.pinned, sent.subject, sent.readOnly, sent.textOnly, sent.handIn) = (nil, false, nil, nil, nil, nil, nil)
         let record = try JSONEncoder().encode(CopyRecord(notebook: sent, subjects: [], files: files))
 
         try Data().write(to: url)

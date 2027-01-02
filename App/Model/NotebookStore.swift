@@ -37,6 +37,9 @@ nonisolated struct Notebook: Codable, Identifiable, Hashable, Sendable {
     /// picture, a file that had a password): the name that file has, as `sourceName` says it. By the
     /// name of the source. Absent: every source is a file as it was picked.
     var originals: [String: String]?
+    /// The assignment it answers, and what went out of it. Absent for any other notebook, and in an
+    /// index an earlier build wrote. A copy of the notebook does not have it, nor one that is sent.
+    var handIn: HandIn?
 
     var livePages: [Page] { pages.filter { $0.deletedAt == nil } }
     /// The live pages without the empty ones the app keeps at the end: what is counted, chosen,
@@ -262,7 +265,7 @@ final class NotebookStore {
     /// Which notebooks and subjects ask for a password, in a file of its own.
     let locks: Locks
     /// The clock, injected so tests can move it.
-    private let now: () -> Date
+    let now: () -> Date
     private var indexURL: URL { directory.appending(path: "notebooks.json") }
     private var earlierURL: URL { directory.appending(path: "notebooks.earlier.json") }
     /// How long the earlier index stands before a newer one takes its place.
@@ -758,7 +761,9 @@ final class NotebookStore {
         guard let i = notebooks.firstIndex(where: { $0.id == id }), let last = notebooks[i].livePages.last,
               !notebooks[i].isBoard, !notebooks[i].pages.contains(where: \.isDiary), !importWaits(in: id) else { return false }
         if case .running = imports[id]?.state { return false }
-        var page = page(of: PageStyle(of: last), in: id)
+        // After the pages of an assignment comes squared paper to solve on, not a page shaped like them.
+        let style = notebooks[i].handIn != nil && last.background != nil && !last.isOwn ? PageStyle(paper: .grid, color: last.paperColor) : PageStyle(of: last)
+        var page = page(of: style, in: id)
         (page.waiting, page.ask) = (true, last.ask)
         notebooks[i].pages.append(page)
         return true
@@ -1042,6 +1047,12 @@ final class NotebookStore {
     func setScale(_ scale: Measure?, in id: UUID) {
         guard notebook(id)?.scale != scale else { return }
         mutate(id, touch: false) { $0.scale = scale }
+    }
+
+    /// The assignment it answers, and what became of it. Not a change to the notebook.
+    func setHandIn(_ handIn: HandIn?, in id: UUID) {
+        guard notebook(id)?.handIn != handIn else { return }
+        mutate(id, touch: false) { $0.handIn = handIn }
     }
 
     // MARK: Clear, turn, copy and paste
