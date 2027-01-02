@@ -196,7 +196,9 @@ final class OpeningFlowTests: XCTestCase {
         question("איפה לומדים?")
         XCTAssertFalse(element("opening.trouble").exists)
         tap("opening.skip")
-        gone("opening.skip")
+        strokes(0)
+        tap("notebook.home")
+        sees("home.question")
         if !element("sideBar.settings").exists { tap("library.sideBar") }
         tap("sideBar.settings")
         sees("settings.seder")
