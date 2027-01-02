@@ -107,6 +107,13 @@ import Testing
         #expect(try await stub.api.answer(ask, pages: ["x"]).isEmpty)
     }
 
+    /// The platform refuses a page whose size is not in whole points, and a slide's page seldom is.
+    @Test func thePagesSizeIsSentInWholePoints() throws {
+        let done = PenDone(ask: "a", upload: "u", revision: 1, base: nil, size: .init(width: 768, height: 1093.4), changedAt: .now)
+        let sent = String(decoding: try PenAPI.encoder.encode(done), as: UTF8.self)
+        #expect(sent.contains(#""height":1093"#) && !sent.contains("1093."))
+    }
+
     @Test func thePictureGoesAndThenTheAnswerAndNothingElse() async throws {
         #expect(state == .ready)
         let other = store.create(title: "יומן")

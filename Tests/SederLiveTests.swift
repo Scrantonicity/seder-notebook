@@ -39,6 +39,56 @@ struct SederLiveTests {
     }
 }
 
+/// This one writes, so it runs only against a platform on this very machine, and puts a picture nowhere else.
+/// The student of the token has a question that waits and takes pages back, and agreed to hand them.
+@Suite(.enabled(if: live["SEDER_LIVE_TOKEN"] != nil && live["SEDER_LIVE"]?.hasPrefix("http://127.0.0.1:") == true))
+struct SederLivePagesTests {
+    /// One white point: the smallest whole picture.
+    private static let picture = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==")!
+
+    @Test func aPageGoesAndIsTheAnswer() async throws {
+        let api = PenAPI(origin: try #require(SederConnection.address(live["SEDER_LIVE"])), token: Secret(live["SEDER_LIVE_TOKEN"] ?? ""))
+        let can = try await api.me().can
+        try #require(can.asks == true && can.pages == true, "handing back is not open to this student")
+        let ask = try #require(try await api.asks().items.first { $0.back == true }, "no question waits that takes pages").id
+        func id(_ one: UUID = UUID()) -> String { one.uuidString.lowercased() }
+        let page = id(), first = id(), second = id()
+
+        func put(_ upload: String, _ revision: Int, over base: Int?) async throws -> PenPlace? {
+            try await api.put(PenPut(ask: id(ask), upload: upload, bytes: Self.picture.count, revision: revision, base: base), as: page)
+        }
+        func done(_ upload: String, _ revision: Int, over base: Int?) async throws {
+            try await api.done(PenDone(ask: id(ask), upload: upload, revision: revision, base: base, size: .init(width: 768, height: 1093.4), changedAt: .now), as: page)
+        }
+        func send(_ place: PenPlace?) async throws {
+            let place = try #require(place, "the page is there already")
+            try #require(place.url.host() == "127.0.0.1", "the storage is not on this machine: nothing was sent")
+            try await api.upload(Self.picture, to: place)
+        }
+
+        // No picture there yet: no page, and no answer of it.
+        _ = try await put(first, 3, over: nil)
+        await #expect(throws: PenError.noFile) { try await done(first, 3, over: nil) }
+        #expect(try await api.answer(ask, pages: [page]) == [page])
+
+        // There, also when the same picture is put twice and everything is said twice.
+        for _ in 0..<2 { try await send(try await put(first, 3, over: nil)) }
+        for _ in 0..<2 { try await done(first, 3, over: nil) }
+        #expect(try await put(first, 3, over: nil) == nil)
+
+        // Another revision takes its place only from whoever knows what is there.
+        await #expect(throws: PenError.newerThere(revision: 3)) { _ = try await put(second, 4, over: nil) }
+        try await send(try await put(second, 4, over: 3))
+        try await done(second, 4, over: 3)
+
+        #expect(try await api.answer(ask, pages: [page, id()]).count == 1)
+        for _ in 0..<2 { #expect(try await api.answer(ask, pages: [page]).isEmpty) }
+        try await api.opened(ask)
+        let waits = try await api.asks().items.contains { $0.id == ask }
+        #expect(!waits, "a question that was answered still waits")
+    }
+}
+
 private nonisolated let stand = live["SEDER_LIVE_STUDENT"].flatMap(URL.init(string:))
 
 /// The app's own calls against a platform that is really up, by a student who was made up for it.

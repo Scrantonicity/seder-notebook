@@ -162,7 +162,8 @@ nonisolated struct PenDone: Codable, Equatable, Sendable {
         try all.encode(upload, forKey: .upload)
         try all.encode(revision, forKey: .revision)
         try all.encode(base, forKey: .base)
-        try all.encode(size, forKey: .size)
+        // A page beside a slide is seldom a whole number of points high, and the platform takes nothing else.
+        try all.encode(Size(width: size.width.rounded(), height: size.height.rounded()), forKey: .size)
         try all.encode(changedAt, forKey: .changedAt)
     }
 }
