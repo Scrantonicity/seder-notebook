@@ -72,8 +72,10 @@ struct OpeningView: View {
     @ViewBuilder private func step(_ fit: OpeningFit) -> some View {
         switch answers.step {
         case .start:
-            OpeningStart(fit: fit, canConnect: desk != nil, isConnecting: isConnecting, trouble: trouble, settled: $settled) { connect() } begin: {
+            OpeningStart(fit: fit, canConnect: desk != nil, isConnecting: isConnecting, trouble: trouble, isAgain: isAgain, settled: $settled) { connect() } begin: {
                 go { $0.begin() }
+            } write: {
+                skip()
             } restored: {
                 // Notebooks came back: there is nothing to open any more.
                 if !isAgain, !store.liveNotebooks.isEmpty { finish(.library) }
@@ -243,9 +245,12 @@ private struct OpeningStart: View {
     let canConnect: Bool
     let isConnecting: Bool
     let trouble: String?
+    /// Shown once more, over notebooks that are here: there is no first page to go to.
+    let isAgain: Bool
     @Binding var settled: Bool
     let connect: () -> Void
     let begin: () -> Void
+    let write: () -> Void
     let restored: () -> Void
 
     var body: some View {
@@ -289,6 +294,12 @@ private struct OpeningStart: View {
                         .disabled(isConnecting)
                 }
                 way(canConnect ? "להתחיל בלי חשבון" : "להתחיל", "שלוש שאלות קצרות, והמחברות מוכנות.", filled: !canConnect, "opening.begin", begin)
+                if !isAgain {
+                    Button(action: write) { Text("ישר לדף ריק").modifier(OpeningLink(fit: fit)) }
+                        .buttonStyle(PressStyle())
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("opening.write.now")
+                }
             }
             Spacer(minLength: Space.s6)
             ViewThatFits(in: .horizontal) {

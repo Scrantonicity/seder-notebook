@@ -149,6 +149,28 @@ final class OpeningFlowTests: XCTestCase {
         XCTAssertFalse(element("opening.begin").exists, "the opening came a second time")
     }
 
+    /// One touch to a page, with no question at all. They are asked on the first screen after, in one row.
+    @MainActor func testStraightToAPageFromTheFirstScreen() {
+        launch()
+        photograph("opening-straight")
+        tap("opening.write.now")
+        strokes(0)
+        XCTAssertEqual(taps, 1)
+        write()
+        strokes(1)
+        tap("notebook.home")
+        sees("home.question")
+        photograph("home-question")
+        sees("home.addSubject")
+        // The trash is one menu away, and the way back from it is the rail's.
+        tap("library.more")
+        sees("library.trash")
+        photograph("library-more")
+        tap("library.trash")
+        gone("home.question")
+        photograph("library-trash")
+    }
+
     /// Not a student: the answer itself leads to the page.
     @MainActor func testWhoDoesNotLearnGoesStraightToAPage() {
         launch()
@@ -278,6 +300,7 @@ final class OpeningFlowTests: XCTestCase {
         XCTAssertFalse(element("opening.begin").exists, "the opening came over notebooks that are here")
         again()
         photograph("opening-again")
+        XCTAssertFalse(element("opening.write.now").exists, "a first page was offered over notebooks that are here")
         // All of it, with nothing chosen: back in the library, with the one notebook.
         tap("opening.begin")
         tap("opening.place.high")
