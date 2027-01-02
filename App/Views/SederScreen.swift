@@ -88,6 +88,7 @@ struct SederScreen: View {
             do {
                 try await desk.connect(device: UIDevice.current.name) { [sheet] in try await sheet.open($0) }
             } catch is CancellationError { // chosen on the platform's page, or the page was closed
+            } catch is SederConnection.NothingToConnect { // said on that page
             } catch { trouble = Words.connecting(error) }
             isBusy = false
         }

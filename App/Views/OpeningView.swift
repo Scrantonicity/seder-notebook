@@ -197,6 +197,8 @@ struct OpeningView: View {
                 showConnected()
             } catch is CancellationError { // chosen on the platform's page, or the page was closed
                 trouble = "לא התחברת. אפשר לנסות שוב, או להתחיל בלי חשבון."
+            } catch is SederConnection.NothingToConnect { // said on that page, and here the other way goes on
+                go { $0.begin() }
             } catch { trouble = Words.connecting(error) }
             isConnecting = false
             if let trouble { AccessibilityNotification.Announcement(trouble).post() }

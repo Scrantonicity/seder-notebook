@@ -129,7 +129,8 @@ final class SederConnection {
     /// Shows the platform's own page and comes back with its answer, `seder-notebook://connected?…`.
     typealias Browser = (URL) async throws -> URL
 
-    /// Throws `CancellationError` when the student closed the page: nothing changed then.
+    /// Throws `CancellationError` when the student closed the page, and `NothingToConnect` when they
+    /// signed in and nothing of theirs is there: nothing changed then.
     func signIn(device: String, browser: Browser) async throws {
         guard !isSigningIn else { throw CancellationError() }
         isSigningIn = true
@@ -174,19 +175,25 @@ final class SederConnection {
     }
 
     /// The sign-in page. The verifier itself is not in it, only its digest: whoever sees the code
-    /// that comes back can do nothing with it.
+    /// that comes back can do nothing with it. `v=2`: this build knows the answers of `NothingToConnect`.
     static func page(at address: URL, verifier: String, state: String, device: String) -> URL {
-        var page = URLComponents(url: address.appending(path: "pen/connect"), resolvingAgainstBaseURL: false)!
-        page.percentEncodedQuery = "challenge=\(base64url(SHA256.hash(data: Data(verifier.utf8))))&state=\(state)&device=\(PenAPI.escaped(device))"
+        var page = URLComponents(url: address.appending(path: "pen/start"), resolvingAgainstBaseURL: false)!
+        page.percentEncodedQuery = "challenge=\(base64url(SHA256.hash(data: Data(verifier.utf8))))&state=\(state)&v=2&device=\(PenAPI.escaped(device))"
         return page.url!
     }
 
-    /// Throws `CancellationError` when the student chose not to connect now.
+    /// The student signed in, and has nothing to connect: no account there, or an institution that did
+    /// not open this. The page said so to them. It is no failure, and the app goes on without an account.
+    enum NothingToConnect: String, Error { case noAccount = "no_account", notOpen = "not_open" }
+
+    /// Throws `CancellationError` when the student chose not to connect now, or `NothingToConnect`.
     static func code(in url: URL, state: String) throws -> String? {
         guard url.scheme?.lowercased() == "seder-notebook", url.host() == "connected",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
               items.filter({ $0.name == "state" }).map(\.value) == [state] else { return nil }
-        if items.contains(where: { $0.name == "error" && $0.value == "access_denied" }) { throw CancellationError() }
+        let errors = items.filter { $0.name == "error" }.compactMap(\.value)
+        if errors.contains("access_denied") { throw CancellationError() }
+        if let nothing = errors.compactMap(NothingToConnect.init).first { throw nothing }
         let codes = items.filter { $0.name == "code" }.compactMap(\.value)
         return codes.count == 1 && !codes[0].isEmpty ? codes[0] : nil
     }
