@@ -79,7 +79,7 @@ nonisolated final class StackWatch: @unchecked Sendable {
                 guard dladdr(UnsafeRawPointer(bitPattern: place), &info) != 0, let file = info.dli_fname, let name = info.dli_sname else { continue }
                 if String(cString: file).contains("SederNotebook") { mine.append(String(cString: name)) } else if mine.isEmpty { system.append(String(cString: name)) }
             }
-            often[(system.suffix(3).map { String($0.prefix(70)) } + mine.prefix(6)).joined(separator: " < "), default: []].append(places.first ?? 0)
+            often[((system.count > 6 ? system.prefix(3) + ["..."] : []) + system.suffix(3)).map { String($0.prefix(70)) } + mine.prefix(6)).joined(separator: " < "), default: []].append(places.first ?? 0)
         }
         return often.sorted { $0.value.count > $1.value.count }.prefix(6).map { "\($0.value.count) times, at \(Set($0.value).count) instructions, \($0.key)" }
     }
